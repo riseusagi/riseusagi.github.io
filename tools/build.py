@@ -3,7 +3,9 @@
 ページ:
   index.html            トップ（ヒーロー・新着・ショート・人気・シリーズ・配信・チャンネル紹介）
   videos/index.html     全動画（種類タブ・検索・並べ替え）
-  v/<動画ID>/index.html 動画ごとの専用ページ（埋め込みプレイヤー・連続再生・次の動画）
+  v/<動画ID>/index.html 動画ごとの専用ページ（埋め込みプレイヤー・連続再生・次の動画・この動画のカード）
+  cards/ gacha/ fun/    カード図鑑・ガチャ・あそぶ（ミニゲーム fun/highlow, fun/quiz, fun/dig）
+  cards.json            全カード（サムネ・名場面 data/scenes.json・スペシャル）
   404.html, sitemap.xml, robots.txt
 
 使い方: python tools/build.py   （環境変数 SITE_URL で公開URLを変えられる）
@@ -258,17 +260,21 @@ def mini(v, root, cls=""):
 </a>'''
 
 
+COIN_SVG = ('<svg class="coin-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffc23a"/>'
+            '<circle cx="12" cy="12" r="7" fill="none" stroke="#b97a00" stroke-width="2"/><path d="M12 7.5l3 4.5-3 4.5-3-4.5z" fill="#3347ff"/></svg>')
+
+
 def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_type="website", head_extra="", nav="",
-         full_title=None):
+         full_title=None, scripts=()):
     full_title = full_title or (title if title == ch["name"] else f"{title} | {ch['name']}")
     og_image = og_image or SITE_URL + "assets/og.jpg"
     navs = [("home", "", "ホーム"), ("videos", "videos/", "動画"), ("short", "videos/#short", "ショート"),
-            ("live", "videos/#live", "配信"), ("about", "#about" if page_id == "home" else "./#about", "チャンネル")]
+            ("live", "videos/#live", "配信"), ("cards", "cards/", "カード"), ("fun", "fun/", "あそぶ")]
     nav_html = "".join(
         f'<a href="{root}{h}" data-nav="{k}"{" aria-current=page" if k == nav else ""}>{t}</a>'
-        if k != "about" else f'<a href="{root}#about" data-nav="about">{t}</a>'
         for k, h, t in navs
     )
+    page_js = "".join(f'<script src="{root}{s}" defer></script>' for s in scripts)
     sub = f"{ch['url']}?sub_confirmation=1"
     return f'''<!doctype html>
 <html lang="ja">
@@ -291,6 +297,7 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
 <meta name="twitter:card" content="summary_large_image">
 {FONTS}
 <link rel="stylesheet" href="{root}style.css">
+<link rel="stylesheet" href="{root}fun.css">
 {head_extra}
 </head>
 <body data-page="{page_id}" data-root="{root}">
@@ -299,6 +306,7 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
   <div class="wrap header-inner">
     <a class="logo" href="{root}"><img src="{root}assets/avatar.jpg" alt="" width="36" height="36"><span>{esc(ch["name"])}</span></a>
     <nav class="nav" aria-label="メイン">{nav_html}</nav>
+    <a class="coin-chip" href="{root}fun/" title="コイン（あそぶページへ）">{COIN_SVG}<span data-coins>0</span></a>
     <a class="btn-sub" href="{esc(sub)}" target="_blank" rel="noopener">{YT_ICON}<span>チャンネル登録</span></a>
   </div>
 </header>
@@ -312,13 +320,15 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
       <div><strong>{esc(ch["name"])}</strong><span>{esc(ch.get("handle"))}</span></div>
     </div>
     <nav class="footer-links" aria-label="フッター">
-      <a href="{root}">ホーム</a><a href="{root}videos/">すべての動画</a>
+      <a href="{root}">ホーム</a><a href="{root}videos/">すべての動画</a><a href="{root}cards/">カード図鑑</a><a href="{root}fun/">あそぶ</a>
       <a href="{esc(ch["url"])}" target="_blank" rel="noopener">YouTube チャンネル</a>
     </nav>
     <p class="footer-note">動画は YouTube から埋め込んで再生しています。<br>最終更新 {fmt_date(ch.get("_updated"), long=True)} · © {jst(ch.get("_updated")).year if ch.get("_updated") else ""} {esc(ch["name"])}</p>
   </div>
 </footer>
+<script src="{root}fun.js" defer></script>
 <script src="{root}app.js" defer></script>
+{page_js}
 </body>
 </html>
 '''
@@ -336,7 +346,7 @@ def section(title, inner, more=None, cls="", sid=None, sub=None):
 
 
 # ---------- ページ ----------
-def build_home(data, vids, ch):
+def build_home(data, vids, ch, cards=()):
     root = ""
     longs = [v for v in vids if v["type"] == "video"]
     shorts = [v for v in vids if v["type"] == "short"]
@@ -437,7 +447,7 @@ def build_home(data, vids, ch):
   </div>
 </section>'''
 
-    body = hero + feat + s_new + s_shorts + s_rank + s_series + s_live + about
+    body = hero + feat + s_new + (play_band(cards) if cards else "") + s_shorts + s_rank + s_series + s_live + about
     desc = (f"YouTube チャンネル「{ch['name']}」({ch.get('handle')}) の公式サイト。"
             + " ".join(desc_lines)
             + f" マイクラのMODサバイバル実況・ショート・配信アーカイブなど {len(vids)} 本をここで見放題。")
@@ -564,6 +574,7 @@ def build_watch(v, vids, ch):
         <a class="btn btn-ghost btn-sm" href="https://twitter.com/intent/tweet?text={share_text}&url={share_url}" target="_blank" rel="noopener">X で共有</a>
         <a class="btn btn-ghost btn-sm" href="https://social-plugins.line.me/lineit/share?url={share_url}" target="_blank" rel="noopener">LINE で送る</a>
       </div>
+      <div class="cardstrip" id="cardstrip" data-vid="{v["id"]}"></div>
       <div class="desc">{desc_html}</div>
       {f'<div class="tags">{tags}</div>' if tags else ""}
     </div>
@@ -604,6 +615,260 @@ def build_404(ch):
     return html_.replace("<head>", '<head>\n<meta name="robots" content="noindex">', 1)
 
 
+# ---------- あそび（カード・ガチャ・ミニゲーム） ----------
+SCENES = os.path.join(ROOT, "data", "scenes.json")
+RAR_ORDER = ["LEGEND", "UR", "SSR", "SR", "R", "N"]
+FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("fun/", "あそぶ"),
+             ("fun/highlow/", "ハイ＆ロー"), ("fun/quiz/", "サムネクイズ"), ("fun/dig/", "ダイヤ掘り")]
+GAMES = [
+    ("highlow", "ハイ＆ロー", "2つの動画、再生回数が多いのはどっち？ 連続で当てるほどコインが増えます。"),
+    ("quiz", "サムネクイズ", "だんだんハッキリしていくサムネを見て、どの動画か当てよう。早く当てるほど高得点。全10問。"),
+    ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で限定カード。"),
+]
+
+
+def card_flavor(v):
+    """サムネカードの一言（説明文の最初の意味のある行。なければ公開日）"""
+    for line in (v.get("description") or "").splitlines():
+        t = HASHTAG.sub("", line).strip(" 　 ↓")
+        low = t.lower()
+        if not t or "http" in low or "discord" in low or "チャンネル登録" in t or "提供者" in t or "サーバー" in t:
+            continue
+        return t[:44] + ("…" if len(t) > 44 else "")
+    return f"{fmt_date(v.get('date'), long=True)} に公開された{TYPE_LABEL[v['type']]}"
+
+
+def build_cards(vids, ch):
+    """図鑑・ガチャ・ゲームで使う全カード（サムネ＋名場面＋スペシャル）"""
+    try:
+        with open(SCENES, encoding="utf-8") as f:
+            scenes = json.load(f)["scenes"]
+    except FileNotFoundError:
+        scenes = []
+    by_vid = {}
+    for sc in scenes:
+        by_vid.setdefault(sc["video"], []).append(sc)
+    # サムネカードのレア度は再生回数の順位で決める（上位10%がUR）
+    ranked = sorted(vids, key=lambda v: -(v.get("views") or 0))
+    rar = {}
+    for i, v in enumerate(ranked):
+        q = i / max(1, len(ranked))
+        rar[v["id"]] = "UR" if q < 0.1 else "SSR" if q < 0.25 else "SR" if q < 0.45 else "R" if q < 0.7 else "N"
+    cards = []
+    for v in sorted(vids, key=lambda v: v.get("date") or ""):
+        embed = v.get("embed") is not False
+        sub = f'{v["series"]["name"]} {v["ep_label"]}' if v["series"] else f'{fmt_date(v.get("date"))} · {TYPE_LABEL[v["type"]]}'
+        cards.append({"id": "t-" + v["id"], "kind": "thumb", "video": v["id"], "name": v["display"], "rarity": rar[v["id"]],
+                      "vtype": v["type"], "img": v["thumb_v"] if v["vertical"] else v["thumb"], "vertical": v["vertical"],
+                      "views": v.get("views") or 0, "likes": v.get("likes") or 0, "dur": v.get("duration") or 0,
+                      "date": v.get("date"), "sub": sub, "flavor": card_flavor(v), "how": "watch", "embed": embed})
+        for sc in sorted(by_vid.get(v["id"], []), key=lambda x: x["t"]):
+            if not os.path.exists(os.path.join(SRC, "cards", sc["id"] + ".jpg")):
+                continue
+            cards.append({"id": sc["id"], "kind": "scene", "video": v["id"], "name": sc["name"], "rarity": sc["rarity"],
+                          "vtype": v["type"], "img": f'cards/{sc["id"]}.jpg', "vertical": v["vertical"], "t": sc["t"],
+                          "hype": sc.get("hype", 1), "ep": v.get("ep_label") or "", "sub": v["display"], "date": v.get("date"),
+                          "flavor": sc.get("flavor", ""), "how": "scene", "embed": embed, "pos": sc.get("pos")})
+    total = sum(v.get("views") or 0 for v in vids)
+    desc = [l.strip() for l in (ch.get("description") or "").splitlines() if l.strip()]
+    cards += [
+        {"id": "sp-legend", "kind": "special", "name": ch["name"], "rarity": "LEGEND", "img": "assets/avatar.jpg",
+         "sub": ch.get("handle"), "flavor": desc[-1] if desc else "", "how": "special", "hint": "ガチャでごくまれに出る（0.5%）",
+         "stats": [["登録者", f'{ch.get("subscribers") or "?"}人'], ["動画", f"{len(vids)}本"], ["総再生", fmt_views(total)]]},
+        {"id": "sp-diamond", "kind": "special", "name": "ブルーダイヤ", "rarity": "UR", "artText": "◆", "artClass": "art-dia",
+         "sub": "ミニゲーム限定", "flavor": "3000点を掘りあてた人だけが持てる", "how": "special",
+         "hint": "ミニゲーム「ダイヤ掘り」で 3000 点以上", "gacha": False,
+         "stats": [["条件", "3000点"], ["ゲーム", "ダイヤ掘り"], ["種類", "限定"]]},
+        {"id": "sp-daikichi", "kind": "special", "name": "大吉", "rarity": "SR", "artText": "吉", "sub": "今日のおみくじ",
+         "flavor": "今日はいいことあるかも", "how": "special", "hint": "あそぶページのおみくじで大吉を引く", "gacha": False,
+         "stats": [["運勢", "大吉"], ["おみくじ", "1日1回"], ["種類", "限定"]]},
+        {"id": "sp-chimayoi", "kind": "special", "name": desc[0].rstrip("。") if desc else "血迷いモード", "rarity": "UR",
+         "img": "assets/avatar.jpg", "artClass": "art-glitch", "sub": "隠しカード", "flavor": "見つけてしまったね。",
+         "how": "special", "hint": "？？？ このサイトのどこかに隠されている…", "gacha": False,
+         "stats": [["発見", "？"], ["条件", "？"], ["種類", "隠し"]]},
+    ]
+    for i, c in enumerate(cards):
+        c["no"] = i + 1
+        for k in [k for k, x in c.items() if x is None]:
+            del c[k]
+    return cards
+
+
+def build_dex(cards, ch):
+    root = "../"
+    counts = {r: sum(1 for c in cards if c["rarity"] == r) for r in RAR_ORDER}
+    tabs = [("", "すべて", len(cards))] + [(r, r, counts[r]) for r in RAR_ORDER if counts[r]]
+    tab_html = "".join(f'<button class="tab" role="tab" data-rar="{k}" aria-selected="{"true" if not k else "false"}">{t}<span>{n}</span></button>'
+                       for k, t, n in tabs)
+    body = f'''<section class="list-head">
+  <div class="wrap">
+    <p class="hero-kicker">CARD COLLECTION</p>
+    <h1 class="page-title">カード図鑑</h1>
+    <p class="page-sub">動画のサムネと名場面がカードになりました。全 {len(cards)} 種類。動画を見る・ガチャ・ミニゲームで集めよう。カードを押すとくわしく見られます。</p>
+    <div class="dex-prog" id="dex-prog"></div>
+    <div class="toolbar">
+      <div class="tabs" role="tablist" id="rar-tabs">{tab_html}</div>
+      <div class="tools">
+        <select id="kind" aria-label="種類"><option value="">種類: すべて</option><option value="thumb">サムネ</option><option value="scene">名場面</option><option value="special">スペシャル</option></select>
+        <select id="sort" aria-label="並べ替え"><option value="no">番号順</option><option value="rar">レア度順</option></select>
+        <label class="switch"><input type="checkbox" id="owned-only"><span class="switch-ui" aria-hidden="true"></span><span>持っているカードだけ</span></label>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="sec sec-list">
+  <div class="wrap">
+    <div class="dex" id="dex"></div>
+    <p class="empty" id="empty" hidden>この条件のカードはまだ持っていません。</p>
+    <div class="hero-cta center-cta"><a class="btn btn-primary" href="{root}gacha/">ガチャを回す</a><a class="btn btn-ghost" href="{root}fun/">ミニゲームであそぶ</a></div>
+  </div>
+</section>'''
+    return page(root=root, title="カード図鑑", desc=f"{ch['name']} の動画のサムネや名場面を集めるカード図鑑。全{len(cards)}種類。",
+                body=body, page_id="dex", ch=ch, canonical=SITE_URL + "cards/", nav="cards", scripts=["js/dex.js"])
+
+
+def build_gacha(cards, ch):
+    root = "../"
+    n = sum(1 for c in cards if c.get("gacha") is not False)
+    body = f'''<section class="gacha-wrap">
+  <div class="wrap">
+    <p class="hero-kicker">GACHA</p>
+    <h1 class="page-title">カードガチャ</h1>
+    <p class="page-sub">コインでカードを引けます。1日1回は無料。ダブったカードは +10 コインに。全 {n} 種類から出ます。</p>
+    <div class="gacha-stage" id="stage">
+      <div class="rays" id="rays"></div>
+      <button class="pack idle" id="pack" type="button" aria-label="ガチャを1回まわす"></button>
+      <div class="burst" id="burst"></div>
+    </div>
+    <div class="gacha-ctrl">
+      <span class="coins">{COIN_SVG}<span data-coins>0</span></span>
+      <button class="btn btn-gold" id="free" type="button" hidden>今日の無料ガチャ</button>
+      <button class="btn btn-primary" id="one" type="button">1回 <small>{COIN_SVG}100</small></button>
+      <button class="btn btn-primary" id="ten" type="button">10連 <small>{COIN_SVG}900</small></button>
+    </div>
+    <p class="gacha-note">10連は SR 以上が 1 枚以上確定 · コインは動画を見たりミニゲームで増やせます（<a href="{root}fun/">あそぶ</a>）</p>
+    <details class="rates"><summary>排出率</summary><div id="rates"></div></details>
+  </div>
+</section>'''
+    return page(root=root, title="カードガチャ", desc=f"{ch['name']} 公式サイトのカードガチャ。動画のサムネや名場面のカードを集めよう。",
+                body=body, page_id="gacha", ch=ch, canonical=SITE_URL + "gacha/", nav="cards", scripts=["js/gacha.js"])
+
+
+def build_fun(cards, vids, ch):
+    root = "../"
+    pick = sorted([v for v in vids if not v["vertical"]], key=lambda v: -(v.get("views") or 0)) or vids
+    a = pick[0]
+    # ハイ＆ローの絵は見た目が違う2本（シリーズ違い）
+    b = next((v for v in pick[1:] if v["series"] is not a["series"]), (pick * 2)[1])
+    q = next((v for v in pick if v is not a and v is not b), a)
+    img = lambda v: esc(v["thumb"])
+    grid = [c for c in cards if c["kind"] == "scene" and not c.get("vertical") and c["rarity"] in ("UR", "SSR", "SR")][:4]
+    grid_html = "".join(f'<img src="{root}{esc(c["img"])}" alt="" loading="lazy">' for c in grid)
+    body = f'''<section class="fun-head">
+  <div class="wrap">
+    <p class="hero-kicker">PLAY</p>
+    <h1 class="page-title">あそぶ</h1>
+    <p class="page-sub">カードを集めたり、ミニゲームでコインをかせいだり。データはこのブラウザに保存されます。</p>
+    <div class="status" id="status">
+      <img class="st-av" src="{root}assets/avatar.jpg" alt="" width="76" height="76">
+      <div class="st-main" id="st-main"></div>
+      <div class="st-coins"><span class="big">{COIN_SVG}<span data-coins>0</span></span><button class="btn btn-gold btn-sm" id="daily" type="button" hidden>今日のボーナス +100</button></div>
+    </div>
+  </div>
+</section>
+<section class="sec">
+  <div class="wrap">
+    <div class="fun-grid">
+      <a class="fun-tile tile-gacha" href="{root}gacha/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><span class="ft-tag" id="free-tag" hidden>今日は無料で1回</span><h3>カードガチャ</h3><p>全 {len(cards)} 種類のカードを集めよう</p></a>
+      <a class="fun-tile" href="{root}cards/"><span class="ft-art ft-grid">{grid_html}</span><h3>カード図鑑</h3><p id="dex-count">集めたカードを見る</p></a>
+      <a class="fun-tile" href="highlow/"><span class="ft-art ft-split"><img src="{img(b)}" alt="" loading="lazy"><img src="{img(a)}" alt="" loading="lazy"></span><h3>ハイ＆ロー</h3><p>再生回数が多いのはどっち？</p></a>
+      <a class="fun-tile" href="quiz/"><span class="ft-art ft-blur"><img src="{img(q)}" alt="" loading="lazy"></span><h3>サムネクイズ</h3><p>ぼやけたサムネから動画を当てろ</p></a>
+      <a class="fun-tile" href="dig/"><span class="ft-art"><span class="ft-blocks"></span></span><h3>ダイヤ掘り</h3><p>60秒でどこまで掘れる？</p></a>
+    </div>
+  </div>
+</section>
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head"><div><h2>今日のおみくじ</h2><p class="sec-sub">1日1回。大吉が出たら限定カード</p></div></div>
+    <div class="omikuji">
+      <button class="omi-box" id="omi-box" type="button" aria-label="おみくじを引く"><span class="omi-tube">おみくじ</span></button>
+      <div class="omi-result" id="omi-result"></div>
+    </div>
+  </div>
+</section>
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head"><div><h2>実績</h2><p class="sec-sub" id="ach-count"></p></div></div>
+    <div class="ach-grid" id="ach"></div>
+  </div>
+</section>
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head"><div><h2>コインの集め方</h2></div></div>
+    <ul class="howto">
+      <li><b>動画を見る</b>1分ごとに +5。はじめて見た動画は +30 とサムネカード</li>
+      <li><b>名場面を見る</b>その場面を見るとカードと +20</li>
+      <li><b>毎日来る</b>このページで毎日 +100。ガチャも1日1回無料</li>
+      <li><b>ミニゲーム</b>スコアに応じてコイン</li>
+      <li><b>実績</b>条件を満たすとボーナス</li>
+    </ul>
+    <div class="settings"><button class="btn btn-ghost btn-sm" id="mute" type="button">効果音: オン</button><button class="btn btn-ghost btn-sm" id="reset" type="button">データを消す</button></div>
+  </div>
+</section>'''
+    return page(root=root, title="あそぶ", desc=f"{ch['name']} 公式サイトのあそびコーナー。カードガチャ・カード図鑑・ミニゲーム・おみくじ。",
+                body=body, page_id="fun", ch=ch, canonical=SITE_URL + "fun/", nav="fun", scripts=["js/hub.js"])
+
+
+def build_game(slug, name, lead, ch):
+    root = "../../"
+    hud = {
+        "highlow": '<span>連続正解</span><b id="streak">0</b><span>ベスト</span><b id="best">0</b>',
+        "quiz": '<span>問題</span><b id="qno">-</b><span>スコア</span><b id="score">0</b><span>ベスト</span><b id="best">0</b>',
+        "dig": '<span>のこり</span><b id="time">60</b><span>スコア</span><b id="score">0</b><span>ベスト</span><b id="best">0</b>',
+    }[slug]
+    inner = ""
+    if slug == "dig":
+        inner = ('<div class="dig-box"><canvas id="cv" width="480" height="480"></canvas>'
+                 '<div class="dig-pad" id="pad"><button type="button" data-d="-1" aria-label="左">◀</button>'
+                 '<button type="button" data-d="0" aria-label="下">▼</button><button type="button" data-d="1" aria-label="右">▶</button></div>'
+                 '<div class="dig-legend"><span><i style="background:#5ad8ff"></i>ダイヤ 100</span><span><i style="background:#ffd34f"></i>金 40</span>'
+                 '<span><i style="background:#e8a07a"></i>鉄 15</span><span><i style="background:#ff4d3a"></i>レッドストーン 10</span>'
+                 '<span><i style="background:#3b3b46"></i>石炭 5</span><span><i style="background:#ff7a1a"></i>溶岩 -3秒</span></div></div>')
+    body = f'''<section class="game-wrap">
+  <div class="wrap">
+    <a class="more" href="{root}fun/"><span aria-hidden="true">←</span> あそぶ</a>
+    <h1 class="page-title">{esc(name)}</h1>
+    <p class="page-sub">{esc(lead)}</p>
+    <div class="game-hud">{hud}<i class="spacer"></i><span>コイン</span>{COIN_SVG}<b data-coins>0</b></div>
+    <div class="game-card" id="game">{inner}</div>
+  </div>
+</section>'''
+    return page(root=root, title=name, desc=f"{ch['name']} 公式サイトのミニゲーム「{name}」。{lead}",
+                body=body, page_id="game-" + slug, ch=ch, canonical=f"{SITE_URL}fun/{slug}/", nav="fun", scripts=[f"js/{slug}.js"])
+
+
+def play_band(cards):
+    """トップページの「カードであそぶ」帯"""
+    n = len(cards)
+    return f'''<section class="sec">
+  <div class="wrap">
+    <div class="play-band">
+      <div>
+        <p class="hero-kicker">PLAY</p>
+        <h2>動画を見てカードを集めよう</h2>
+        <p>このサイトで動画を見ると、その動画のサムネや名場面がカードになって手に入ります。全 {n} 種類。たまったコインでガチャやミニゲームも。</p>
+        <div class="play-links">
+          <a class="btn btn-primary" href="gacha/">ガチャを回す</a>
+          <a class="btn btn-ghost" href="cards/">カード図鑑</a>
+          <a class="btn btn-ghost" href="fun/">ミニゲーム</a>
+        </div>
+      </div>
+      <a class="pb-cards" href="cards/" data-showcase aria-label="カード図鑑へ"></a>
+    </div>
+  </div>
+</section>'''
+
+
 def write(path, text):
     full = os.path.join(OUT, path)
     os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -620,21 +885,31 @@ def main():
     shutil.copytree(SRC, OUT)
     open(os.path.join(OUT, ".nojekyll"), "w").close()
 
-    write("index.html", build_home(data, vids, ch))
+    cards = build_cards(vids, ch)
+    write("index.html", build_home(data, vids, ch, cards))
     write("videos/index.html", build_list(vids, ch))
     for v in vids:
         write(f"v/{v['id']}/index.html", build_watch(v, vids, ch))
     write("404.html", build_404(ch))
 
+    # あそび（カード・ガチャ・ゲーム）
+    write("cards.json", json.dumps({"updated": data.get("updated"), "cards": cards}, ensure_ascii=False, separators=(",", ":")))
+    write("cards/index.html", build_dex(cards, ch))
+    write("gacha/index.html", build_gacha(cards, ch))
+    write("fun/index.html", build_fun(cards, vids, ch))
+    for slug, name, lead in GAMES:
+        write(f"fun/{slug}/index.html", build_game(slug, name, lead, ch))
+
     # サイトマップ（Google に全ページの場所と更新日を伝える）
     day = jst(data.get("updated")).strftime("%Y-%m-%d") if data.get("updated") else ""
     urls = [(SITE_URL, day), (SITE_URL + "videos/", day)] + [
-        (f"{SITE_URL}v/{v['id']}/", jst(v["date"]).strftime("%Y-%m-%d") if v.get("date") else day) for v in vids]
+        (f"{SITE_URL}v/{v['id']}/", jst(v["date"]).strftime("%Y-%m-%d") if v.get("date") else day) for v in vids] + [
+        (SITE_URL + u, day) for u, _ in FUN_PAGES]
     write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"<url><loc>{esc(u)}</loc>" + (f"<lastmod>{d}</lastmod>" if d else "") + "</url>\n" for u, d in urls)
           + "</urlset>\n")
     write("robots.txt", f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}sitemap.xml\n")
-    print(f"public/ に {len(vids)} 本分のページを書き出しました（{SITE_URL}）")
+    print(f"public/ に {len(vids)} 本分のページとカード {len(cards)} 種類を書き出しました（{SITE_URL}）")
 
 
 if __name__ == "__main__":

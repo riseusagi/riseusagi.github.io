@@ -1,0 +1,675 @@
+{
+ "_note": "名場面カード。名前・レア度・★は手で決めたもの。画像は python tools/scenes.py --export で src/cards/ に書き出す",
+ "scenes": [
+  {
+   "id": "s-Oi98WUmtJx0-87",
+   "video": "Oi98WUmtJx0",
+   "t": 87.4,
+   "name": "iPhone19 完成",
+   "flavor": "「これが新しいiPhone、iPhone19です」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/Oi98WUmtJx0/f_00087.jpg"
+  },
+  {
+   "id": "s-Oi98WUmtJx0-128",
+   "video": "Oi98WUmtJx0",
+   "t": 128.4,
+   "name": "〜迷走タイム〜",
+   "flavor": "「これがあればあなたのiPhoneライフが楽しくなります」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/Oi98WUmtJx0/f_00128.jpg"
+  },
+  {
+   "id": "s-Oi98WUmtJx0-149",
+   "video": "Oi98WUmtJx0",
+   "t": 149.4,
+   "name": "タイヤとハンドルも必要",
+   "flavor": "「ハンドルのない車なんてありませんよね」",
+   "rarity": "R",
+   "hype": 2,
+   "frame": "work/scenes/Oi98WUmtJx0/f_00149.jpg"
+  },
+  {
+   "id": "s-Oi98WUmtJx0-164",
+   "video": "Oi98WUmtJx0",
+   "t": 164.4,
+   "name": "iPhone20（プロペラ付き）",
+   "flavor": "「こちらのプロペラが必要なんですね」",
+   "rarity": "SSR",
+   "hype": 4,
+   "frame": "work/scenes/Oi98WUmtJx0/f_00164.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-1001",
+   "video": "y9_xhKR7wak",
+   "t": 1001.4,
+   "name": "lol の嵐の中で",
+   "flavor": "「あ、死ぬ。やばい。死ぬ」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/y9_xhKR7wak/f_01001.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-3749",
+   "video": "y9_xhKR7wak",
+   "t": 3749.4,
+   "name": "アイテムロスト",
+   "flavor": "「おい、ふざけんな。何をしてんの?」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/y9_xhKR7wak/f_03749.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-4135",
+   "video": "y9_xhKR7wak",
+   "t": 4135.4,
+   "name": "おいおいおいおい",
+   "flavor": "「おい、おい、おい、おい、おい、おい、おい」",
+   "rarity": "SSR",
+   "hype": 5,
+   "frame": "work/scenes/y9_xhKR7wak/f_04135.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-4670",
+   "video": "y9_xhKR7wak",
+   "t": 4670.4,
+   "name": "うわ、死ぬ",
+   "flavor": "「うわ、死ぬ。やれ。お、バカ」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/y9_xhKR7wak/f_04670.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-6288",
+   "video": "y9_xhKR7wak",
+   "t": 6288.4,
+   "name": "ネザーで助けて",
+   "flavor": "「死ぬ。やばい。死んじまう。助けて」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/y9_xhKR7wak/f_06288.jpg"
+  },
+  {
+   "id": "s-pegikNRu-30-678",
+   "video": "pegikNRu-30",
+   "t": 678.4,
+   "name": "チャット欄が全部 lol",
+   "flavor": "画面を埋めつくす lol lol lol lol…",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/pegikNRu-30/f_00678.jpg"
+  },
+  {
+   "id": "s-pegikNRu-30-939",
+   "video": "pegikNRu-30",
+   "t": 939.4,
+   "name": "爆破されて死亡",
+   "flavor": "DonutSMP 初日、まさかの爆死",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/pegikNRu-30/f_00939.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-1024",
+   "video": "3eT3aSrzRe4",
+   "t": 1024.4,
+   "name": "洞窟のオレンジ怪物",
+   "flavor": "石を掘っていたら目の前に…",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/3eT3aSrzRe4/f_01024.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-1833",
+   "video": "3eT3aSrzRe4",
+   "t": 1833.4,
+   "name": "ランタンの灯る村",
+   "flavor": "影MODで見る夜の村はきれい",
+   "rarity": "N",
+   "hype": 1,
+   "frame": "work/scenes/3eT3aSrzRe4/f_01833.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-3317",
+   "video": "3eT3aSrzRe4",
+   "t": 3317.4,
+   "name": "夜のボート旅",
+   "flavor": "真っ暗な海をボートで進む",
+   "rarity": "N",
+   "hype": 1,
+   "frame": "work/scenes/3eT3aSrzRe4/f_03317.jpg"
+  },
+  {
+   "id": "s-67QvED6t8nc-52",
+   "video": "67QvED6t8nc",
+   "t": 52.4,
+   "name": "鼻からスパゲッティ回避",
+   "flavor": "「達成できなかったら鼻からスパゲッティ食ってた」",
+   "rarity": "SSR",
+   "hype": 4,
+   "frame": "work/scenes/67QvED6t8nc/f_00052.jpg"
+  },
+  {
+   "id": "s-67QvED6t8nc-435",
+   "video": "67QvED6t8nc",
+   "t": 435.4,
+   "name": "おなら4連発",
+   "flavor": "「おなら4連発ぐらい」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/67QvED6t8nc/f_00435.jpg"
+  },
+  {
+   "id": "s-vhcCE-yUSMs-176",
+   "video": "vhcCE-yUSMs",
+   "t": 176.4,
+   "name": "98人に減った",
+   "flavor": "「ああ、98人に減った。引退しちまう俺」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/vhcCE-yUSMs/f_00176.jpg"
+  },
+  {
+   "id": "s-vhcCE-yUSMs-237",
+   "video": "vhcCE-yUSMs",
+   "t": 237.4,
+   "name": "なんでなんでなんで",
+   "flavor": "「99人に戻った…97人になった。なんで?」",
+   "rarity": "SSR",
+   "hype": 5,
+   "frame": "work/scenes/vhcCE-yUSMs/f_00237.jpg"
+  },
+  {
+   "id": "s-vhcCE-yUSMs-292",
+   "video": "vhcCE-yUSMs",
+   "t": 292.4,
+   "name": "100人突破！引退回避",
+   "flavor": "「100人行った。ついに引退回避できました」",
+   "rarity": "UR",
+   "hype": 5,
+   "frame": "work/scenes/vhcCE-yUSMs/f_00292.jpg"
+  },
+  {
+   "id": "s-dHOJEREJBJY-302",
+   "video": "dHOJEREJBJY",
+   "t": 302.4,
+   "name": "同時視聴者数 0",
+   "flavor": "「初めて配信したのに誰も来ないんだけど」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/dHOJEREJBJY/f_00302.jpg"
+  },
+  {
+   "id": "s-dHOJEREJBJY-385",
+   "video": "dHOJEREJBJY",
+   "t": 385.4,
+   "name": "最初の1人",
+   "flavor": "「同時視聴者数1になってる。やった。マジでやった」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/dHOJEREJBJY/f_00385.jpg"
+  },
+  {
+   "id": "s-rBLHr6c38QE-59",
+   "video": "rBLHr6c38QE",
+   "t": 59.4,
+   "name": "OBS と格闘",
+   "flavor": "配信画面をゼロから作る長い戦いのはじまり",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/rBLHr6c38QE/f_00059.jpg"
+  },
+  {
+   "id": "s-rBLHr6c38QE-4145",
+   "video": "rBLHr6c38QE",
+   "t": 4145.4,
+   "name": "トイレに行く企画",
+   "flavor": "配信タイトル「こんかいはトイレに行く企画」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/rBLHr6c38QE/f_04145.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-218",
+   "video": "grTbgVEN91Y",
+   "t": 218.4,
+   "name": "丘の上の古城",
+   "flavor": "幻想的なMOD世界の朝",
+   "rarity": "N",
+   "hype": 1,
+   "frame": "work/scenes/grTbgVEN91Y/f_00218.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-616",
+   "video": "grTbgVEN91Y",
+   "t": 616.4,
+   "name": "港町と帆船",
+   "flavor": "海の向こうに船が並ぶ",
+   "rarity": "R",
+   "hype": 2,
+   "frame": "work/scenes/grTbgVEN91Y/f_00616.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-1069",
+   "video": "grTbgVEN91Y",
+   "t": 1069.4,
+   "name": "大海原をボートで",
+   "flavor": "どこまでも続く海",
+   "rarity": "N",
+   "hype": 1,
+   "frame": "work/scenes/grTbgVEN91Y/f_01069.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-309",
+   "video": "ukJakUHBjWA",
+   "t": 309.4,
+   "name": "水バケツ2個あんじゃん",
+   "flavor": "「ああ、水バケツ2個あんじゃん」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/ukJakUHBjWA/f_00309.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-469",
+   "video": "ukJakUHBjWA",
+   "t": 469.4,
+   "name": "村まで走るしかない",
+   "flavor": "「とりあえず村まで走っていくしかないか」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/ukJakUHBjWA/f_00469.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-1823",
+   "video": "ukJakUHBjWA",
+   "t": 1823.4,
+   "name": "押すなよ",
+   "flavor": "「めっちゃいい。あ、押すなよ」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/ukJakUHBjWA/f_01823.jpg"
+  },
+  {
+   "id": "s-GgIvYVsTP4o-1079",
+   "video": "GgIvYVsTP4o",
+   "t": 1079.4,
+   "name": "夜を眠り通す",
+   "flavor": "ベッドで寝て朝を待つ",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/GgIvYVsTP4o/f_01079.jpg"
+  },
+  {
+   "id": "s-GgIvYVsTP4o-1338",
+   "video": "GgIvYVsTP4o",
+   "t": 1338.4,
+   "name": "地底湖",
+   "flavor": "洞窟の奥に光る湖",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/GgIvYVsTP4o/f_01338.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-68",
+   "video": "hmW4A2PS6p8",
+   "t": 68.4,
+   "name": "PIEN",
+   "flavor": "ネタホラゲー実況、開幕",
+   "rarity": "R",
+   "hype": 2,
+   "frame": "work/scenes/hmW4A2PS6p8/f_00068.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-247",
+   "video": "hmW4A2PS6p8",
+   "t": 247.4,
+   "name": "血の床",
+   "flavor": "チェック柄の床に赤い跡…",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/hmW4A2PS6p8/f_00247.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-502",
+   "video": "hmW4A2PS6p8",
+   "t": 502.4,
+   "name": "ライトの先に…",
+   "flavor": "懐中電灯の電池はあとわずか",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/hmW4A2PS6p8/f_00502.jpg"
+  },
+  {
+   "id": "s-iVo3v6bwzwM-29",
+   "video": "iVo3v6bwzwM",
+   "t": 29.4,
+   "name": "水あるじゃんラッキー",
+   "flavor": "「お、水あんじゃん。ラッキー」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/iVo3v6bwzwM/f_00029.jpg"
+  },
+  {
+   "id": "s-iVo3v6bwzwM-60",
+   "video": "iVo3v6bwzwM",
+   "t": 60.4,
+   "name": "溶岩でやばいやばいやばい",
+   "flavor": "「死ぬ。やばい。死んだ。やばい。やばい。やばい」",
+   "rarity": "UR",
+   "hype": 5,
+   "frame": "work/scenes/iVo3v6bwzwM/f_00060.jpg"
+  },
+  {
+   "id": "s-iVo3v6bwzwM-82",
+   "video": "iVo3v6bwzwM",
+   "t": 82.4,
+   "name": "こんなことしてる場合じゃない",
+   "flavor": "「こんなことしてる場合じゃない」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/iVo3v6bwzwM/f_00082.jpg"
+  },
+  {
+   "id": "s-iVo3v6bwzwM-120",
+   "video": "iVo3v6bwzwM",
+   "t": 120.4,
+   "name": "何これ？聞いてない",
+   "flavor": "「何これ?ちょ待って。聞いてないって」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/iVo3v6bwzwM/f_00120.jpg"
+  },
+  {
+   "id": "s-iVo3v6bwzwM-154",
+   "video": "iVo3v6bwzwM",
+   "t": 154.4,
+   "name": "取り返せた",
+   "flavor": "「やった。こういうMODなのね。ありがてえ」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/iVo3v6bwzwM/f_00154.jpg"
+  },
+  {
+   "id": "s-iVo3v6bwzwM-175",
+   "video": "iVo3v6bwzwM",
+   "t": 175.4,
+   "name": "無事に持ち帰れるか？",
+   "flavor": "「あとは帰るだけだ」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/iVo3v6bwzwM/f_00175.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-90",
+   "video": "Z5_tA2yx0LA",
+   "t": 90.4,
+   "name": "すごい！",
+   "flavor": "「お、すごい。すげえ」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/Z5_tA2yx0LA/f_00090.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-155",
+   "video": "Z5_tA2yx0LA",
+   "t": 155.4,
+   "name": "空飛ぶ島と飛行船",
+   "flavor": "「なんで額縁が落ちてんの?」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/Z5_tA2yx0LA/f_00155.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-230",
+   "video": "Z5_tA2yx0LA",
+   "t": 230.4,
+   "name": "マイクラの基本を忘れるとこだった",
+   "flavor": "「木を取んないとな」",
+   "rarity": "R",
+   "hype": 2,
+   "frame": "work/scenes/Z5_tA2yx0LA/f_00230.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-303",
+   "video": "Z5_tA2yx0LA",
+   "t": 303.4,
+   "name": "ヤバいヤバいヤバい",
+   "flavor": "「ちょちょちょ待って待って待って」",
+   "rarity": "SSR",
+   "hype": 5,
+   "frame": "work/scenes/Z5_tA2yx0LA/f_00303.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-540",
+   "video": "Z5_tA2yx0LA",
+   "t": 540.4,
+   "name": "いいこと考えちまった",
+   "flavor": "「穴開けて通しちまえばいいんだ」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/Z5_tA2yx0LA/f_00540.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-614",
+   "video": "Z5_tA2yx0LA",
+   "t": 614.4,
+   "name": "刺された",
+   "flavor": "「あっちにもスケルトンだ。やばい。刺された」",
+   "rarity": "N",
+   "hype": 3,
+   "frame": "work/scenes/Z5_tA2yx0LA/f_00614.jpg"
+  },
+  {
+   "id": "s-pX5Dgo2aXFk-9",
+   "video": "pX5Dgo2aXFk",
+   "t": 9.4,
+   "name": "東京行った",
+   "flavor": "見上げるほど大きい",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/pX5Dgo2aXFk/f_00009.jpg"
+  },
+  {
+   "id": "s-Tkjjn3zkcdU-10",
+   "video": "Tkjjn3zkcdU",
+   "t": 10.4,
+   "name": "マジで気持ちいい…",
+   "flavor": "上から見ると全部見える",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/Tkjjn3zkcdU/f_00010.jpg"
+  },
+  {
+   "id": "s-_2XunFd0Z5M-5",
+   "video": "_2XunFd0Z5M",
+   "t": 5.4,
+   "name": "ヤバすぎる…（前）",
+   "flavor": "まんなかに1ブロックだけ",
+   "rarity": "R",
+   "hype": 2,
+   "frame": "work/scenes/_2XunFd0Z5M/f_00005.jpg"
+  },
+  {
+   "id": "s-_2XunFd0Z5M-13",
+   "video": "_2XunFd0Z5M",
+   "t": 13.4,
+   "name": "ヤバすぎる…（後）",
+   "flavor": "そして、こうなる",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/_2XunFd0Z5M/f_00013.jpg"
+  },
+  {
+   "id": "s-BKR7sQBB35w-7",
+   "video": "BKR7sQBB35w",
+   "t": 7.4,
+   "name": "低スペPCの末路（爆発）",
+   "flavor": "良い子はマネしないでね",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/BKR7sQBB35w/f_00007.jpg"
+  },
+  {
+   "id": "s-BKR7sQBB35w-12",
+   "video": "BKR7sQBB35w",
+   "t": 12.4,
+   "name": "低スペPCの末路（応答なし）",
+   "flavor": "PC「応答していません」",
+   "rarity": "UR",
+   "hype": 5,
+   "frame": "work/scenes/BKR7sQBB35w/f_00012.jpg"
+  },
+  {
+   "id": "s-ZjlE_Kpfdys-9",
+   "video": "ZjlE_Kpfdys",
+   "t": 9.4,
+   "name": "土ブロックでふっとんだ",
+   "flavor": "「おお、すごい吹っ飛んだ」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/ZjlE_Kpfdys/f_00009.jpg"
+  },
+  {
+   "id": "s-ZjlE_Kpfdys-21",
+   "video": "ZjlE_Kpfdys",
+   "t": 21.4,
+   "name": "氷ブロックはツルツル",
+   "flavor": "「これ絶対滑るじゃん」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/ZjlE_Kpfdys/f_00021.jpg"
+  },
+  {
+   "id": "s-Xa9DsZAembY-12",
+   "video": "Xa9DsZAembY",
+   "t": 12.4,
+   "name": "ドアップのあいさつ",
+   "flavor": "「はい、どうも皆さんこんにちは」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/Xa9DsZAembY/f_00012.jpg"
+  },
+  {
+   "id": "s-Xa9DsZAembY-24",
+   "video": "Xa9DsZAembY",
+   "t": 24.4,
+   "name": "髪の毛全部そって坊主",
+   "flavor": "「100人行かなかったら引退して坊主にして…」",
+   "rarity": "SSR",
+   "hype": 5,
+   "frame": "work/scenes/Xa9DsZAembY/f_00024.jpg"
+  },
+  {
+   "id": "s-SDohoE4ufdY-8",
+   "video": "SDohoE4ufdY",
+   "t": 8.4,
+   "name": "80人突破！イエーイ",
+   "flavor": "「あと20人でついに100人きます」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/SDohoE4ufdY/f_00008.jpg"
+  },
+  {
+   "id": "s-WggcqCXKQN8-8",
+   "video": "WggcqCXKQN8",
+   "t": 8.4,
+   "name": "50人突破！",
+   "flavor": "「ついにチャンネル登録者数50人突破しました」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/WggcqCXKQN8/f_00008.jpg"
+  },
+  {
+   "id": "s-WggcqCXKQN8-14",
+   "video": "WggcqCXKQN8",
+   "t": 14.4,
+   "name": "金の盾だって",
+   "flavor": "「木の盾や、こんな木の盾あって…」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/WggcqCXKQN8/f_00014.jpg"
+  },
+  {
+   "id": "s-LPsREeUJDLI-6",
+   "video": "LPsREeUJDLI",
+   "t": 6.4,
+   "name": "エヴァのアドオン",
+   "flavor": "マイクラで作ってみた",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/LPsREeUJDLI/f_00006.jpg"
+  },
+  {
+   "id": "s-_Mfwgx7-7Lo-9",
+   "video": "_Mfwgx7-7Lo",
+   "t": 9.4,
+   "name": "2桁突入！やった〜",
+   "flavor": "「チャンネル登録者数10人突破しました」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/_Mfwgx7-7Lo/f_00009.jpg"
+  },
+  {
+   "id": "s-OvEZELTT0oQ-35",
+   "video": "OvEZELTT0oQ",
+   "t": 35.4,
+   "name": "ぴえんの光",
+   "flavor": "「ピえンピえンピえン」",
+   "rarity": "N",
+   "hype": 3,
+   "frame": "work/scenes/OvEZELTT0oQ/f_00035.jpg"
+  },
+  {
+   "id": "s-OvEZELTT0oQ-47",
+   "video": "OvEZELTT0oQ",
+   "t": 47.4,
+   "name": "ぴえん（赤い文字）",
+   "flavor": "「このホラーゲーム怖すぎるって」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/OvEZELTT0oQ/f_00047.jpg"
+  },
+  {
+   "id": "s-ZzBwvaNXK9c-28",
+   "video": "ZzBwvaNXK9c",
+   "t": 28.4,
+   "name": "トンネルの先の光",
+   "flavor": "RTX の光がまぶしい",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/ZzBwvaNXK9c/f_00028.jpg"
+  },
+  {
+   "id": "s-ZzBwvaNXK9c-36",
+   "video": "ZzBwvaNXK9c",
+   "t": 36.4,
+   "name": "RTX の街並み",
+   "flavor": "マイクラとは思えない",
+   "rarity": "R",
+   "hype": 2,
+   "frame": "work/scenes/ZzBwvaNXK9c/f_00036.jpg"
+  },
+  {
+   "id": "s-Oi98WUmtJx0-66",
+   "video": "Oi98WUmtJx0",
+   "t": 66.4,
+   "name": "ボタンを増やしていく",
+   "flavor": "「パワーボタンは最低限でも2つは必要ですよね」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/Oi98WUmtJx0/f_00066.jpg"
+  },
+  {
+   "id": "s-ZjlE_Kpfdys-31",
+   "video": "ZjlE_Kpfdys",
+   "t": 31.4,
+   "name": "鉄ブロックは動かない",
+   "flavor": "「いや、これは重くて動かないでしょ」",
+   "rarity": "R",
+   "hype": 2,
+   "frame": "work/scenes/ZjlE_Kpfdys/f_00031.jpg"
+  }
+ ]
+}

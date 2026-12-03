@@ -127,6 +127,9 @@
 
     let player = null, apiPromise = null;
     const watch = () => $("#watch");
+    // ?t=秒 で途中から再生（カード図鑑の「この場面を見る」など）
+    const tParam = () => Math.max(0, parseInt(new URLSearchParams(location.search).get("t"), 10) || 0);
+    let startAt = tParam();
 
     function loadApi() {
       if (window.YT && window.YT.Player) return Promise.resolve();
@@ -145,12 +148,14 @@
       const vid = watch().dataset.vid;
       if (watch().dataset.embed === "0") return;
       await loadApi();
-      if (player) { player.loadVideoById(vid); return; }
+      if (player) { player.loadVideoById({ videoId: vid, startSeconds: startAt }); startAt = 0; return; }
       $(".facade")?.remove();
+      const start = startAt;
+      startAt = 0;
       player = new YT.Player("yt-target", {
         host: "https://www.youtube-nocookie.com",
         videoId: vid,
-        playerVars: { autoplay: autoplay ? 1 : 0, playsinline: 1, rel: 0 },
+        playerVars: { autoplay: autoplay ? 1 : 0, playsinline: 1, rel: 0, ...(start ? { start } : {}) },
         events: {
           onReady: (e) => { if (autoplay) e.target.playVideo(); },
           onStateChange: (e) => {
@@ -200,9 +205,12 @@
       document.body.classList.remove("swapping");
       if (scrollY > 200) scrollTo({ top: 0, behavior: "smooth" });
 
+      startAt = tParam();
+      document.dispatchEvent(new CustomEvent("jg:swap", { detail: { vid: cur.dataset.vid } }));
       const isEmbed = cur.dataset.embed !== "0";
       if (player && isEmbed && wasEmbed) {
-        player.loadVideoById(cur.dataset.vid);
+        player.loadVideoById({ videoId: cur.dataset.vid, startSeconds: startAt });
+        startAt = 0;
       } else {
         // 埋め込み不可の動画との行き来はプレイヤーを作り直す
         if (player) { player.destroy(); player = null; }
@@ -228,9 +236,21 @@
     // 再生ボタンを押したときにすぐ始まるよう、API は先に読んでおく
     if (watch().dataset.embed !== "0") loadApi();
 
-    if (new URLSearchParams(location.search).has("autoplay")) {
+    if (new URLSearchParams(location.search).has("autoplay") || startAt) {
       history.replaceState(null, "", location.pathname);
       startPlayer(true);
     }
+
+    // 再生中は 0.5 秒ごとに「どこまで見たか」をカード機能（fun.js）に伝える
+    let lastTick = performance.now();
+    setInterval(() => {
+      const now = performance.now(), dt = Math.min(1, (now - lastTick) / 1000);
+      lastTick = now;
+      if (!player || !window.JG || typeof player.getPlayerState !== "function") return;
+      if (player.getPlayerState() !== YT.PlayerState.PLAYING) return;
+      const vid = (player.getVideoData && player.getVideoData().video_id) || watch().dataset.vid;
+      if (vid !== watch().dataset.vid) return;
+      window.JG.watchTick(vid, player.getCurrentTime(), player.getDuration(), dt);
+    }, 500);
   }
 })();
