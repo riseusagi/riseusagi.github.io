@@ -353,7 +353,7 @@ main { position: relative; }
 .frame { position: relative; aspect-ratio: 16 / 9; width: 100%; }
 .stage.is-v { aspect-ratio: auto; display: flex; justify-content: center; padding: 18px 0; }
 .stage.is-v .stage-blur { display: block; position: absolute; inset: -40px; background-size: cover; background-position: center; filter: blur(40px) brightness(.45); }
-.stage.is-v .frame { width: auto; height: min(78vh, 760px); aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 20px 60px rgba(0,0,0,.6); }
+.stage.is-v .frame { width: min(100% - 24px, calc(min(78vh, 760px) * 0.5625)); height: auto; aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 20px 60px rgba(0,0,0,.6); }
 .frame iframe, .frame #yt-target { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .facade { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; padding: 0; border: 0; cursor: pointer; background: #000; }
 .facade img { width: 100%; height: 100%; object-fit: cover; }
@@ -436,7 +436,8 @@ main { position: relative; }
 }
 @media (max-width: 860px) {
   .header-inner { flex-wrap: wrap; height: auto; padding: 10px 0 0; gap: 10px 16px; }
-  .logo { margin-right: auto; font-size: 18px; }
+  .logo { flex: 1; min-width: 0; font-size: 18px; }
+  .logo span { overflow: hidden; text-overflow: ellipsis; }
   .nav { order: 3; width: 100%; margin: 0 -6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
   .nav::-webkit-scrollbar { display: none; }
   .btn-sub span { display: none; }
@@ -465,7 +466,7 @@ main { position: relative; }
   .watch { padding-top: 0; }
   .watch-main { margin-inline: -14px; }
   .stage { border-radius: 0; box-shadow: none; }
-  .stage.is-v .frame { height: min(72vh, 640px); }
+  .stage.is-v .frame { width: min(100% - 24px, calc(min(72vh, 640px) * 0.5625)); }
   .player-bar, .watch-info { padding-inline: 14px; }
   .mini { grid-template-columns: 140px minmax(0, 1fr); }
   .upnext-list { grid-template-columns: 1fr; }
