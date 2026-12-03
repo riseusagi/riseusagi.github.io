@@ -47,7 +47,7 @@
     if (n === 10 && !J.spend(J.PRICE.ten)) {
       const b = btnTen;
       b.classList.remove("shake"); void b.offsetWidth; b.classList.add("shake");
-      J.notify("<b>コインが足りません</b><span>動画を見たりミニゲームで集めよう</span>", "", 2600);
+      J.notify("<b>コインが足りません</b><span>一連を引いたり、動画やミニゲームで集めよう</span>", "", 2600);
       J.sfx.bad();
       return;
     }
@@ -143,7 +143,7 @@
   J.cards().then(() => {
     $("#rates").innerHTML = `<table><tr><th>レア度</th><th>確率</th><th>種類</th><th>1枚あたり</th><th>コイン</th></tr>${table().map((x) =>
       `<tr><td class="rar-${x.r}">${x.r}</td><td>${x.rate.toFixed(1)}%</td><td>${x.cards.length}</td><td>${(x.rate / x.cards.length).toFixed(2)}%</td><td>+${J.RARITY[x.r].coin}</td></tr>`).join("")}</table>
-      <p class="muted">ガチャで出ないカード: ${J.list.filter((c) => c.gacha === false).map((c) => J.esc(c.hint || c.name)).join(" / ")}</p>`;
+      <p class="muted">カードはガチャでしか出ません。全 ${pool().length} 種類。</p>`;
     showPack();
     controls();
   });

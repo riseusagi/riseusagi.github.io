@@ -28,7 +28,7 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
   const fresh = () => ({
-    v: 1, coins: 0, earned: 0, cards: {}, newCards: {}, watched: {}, watchDone: {}, best: {}, ach: {}, flags: {},
+    v: 1, coins: 0, earned: 0, cards: {}, newCards: {}, watched: {}, watchDone: {}, sceneSeen: {}, best: {}, ach: {}, flags: {},
     stats: { pulls: 0, games: 0, days: 0 }, daily: {}, lastDay: "", mute: false,
   });
   let S;
@@ -56,7 +56,7 @@
   let cardsP = null, CARDS = [], BY = {};
   function cards() {
     if (!cardsP) {
-      cardsP = fetch(ROOT + "cards.json").then((r) => r.json()).then((j) => {
+      cardsP = fetch(ROOT + "cards.json", { cache: "no-cache" }).then((r) => r.json()).then((j) => {
         CARDS = j.cards;
         BY = Object.fromEntries(CARDS.map((c) => [c.id, c]));
         return CARDS;
@@ -266,10 +266,9 @@
   }
 
   // ---------- カード詳細ウィンドウ ----------
+  // カードはガチャ限定
   function howText(c) {
-    if (c.how === "watch") return c.embed ? `このサイトで動画を ${c.need} 秒見るとGET（ガチャでも出ます）` : "ガチャで出ます（この動画はYouTube側で埋め込みオフ）";
-    if (c.how === "scene") return c.embed ? "このサイトで動画のこの場面を見るとGET（ガチャでも出ます）" : "ガチャで出ます（この動画はYouTube側で埋め込みオフ）";
-    return c.hint || "？？？";
+    return c.hint || "ガチャで出ます";
   }
   function openCard(id) {
     const c = BY[id];
@@ -331,20 +330,20 @@
     if (Math.floor(S.stats.watchSec / 60) > Math.floor((S.stats.watchSec - dt) / 60)) addCoins(5, "視聴ボーナス（1分）");
     const prev = last[vid];
     last[vid] = cur;
-    // 名場面: 再生中にその時刻を通り過ぎたら GET（シークで飛び越えた場合は除く）
+    // カードはガチャ限定。動画を見るとコインだけもらえる
+    // ネタ場面: 再生中にその時刻を通り過ぎたら +20（シークで飛び越えた場合は除く、1場面1回）
     if (prev != null && cur > prev && cur - prev < 3) {
       for (const c of CARDS) {
-        if (c.kind === "scene" && c.video === vid && !S.cards[c.id] && prev <= c.t + 0.3 && cur >= c.t + 0.3) {
-          giveCard(c.id);
-          setTimeout(() => addCoins(20, "ネタ場面ボーナス"), 900);
+        if (c.kind === "scene" && c.video === vid && !S.sceneSeen[c.id] && prev <= c.t + 0.3 && cur >= c.t + 0.3) {
+          S.sceneSeen[c.id] = 1;
+          addCoins(20, `ネタ場面「${c.name}」`);
         }
       }
     }
-    const tc = BY["t-" + vid]; // サムネカードが無い動画もある（スキンが映っているサムネはカードにしない）
     if (!S.watchDone[vid] && S.watched[vid] >= needFor(dur)) {
       S.watchDone[vid] = today();
-      if (tc && !S.cards[tc.id]) giveCard(tc.id);
-      setTimeout(() => addCoins(30, "はじめて見たボーナス"), 900);
+      addCoins(30, "はじめて見たボーナス");
+      checkAch();
     }
     if (++tickN % 4 === 0) save();
     strip();
@@ -359,22 +358,15 @@
     el.hidden = !list.length;
     if (!list.length) return;
     const got = list.filter((c) => S.cards[c.id]).length;
-    const tc = BY["t-" + vid];
-    const need = tc ? needFor(tc.dur) : 30;
-    const w = Math.min(need, S.watched[vid] || 0);
-    const key = list.map((c) => (S.cards[c.id] ? 1 : 0)).join("") + "|" + Math.floor(w);
+    const key = list.map((c) => (S.cards[c.id] ? 1 : 0)).join("");
     if (el.dataset.key === key) return;
     el.dataset.key = key;
-    const embed = (tc || list[0]).embed !== false;
     el.innerHTML = `<div class="cs-head"><b>この動画のカード</b><span>${got} / ${list.length}</span>
       <a href="${ROOT}cards/">図鑑へ</a></div>
       <div class="cs-row">${list.map((c) => S.cards[c.id]
         ? `<button class="cs-card" data-open-card="${c.id}" aria-label="${esc(c.name)}">${cardHTML(c, { mini: true })}</button>`
         : `<button class="cs-card" data-open-card="${c.id}" aria-label="まだ持っていないカード">${cardHTML(c, { back: true, mini: true, label: c.kind === "scene" ? "ネタ" : "サムネ" })}</button>`).join("")}</div>
-      <p class="cs-note">${embed
-        ? (S.watchDone[vid] || !tc ? "ネタ場面を見るとカードが出ます。" : `あと <b>${Math.ceil(need - w)}</b> 秒見るとサムネカードGET。ネタ場面を見るとネタカードも出ます。`)
-        : "この動画は YouTube 側で埋め込みがオフなので、カードはガチャで集めてください。"}</p>
-      ${tc && embed && !S.watchDone[vid] ? `<div class="cs-bar"><i style="width:${(w / need) * 100}%"></i></div>` : ""}`;
+      <p class="cs-note">この動画のカードは <a href="${ROOT}gacha/">ガチャ</a> で出ます。ネタ場面を見るとコインがもらえます。</p>`;
   }
   document.addEventListener("jg:swap", () => { const el = $("#cardstrip"); if (el) el.dataset.key = ""; strip(); });
 
@@ -397,7 +389,8 @@
     cards().then(() => {
       if (!S.flags.chimayoi) {
         S.flags.chimayoi = today();
-        giveCard("sp-chimayoi");
+        save();
+        checkAch();
       }
     });
   }

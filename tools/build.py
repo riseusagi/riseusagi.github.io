@@ -10,6 +10,7 @@
 
 使い方: python tools/build.py   （環境変数 SITE_URL で公開URLを変えられる）
 """
+import hashlib
 import html
 import json
 import os
@@ -269,6 +270,17 @@ COIN_SVG = ('<svg class="coin-ic" viewBox="0 0 24 24" aria-hidden="true"><circle
             '<circle cx="12" cy="12" r="7" fill="none" stroke="#b97a00" stroke-width="2"/><path d="M12 7.5l3 4.5-3 4.5-3-4.5z" fill="#3347ff"/></svg>')
 
 
+# JS/CSS は中身のハッシュを ?v= に付ける。更新したら URL が変わるので、ブラウザに古いファイルが残らない
+_VER = {}
+
+
+def asset(root, name):
+    if name not in _VER:
+        p = os.path.join(SRC, name)
+        _VER[name] = hashlib.md5(open(p, "rb").read()).hexdigest()[:8] if os.path.exists(p) else "0"
+    return f"{root}{name}?v={_VER[name]}"
+
+
 def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_type="website", head_extra="", nav="",
          full_title=None, scripts=()):
     full_title = full_title or (title if title == ch["name"] else f"{title} | {ch['name']}")
@@ -279,7 +291,7 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
         f'<a href="{root}{h}" data-nav="{k}"{" aria-current=page" if k == nav else ""}>{t}</a>'
         for k, h, t in navs
     )
-    page_js = "".join(f'<script src="{root}{s}" defer></script>' for s in scripts)
+    page_js = "".join(f'<script src="{asset(root, s)}" defer></script>' for s in scripts)
     sub = f"{ch['url']}?sub_confirmation=1"
     return f'''<!doctype html>
 <html lang="ja">
@@ -301,8 +313,8 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
 <meta property="og:locale" content="ja_JP">
 <meta name="twitter:card" content="summary_large_image">
 {FONTS}
-<link rel="stylesheet" href="{root}style.css">
-<link rel="stylesheet" href="{root}fun.css">
+<link rel="stylesheet" href="{asset(root, "style.css")}">
+<link rel="stylesheet" href="{asset(root, "fun.css")}">
 {head_extra}
 </head>
 <body data-page="{page_id}" data-root="{root}">
@@ -331,8 +343,8 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
     <p class="footer-note">動画は YouTube から埋め込んで再生しています。<br>最終更新 {fmt_date(ch.get("_updated"), long=True)} · © {jst(ch.get("_updated")).year if ch.get("_updated") else ""} {esc(ch["name"])}</p>
   </div>
 </footer>
-<script src="{root}fun.js" defer></script>
-<script src="{root}app.js" defer></script>
+<script src="{asset(root, "fun.js")}" defer></script>
+<script src="{asset(root, "app.js")}" defer></script>
 {page_js}
 </body>
 </html>
@@ -628,7 +640,7 @@ FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("
 GAMES = [
     ("highlow", "ハイ＆ロー", "2つの動画、再生回数が多いのはどっち？ 連続で当てるほどコインが増えます。"),
     ("quiz", "サムネクイズ", "だんだんハッキリしていくサムネを見て、どの動画か当てよう。早く当てるほど高得点。全10問。"),
-    ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で限定カード。"),
+    ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で実績ボーナス。"),
 ]
 
 
@@ -644,7 +656,7 @@ def card_flavor(v):
 
 
 def build_cards(vids, ch):
-    """図鑑・ガチャ・ゲームで使う全カード（サムネ＋名場面＋スペシャル）"""
+    """図鑑・ガチャ・ゲームで使う全カード（サムネ＋ネタ場面＋スペシャル）。カードはすべてガチャで出る"""
     try:
         with open(SCENES, encoding="utf-8") as f:
             doc = json.load(f)
@@ -686,15 +698,14 @@ def build_cards(vids, ch):
          "sub": ch.get("handle"), "flavor": desc[-1] if desc else "", "how": "special", "hint": "ガチャでごくまれに出る（0.5%）",
          "stats": [["登録者", f'{ch.get("subscribers") or "?"}人'], ["動画", f"{len(vids)}本"], ["総再生", fmt_views(total)]]},
         {"id": "sp-diamond", "kind": "special", "name": "ブルーダイヤ", "rarity": "UR", "artText": "◆", "artClass": "art-dia",
-         "sub": "ミニゲーム限定", "flavor": "3000点を掘りあてた人だけが持てる", "how": "special",
-         "hint": "ミニゲーム「ダイヤ掘り」で 3000 点以上", "gacha": False,
-         "stats": [["条件", "3000点"], ["ゲーム", "ダイヤ掘り"], ["種類", "限定"]]},
+         "sub": "ダイヤ掘り", "flavor": "地下のいちばん深いところで光っていた", "how": "special",
+         "stats": [["ゲーム", "ダイヤ掘り"], ["色", "ブルー"], ["種類", "スペシャル"]]},
         {"id": "sp-daikichi", "kind": "special", "name": "大吉", "rarity": "SR", "artText": "吉", "sub": "今日のおみくじ",
-         "flavor": "今日はいいことあるかも", "how": "special", "hint": "あそぶページのおみくじで大吉を引く", "gacha": False,
-         "stats": [["運勢", "大吉"], ["おみくじ", "1日1回"], ["種類", "限定"]]},
+         "flavor": "今日はいいことあるかも", "how": "special",
+         "stats": [["運勢", "大吉"], ["おみくじ", "1日1回"], ["種類", "スペシャル"]]},
         {"id": "sp-chimayoi", "kind": "special", "name": desc[0].rstrip("。") if desc else "血迷いモード", "rarity": "UR",
          "img": "assets/avatar.jpg", "artClass": "art-glitch", "sub": "隠しカード", "flavor": "見つけてしまったね。",
-         "how": "special", "hint": "？？？ このサイトのどこかに隠されている…", "gacha": False,
+         "how": "special",
          "stats": [["発見", "？"], ["条件", "？"], ["種類", "隠し"]]},
     ]
     for i, c in enumerate(cards):
@@ -714,7 +725,7 @@ def build_dex(cards, ch):
   <div class="wrap">
     <p class="hero-kicker">CARD COLLECTION</p>
     <h1 class="page-title">カード図鑑</h1>
-    <p class="page-sub">動画のネタ場面とサムネがカードになりました。全 {len(cards)} 種類。動画を見る・ガチャ・ミニゲームで集めよう。カードを押すとくわしく見られます。</p>
+    <p class="page-sub">動画のネタ場面とサムネがカードになりました。全 {len(cards)} 種類。カードはガチャで集めよう。カードを押すとくわしく見られます。</p>
     <div class="dex-prog" id="dex-prog"></div>
     <div class="toolbar">
       <div class="tabs" role="tablist" id="rar-tabs">{tab_html}</div>
@@ -799,7 +810,7 @@ def build_fun(cards, vids, ch):
 </section>
 <section class="sec">
   <div class="wrap">
-    <div class="sec-head"><div><h2>今日のおみくじ</h2><p class="sec-sub">1日1回。大吉が出たら限定カード</p></div></div>
+    <div class="sec-head"><div><h2>今日のおみくじ</h2><p class="sec-sub">1日1回。大吉が出たら +100 コイン</p></div></div>
     <div class="omikuji">
       <button class="omi-box" id="omi-box" type="button" aria-label="おみくじを引く"><span class="omi-tube">おみくじ</span></button>
       <div class="omi-result" id="omi-result"></div>
@@ -816,9 +827,9 @@ def build_fun(cards, vids, ch):
   <div class="wrap">
     <div class="sec-head"><div><h2>コインの集め方</h2></div></div>
     <ul class="howto">
-      <li><b>動画を見る</b>1分ごとに +5。はじめて見た動画は +30 とサムネカード</li>
-      <li><b>ネタ場面を見る</b>その場面を見るとカードと +20</li>
-      <li><b>カードを手に入れる</b>レア度でコイン（N 1 · R 3 · SR 10 · SSR 30 · UR 100 · LEGEND 500）</li>
+      <li><b>ガチャを引く</b>出たカードのレア度でコイン（N 1 · R 3 · SR 10 · SSR 30 · UR 100 · LEGEND 500）</li>
+      <li><b>動画を見る</b>1分ごとに +5。はじめて見た動画は +30</li>
+      <li><b>ネタ場面を見る</b>その場面を見ると +20</li>
       <li><b>毎日来る</b>このページで毎日 +100</li>
       <li><b>ミニゲーム</b>スコアに応じてコイン</li>
       <li><b>実績</b>条件を満たすとボーナス</li>
@@ -866,8 +877,8 @@ def play_band(cards):
     <div class="play-band">
       <div>
         <p class="hero-kicker">PLAY</p>
-        <h2>動画を見てカードを集めよう</h2>
-        <p>このサイトで動画を見ると、その動画のネタ場面やサムネがカードになって手に入ります。全 {n} 種類。たまったコインでガチャやミニゲームも。</p>
+        <h2>ガチャでカードを集めよう</h2>
+        <p>動画のネタ場面やサムネが全 {n} 種類のカードに。カードはガチャで出ます。動画を見たりミニゲームで遊ぶとコインがたまって、10連も引けます。</p>
         <div class="play-links">
           <a class="btn btn-primary" href="gacha/">ガチャを回す</a>
           <a class="btn btn-ghost" href="cards/">カード図鑑</a>
