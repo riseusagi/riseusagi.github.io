@@ -236,7 +236,7 @@
     drawPlayer(P.fx * T, (P.fy - camY) * T);
     // 粒・文字
     for (const p of parts) { g.fillStyle = p.c; g.fillRect(p.x - 3, p.y - camY * T - 3, 6, 6); }
-    g.font = "bold 20px DotGothic16, sans-serif"; g.textAlign = "center";
+    g.font = "700 20px 'Chakra Petch', 'Noto Sans JP', sans-serif"; g.textAlign = "center";
     for (const f of floats) {
       g.globalAlpha = Math.min(1, f.life * 2);
       g.fillStyle = "#000"; g.fillText(f.text, f.x * T + 22, (f.y - camY) * T - (1 - f.life) * 40 + 2);
@@ -246,10 +246,10 @@
     g.restore();
     // 深さ・コンボ
     g.fillStyle = "rgba(0,0,0,.45)"; g.fillRect(8, 8, 118, 30);
-    g.fillStyle = "#fff"; g.font = "18px DotGothic16, sans-serif"; g.textAlign = "left";
+    g.fillStyle = "#fff"; g.font = "700 18px 'Chakra Petch', 'Noto Sans JP', sans-serif"; g.textAlign = "left";
     g.fillText(`深さ ${Math.max(0, P.y - SURF + 1)}m`, 16, 29);
     if (combo > 0 && now - lastOre < 1.2) {
-      g.fillStyle = "#ffd25a"; g.textAlign = "right"; g.font = "22px DotGothic16, sans-serif";
+      g.fillStyle = "#ffd25a"; g.textAlign = "right"; g.font = "700 22px 'Chakra Petch', 'Noto Sans JP', sans-serif";
       g.fillText(`${combo + 1} COMBO!`, W - 14, 32);
     }
     if (flash > 0) { g.fillStyle = `rgba(255,60,0,${flash * 0.45})`; g.fillRect(0, 0, W, H); }

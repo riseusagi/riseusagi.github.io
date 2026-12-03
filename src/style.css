@@ -17,7 +17,7 @@
   --yt: #ff0033;
   --r: 14px;
   --maxw: 1320px;
-  --pixel: "DotGothic16", "Noto Sans JP", sans-serif;
+  --pixel: "Chakra Petch", "Noto Sans JP", sans-serif; /* もとはピクセル書体。数字・ラベル用 */
   --sans: "Noto Sans JP", system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif;
   --ease: cubic-bezier(.2, .7, .2, 1);
   color-scheme: dark;

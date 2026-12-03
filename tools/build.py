@@ -36,8 +36,8 @@ TYPE_LABEL = {"video": "動画", "short": "ショート", "live": "配信アー�
 FONTS = (
     '<link rel="preconnect" href="https://fonts.googleapis.com">'
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16'
-    '&family=Noto+Sans+JP:wght@400;500;700;900&display=swap">'
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One'
+    '&family=Noto+Sans+JP:wght@400;500;700;900&family=Chakra+Petch:wght@500;600;700&display=swap">'
 )
 
 esc = lambda s: html.escape(str(s if s is not None else ""), quote=True)
@@ -315,6 +315,7 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
 {FONTS}
 <link rel="stylesheet" href="{asset(root, "style.css")}">
 <link rel="stylesheet" href="{asset(root, "fun.css")}">
+<link rel="stylesheet" href="{asset(root, "hud.css")}">
 {head_extra}
 </head>
 <body data-page="{page_id}" data-root="{root}">
@@ -331,6 +332,7 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
 {body}
 </main>
 <footer class="site-footer">
+  <p class="footer-mega" aria-hidden="true">{esc(ch["name"])}</p>
   <div class="wrap footer-inner">
     <div class="footer-brand">
       <img src="{root}assets/avatar.jpg" alt="" width="44" height="44">
@@ -346,6 +348,7 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
 <script src="{asset(root, "fun.js")}" defer></script>
 <script src="{asset(root, "app.js")}" defer></script>
 {page_js}
+<script src="{asset(root, "fx.js")}" defer></script>
 </body>
 </html>
 '''
@@ -379,11 +382,18 @@ def build_home(data, vids, ch, cards=()):
     </ul>'''
     hero = f'''<section class="hero">
   <div class="hero-bg" style="background-image:url(assets/banner.jpg)"></div>
+  <div class="hero-grid" aria-hidden="true"></div>
+  <div class="hero-core" aria-hidden="true">
+    <i class="core-ring r1"></i><i class="core-ring r2"></i><i class="core-ring r3"></i>
+    <i class="core-dia"><i></i></i>
+    <span class="core-tag t1">SYSTEM ONLINE</span>
+    <span class="core-tag t2">MINECRAFT / GAMING</span>
+  </div>
   <div class="wrap hero-inner">
-    <img class="hero-avatar" src="assets/avatar.jpg" alt="{esc(ch["name"])} のアイコン" width="132" height="132">
+    <div class="hero-av"><img class="hero-avatar" src="assets/avatar.jpg" alt="{esc(ch["name"])} のアイコン" width="132" height="132"></div>
     <div class="hero-text">
       <p class="hero-kicker">OFFICIAL SITE</p>
-      <h1 class="hero-title">{esc(ch["name"])}</h1>
+      <h1 class="hero-title" data-text="{esc(ch["name"])}">{esc(ch["name"])}</h1>
       <p class="hero-handle">{esc(ch.get("handle"))}</p>
       <p class="hero-desc">{"<br>".join(esc(l) for l in desc_lines)}</p>
       {stats}
