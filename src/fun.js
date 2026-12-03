@@ -11,13 +11,14 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  // coin … そのカードを手に入れたときにもらえるコイン（ダブっても毎回）
   const RARITY = {
-    LEGEND: { label: "LEGEND", rate: 0.5, order: 6, color: "#7fd8ff" },
-    UR: { label: "UR", rate: 3, order: 5, color: "#ff7ad9" },
-    SSR: { label: "SSR", rate: 8, order: 4, color: "#ffc23a" },
-    SR: { label: "SR", rate: 18.5, order: 3, color: "#6f8bff" },
-    R: { label: "R", rate: 30, order: 2, color: "#4fd18b" },
-    N: { label: "N", rate: 40, order: 1, color: "#9aa3c7" },
+    LEGEND: { label: "LEGEND", rate: 0.5, order: 6, color: "#7fd8ff", coin: 500 },
+    UR: { label: "UR", rate: 3, order: 5, color: "#ff7ad9", coin: 100 },
+    SSR: { label: "SSR", rate: 8, order: 4, color: "#ffc23a", coin: 30 },
+    SR: { label: "SR", rate: 18.5, order: 3, color: "#6f8bff", coin: 10 },
+    R: { label: "R", rate: 30, order: 2, color: "#4fd18b", coin: 3 },
+    N: { label: "N", rate: 40, order: 1, color: "#9aa3c7", coin: 1 },
   };
   const PRICE = { one: 0, ten: 900 };
 
@@ -152,10 +153,12 @@
   }
 
   // ---------- カード入手 ----------
+  // カードを渡す。レア度のコインもここで渡す（quiet のときは呼んだ側でまとめて渡す）
   function giveCard(id, opts = {}) {
     const c = BY[id];
     if (!c) return null;
     const isNew = !S.cards[id];
+    const coin = RARITY[c.rarity].coin || 0;
     S.cards[id] = (S.cards[id] || 0) + 1;
     if (isNew) S.newCards[id] = 1;
     if (!opts.quiet) {
@@ -163,10 +166,11 @@
         "note-card r-" + c.rarity, 4600);
       n.addEventListener("click", () => openCard(id));
       (RARITY[c.rarity].order >= 4 ? sfx.rare : sfx.pop)();
+      if (coin) setTimeout(() => addCoins(coin, `${RARITY[c.rarity].label} カードのコイン`), 600);
     }
     save();
     if (!opts.noCheck) checkAch();
-    return { card: c, isNew };
+    return { card: c, isNew, coin };
   }
 
   // ---------- 実績 ----------
@@ -281,7 +285,7 @@
   <button class="jg-x" data-close aria-label="閉じる">×</button>
   <div class="jg-modal-card">${has ? cardHTML(c, { count: has }) : cardHTML(c, { back: true, label: `No.${String(c.no).padStart(3, "0")}<br>？？？` })}</div>
   <div class="jg-modal-info">
-    <p class="jg-mi-rar rar-${c.rarity}">${RARITY[c.rarity].label} · ${KIND[c.kind]}</p>
+    <p class="jg-mi-rar rar-${c.rarity}">${RARITY[c.rarity].label} · ${KIND[c.kind]} · 手に入れると ${RARITY[c.rarity].coin} コイン</p>
     <h3>${has ? esc(c.name) : "？？？"}</h3>
     ${has ? `<p class="jg-mi-flavor">${esc(c.flavor || "")}</p>` : ""}
     <p class="jg-mi-how"><b>入手方法</b>${esc(howText(c))}</p>

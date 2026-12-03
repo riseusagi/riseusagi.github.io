@@ -744,7 +744,7 @@ def build_gacha(cards, ch):
   <div class="wrap">
     <p class="hero-kicker">GACHA</p>
     <h1 class="page-title">カードガチャ</h1>
-    <p class="page-sub">一連と10連が引けます。10連は SR 以上が 1 枚確定（ダブりは +10 コイン）。全 {n} 種類から出ます。</p>
+    <p class="page-sub">一連と10連が引けます。引いたカードのレア度でコインがもらえます（N 1 · R 3 · SR 10 · SSR 30 · UR 100 · LEGEND 500）。10連は SR 以上が 1 枚確定。全 {n} 種類から出ます。</p>
     <div class="gacha-stage" id="stage">
       <div class="rays" id="rays"></div>
       <button class="pack idle" id="pack" type="button" aria-label="一連を引く"></button>
@@ -818,6 +818,7 @@ def build_fun(cards, vids, ch):
     <ul class="howto">
       <li><b>動画を見る</b>1分ごとに +5。はじめて見た動画は +30 とサムネカード</li>
       <li><b>ネタ場面を見る</b>その場面を見るとカードと +20</li>
+      <li><b>カードを手に入れる</b>レア度でコイン（N 1 · R 3 · SR 10 · SSR 30 · UR 100 · LEGEND 500）</li>
       <li><b>毎日来る</b>このページで毎日 +100</li>
       <li><b>ミニゲーム</b>スコアに応じてコイン</li>
       <li><b>実績</b>条件を満たすとボーナス</li>

@@ -315,6 +315,14 @@ body.chimayoi main { animation: chimayoi 0.9s ease-in-out infinite alternate; }
 .slot.glow-SSR .face.back .tcard, .slot.glow-UR .face.back .tcard, .slot.glow-LEGEND .face.back .tcard { box-shadow: 0 0 26px 4px var(--g); animation: charge .1s linear infinite; }
 .slot.glow-SSR { --g: #ffc23a; } .slot.glow-UR { --g: #ff7ad9; } .slot.glow-LEGEND { --g: #7fd8ff; }
 .slot .tc-new { z-index: 4; }
+/* めくると出るレア度のコイン */
+.slot-coin {
+  position: absolute; z-index: 5; left: 50%; bottom: -6px; transform: translate(-50%, 6px) scale(.6); opacity: 0; pointer-events: none;
+  padding: 2px 9px; border-radius: 999px; background: #1a1206; box-shadow: 0 0 0 1px #ffd25a, 0 4px 12px rgba(0,0,0,.5);
+  font-family: var(--pixel); font-size: 15px; color: #ffd25a; white-space: nowrap; transition: opacity .3s .35s, transform .45s .35s var(--ease);
+}
+.slot.open .slot-coin { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.results.n10 .slot-coin { font-size: 12px; padding: 1px 7px; }
 .slot.open.big-rar::after { content: ""; position: absolute; inset: -20%; pointer-events: none; background: radial-gradient(circle, var(--g, #fff) 0%, transparent 60%); opacity: 0; animation: rarflash 1s ease-out; }
 @keyframes rarflash { 20% { opacity: .8; } }
 .gacha-ctrl { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin-top: 22px; }

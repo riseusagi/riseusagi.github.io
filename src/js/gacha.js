@@ -72,10 +72,12 @@
     pack.hidden = true;
 
     // 結果（最初は裏向き）
-    let dupCoins = 0, newN = 0;
+    // レア度のコインはめくったときに 1 枚ずつ（最後にまとめて加算）
+    let coins = 0, newN = 0;
     const res = got.map((c) => {
       const r = J.giveCard(c.id, { quiet: true, noCheck: true });
-      if (r.isNew) newN++; else if (n === 10) dupCoins += 10; // 一連はダブってもコインなし
+      if (r.isNew) newN++;
+      coins += r.coin;
       return r;
     });
     const wrap = document.createElement("div");
@@ -83,6 +85,7 @@
     wrap.innerHTML = res.map(({ card: c, isNew }) => {
       const o = J.RARITY[c.rarity].order;
       return `<div class="slot ${o >= 4 ? "glow-" + c.rarity + " big-rar" : ""}" data-id="${c.id}" role="button" tabindex="0" aria-label="カードをめくる">
+        <span class="slot-coin rar-${c.rarity}">+${J.RARITY[c.rarity].coin}</span>
         <div class="flip"><div class="face back">${J.cardHTML({}, { back: true })}</div><div class="face front">${J.cardHTML(c, { isNew })}</div></div></div>`;
     }).join("");
     stage.append(wrap);
@@ -100,9 +103,9 @@
     }
     const sum = document.createElement("p");
     sum.className = "gacha-sum";
-    sum.innerHTML = `NEW <b>${newN}</b> 枚` + (dupCoins ? ` · ダブり <b>+${dupCoins}</b> コイン` : "") + " · カードを押すとくわしく見られます";
+    sum.innerHTML = `NEW <b>${newN}</b> 枚 · レア度のコイン <b>+${coins}</b> · カードを押すとくわしく見られます`;
     stage.append(sum);
-    if (dupCoins) J.addCoins(dupCoins, "ダブりカード", true);
+    if (coins) { J.addCoins(coins, "ガチャのカード", true); J.sfx.coin(); }
     J.checkAch();
     J.save(true);
     busy = false;
@@ -138,8 +141,8 @@
   btnTen.addEventListener("click", () => pull(10));
 
   J.cards().then(() => {
-    $("#rates").innerHTML = `<table><tr><th>レア度</th><th>確率</th><th>種類</th><th>1枚あたり</th></tr>${table().map((x) =>
-      `<tr><td class="rar-${x.r}">${x.r}</td><td>${x.rate.toFixed(1)}%</td><td>${x.cards.length}</td><td>${(x.rate / x.cards.length).toFixed(2)}%</td></tr>`).join("")}</table>
+    $("#rates").innerHTML = `<table><tr><th>レア度</th><th>確率</th><th>種類</th><th>1枚あたり</th><th>コイン</th></tr>${table().map((x) =>
+      `<tr><td class="rar-${x.r}">${x.r}</td><td>${x.rate.toFixed(1)}%</td><td>${x.cards.length}</td><td>${(x.rate / x.cards.length).toFixed(2)}%</td><td>+${J.RARITY[x.r].coin}</td></tr>`).join("")}</table>
       <p class="muted">ガチャで出ないカード: ${J.list.filter((c) => c.gacha === false).map((c) => J.esc(c.hint || c.name)).join(" / ")}</p>`;
     showPack();
     controls();
