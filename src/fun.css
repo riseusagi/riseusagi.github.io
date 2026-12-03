@@ -94,7 +94,6 @@
 @property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 @keyframes urspin { to { --ang: 360deg; } }
 @keyframes legend { to { background-position: 0 100%; } }
-.art-dia .tc-arttext { background: radial-gradient(circle at 50% 40%, #b9f3ff, #2fb6ff 35%, #2a3cff 70%, #0b1236); color: #f2fbff; text-shadow: 0 0 6cqw #8fe3ff; }
 .art-glitch .tc-art img { animation: glitch 1.8s steps(2) infinite; }
 @keyframes glitch { 0% { filter: hue-rotate(0deg); transform: none; } 25% { filter: hue-rotate(140deg) saturate(2); transform: translateX(-2%) skewX(4deg); } 50% { filter: hue-rotate(260deg); transform: scale(1.06); } 75% { filter: invert(1) hue-rotate(90deg); transform: translateX(2%); } }
 
