@@ -13,12 +13,12 @@
 
   // coin … そのカードを手に入れたときにもらえるコイン（ダブっても毎回）
   const RARITY = {
-    LEGEND: { label: "LEGEND", rate: 0.5, order: 6, color: "#7fd8ff", coin: 500 },
+    LEGEND: { label: "LEGEND", rate: 0.2, order: 6, color: "#7fd8ff", coin: 500 },
     UR: { label: "UR", rate: 3, order: 5, color: "#ff7ad9", coin: 100 },
     SSR: { label: "SSR", rate: 8, order: 4, color: "#ffc23a", coin: 30 },
     SR: { label: "SR", rate: 18.5, order: 3, color: "#6f8bff", coin: 10 },
     R: { label: "R", rate: 30, order: 2, color: "#4fd18b", coin: 3 },
-    N: { label: "N", rate: 40, order: 1, color: "#9aa3c7", coin: 1 },
+    N: { label: "N", rate: 40.3, order: 1, color: "#9aa3c7", coin: 1 },
   };
   const PRICE = { one: 0, ten: 400 };
 

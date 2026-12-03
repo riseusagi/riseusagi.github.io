@@ -695,7 +695,7 @@ def build_cards(vids, ch):
     desc = [l.strip() for l in (ch.get("description") or "").splitlines() if l.strip()]
     cards += [
         {"id": "sp-legend", "kind": "special", "name": ch["name"], "rarity": "LEGEND", "img": "assets/avatar.jpg",
-         "sub": ch.get("handle"), "flavor": desc[-1] if desc else "", "how": "special", "hint": "ガチャでごくまれに出る（0.5%）",
+         "sub": ch.get("handle"), "flavor": desc[-1] if desc else "", "how": "special", "hint": "ガチャでごくまれに出る（0.2%）",
          "stats": [["登録者", f'{ch.get("subscribers") or "?"}人'], ["動画", f"{len(vids)}本"], ["総再生", fmt_views(total)]]},
         {"id": "sp-diamond", "kind": "special", "name": "ブルーダイヤ", "rarity": "UR", "artText": "◆", "artClass": "art-dia",
          "sub": "ミニゲーム限定", "flavor": "3000点を掘りあてた人だけが持てる", "how": "special",
