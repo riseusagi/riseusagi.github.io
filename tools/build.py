@@ -44,9 +44,14 @@ HASHTAG = re.compile(r"[#＃]([^\s#＃、。,.!！?？「」()（）]+)")
 
 
 # ---------- 整形 ----------
+# サイトでの呼び方は「じゅうゲーマース2」で統一（昔のタイトルにある呼び名は置き換えて表示）
+OLD_NAMES = re.compile(r"りせうさ|リセウサ")
+CH_NAME = "じゅうゲーマース2"
+
+
 def clean_title(t):
-    s = HASHTAG.sub("", t or "").strip(" 　")
-    return s or (t or "")
+    s = OLD_NAMES.sub(CH_NAME, HASHTAG.sub("", t or "").strip(" 　"))
+    return s or OLD_NAMES.sub(CH_NAME, t or "")
 
 
 def hashtags(v):
@@ -218,7 +223,7 @@ def card(v, root, size=""):
     else:
         img = f'<img src="{esc(v["thumb"])}" alt="" loading="lazy" decoding="async">'
     dur = f'<span class="dur">{fmt_dur(v.get("duration"))}</span>' if v.get("duration") else ""
-    search = norm(" ".join([v.get("title") or "", " ".join(v["tags"]), v["series"]["name"] if v["series"] else ""]))
+    search = norm(" ".join([OLD_NAMES.sub(CH_NAME, v.get("title") or ""), " ".join(v["tags"]), v["series"]["name"] if v["series"] else ""]))
     return f'''<a class="card {size}" href="{href}" data-type="{v["type"]}" data-date="{esc(v.get("date"))}" data-views="{v.get("views") or 0}" data-series="{v["series"]["slug"] if v["series"] else ""}" data-search="{esc(search)}">
   <span class="thumb">{img}<span class="badges">{badge}</span>{dur}<span class="hover-play">{PLAY_ICON}</span></span>
   <span class="card-body">
@@ -642,9 +647,11 @@ def build_cards(vids, ch):
     """図鑑・ガチャ・ゲームで使う全カード（サムネ＋名場面＋スペシャル）"""
     try:
         with open(SCENES, encoding="utf-8") as f:
-            scenes = json.load(f)["scenes"]
+            doc = json.load(f)
     except FileNotFoundError:
-        scenes = []
+        doc = {}
+    scenes = doc.get("scenes", [])
+    thumb_ok = set(doc.get("thumb_cards", []))
     by_vid = {}
     for sc in scenes:
         by_vid.setdefault(sc["video"], []).append(sc)
@@ -658,10 +665,13 @@ def build_cards(vids, ch):
     for v in sorted(vids, key=lambda v: v.get("date") or ""):
         embed = v.get("embed") is not False
         sub = f'{v["series"]["name"]} {v["ep_label"]}' if v["series"] else f'{fmt_date(v.get("date"))} · {TYPE_LABEL[v["type"]]}'
-        cards.append({"id": "t-" + v["id"], "kind": "thumb", "video": v["id"], "name": v["display"], "rarity": rar[v["id"]],
-                      "vtype": v["type"], "img": v["thumb_v"] if v["vertical"] else v["thumb"], "vertical": v["vertical"],
-                      "views": v.get("views") or 0, "likes": v.get("likes") or 0, "dur": v.get("duration") or 0,
-                      "date": v.get("date"), "sub": sub, "flavor": card_flavor(v), "how": "watch", "embed": embed})
+        # サムネカードは、スキンが映っていないと確認した動画だけ（data/scenes.json の thumb_cards）
+        if v["id"] in thumb_ok:
+            cards.append({"id": "t-" + v["id"], "kind": "thumb", "video": v["id"], "name": v["display"],
+                          "rarity": rar[v["id"]], "vtype": v["type"], "img": v["thumb_v"] if v["vertical"] else v["thumb"],
+                          "vertical": v["vertical"], "views": v.get("views") or 0, "likes": v.get("likes") or 0,
+                          "dur": v.get("duration") or 0, "date": v.get("date"), "sub": sub, "flavor": card_flavor(v),
+                          "how": "watch", "embed": embed})
         for sc in sorted(by_vid.get(v["id"], []), key=lambda x: x["t"]):
             if not os.path.exists(os.path.join(SRC, "cards", sc["id"] + ".jpg")):
                 continue
@@ -704,12 +714,12 @@ def build_dex(cards, ch):
   <div class="wrap">
     <p class="hero-kicker">CARD COLLECTION</p>
     <h1 class="page-title">カード図鑑</h1>
-    <p class="page-sub">動画のサムネと名場面がカードになりました。全 {len(cards)} 種類。動画を見る・ガチャ・ミニゲームで集めよう。カードを押すとくわしく見られます。</p>
+    <p class="page-sub">動画のネタ場面とサムネがカードになりました。全 {len(cards)} 種類。動画を見る・ガチャ・ミニゲームで集めよう。カードを押すとくわしく見られます。</p>
     <div class="dex-prog" id="dex-prog"></div>
     <div class="toolbar">
       <div class="tabs" role="tablist" id="rar-tabs">{tab_html}</div>
       <div class="tools">
-        <select id="kind" aria-label="種類"><option value="">種類: すべて</option><option value="thumb">サムネ</option><option value="scene">名場面</option><option value="special">スペシャル</option></select>
+        <select id="kind" aria-label="種類"><option value="">種類: すべて</option><option value="thumb">サムネ</option><option value="scene">ネタ場面</option><option value="special">スペシャル</option></select>
         <select id="sort" aria-label="並べ替え"><option value="no">番号順</option><option value="rar">レア度順</option></select>
         <label class="switch"><input type="checkbox" id="owned-only"><span class="switch-ui" aria-hidden="true"></span><span>持っているカードだけ</span></label>
       </div>
@@ -723,7 +733,7 @@ def build_dex(cards, ch):
     <div class="hero-cta center-cta"><a class="btn btn-primary" href="{root}gacha/">ガチャを回す</a><a class="btn btn-ghost" href="{root}fun/">ミニゲームであそぶ</a></div>
   </div>
 </section>'''
-    return page(root=root, title="カード図鑑", desc=f"{ch['name']} の動画のサムネや名場面を集めるカード図鑑。全{len(cards)}種類。",
+    return page(root=root, title="カード図鑑", desc=f"{ch['name']} の動画のネタ場面やサムネを集めるカード図鑑。全{len(cards)}種類。",
                 body=body, page_id="dex", ch=ch, canonical=SITE_URL + "cards/", nav="cards", scripts=["js/dex.js"])
 
 
@@ -734,7 +744,7 @@ def build_gacha(cards, ch):
   <div class="wrap">
     <p class="hero-kicker">GACHA</p>
     <h1 class="page-title">カードガチャ</h1>
-    <p class="page-sub">コインでカードを引けます。1日1回は無料。ダブったカードは +10 コインに。全 {n} 種類から出ます。</p>
+    <p class="page-sub">1回ガチャは何回でも無料！ 10連はコインで引けて SR 以上が 1 枚確定（ダブりは +10 コイン）。全 {n} 種類から出ます。</p>
     <div class="gacha-stage" id="stage">
       <div class="rays" id="rays"></div>
       <button class="pack idle" id="pack" type="button" aria-label="ガチャを1回まわす"></button>
@@ -742,21 +752,21 @@ def build_gacha(cards, ch):
     </div>
     <div class="gacha-ctrl">
       <span class="coins">{COIN_SVG}<span data-coins>0</span></span>
-      <button class="btn btn-gold" id="free" type="button" hidden>今日の無料ガチャ</button>
-      <button class="btn btn-primary" id="one" type="button">1回 <small>{COIN_SVG}100</small></button>
+      <button class="btn btn-gold" id="one" type="button">1回 <small>無料</small></button>
       <button class="btn btn-primary" id="ten" type="button">10連 <small>{COIN_SVG}900</small></button>
     </div>
-    <p class="gacha-note">10連は SR 以上が 1 枚以上確定 · コインは動画を見たりミニゲームで増やせます（<a href="{root}fun/">あそぶ</a>）</p>
+    <p class="gacha-note">パックを押しても 1 回まわせます · 10連は SR 以上が 1 枚以上確定 · コインは動画を見たりミニゲームで増やせます（<a href="{root}fun/">あそぶ</a>）</p>
     <details class="rates"><summary>排出率</summary><div id="rates"></div></details>
   </div>
 </section>'''
-    return page(root=root, title="カードガチャ", desc=f"{ch['name']} 公式サイトのカードガチャ。動画のサムネや名場面のカードを集めよう。",
+    return page(root=root, title="カードガチャ", desc=f"{ch['name']} 公式サイトのカードガチャ。動画のネタ場面やサムネのカードを集めよう。",
                 body=body, page_id="gacha", ch=ch, canonical=SITE_URL + "gacha/", nav="cards", scripts=["js/gacha.js"])
 
 
 def build_fun(cards, vids, ch):
     root = "../"
-    pick = sorted([v for v in vids if not v["vertical"]], key=lambda v: -(v.get("views") or 0)) or vids
+    ok = {c["video"] for c in cards if c["kind"] == "thumb"}  # スキンが映っていないサムネだけ使う
+    pick = sorted([v for v in vids if not v["vertical"] and v["id"] in ok], key=lambda v: -(v.get("views") or 0)) or vids
     a = pick[0]
     # ハイ＆ローの絵は見た目が違う2本（シリーズ違い）
     b = next((v for v in pick[1:] if v["series"] is not a["series"]), (pick * 2)[1])
@@ -779,7 +789,7 @@ def build_fun(cards, vids, ch):
 <section class="sec">
   <div class="wrap">
     <div class="fun-grid">
-      <a class="fun-tile tile-gacha" href="{root}gacha/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><span class="ft-tag" id="free-tag" hidden>今日は無料で1回</span><h3>カードガチャ</h3><p>全 {len(cards)} 種類のカードを集めよう</p></a>
+      <a class="fun-tile tile-gacha" href="{root}gacha/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><span class="ft-tag">1回ガチャ無料</span><h3>カードガチャ</h3><p>全 {len(cards)} 種類のカードを集めよう</p></a>
       <a class="fun-tile" href="{root}cards/"><span class="ft-art ft-grid">{grid_html}</span><h3>カード図鑑</h3><p id="dex-count">集めたカードを見る</p></a>
       <a class="fun-tile" href="highlow/"><span class="ft-art ft-split"><img src="{img(b)}" alt="" loading="lazy"><img src="{img(a)}" alt="" loading="lazy"></span><h3>ハイ＆ロー</h3><p>再生回数が多いのはどっち？</p></a>
       <a class="fun-tile" href="quiz/"><span class="ft-art ft-blur"><img src="{img(q)}" alt="" loading="lazy"></span><h3>サムネクイズ</h3><p>ぼやけたサムネから動画を当てろ</p></a>
@@ -807,8 +817,8 @@ def build_fun(cards, vids, ch):
     <div class="sec-head"><div><h2>コインの集め方</h2></div></div>
     <ul class="howto">
       <li><b>動画を見る</b>1分ごとに +5。はじめて見た動画は +30 とサムネカード</li>
-      <li><b>名場面を見る</b>その場面を見るとカードと +20</li>
-      <li><b>毎日来る</b>このページで毎日 +100。ガチャも1日1回無料</li>
+      <li><b>ネタ場面を見る</b>その場面を見るとカードと +20</li>
+      <li><b>毎日来る</b>このページで毎日 +100</li>
       <li><b>ミニゲーム</b>スコアに応じてコイン</li>
       <li><b>実績</b>条件を満たすとボーナス</li>
     </ul>
@@ -856,7 +866,7 @@ def play_band(cards):
       <div>
         <p class="hero-kicker">PLAY</p>
         <h2>動画を見てカードを集めよう</h2>
-        <p>このサイトで動画を見ると、その動画のサムネや名場面がカードになって手に入ります。全 {n} 種類。たまったコインでガチャやミニゲームも。</p>
+        <p>このサイトで動画を見ると、その動画のネタ場面やサムネがカードになって手に入ります。全 {n} 種類。たまったコインでガチャやミニゲームも。</p>
         <div class="play-links">
           <a class="btn btn-primary" href="gacha/">ガチャを回す</a>
           <a class="btn btn-ghost" href="cards/">カード図鑑</a>

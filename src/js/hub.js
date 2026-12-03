@@ -15,7 +15,6 @@
       <span>見た動画 <b>${Object.keys(S.watchDone).length}</b></span>
       <span>来た日数 <b>${S.stats.days}</b></span></div>`;
     $("#daily").hidden = !!S.daily.bonus;
-    $("#free-tag").hidden = !!S.daily.freeGacha;
     $("#dex-count").textContent = `${J.ownedCount()} / ${J.list.length} 種類あつめた`;
     $("#mute").textContent = `効果音: ${S.mute ? "オフ" : "オン"}`;
   }

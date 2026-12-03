@@ -19,7 +19,7 @@
     R: { label: "R", rate: 30, order: 2, color: "#4fd18b" },
     N: { label: "N", rate: 40, order: 1, color: "#9aa3c7" },
   };
-  const PRICE = { one: 100, ten: 900 };
+  const PRICE = { one: 0, ten: 900 };
 
   // ---------- セーブデータ ----------
   const today = () => {
@@ -213,7 +213,7 @@
   // ---------- カード描画 ----------
   const fmtN = (n) => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + "万" : (n ?? 0).toLocaleString();
   const fmtT = (s) => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
-  const KIND = { thumb: "サムネ", scene: "名場面", special: "スペシャル" };
+  const KIND = { thumb: "サムネ", scene: "ネタ", special: "スペシャル" };
   const VTYPE = { video: "動画", short: "ショート", live: "配信" };
   function stats(c) {
     if (c.kind === "thumb") return [["再生", fmtN(c.views)], ["いいね", fmtN(c.likes || 0)], ["長さ", fmtT(c.dur)]];
@@ -332,14 +332,14 @@
       for (const c of CARDS) {
         if (c.kind === "scene" && c.video === vid && !S.cards[c.id] && prev <= c.t + 0.3 && cur >= c.t + 0.3) {
           giveCard(c.id);
-          setTimeout(() => addCoins(20, "名場面ボーナス"), 900);
+          setTimeout(() => addCoins(20, "ネタ場面ボーナス"), 900);
         }
       }
     }
-    const tc = BY["t-" + vid];
-    if (tc && !S.watchDone[vid] && S.watched[vid] >= needFor(dur)) {
+    const tc = BY["t-" + vid]; // サムネカードが無い動画もある（スキンが映っているサムネはカードにしない）
+    if (!S.watchDone[vid] && S.watched[vid] >= needFor(dur)) {
       S.watchDone[vid] = today();
-      if (!S.cards[tc.id]) giveCard(tc.id);
+      if (tc && !S.cards[tc.id]) giveCard(tc.id);
       setTimeout(() => addCoins(30, "はじめて見たボーナス"), 900);
     }
     if (++tickN % 4 === 0) save();
@@ -352,6 +352,8 @@
     if (!el || !CARDS.length) return;
     const vid = el.dataset.vid;
     const list = CARDS.filter((c) => c.video === vid);
+    el.hidden = !list.length;
+    if (!list.length) return;
     const got = list.filter((c) => S.cards[c.id]).length;
     const tc = BY["t-" + vid];
     const need = tc ? needFor(tc.dur) : 30;
@@ -359,16 +361,16 @@
     const key = list.map((c) => (S.cards[c.id] ? 1 : 0)).join("") + "|" + Math.floor(w);
     if (el.dataset.key === key) return;
     el.dataset.key = key;
-    const embed = tc ? tc.embed !== false : true;
+    const embed = (tc || list[0]).embed !== false;
     el.innerHTML = `<div class="cs-head"><b>この動画のカード</b><span>${got} / ${list.length}</span>
       <a href="${ROOT}cards/">図鑑へ</a></div>
       <div class="cs-row">${list.map((c) => S.cards[c.id]
         ? `<button class="cs-card" data-open-card="${c.id}" aria-label="${esc(c.name)}">${cardHTML(c, { mini: true })}</button>`
-        : `<button class="cs-card" data-open-card="${c.id}" aria-label="まだ持っていないカード">${cardHTML(c, { back: true, mini: true, label: c.kind === "scene" ? "名場面" : "サムネ" })}</button>`).join("")}</div>
+        : `<button class="cs-card" data-open-card="${c.id}" aria-label="まだ持っていないカード">${cardHTML(c, { back: true, mini: true, label: c.kind === "scene" ? "ネタ" : "サムネ" })}</button>`).join("")}</div>
       <p class="cs-note">${embed
-        ? (S.watchDone[vid] ? "名場面のシーンを見るとカードが出ます。" : `あと <b>${Math.ceil(need - w)}</b> 秒見るとサムネカードGET。名場面のシーンを見ると名場面カードも出ます。`)
+        ? (S.watchDone[vid] || !tc ? "ネタ場面を見るとカードが出ます。" : `あと <b>${Math.ceil(need - w)}</b> 秒見るとサムネカードGET。ネタ場面を見るとネタカードも出ます。`)
         : "この動画は YouTube 側で埋め込みがオフなので、カードはガチャで集めてください。"}</p>
-      ${embed && !S.watchDone[vid] ? `<div class="cs-bar"><i style="width:${(w / need) * 100}%"></i></div>` : ""}`;
+      ${tc && embed && !S.watchDone[vid] ? `<div class="cs-bar"><i style="width:${(w / need) * 100}%"></i></div>` : ""}`;
   }
   document.addEventListener("jg:swap", () => { const el = $("#cardstrip"); if (el) el.dataset.key = ""; strip(); });
 

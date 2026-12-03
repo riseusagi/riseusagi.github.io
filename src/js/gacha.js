@@ -5,7 +5,7 @@
   const $ = (s, el = document) => el.querySelector(s);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const stage = $("#stage"), pack = $("#pack"), burst = $("#burst"), rays = $("#rays");
-  const btnFree = $("#free"), btnOne = $("#one"), btnTen = $("#ten");
+  const btnOne = $("#one"), btnTen = $("#ten");
   let busy = false;
 
   const pool = () => J.list.filter((c) => c.gacha !== false);
@@ -28,10 +28,8 @@
   }
 
   function controls() {
-    btnFree.hidden = !!S.daily.freeGacha;
-    btnOne.disabled = busy || S.coins < J.PRICE.one;
+    btnOne.disabled = busy;
     btnTen.disabled = busy || S.coins < J.PRICE.ten;
-    btnFree.disabled = busy;
   }
 
   function showPack() {
@@ -43,13 +41,11 @@
     pack.innerHTML = J.cardHTML({}, { back: true, label: "GACHA" }) + J.cardHTML({}, { back: true, label: "GACHA" });
   }
 
-  async function pull(n, how) {
+  // 1回は何回でも無料、10連だけコイン
+  async function pull(n) {
     if (busy) return;
-    if (how === "free") {
-      if (S.daily.freeGacha) return;
-      S.daily.freeGacha = 1;
-    } else if (!J.spend(n === 10 ? J.PRICE.ten : J.PRICE.one)) {
-      const b = n === 10 ? btnTen : btnOne;
+    if (n === 10 && !J.spend(J.PRICE.ten)) {
+      const b = btnTen;
       b.classList.remove("shake"); void b.offsetWidth; b.classList.add("shake");
       J.notify("<b>コインが足りません</b><span>動画を見たりミニゲームで集めよう</span>", "", 2600);
       J.sfx.bad();
@@ -79,7 +75,7 @@
     let dupCoins = 0, newN = 0;
     const res = got.map((c) => {
       const r = J.giveCard(c.id, { quiet: true, noCheck: true });
-      if (r.isNew) newN++; else dupCoins += 10;
+      if (r.isNew) newN++; else if (n === 10) dupCoins += 10; // 無料の1回はダブってもコインなし
       return r;
     });
     const wrap = document.createElement("div");
@@ -131,14 +127,13 @@
       return;
     }
     if (e.target.closest("#pack") && !busy) {
-      if (!S.daily.freeGacha) pull(1, "free"); else pull(1);
+      pull(1);
     }
   });
   stage.addEventListener("keydown", (e) => {
     const s = e.target.closest(".slot");
     if (s && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); s.click(); }
   });
-  btnFree.addEventListener("click", () => pull(1, "free"));
   btnOne.addEventListener("click", () => pull(1));
   btnTen.addEventListener("click", () => pull(10));
 

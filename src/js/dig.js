@@ -175,14 +175,14 @@
     g.fillStyle = "rgba(0,0,0,.55)";
     g.fillRect(px + 2, py - 3, 36, 43);
     const pix = (i, j, c) => { g.fillStyle = c; g.fillRect(px + (f > 0 ? i : 7 - i) * s, py + j * s, s, s); };
-    // 髪（白）・顔・服（水色）・ズボン（紺）
-    for (let i = 1; i < 7; i++) pix(i, 0, "#eef2f6");
-    for (let i = 1; i < 7; i++) pix(i, 1, i < 3 ? "#eef2f6" : "#f3c9a3");
-    for (let i = 1; i < 7; i++) pix(i, 2, "#f3c9a3");
-    pix(4, 2, "#20243a"); pix(6, 2, "#20243a");
-    for (let i = 1; i < 7; i++) pix(i, 3, "#f3c9a3");
-    for (let j = 4; j < 6; j++) for (let i = 1; i < 7; i++) pix(i, j, i === 1 || i === 6 ? "#f3c9a3" : "#8fc8ec");
-    for (let j = 6; j < 8; j++) for (let i = 2; i < 6; i++) pix(i, j, "#2b3570");
+    // ふつうの炭鉱夫（黄色いヘルメット＋ライト・オレンジの作業着・茶色のズボン）
+    for (let i = 0; i < 8; i++) pix(i, 0, i === 7 ? "#fff6c2" : "#f2c230");
+    for (let i = 1; i < 7; i++) pix(i, 1, i === 1 ? "#d9a520" : "#e0ad6e");
+    for (let i = 1; i < 7; i++) pix(i, 2, "#e0ad6e");
+    pix(4, 2, "#2a1d14"); pix(6, 2, "#2a1d14");
+    for (let i = 1; i < 7; i++) pix(i, 3, i > 3 ? "#7a4a2a" : "#e0ad6e");
+    for (let j = 4; j < 6; j++) for (let i = 1; i < 7; i++) pix(i, j, i === 1 || i === 6 ? "#e0ad6e" : j === 4 && (i === 3 || i === 4) ? "#ffe066" : "#ef7d22");
+    for (let j = 6; j < 8; j++) for (let i = 2; i < 6; i++) pix(i, j, "#6b4a2b");
     // つるはし
     const sw = act && act.t !== AIR ? Math.sin(now * 40) * 0.6 : 0;
     g.save();

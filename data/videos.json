@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-03T08:25:34+00:00",
+ "updated": "2026-12-03T09:58:27+00:00",
  "channel": {
   "name": "じゅうゲーマース2。",
   "id": "UCZJTgwZxbJrUlJAVDLPjVlQ",
@@ -11,6 +11,24 @@
   "subscribers": 501
  },
  "videos": [
+  {
+   "id": "415_qQqU07o",
+   "type": "video",
+   "title": "編集が全て逆のMinecraft #マイクラ #minecraft",
+   "duration": 122,
+   "views": 67,
+   "description": "#マイクラ #minecraft \nチャンネル登録してください。\n\n常に血迷ってます。\nマイクラメインでやってますが何ですか(怒)\nX↓\nhttps://x.com/riseusagi\nお仕事の依頼は公式Xよりお願いします。",
+   "date": "2026-09-13T13:25:39+00:00",
+   "likes": 5,
+   "tags": [],
+   "width": 1920,
+   "height": 1080,
+   "embed": true,
+   "thumbs": {
+    "max": true,
+    "oar": false
+   }
+  },
   {
    "id": "pX5Dgo2aXFk",
    "type": "short",
@@ -300,9 +318,9 @@
    "id": "grTbgVEN91Y",
    "type": "live",
    "title": "マイクラサバイバル配信　(幻想的なMODサバイバル5話)",
-   "duration": 1094,
+   "duration": 1093,
    "views": 14,
-   "description": "チャンネル登録ヨロシク！\nMODパック提供者：SecondUser² 様\nサーバー：  / discord  ",
+   "description": "チャンネル登録ヨロシク！\nMODパック提供者：SecondUser² 様\nサーバー：https://discord.gg/5hKfBwMG",
    "date": "2026-01-05T16:30:44+00:00",
    "tags": [],
    "width": 1920,
@@ -317,9 +335,9 @@
    "id": "qCx0HJmK7NA",
    "type": "live",
    "title": "マイクラサバイバル配信　(幻想的なMODサバイバル5話)",
-   "duration": 106,
+   "duration": 105,
    "views": 3,
-   "description": "チャンネル登録ヨロシク！\nMODパック提供者：SecondUser² 様\nサーバー：  / discord  ",
+   "description": "チャンネル登録ヨロシク！\nMODパック提供者：SecondUser² 様\nサーバー：https://discord.gg/5hKfBwMG",
    "date": "2026-01-05T13:02:37+00:00",
    "tags": [],
    "width": 1920,
@@ -334,9 +352,9 @@
    "id": "ukJakUHBjWA",
    "type": "live",
    "title": "マイクラサバイバル配信　(幻想的なMODサバイバル4話)",
-   "duration": 2234,
+   "duration": 2233,
    "views": 8,
-   "description": "チャンネル登録ヨロシク！\nMODパック提供者：SecondUser² 様\nサーバー：  / discord  ",
+   "description": "チャンネル登録ヨロシク！\nMODパック提供者：SecondUser² 様\nサーバー：https://discord.gg/5hKfBwMG",
    "date": "2026-01-02T00:16:59+00:00",
    "tags": [],
    "width": 1920,
@@ -351,7 +369,7 @@
    "id": "3eT3aSrzRe4",
    "type": "live",
    "title": "マイクラサバイバル配信　幻想的なMODサバイバル3話",
-   "duration": 7391,
+   "duration": 7390,
    "views": 31,
    "description": "#minecraft",
    "date": "2025-12-31T03:50:32+00:00",
@@ -394,7 +412,7 @@
    "tags": [],
    "width": 1920,
    "height": 1080,
-   "embed": false,
+   "embed": true,
    "thumbs": {
     "max": true,
     "oar": false
@@ -429,7 +447,7 @@
    "tags": [],
    "width": 1920,
    "height": 1080,
-   "embed": false,
+   "embed": true,
    "thumbs": {
     "max": false,
     "oar": false
@@ -554,7 +572,7 @@
    "tags": [],
    "width": 1920,
    "height": 1080,
-   "embed": false,
+   "embed": true,
    "thumbs": {
     "max": false,
     "oar": false

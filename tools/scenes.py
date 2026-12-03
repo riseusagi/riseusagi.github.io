@@ -7,7 +7,8 @@
 
 使い方: python tools/scenes.py [動画ID ...]   （省略時は data/videos.json の全動画）
 出力は work/ 以下（git には入れない）。選んだシーンは data/scenes.json に書き、
-python tools/scenes.py --export でカード画像 src/cards/ を作る。
+python tools/scenes.py --frames で ft 秒の静止画を高画質で切り出し、
+python tools/scenes.py --export でカード画像 src/cards/ を作る（crop / blur で腕や名前を外す）。
 """
 import json
 import math
@@ -200,8 +201,73 @@ def process(v):
     return items
 
 
+def hls_url(vid):
+    """高画質の映像 (HLS) の URL。ffmpeg -ss で 1 枚数秒で切り出せる"""
+    p = run(YTDLP + ["-g", "-f", "bv*[protocol^=m3u8][height<=1280][width<=1920]/bv*[protocol^=m3u8]",
+                     f"https://www.youtube.com/watch?v={vid}"])
+    lines = p.stdout.strip().splitlines()
+    return lines[0] if lines else None
+
+
+def frame_path(s):
+    return os.path.join("work", "scenes", s["video"], f'h_{int(round(s["ft"] * 10)):06d}.jpg').replace("\\", "/")
+
+
+def frames():
+    """data/scenes.json の各シーンについて、ft 秒の静止画を高画質で切り出す（まだ無いものだけ）"""
+    path = os.path.join(DATA, "scenes.json")
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    by = {}
+    for s in doc["scenes"]:
+        s.setdefault("ft", s["t"])
+        s["frame"] = frame_path(s)
+        if not os.path.exists(os.path.join(ROOT, s["frame"])):
+            by.setdefault(s["video"], []).append(s)
+
+    def work(vid):
+        url = hls_url(vid)
+        if not url:
+            return vid, 0
+        os.makedirs(os.path.join(WORK, vid), exist_ok=True)
+        return vid, sum(grab(url, s["ft"], os.path.join(ROOT, s["frame"])) for s in by[vid])
+
+    with ThreadPoolExecutor(4) as ex:
+        for vid, n in ex.map(work, list(by)):
+            print(f"{vid}: {n}/{len(by[vid])} 枚", flush=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+
+
+def fit(im, box, vertical):
+    """box (0〜1 の割合 [x0, y0, x1, y1]) で切り抜き、16:9（縦は 9:16）になるよう中心から詰める"""
+    w, h = im.size
+    x0, y0, x1, y1 = box or (0, 0, 1, 1)
+    x0, x1, y0, y1 = x0 * w, x1 * w, y0 * h, y1 * h
+    want = 9 / 16 if vertical else 16 / 9
+    if (x1 - x0) / (y1 - y0) > want:
+        nw, cx = (y1 - y0) * want, (x0 + x1) / 2
+        x0, x1 = cx - nw / 2, cx + nw / 2
+    else:
+        nh, cy = (x1 - x0) / want, (y0 + y1) / 2
+        y0, y1 = cy - nh / 2, cy + nh / 2
+    return im.crop((round(x0), round(y0), round(x1), round(y1)))
+
+
+def pixelate(im, box):
+    """名前などが映っている所をモザイクにする"""
+    from PIL import Image
+    w, h = im.size
+    b = (round(box[0] * w), round(box[1] * h), round(box[2] * w), round(box[3] * h))
+    part = im.crop(b)
+    small = part.resize((max(1, part.width // 14), max(1, part.height // 14)), Image.BILINEAR)
+    im.paste(small.resize(part.size, Image.NEAREST), b)
+
+
 def export():
-    """data/scenes.json で選んだシーンの静止画を、カード用に縮めて src/cards/ に書き出す"""
+    """data/scenes.json で選んだシーンの静止画を、カード用に切り抜き・縮小して src/cards/ に書き出す。
+    crop: [x0, y0, x1, y1] … 映したくない所（腕・名前・配信の枠）を外して切り抜く
+    blur: [[x0, y0, x1, y1], ...] … その範囲をモザイクに"""
     from PIL import Image
     with open(os.path.join(DATA, "scenes.json"), encoding="utf-8") as f:
         scenes = json.load(f)["scenes"]
@@ -210,9 +276,12 @@ def export():
     keep = set()
     for s in scenes:
         im = Image.open(os.path.join(ROOT, s["frame"])).convert("RGB")
-        w, h = im.size
+        vertical = im.height > im.width
+        for b in s.get("blur", []):
+            pixelate(im, b)
+        im = fit(im, s.get("crop"), vertical)
         # 横長は 640x360、縦長（ショート）は 432x768 に
-        size = (432, 768) if h > w else (640, 360)
+        size = (432, 768) if vertical else (640, 360)
         if im.size != size:
             im = im.resize(size, Image.LANCZOS)
         name = s["id"] + ".jpg"
@@ -226,6 +295,8 @@ def export():
 
 
 def main():
+    if "--frames" in sys.argv:
+        return frames()
     if "--export" in sys.argv:
         return export()
     with open(os.path.join(DATA, "videos.json"), encoding="utf-8") as f:
