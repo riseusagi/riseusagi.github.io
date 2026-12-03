@@ -258,8 +258,9 @@ def mini(v, root, cls=""):
 </a>'''
 
 
-def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_type="website", head_extra="", nav=""):
-    full_title = title if title == ch["name"] else f"{title} | {ch['name']}"
+def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_type="website", head_extra="", nav="",
+         full_title=None):
+    full_title = full_title or (title if title == ch["name"] else f"{title} | {ch['name']}")
     og_image = og_image or SITE_URL + "assets/og.jpg"
     navs = [("home", "", "ホーム"), ("videos", "videos/", "動画"), ("short", "videos/#short", "ショート"),
             ("live", "videos/#live", "配信"), ("about", "#about" if page_id == "home" else "./#about", "チャンネル")]
@@ -437,14 +438,28 @@ def build_home(data, vids, ch):
 </section>'''
 
     body = hero + feat + s_new + s_shorts + s_rank + s_series + s_live + about
-    desc = f"{ch['name']} の公式サイト。" + " ".join(desc_lines) + " 動画・ショート・配信アーカイブをここで見放題。"
+    desc = (f"YouTube チャンネル「{ch['name']}」({ch.get('handle')}) の公式サイト。"
+            + " ".join(desc_lines)
+            + f" マイクラのMODサバイバル実況・ショート・配信アーカイブなど {len(vids)} 本をここで見放題。")
+    # 検索結果のサイト名・チャンネル情報として Google に伝える構造化データ
+    short_name = ch["name"].rstrip("。").rstrip("2")
     ld = {
-        "@context": "https://schema.org", "@type": "WebSite", "name": ch["name"], "url": SITE_URL,
-        "publisher": {"@type": "Person", "name": ch["name"], "sameAs": [ch["url"]]},
+        "@context": "https://schema.org",
+        "@graph": [
+            {"@type": "WebSite", "@id": SITE_URL + "#website", "name": ch["name"],
+             "alternateName": [f"{ch['name']} 公式サイト", short_name],
+             "url": SITE_URL, "inLanguage": "ja", "publisher": {"@id": SITE_URL + "#channel"}},
+            {"@type": "Organization", "@id": SITE_URL + "#channel", "name": ch["name"],
+             "alternateName": [short_name, ch.get("handle", "").lstrip("@")],
+             "url": SITE_URL, "logo": SITE_URL + "assets/avatar.jpg", "image": SITE_URL + "assets/og.jpg",
+             "description": " ".join(desc_lines),
+             "sameAs": [ch["url"], f"https://www.youtube.com/channel/{ch['id']}"]},
+        ],
     }
     head = f'<script type="application/ld+json">{json.dumps(ld, ensure_ascii=False).replace("</", "<" + chr(92) + "/")}</script>'
     return page(root=root, title=ch["name"], desc=desc, body=body, page_id="home", ch=ch,
-                canonical=SITE_URL, head_extra=head, nav="home")
+                canonical=SITE_URL, head_extra=head, nav="home",
+                full_title=f"{ch['name']} 公式サイト｜マイクラ実況・ショート・配信アーカイブ")
 
 
 def build_list(vids, ch):
@@ -563,7 +578,8 @@ def build_watch(v, vids, ch):
         "name": v["display"], "description": desc_text or v["display"],
         "thumbnailUrl": [v["thumb_big"]], "uploadDate": v.get("date"),
         "duration": iso_dur(v.get("duration")), "embedUrl": f"https://www.youtube.com/embed/{v['id']}",
-        "url": canonical,
+        "url": canonical, "inLanguage": "ja",
+        "author": {"@type": "Organization", "name": ch["name"], "url": SITE_URL},
         "interactionStatistic": {"@type": "InteractionCounter", "interactionType": {"@type": "WatchAction"},
                                  "userInteractionCount": v.get("views") or 0},
     }
@@ -610,9 +626,13 @@ def main():
         write(f"v/{v['id']}/index.html", build_watch(v, vids, ch))
     write("404.html", build_404(ch))
 
-    urls = [SITE_URL, SITE_URL + "videos/"] + [f"{SITE_URL}v/{v['id']}/" for v in vids]
+    # サイトマップ（Google に全ページの場所と更新日を伝える）
+    day = jst(data.get("updated")).strftime("%Y-%m-%d") if data.get("updated") else ""
+    urls = [(SITE_URL, day), (SITE_URL + "videos/", day)] + [
+        (f"{SITE_URL}v/{v['id']}/", jst(v["date"]).strftime("%Y-%m-%d") if v.get("date") else day) for v in vids]
     write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-          + "".join(f"<url><loc>{esc(u)}</loc></url>\n" for u in urls) + "</urlset>\n")
+          + "".join(f"<url><loc>{esc(u)}</loc>" + (f"<lastmod>{d}</lastmod>" if d else "") + "</url>\n" for u, d in urls)
+          + "</urlset>\n")
     write("robots.txt", f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}sitemap.xml\n")
     print(f"public/ に {len(vids)} 本分のページを書き出しました（{SITE_URL}）")
 
