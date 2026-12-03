@@ -1,0 +1,621 @@
+"""data/videos.json と src/ から公開用の静的サイトを public/ に作る。
+
+ページ:
+  index.html            トップ（ヒーロー・新着・ショート・人気・シリーズ・配信・チャンネル紹介）
+  videos/index.html     全動画（種類タブ・検索・並べ替え）
+  v/<動画ID>/index.html 動画ごとの専用ページ（埋め込みプレイヤー・連続再生・次の動画）
+  404.html, sitemap.xml, robots.txt
+
+使い方: python tools/build.py   （環境変数 SITE_URL で公開URLを変えられる）
+"""
+import html
+import json
+import os
+import re
+import shutil
+import unicodedata
+from datetime import datetime, timezone, timedelta
+from urllib.parse import quote
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data", "videos.json")
+SRC = os.path.join(ROOT, "src")
+OUT = os.path.join(ROOT, "public")
+SITE_URL = os.environ.get("SITE_URL", "https://riseusagi.github.io/").rstrip("/") + "/"
+JST = timezone(timedelta(hours=9))
+
+# シリーズ（タイトルに含まれる言葉でまとめる。大文字小文字は区別しない）
+SERIES = [
+    {"slug": "genso-mod", "name": "幻想的なMODサバイバル", "match": ["幻想的なmod"]},
+    {"slug": "donutsmp", "name": "DonutSMP 配信", "match": ["donutsmp"]},
+]
+TYPE_LABEL = {"video": "動画", "short": "ショート", "live": "配信アーカイブ"}
+FONTS = (
+    '<link rel="preconnect" href="https://fonts.googleapis.com">'
+    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16'
+    '&family=Noto+Sans+JP:wght@400;500;700;900&display=swap">'
+)
+
+esc = lambda s: html.escape(str(s if s is not None else ""), quote=True)
+HASHTAG = re.compile(r"[#＃]([^\s#＃、。,.!！?？「」()（）]+)")
+
+
+# ---------- 整形 ----------
+def clean_title(t):
+    s = HASHTAG.sub("", t or "").strip(" 　")
+    return s or (t or "")
+
+
+def hashtags(v):
+    tags = []
+    for src in (v.get("title") or "", v.get("description") or ""):
+        for m in HASHTAG.finditer(src):
+            tag = m.group(1)
+            if tag.lower() not in [x.lower() for x in tags]:
+                tags.append(tag)
+    return tags[:12]
+
+
+def fmt_views(n):
+    if n is None:
+        return ""
+    if n >= 100_000_000:
+        return f"{n / 100_000_000:.1f}".rstrip("0").rstrip(".") + "億"
+    if n >= 10_000:
+        return f"{n / 10_000:.1f}".rstrip("0").rstrip(".") + "万"
+    return f"{n:,}"
+
+
+def fmt_dur(sec):
+    if not sec:
+        return ""
+    sec = int(sec)
+    h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def iso_dur(sec):
+    sec = int(sec or 0)
+    return f"PT{sec // 3600}H{sec % 3600 // 60}M{sec % 60}S"
+
+
+def jst(iso):
+    if not iso:
+        return None
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(JST)
+
+
+def fmt_date(iso, long=False):
+    d = jst(iso)
+    if not d:
+        return ""
+    return f"{d.year}年{d.month}月{d.day}日" if long else f"{d.year}/{d.month:02d}/{d.day:02d}"
+
+
+def norm(s):
+    return unicodedata.normalize("NFKC", s or "").lower()
+
+
+def linkify(text, root):
+    """説明文: HTML エスケープ → URL をリンクに、#タグをサイト内検索に"""
+    out = []
+    pos = 0
+    pat = re.compile(r"(https?://[^\s<>「」]+)|" + HASHTAG.pattern)
+    for m in pat.finditer(text):
+        out.append(esc(text[pos:m.start()]))
+        if m.group(1):
+            u = m.group(1)
+            out.append(f'<a href="{esc(u)}" target="_blank" rel="noopener">{esc(u)}</a>')
+        else:
+            tag = m.group(2)
+            out.append(f'<a class="hash" href="{root}videos/?q={quote("#" + tag)}">#{esc(tag)}</a>')
+        pos = m.end()
+    out.append(esc(text[pos:]))
+    return "".join(out)
+
+
+# ---------- データ ----------
+def load():
+    with open(DATA, encoding="utf-8") as f:
+        data = json.load(f)
+    vids = [v for v in data["videos"] if v.get("id")]
+    for v in vids:
+        v["vertical"] = bool(v.get("height") and v.get("width") and v["height"] > v["width"]) or v["type"] == "short"
+        v["display"] = clean_title(v.get("title"))
+        v["tags"] = hashtags(v)
+        v["series"] = None
+        for s in SERIES:
+            if any(k in norm(v.get("title")) for k in s["match"]):
+                v["series"] = s
+                break
+        th = v.get("thumbs") or {}
+        vid = v["id"]
+        v["thumb"] = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+        v["thumb_big"] = f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg" if th.get("max") else v["thumb"]
+        v["thumb_v"] = f"https://i.ytimg.com/vi/{vid}/oardefault.jpg" if th.get("oar") else v["thumb_big"]
+    vids.sort(key=lambda v: v.get("date") or "", reverse=True)
+    # シリーズの話数（古い順）
+    for s in SERIES:
+        eps = sorted([v for v in vids if v["series"] is s], key=lambda v: v.get("date") or "")
+        s["episodes"] = eps
+        for i, v in enumerate(eps):
+            v["ep"] = i + 1
+            v["ep_label"] = ep_label(v.get("title") or "", i)
+    return data, vids
+
+
+KANJI_NUM = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def ep_label(title, i):
+    """「5話」「2日目」「一日目」などをタイトルから拾う。無ければ並び順"""
+    t = unicodedata.normalize("NFKC", title)
+    m = re.search(r"(\d+)\s*話", t)
+    if m:
+        return f"第{int(m.group(1))}話"
+    m = re.search(r"(\d+|[一二三四五六七八九十])\s*日目", t)
+    if m:
+        n = m.group(1)
+        return f"{int(n) if n.isdigit() else KANJI_NUM[n]}日目"
+    return "第1話" if i == 0 else f"#{i + 1}"
+
+
+def queue_for(v, vids):
+    """連続再生の順番: シリーズなら次の話 → 同じ種類の古い順 → 他の種類 → 最初に戻る"""
+    same = [x for x in vids if x["type"] == v["type"]]
+    i = same.index(v)
+    base = same[i + 1:] + [x for x in vids if x["type"] != v["type"]] + same[:i]
+    if not v["series"]:
+        # 途中でシリーズに当たったら、そのシリーズは第1話から順にまとめて流す
+        out, done = [], set()
+        for x in base:
+            sr = x["series"]
+            if sr is None:
+                out.append(x)
+            elif sr["slug"] not in done:
+                done.add(sr["slug"])
+                out += [e for e in sr["episodes"] if e in base]
+        return out
+    # シリーズは続きの話 → シリーズ以外 → 最後にシリーズの前の話
+    eps = v["series"]["episodes"]
+    j = eps.index(v)
+    return eps[j + 1:] + [x for x in base if x not in eps] + eps[:j]
+
+
+def prev_for(v, vids):
+    if v["series"]:
+        eps = v["series"]["episodes"]
+        j = eps.index(v)
+        return eps[j - 1] if j > 0 else None
+    same = [x for x in vids if x["type"] == v["type"]]
+    i = same.index(v)
+    return same[i - 1] if i > 0 else None
+
+
+# ---------- 部品 ----------
+YT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.2 3.6-6.2 3.6Z"/></svg>'
+PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>'
+
+
+def card(v, root, size=""):
+    """横長カード（ショートは縦サムネを中央に、背景をぼかして入れる）"""
+    href = f"{root}v/{v['id']}/"
+    badge = ""
+    if v["type"] == "live":
+        badge = '<span class="badge badge-live">配信</span>'
+    elif v["type"] == "short":
+        badge = '<span class="badge badge-short">ショート</span>'
+    if v.get("series") and v.get("ep"):
+        badge += f'<span class="badge badge-ep">{esc(v["ep_label"])}</span>'
+    if v.get("embed") is False:
+        badge += '<span class="badge badge-ytonly" title="YouTube の設定で埋め込みがオフ">YouTubeで再生</span>'
+    if v["vertical"]:
+        img = (f'<span class="thumb-bg" style="background-image:url({esc(v["thumb"])})"></span>'
+               f'<img class="thumb-fit" src="{esc(v["thumb_v"])}" alt="" loading="lazy" decoding="async">')
+    else:
+        img = f'<img src="{esc(v["thumb"])}" alt="" loading="lazy" decoding="async">'
+    dur = f'<span class="dur">{fmt_dur(v.get("duration"))}</span>' if v.get("duration") else ""
+    search = norm(" ".join([v.get("title") or "", " ".join(v["tags"]), v["series"]["name"] if v["series"] else ""]))
+    return f'''<a class="card {size}" href="{href}" data-type="{v["type"]}" data-date="{esc(v.get("date"))}" data-views="{v.get("views") or 0}" data-series="{v["series"]["slug"] if v["series"] else ""}" data-search="{esc(search)}">
+  <span class="thumb">{img}<span class="badges">{badge}</span>{dur}<span class="hover-play">{PLAY_ICON}</span></span>
+  <span class="card-body">
+    <span class="card-title">{esc(v["display"])}</span>
+    <span class="card-meta">{fmt_views(v.get("views"))}回視聴 · <time data-ago datetime="{esc(v.get("date"))}">{fmt_date(v.get("date"))}</time></span>
+  </span>
+</a>'''
+
+
+def short_card(v, root):
+    return f'''<a class="scard" href="{root}v/{v['id']}/">
+  <img src="{esc(v["thumb_v"])}" alt="" loading="lazy" decoding="async">
+  <span class="scard-shade"></span>
+  <span class="scard-title">{esc(v["display"])}</span>
+  <span class="scard-views">{PLAY_ICON}{fmt_views(v.get("views"))}回</span>
+</a>'''
+
+
+def mini(v, root, cls=""):
+    """次の動画リスト用の小さい横並びカード"""
+    if v["vertical"]:
+        img = (f'<span class="thumb-bg" style="background-image:url({esc(v["thumb"])})"></span>'
+               f'<img class="thumb-fit" src="{esc(v["thumb_v"])}" alt="" loading="lazy">')
+    else:
+        img = f'<img src="{esc(v["thumb"])}" alt="" loading="lazy">'
+    dur = f'<span class="dur">{fmt_dur(v.get("duration"))}</span>' if v.get("duration") else ""
+    label = TYPE_LABEL[v["type"]]
+    if v.get("series") and v.get("ep"):
+        label = f'{v["series"]["name"]} {v["ep_label"]}'
+    if v.get("embed") is False:
+        label += " · YouTubeで再生"
+    return f'''<a class="mini {cls}" href="{root}v/{v['id']}/" data-swap>
+  <span class="thumb">{img}{dur}</span>
+  <span class="mini-body">
+    <span class="mini-title">{esc(v["display"])}</span>
+    <span class="mini-meta">{esc(label)}</span>
+    <span class="mini-meta">{fmt_views(v.get("views"))}回視聴 · <time data-ago datetime="{esc(v.get("date"))}">{fmt_date(v.get("date"))}</time></span>
+  </span>
+</a>'''
+
+
+def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_type="website", head_extra="", nav=""):
+    full_title = title if title == ch["name"] else f"{title} | {ch['name']}"
+    og_image = og_image or SITE_URL + "assets/og.jpg"
+    navs = [("home", "", "ホーム"), ("videos", "videos/", "動画"), ("short", "videos/#short", "ショート"),
+            ("live", "videos/#live", "配信"), ("about", "#about" if page_id == "home" else "./#about", "チャンネル")]
+    nav_html = "".join(
+        f'<a href="{root}{h}" data-nav="{k}"{" aria-current=page" if k == nav else ""}>{t}</a>'
+        if k != "about" else f'<a href="{root}#about" data-nav="about">{t}</a>'
+        for k, h, t in navs
+    )
+    sub = f"{ch['url']}?sub_confirmation=1"
+    return f'''<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{esc(full_title)}</title>
+<meta name="description" content="{esc(desc)}">
+<meta name="theme-color" content="#05060d">
+<link rel="canonical" href="{esc(canonical)}">
+<link rel="icon" href="{root}assets/avatar.jpg">
+<link rel="apple-touch-icon" href="{root}assets/avatar.jpg">
+<meta property="og:site_name" content="{esc(ch["name"])}">
+<meta property="og:title" content="{esc(full_title)}">
+<meta property="og:description" content="{esc(desc)}">
+<meta property="og:type" content="{og_type}">
+<meta property="og:url" content="{esc(canonical)}">
+<meta property="og:image" content="{esc(og_image)}">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary_large_image">
+{FONTS}
+<link rel="stylesheet" href="{root}style.css">
+{head_extra}
+</head>
+<body data-page="{page_id}" data-root="{root}">
+<a class="skip" href="#main">本文へ</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="logo" href="{root}"><img src="{root}assets/avatar.jpg" alt="" width="36" height="36"><span>{esc(ch["name"])}</span></a>
+    <nav class="nav" aria-label="メイン">{nav_html}</nav>
+    <a class="btn-sub" href="{esc(sub)}" target="_blank" rel="noopener">{YT_ICON}<span>チャンネル登録</span></a>
+  </div>
+</header>
+<main id="main">
+{body}
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <img src="{root}assets/avatar.jpg" alt="" width="44" height="44">
+      <div><strong>{esc(ch["name"])}</strong><span>{esc(ch.get("handle"))}</span></div>
+    </div>
+    <nav class="footer-links" aria-label="フッター">
+      <a href="{root}">ホーム</a><a href="{root}videos/">すべての動画</a>
+      <a href="{esc(ch["url"])}" target="_blank" rel="noopener">YouTube チャンネル</a>
+    </nav>
+    <p class="footer-note">動画は YouTube から埋め込んで再生しています。<br>最終更新 {fmt_date(ch.get("_updated"), long=True)} · © {jst(ch.get("_updated")).year if ch.get("_updated") else ""} {esc(ch["name"])}</p>
+  </div>
+</footer>
+<script src="{root}app.js" defer></script>
+</body>
+</html>
+'''
+
+
+def section(title, inner, more=None, cls="", sid=None, sub=None):
+    more_html = f'<a class="more" href="{more[0]}">{more[1]} <span aria-hidden="true">→</span></a>' if more else ""
+    sub_html = f'<p class="sec-sub">{sub}</p>' if sub else ""
+    return f'''<section class="sec {cls}"{f' id="{sid}"' if sid else ""}>
+  <div class="wrap">
+    <div class="sec-head"><div><h2>{title}</h2>{sub_html}</div>{more_html}</div>
+    {inner}
+  </div>
+</section>'''
+
+
+# ---------- ページ ----------
+def build_home(data, vids, ch):
+    root = ""
+    longs = [v for v in vids if v["type"] == "video"]
+    shorts = [v for v in vids if v["type"] == "short"]
+    lives = [v for v in vids if v["type"] == "live"]
+    total_views = sum(v.get("views") or 0 for v in vids)
+    start = longs[0] if longs else vids[0]
+
+    desc_lines = [l for l in (ch.get("description") or "").splitlines() if l.strip()]
+    stats = f'''<ul class="stats">
+      <li><b>{ch.get("subscribers") or "—"}</b><span>登録者</span></li>
+      <li><b>{len(vids)}</b><span>本の動画</span></li>
+      <li><b>{fmt_views(total_views)}</b><span>総再生回数</span></li>
+    </ul>'''
+    hero = f'''<section class="hero">
+  <div class="hero-bg" style="background-image:url(assets/banner.jpg)"></div>
+  <div class="wrap hero-inner">
+    <img class="hero-avatar" src="assets/avatar.jpg" alt="{esc(ch["name"])} のアイコン" width="132" height="132">
+    <div class="hero-text">
+      <p class="hero-kicker">OFFICIAL SITE</p>
+      <h1 class="hero-title">{esc(ch["name"])}</h1>
+      <p class="hero-handle">{esc(ch.get("handle"))}</p>
+      <p class="hero-desc">{"<br>".join(esc(l) for l in desc_lines)}</p>
+      {stats}
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="v/{start["id"]}/?autoplay=1">{PLAY_ICON}<span>イッキ見する</span></a>
+        <a class="btn btn-ghost" href="videos/">すべての動画</a>
+      </div>
+    </div>
+  </div>
+</section>'''
+
+    # 注目: 最新の動画（長尺）
+    feat = ""
+    if longs:
+        f = longs[0]
+        feat = section("最新動画", f'''<a class="feature" href="v/{f["id"]}/">
+      <span class="feature-media"><img src="{esc(f["thumb_big"])}" alt="" decoding="async"><span class="play-big">{PLAY_ICON}</span></span>
+      <span class="feature-body">
+        <span class="badge badge-new">NEW</span>
+        <span class="feature-title">{esc(f["display"])}</span>
+        <span class="feature-meta">{fmt_views(f.get("views"))}回視聴 · {fmt_date(f.get("date"), long=True)} · {fmt_dur(f.get("duration"))}</span>
+        <span class="feature-desc">{esc((f.get("description") or "").strip()[:120])}</span>
+        <span class="btn btn-primary btn-sm">{PLAY_ICON}<span>いますぐ見る</span></span>
+      </span>
+    </a>''', cls="sec-feature")
+
+    newest = [v for v in vids if v["type"] != "short" and not (longs and v is longs[0])][:8]
+    s_new = section("新着", f'<div class="grid">{"".join(card(v, root) for v in newest)}</div>', ("videos/", "すべて見る"))
+
+    s_shorts = ""
+    if shorts:
+        s_shorts = section("ショート", f'''<div class="hscroll" data-hscroll>
+      <button class="hs-btn prev" aria-label="前へ" data-dir="-1">‹</button>
+      <div class="hs-track">{"".join(short_card(v, root) for v in shorts)}</div>
+      <button class="hs-btn next" aria-label="次へ" data-dir="1">›</button>
+    </div>
+    <p class="sec-action"><a class="btn btn-ghost btn-sm" href="v/{shorts[0]["id"]}/?autoplay=1">{PLAY_ICON}<span>ショートを連続再生</span></a></p>''',
+                           ("videos/#short", "すべて見る"), sub="サクッと見られる縦型動画")
+
+    top = sorted(vids, key=lambda v: v.get("views") or 0, reverse=True)[:6]
+    rank = "".join(f'''<li><a class="rank-item" href="v/{v["id"]}/">
+      <span class="rank-no">{i + 1}</span>
+      <span class="thumb{" is-v" if v["vertical"] else ""}">{('<span class="thumb-bg" style="background-image:url(' + esc(v["thumb"]) + ')"></span><img class="thumb-fit" src="' + esc(v["thumb_v"]) + '" alt="" loading="lazy">') if v["vertical"] else '<img src="' + esc(v["thumb"]) + '" alt="" loading="lazy">'}</span>
+      <span class="rank-body"><span class="rank-title">{esc(v["display"])}</span><span class="rank-meta">{fmt_views(v.get("views"))}回視聴 · {TYPE_LABEL[v["type"]]}</span></span>
+    </a></li>''' for i, v in enumerate(top))
+    s_rank = section("人気ランキング", f'<ol class="rank">{rank}</ol>', sub="再生回数の多い順")
+
+    series_html = ""
+    for s in SERIES:
+        eps = s["episodes"]
+        if len(eps) < 2:
+            continue
+        items = "".join(card(v, root, "card-sm") for v in eps)
+        series_html += f'''<div class="series">
+      <div class="series-head">
+        <div><h3>{esc(s["name"])}</h3><p>全{len(eps)}本 · {fmt_date(eps[0].get("date"))} 〜 {fmt_date(eps[-1].get("date"))}</p></div>
+        <a class="btn btn-primary btn-sm" href="v/{eps[0]["id"]}/?autoplay=1">{PLAY_ICON}<span>最初から見る</span></a>
+      </div>
+      <div class="hscroll" data-hscroll><button class="hs-btn prev" aria-label="前へ" data-dir="-1">‹</button><div class="hs-track">{items}</div><button class="hs-btn next" aria-label="次へ" data-dir="1">›</button></div>
+    </div>'''
+    s_series = section("シリーズ", series_html, sub="続けて見ると楽しいシリーズ") if series_html else ""
+
+    s_live = section("配信アーカイブ", f'<div class="grid">{"".join(card(v, root) for v in lives[:8])}</div>',
+                     ("videos/#live", "すべて見る")) if lives else ""
+
+    about = f'''<section class="sec about" id="about">
+  <div class="wrap about-inner">
+    <img class="about-avatar" src="assets/avatar.jpg" alt="" width="120" height="120" loading="lazy">
+    <div>
+      <h2>{esc(ch["name"])} について</h2>
+      <p>{"<br>".join(esc(l) for l in desc_lines)}</p>
+      <p class="about-sub">マイクラのMODサバイバル、ショート、参加型の配信などを投稿しています。新しい動画は YouTube に上がると自動でこのサイトにも追加されます。</p>
+      <div class="hero-cta">
+        <a class="btn btn-yt" href="{esc(ch["url"])}?sub_confirmation=1" target="_blank" rel="noopener">{YT_ICON}<span>YouTube でチャンネル登録</span></a>
+        <a class="btn btn-ghost" href="{esc(ch["url"])}" target="_blank" rel="noopener">チャンネルを開く</a>
+      </div>
+    </div>
+  </div>
+</section>'''
+
+    body = hero + feat + s_new + s_shorts + s_rank + s_series + s_live + about
+    desc = f"{ch['name']} の公式サイト。" + " ".join(desc_lines) + " 動画・ショート・配信アーカイブをここで見放題。"
+    ld = {
+        "@context": "https://schema.org", "@type": "WebSite", "name": ch["name"], "url": SITE_URL,
+        "publisher": {"@type": "Person", "name": ch["name"], "sameAs": [ch["url"]]},
+    }
+    head = f'<script type="application/ld+json">{json.dumps(ld, ensure_ascii=False).replace("</", "<" + chr(92) + "/")}</script>'
+    return page(root=root, title=ch["name"], desc=desc, body=body, page_id="home", ch=ch,
+                canonical=SITE_URL, head_extra=head, nav="home")
+
+
+def build_list(vids, ch):
+    root = "../"
+    counts = {t: sum(1 for v in vids if v["type"] == t) for t in TYPE_LABEL}
+    tabs = [("all", "すべて", len(vids))] + [(t, TYPE_LABEL[t], counts[t]) for t in TYPE_LABEL if counts[t]]
+    tab_html = "".join(
+        f'<button class="tab" role="tab" data-tab="{k}" aria-selected="{"true" if k == "all" else "false"}">{t}<span>{n}</span></button>'
+        for k, t, n in tabs)
+    series_opts = "".join(f'<option value="{s["slug"]}">{esc(s["name"])}</option>' for s in SERIES if len(s["episodes"]) > 1)
+    body = f'''<section class="list-head">
+  <div class="wrap">
+    <h1 class="page-title">すべての動画</h1>
+    <p class="page-sub">{esc(ch["name"])} の動画・ショート・配信アーカイブ。気になるものをクリックするとこのサイトの専用ページで再生できます。</p>
+    <div class="toolbar">
+      <div class="tabs" role="tablist">{tab_html}</div>
+      <div class="tools">
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2Zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/></svg><input type="search" id="q" placeholder="タイトルや #タグ で検索" aria-label="検索"></label>
+        <select id="series" aria-label="シリーズ"><option value="">シリーズ: すべて</option>{series_opts}</select>
+        <select id="sort" aria-label="並べ替え"><option value="new">新しい順</option><option value="popular">人気順</option><option value="old">古い順</option></select>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="sec sec-list">
+  <div class="wrap">
+    <p class="result-count" id="count" aria-live="polite"></p>
+    <div class="grid" id="grid">{"".join(card(v, root) for v in vids)}</div>
+    <p class="empty" id="empty" hidden>見つかりませんでした。別の言葉で探してみてください。</p>
+  </div>
+</section>'''
+    return page(root=root, title="すべての動画", desc=f"{ch['name']} のすべての動画・ショート・配信アーカイブの一覧。",
+                body=body, page_id="list", ch=ch, canonical=SITE_URL + "videos/", nav="videos")
+
+
+def build_watch(v, vids, ch):
+    root = "../../"
+    q = queue_for(v, vids)
+    # 連続再生の「次」は埋め込みできる動画だけ（YouTube 側で埋め込み不可の配信は飛ばす）
+    nxt = next((x for x in q if x.get("embed") is not False), q[0] if q else None)
+    if nxt:
+        q = [nxt] + [x for x in q if x is not nxt]
+    prv = prev_for(v, vids)
+    url = f"https://www.youtube.com/watch?v={v['id']}" if v["type"] != "short" else f"https://www.youtube.com/shorts/{v['id']}"
+    canonical = f"{SITE_URL}v/{v['id']}/"
+    badges = f'<span class="badge badge-{v["type"]}">{TYPE_LABEL[v["type"]]}</span>'
+    if v["series"]:
+        badges += f'<a class="badge badge-series" href="{root}videos/?series={v["series"]["slug"]}">{esc(v["series"]["name"])} {esc(v["ep_label"])}</a>'
+    likes = f'<span>👍 {fmt_views(v["likes"])}</span>' if v.get("likes") else ""
+    desc_text = (v.get("description") or "").strip()
+    desc_html = linkify(desc_text, root) if desc_text else '<span class="muted">説明はありません。</span>'
+    tags = "".join(f'<a class="tag" href="{root}videos/?q={quote("#" + t)}">#{esc(t)}</a>' for t in v["tags"])
+    share_text = quote(f"{v['display']} | {ch['name']}")
+    share_url = quote(canonical)
+
+    poster = v["thumb_v"] if v["vertical"] else v["thumb_big"]
+    if v.get("embed") is False:
+        stage_inner = f'''<div class="noembed">
+        <img src="{esc(poster)}" alt="">
+        <div class="noembed-box">
+          <p>この動画は YouTube の設定で<br>ほかのサイトでの再生がオフになっています。</p>
+          <a class="btn btn-yt" href="{esc(url)}" target="_blank" rel="noopener">{YT_ICON}<span>YouTube で見る</span></a>
+          {f'<a class="btn btn-ghost btn-sm" href="{root}v/{nxt["id"]}/" data-swap>次の動画へ →</a>' if nxt else ""}
+        </div>
+      </div>'''
+    else:
+        stage_inner = f'''<button class="facade" type="button" aria-label="「{esc(v["display"])}」を再生">
+        <img src="{esc(poster)}" alt="" decoding="async" fetchpriority="high">
+        <span class="play-big">{PLAY_ICON}</span>
+      </button>
+      <div id="yt-target"></div>'''
+
+    upnext = "".join(mini(x, root) for x in q[:14])
+    nav_btns = ""
+    if prv:
+        nav_btns += f'<a class="btn btn-ghost btn-sm" href="{root}v/{prv["id"]}/" data-swap>‹ 前へ</a>'
+    if nxt:
+        nav_btns += f'<a class="btn btn-ghost btn-sm" href="{root}v/{nxt["id"]}/" data-swap data-next>次へ ›</a>'
+
+    body = f'''<div class="watch-bg" style="background-image:url({esc(v["thumb"])})" id="watch-bg"></div>
+<div class="wrap watch" id="watch" data-vid="{v["id"]}" data-embed="{"0" if v.get("embed") is False else "1"}" data-next="{nxt["id"] if nxt else ""}" data-orient="{"v" if v["vertical"] else "h"}">
+  <div class="watch-main">
+    <div class="stage {"is-v" if v["vertical"] else ""}" id="stage">
+      <div class="stage-blur" style="background-image:url({esc(v["thumb"])})"></div>
+      <div class="frame" id="frame">{stage_inner}</div>
+    </div>
+    <div class="player-bar">
+      <div class="pb-nav" id="pb-nav">{nav_btns}</div>
+      <label class="switch" title="動画が終わったら次の動画を自動で再生">
+        <input type="checkbox" id="binge" checked><span class="switch-ui" aria-hidden="true"></span><span>連続再生</span>
+      </label>
+    </div>
+    <div class="watch-info" id="watch-info">
+      <div class="badges-row">{badges}</div>
+      <h1 class="watch-title">{esc(v["display"])}</h1>
+      <div class="watch-meta">
+        <span>{fmt_views(v.get("views"))}回視聴</span><span>{fmt_date(v.get("date"), long=True)}</span>{f'<span>{fmt_dur(v.get("duration"))}</span>' if v.get("duration") else ""}{likes}
+      </div>
+      <div class="actions">
+        <a class="btn btn-yt btn-sm" href="{esc(url)}" target="_blank" rel="noopener">{YT_ICON}<span>YouTube で開く</span></a>
+        <button class="btn btn-ghost btn-sm" type="button" data-copy="{esc(canonical)}">リンクをコピー</button>
+        <a class="btn btn-ghost btn-sm" href="https://twitter.com/intent/tweet?text={share_text}&url={share_url}" target="_blank" rel="noopener">X で共有</a>
+        <a class="btn btn-ghost btn-sm" href="https://social-plugins.line.me/lineit/share?url={share_url}" target="_blank" rel="noopener">LINE で送る</a>
+      </div>
+      <div class="desc">{desc_html}</div>
+      {f'<div class="tags">{tags}</div>' if tags else ""}
+    </div>
+  </div>
+  <aside class="upnext" aria-label="次の動画">
+    <div class="upnext-head"><h2>次に再生</h2><a href="{root}videos/">一覧へ</a></div>
+    <div class="upnext-list" id="upnext">{upnext}</div>
+  </aside>
+</div>'''
+    ld = {
+        "@context": "https://schema.org", "@type": "VideoObject",
+        "name": v["display"], "description": desc_text or v["display"],
+        "thumbnailUrl": [v["thumb_big"]], "uploadDate": v.get("date"),
+        "duration": iso_dur(v.get("duration")), "embedUrl": f"https://www.youtube.com/embed/{v['id']}",
+        "url": canonical,
+        "interactionStatistic": {"@type": "InteractionCounter", "interactionType": {"@type": "WatchAction"},
+                                 "userInteractionCount": v.get("views") or 0},
+    }
+    head = f'<script type="application/ld+json">{json.dumps(ld, ensure_ascii=False).replace("</", "<" + chr(92) + "/")}</script>'
+    desc = (desc_text.replace("\n", " ")[:110] or f"{ch['name']} の{TYPE_LABEL[v['type']]}") + f" | {ch['name']} 公式サイトで再生"
+    return page(root=root, title=v["display"], desc=desc, body=body, page_id="watch", ch=ch, canonical=canonical,
+                og_image=v["thumb_big"], og_type="video.other", head_extra=head,
+                nav={"video": "videos", "short": "short", "live": "live"}[v["type"]])
+
+
+def build_404(ch):
+    from urllib.parse import urlparse
+    base = urlparse(SITE_URL).path or "/"
+    body = f'''<section class="notfound"><div class="wrap">
+  <p class="nf-code">404</p>
+  <h1>ページが見つかりません</h1>
+  <p>動画が非公開になったか、URL が変わったのかもしれません。</p>
+  <div class="hero-cta"><a class="btn btn-primary" href="{base}">ホームへ</a><a class="btn btn-ghost" href="{base}videos/">すべての動画</a></div>
+</div></section>'''
+    html_ = page(root=base, title="ページが見つかりません", desc="ページが見つかりません", body=body,
+                 page_id="404", ch=ch, canonical=SITE_URL + "404.html")
+    return html_.replace("<head>", '<head>\n<meta name="robots" content="noindex">', 1)
+
+
+def write(path, text):
+    full = os.path.join(OUT, path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def main():
+    data, vids = load()
+    ch = dict(data["channel"])
+    ch["_updated"] = data.get("updated")
+    if os.path.isdir(OUT):
+        shutil.rmtree(OUT)
+    shutil.copytree(SRC, OUT)
+    open(os.path.join(OUT, ".nojekyll"), "w").close()
+
+    write("index.html", build_home(data, vids, ch))
+    write("videos/index.html", build_list(vids, ch))
+    for v in vids:
+        write(f"v/{v['id']}/index.html", build_watch(v, vids, ch))
+    write("404.html", build_404(ch))
+
+    urls = [SITE_URL, SITE_URL + "videos/"] + [f"{SITE_URL}v/{v['id']}/" for v in vids]
+    write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+          + "".join(f"<url><loc>{esc(u)}</loc></url>\n" for u in urls) + "</urlset>\n")
+    write("robots.txt", f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}sitemap.xml\n")
+    print(f"public/ に {len(vids)} 本分のページを書き出しました（{SITE_URL}）")
+
+
+if __name__ == "__main__":
+    main()
