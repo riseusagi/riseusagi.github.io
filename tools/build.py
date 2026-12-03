@@ -744,18 +744,18 @@ def build_gacha(cards, ch):
   <div class="wrap">
     <p class="hero-kicker">GACHA</p>
     <h1 class="page-title">カードガチャ</h1>
-    <p class="page-sub">1回ガチャは何回でも無料！ 10連はコインで引けて SR 以上が 1 枚確定（ダブりは +10 コイン）。全 {n} 種類から出ます。</p>
+    <p class="page-sub">一連と10連が引けます。10連は SR 以上が 1 枚確定（ダブりは +10 コイン）。全 {n} 種類から出ます。</p>
     <div class="gacha-stage" id="stage">
       <div class="rays" id="rays"></div>
-      <button class="pack idle" id="pack" type="button" aria-label="ガチャを1回まわす"></button>
+      <button class="pack idle" id="pack" type="button" aria-label="一連を引く"></button>
       <div class="burst" id="burst"></div>
     </div>
     <div class="gacha-ctrl">
       <span class="coins">{COIN_SVG}<span data-coins>0</span></span>
-      <button class="btn btn-gold" id="one" type="button">1回 <small>無料</small></button>
+      <button class="btn btn-gold" id="one" type="button">一連</button>
       <button class="btn btn-primary" id="ten" type="button">10連 <small>{COIN_SVG}900</small></button>
     </div>
-    <p class="gacha-note">パックを押しても 1 回まわせます · 10連は SR 以上が 1 枚以上確定 · コインは動画を見たりミニゲームで増やせます（<a href="{root}fun/">あそぶ</a>）</p>
+    <p class="gacha-note">パックを押しても一連を引けます · 10連は SR 以上が 1 枚以上確定 · コインは動画を見たりミニゲームで増やせます（<a href="{root}fun/">あそぶ</a>）</p>
     <details class="rates"><summary>排出率</summary><div id="rates"></div></details>
   </div>
 </section>'''
@@ -789,7 +789,7 @@ def build_fun(cards, vids, ch):
 <section class="sec">
   <div class="wrap">
     <div class="fun-grid">
-      <a class="fun-tile tile-gacha" href="{root}gacha/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><span class="ft-tag">1回ガチャ無料</span><h3>カードガチャ</h3><p>全 {len(cards)} 種類のカードを集めよう</p></a>
+      <a class="fun-tile tile-gacha" href="{root}gacha/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><h3>カードガチャ</h3><p>全 {len(cards)} 種類のカードを集めよう</p></a>
       <a class="fun-tile" href="{root}cards/"><span class="ft-art ft-grid">{grid_html}</span><h3>カード図鑑</h3><p id="dex-count">集めたカードを見る</p></a>
       <a class="fun-tile" href="highlow/"><span class="ft-art ft-split"><img src="{img(b)}" alt="" loading="lazy"><img src="{img(a)}" alt="" loading="lazy"></span><h3>ハイ＆ロー</h3><p>再生回数が多いのはどっち？</p></a>
       <a class="fun-tile" href="quiz/"><span class="ft-art ft-blur"><img src="{img(q)}" alt="" loading="lazy"></span><h3>サムネクイズ</h3><p>ぼやけたサムネから動画を当てろ</p></a>

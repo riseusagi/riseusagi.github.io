@@ -41,7 +41,7 @@
     pack.innerHTML = J.cardHTML({}, { back: true, label: "GACHA" }) + J.cardHTML({}, { back: true, label: "GACHA" });
   }
 
-  // 1回は何回でも無料、10連だけコイン
+  // 一連はコインを使わず何回でも、10連だけコイン
   async function pull(n) {
     if (busy) return;
     if (n === 10 && !J.spend(J.PRICE.ten)) {
@@ -75,7 +75,7 @@
     let dupCoins = 0, newN = 0;
     const res = got.map((c) => {
       const r = J.giveCard(c.id, { quiet: true, noCheck: true });
-      if (r.isNew) newN++; else if (n === 10) dupCoins += 10; // 無料の1回はダブってもコインなし
+      if (r.isNew) newN++; else if (n === 10) dupCoins += 10; // 一連はダブってもコインなし
       return r;
     });
     const wrap = document.createElement("div");
