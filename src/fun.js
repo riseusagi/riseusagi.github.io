@@ -277,7 +277,8 @@
     delete S.newCards[id]; save();
     const m = document.createElement("div");
     m.className = "jg-modal";
-    const link = c.video ? `${ROOT}v/${c.video}/${c.kind === "scene" ? `?t=${Math.max(0, Math.floor(c.t - 6))}` : ""}` : "";
+    // 未開放のカードは動画へのボタンを出さない（どの場面か分かってネタバレになる）
+    const link = has && c.video ? `${ROOT}v/${c.video}/${c.kind === "scene" ? `?t=${Math.max(0, Math.floor(c.t - 6))}` : ""}` : "";
     const share = `https://twitter.com/intent/tweet?text=${encodeURIComponent(`「${c.name}」(${RARITY[c.rarity].label}) のカードをゲット！ #じゅうゲーマース2`)}&url=${encodeURIComponent(location.origin + new URL(ROOT + "cards/", location.href).pathname)}`;
     m.innerHTML = `<div class="jg-modal-bg" data-close></div>
 <div class="jg-modal-box" role="dialog" aria-modal="true" aria-label="${esc(c.name)}">
