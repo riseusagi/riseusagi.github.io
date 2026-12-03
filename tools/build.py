@@ -640,7 +640,7 @@ FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("
 GAMES = [
     ("highlow", "ハイ＆ロー", "2つの動画、再生回数が多いのはどっち？ 連続で当てるほどコインが増えます。"),
     ("quiz", "サムネクイズ", "だんだんハッキリしていくサムネを見て、どの動画か当てよう。早く当てるほど高得点。全10問。"),
-    ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で実績ボーナス。"),
+    ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で限定カード。"),
 ]
 
 
@@ -656,7 +656,7 @@ def card_flavor(v):
 
 
 def build_cards(vids, ch):
-    """図鑑・ガチャ・ゲームで使う全カード（サムネ＋ネタ場面＋スペシャル）。カードはすべてガチャで出る"""
+    """図鑑・ガチャ・ゲームで使う全カード（サムネ＋ネタ場面＋スペシャル）。動画のカード（サムネ・ネタ）はガチャだけで出る。スペシャルは LEGEND がガチャ、ほかはミニゲーム・おみくじ・隠し要素"""
     try:
         with open(SCENES, encoding="utf-8") as f:
             doc = json.load(f)
@@ -697,12 +697,16 @@ def build_cards(vids, ch):
         {"id": "sp-legend", "kind": "special", "name": ch["name"], "rarity": "LEGEND", "img": "assets/avatar.jpg",
          "sub": ch.get("handle"), "flavor": desc[-1] if desc else "", "how": "special", "hint": "ガチャでごくまれに出る（0.5%）",
          "stats": [["登録者", f'{ch.get("subscribers") or "?"}人'], ["動画", f"{len(vids)}本"], ["総再生", fmt_views(total)]]},
+        {"id": "sp-diamond", "kind": "special", "name": "ブルーダイヤ", "rarity": "UR", "artText": "◆", "artClass": "art-dia",
+         "sub": "ミニゲーム限定", "flavor": "3000点を掘りあてた人だけが持てる", "how": "special",
+         "hint": "ミニゲーム「ダイヤ掘り」で 3000 点以上", "gacha": False,
+         "stats": [["条件", "3000点"], ["ゲーム", "ダイヤ掘り"], ["種類", "限定"]]},
         {"id": "sp-daikichi", "kind": "special", "name": "大吉", "rarity": "SR", "artText": "吉", "sub": "今日のおみくじ",
-         "flavor": "今日はいいことあるかも", "how": "special",
-         "stats": [["運勢", "大吉"], ["おみくじ", "1日1回"], ["種類", "スペシャル"]]},
+         "flavor": "今日はいいことあるかも", "how": "special", "hint": "あそぶページのおみくじで大吉を引く", "gacha": False,
+         "stats": [["運勢", "大吉"], ["おみくじ", "1日1回"], ["種類", "限定"]]},
         {"id": "sp-chimayoi", "kind": "special", "name": desc[0].rstrip("。") if desc else "血迷いモード", "rarity": "UR",
          "img": "assets/avatar.jpg", "artClass": "art-glitch", "sub": "隠しカード", "flavor": "見つけてしまったね。",
-         "how": "special",
+         "how": "special", "hint": "？？？ このサイトのどこかに隠されている…", "gacha": False,
          "stats": [["発見", "？"], ["条件", "？"], ["種類", "隠し"]]},
     ]
     for i, c in enumerate(cards):
@@ -722,7 +726,7 @@ def build_dex(cards, ch):
   <div class="wrap">
     <p class="hero-kicker">CARD COLLECTION</p>
     <h1 class="page-title">カード図鑑</h1>
-    <p class="page-sub">動画のネタ場面とサムネがカードになりました。全 {len(cards)} 種類。カードはガチャで集めよう。カードを押すとくわしく見られます。</p>
+    <p class="page-sub">動画のネタ場面とサムネがカードになりました。全 {len(cards)} 種類。動画のカードはガチャで、限定カードはミニゲームやおみくじで集めよう。カードを押すとくわしく見られます。</p>
     <div class="dex-prog" id="dex-prog"></div>
     <div class="toolbar">
       <div class="tabs" role="tablist" id="rar-tabs">{tab_html}</div>
@@ -807,7 +811,7 @@ def build_fun(cards, vids, ch):
 </section>
 <section class="sec">
   <div class="wrap">
-    <div class="sec-head"><div><h2>今日のおみくじ</h2><p class="sec-sub">1日1回。大吉が出たら +100 コイン</p></div></div>
+    <div class="sec-head"><div><h2>今日のおみくじ</h2><p class="sec-sub">1日1回。大吉が出たら +100 コインと限定カード</p></div></div>
     <div class="omikuji">
       <button class="omi-box" id="omi-box" type="button" aria-label="おみくじを引く"><span class="omi-tube">おみくじ</span></button>
       <div class="omi-result" id="omi-result"></div>
@@ -875,7 +879,7 @@ def play_band(cards):
       <div>
         <p class="hero-kicker">PLAY</p>
         <h2>ガチャでカードを集めよう</h2>
-        <p>動画のネタ場面やサムネが全 {n} 種類のカードに。カードはガチャで出ます。動画を見たりミニゲームで遊ぶとコインがたまって、10連も引けます。</p>
+        <p>動画のネタ場面やサムネが全 {n} 種類のカードに。動画のカードはガチャで出ます。動画を見たりミニゲームで遊ぶとコインがたまって、10連も引けます。</p>
         <div class="play-links">
           <a class="btn btn-primary" href="gacha/">ガチャを回す</a>
           <a class="btn btn-ghost" href="cards/">カード図鑑</a>

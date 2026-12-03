@@ -1,0 +1,13 @@
+# 改行は LF にそろえる（Windows で編集しても差分がファイル全体に広がらないように）
+*.js text eol=lf
+*.css text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+# Google の所有確認ファイルは中身を一切変えない
+src/google*.html -text
+*.jpg binary
+*.png binary

@@ -299,6 +299,7 @@
       <p>${list || "鉱石なし"}</p><p>+${coins} コイン</p>
       <div class="hero-cta"><button class="btn btn-primary" type="button" data-start>もう一回</button><a class="btn btn-ghost" href="../">あそぶへ</a></div></div>`, "game-over");
     if (coins) J.addCoins(coins, `ダイヤ掘り ${score}点`);
+    if (score >= 3000 && !J.owned("sp-diamond")) setTimeout(() => J.giveCard("sp-diamond"), 1200);
   }
 
   // ---------- 操作 ----------
@@ -348,7 +349,7 @@
   J.cards().then(() => {
     $("#best").textContent = S.best.dig || 0;
     overlay(`<div><h2>ダイヤ掘り</h2><p>60秒で地下を掘りすすめて、鉱石を集めよう。</p>
-      <div class="rules"><span>・深く行くほどダイヤや金が増える</span><span>・鉱石を続けて掘るとコンボで点数アップ</span><span>・溶岩を掘ると −3 秒</span><span>・3000 点で実績「ダイヤの匠」</span></div>
+      <div class="rules"><span>・深く行くほどダイヤや金が増える</span><span>・鉱石を続けて掘るとコンボで点数アップ</span><span>・溶岩を掘ると −3 秒</span><span>・3000 点で限定カード「ブルーダイヤ」</span></div>
       <div class="hero-cta"><button class="btn btn-primary" type="button" data-start>スタート</button></div></div>`, "game-start");
   });
 })();

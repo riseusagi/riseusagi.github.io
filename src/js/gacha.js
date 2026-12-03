@@ -143,7 +143,7 @@
   J.cards().then(() => {
     $("#rates").innerHTML = `<table><tr><th>レア度</th><th>確率</th><th>種類</th><th>1枚あたり</th><th>コイン</th></tr>${table().map((x) =>
       `<tr><td class="rar-${x.r}">${x.r}</td><td>${x.rate.toFixed(1)}%</td><td>${x.cards.length}</td><td>${(x.rate / x.cards.length).toFixed(2)}%</td><td>+${J.RARITY[x.r].coin}</td></tr>`).join("")}</table>
-      <p class="muted">カードはガチャでしか出ません。全 ${pool().length} 種類。</p>`;
+      <p class="muted">動画のカードはガチャでしか出ません。ガチャで出るのは全 ${pool().length} 種類（限定カードは別の方法で）。</p>`;
     showPack();
     controls();
   });

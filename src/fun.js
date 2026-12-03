@@ -266,7 +266,7 @@
   }
 
   // ---------- カード詳細ウィンドウ ----------
-  // カードはガチャ限定
+  // 動画のカードはガチャ限定、スペシャルは hint に入手方法
   function howText(c) {
     return c.hint || "ガチャで出ます";
   }
@@ -330,7 +330,7 @@
     if (Math.floor(S.stats.watchSec / 60) > Math.floor((S.stats.watchSec - dt) / 60)) addCoins(5, "視聴ボーナス（1分）");
     const prev = last[vid];
     last[vid] = cur;
-    // カードはガチャ限定。動画を見るとコインだけもらえる
+    // 動画のカードはガチャ限定。動画を見るとコインだけもらえる
     // ネタ場面: 再生中にその時刻を通り過ぎたら +20（シークで飛び越えた場合は除く、1場面1回）
     if (prev != null && cur > prev && cur - prev < 3) {
       for (const c of CARDS) {
@@ -389,8 +389,7 @@
     cards().then(() => {
       if (!S.flags.chimayoi) {
         S.flags.chimayoi = today();
-        save();
-        checkAch();
+        giveCard("sp-chimayoi");
       }
     });
   }

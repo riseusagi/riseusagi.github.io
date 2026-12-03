@@ -31,7 +31,7 @@
 
   // ---------- おみくじ ----------
   const FORTUNES = [
-    { r: "大吉", w: 10, coins: 100, cls: "omi-dk", msg: "最高の一日になりそう！" },
+    { r: "大吉", w: 10, coins: 100, cls: "omi-dk", msg: "最高の一日になりそう！ 限定カードをどうぞ" },
     { r: "中吉", w: 18, coins: 50, msg: "いい感じ。ガチャを回すならいまかも" },
     { r: "小吉", w: 22, coins: 30, msg: "ちょっといいことがありそう" },
     { r: "吉", w: 25, coins: 20, msg: "ふつうがいちばん" },
@@ -76,6 +76,7 @@
     if (f.r === "大吉") {
       J.sfx.rare();
       S.flags.daikichi = J.today();
+      if (!J.owned("sp-daikichi")) setTimeout(() => J.giveCard("sp-daikichi"), 500);
     } else if (f.r === "凶") J.sfx.bad(); else J.sfx.good();
     setTimeout(() => { J.addCoins(f.coins, `おみくじ「${f.r}」`); J.checkAch(); }, 900);
   }
