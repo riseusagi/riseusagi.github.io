@@ -86,7 +86,7 @@
     J.setBest("quizCorrect", correct);
     $("#best").textContent = S.best.quiz || 0;
     S.stats.games++;
-    const coins = Math.floor(score / 25);
+    const coins = Math.floor(score / 25) * 2; // 2026-12-04 に 2 倍
     game.innerHTML = `<div class="game-start"><h2>${correct === qs.length ? "全問正解！" : "おつかれさま！"}</h2>
       <div class="go-score" style="font-family:var(--pixel);font-size:64px;color:#ffd25a">${score}</div>
       <p>${correct} / ${qs.length} 問 正解${nb ? ' · <span class="nb" style="color:var(--amber)">ベスト更新！</span>' : ""}</p>
@@ -109,7 +109,7 @@
     $("#best").textContent = S.best.quiz || 0;
     game.innerHTML = `<div class="game-start"><h2>サムネクイズ</h2>
       <p>ぼやけてズームされたサムネが、だんだんハッキリしていきます。どの動画のサムネか当てよう！</p>
-      <div class="rules"><span>・全 ${Math.min(Q, pool.length)} 問、1問 ${LIMIT} 秒</span><span>・早く当てるほど高得点（最大 500 点）</span><span>・スコア ÷ 25 のコイン（キー 1〜4 でも答えられます）</span></div>
+      <div class="rules"><span>・全 ${Math.min(Q, pool.length)} 問、1問 ${LIMIT} 秒</span><span>・早く当てるほど高得点（最大 500 点）</span><span>・スコア ÷ 25 × 2 のコイン（キー 1〜4 でも答えられます）</span></div>
       <div class="hero-cta"><button class="btn btn-primary" type="button" data-start>スタート</button></div></div>`;
   });
 })();

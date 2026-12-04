@@ -71,7 +71,7 @@
   function over() {
     const nb = J.setBest("highlow", streak);
     $("#best").textContent = S.best.highlow || 0;
-    const coins = streak * 10;
+    const coins = streak * 20; // 2026-12-04 に 2 倍
     S.stats.games++;
     const el = document.createElement("div");
     el.className = "game-over";
@@ -98,7 +98,7 @@
     $("#best").textContent = S.best.highlow || 0;
     game.innerHTML = `<div class="game-start"><h2>ハイ＆ロー</h2>
       <p>左の動画と右の動画、YouTube での再生回数が多いのはどっち？</p>
-      <div class="rules"><span>・正解すると右の動画が左にきて、次の勝負へ</span><span>・1回まちがえたら終わり</span><span>・連続正解 × 10 コイン</span></div>
+      <div class="rules"><span>・正解すると右の動画が左にきて、次の勝負へ</span><span>・1回まちがえたら終わり</span><span>・連続正解 × 20 コイン</span></div>
       <div class="hero-cta"><button class="btn btn-primary" type="button" data-start>スタート</button></div></div>`;
   });
 })();

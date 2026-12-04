@@ -13,12 +13,12 @@
 
   // coin … そのカードを手に入れたときにもらえるコイン（ダブっても毎回）
   const RARITY = {
-    LEGEND: { label: "LEGEND", rate: 0.2, order: 6, color: "#7fd8ff", coin: 500 },
+    LEGEND: { label: "LEGEND", rate: 1, order: 6, color: "#7fd8ff", coin: 500 },
     UR: { label: "UR", rate: 3, order: 5, color: "#ff7ad9", coin: 100 },
     SSR: { label: "SSR", rate: 8, order: 4, color: "#ffc23a", coin: 30 },
     SR: { label: "SR", rate: 18.5, order: 3, color: "#6f8bff", coin: 10 },
     R: { label: "R", rate: 30, order: 2, color: "#4fd18b", coin: 3 },
-    N: { label: "N", rate: 40.3, order: 1, color: "#9aa3c7", coin: 1 },
+    N: { label: "N", rate: 39.5, order: 1, color: "#9aa3c7", coin: 1 },
   };
   const PRICE = { one: 0, ten: 400 };
 
@@ -66,6 +66,14 @@
   }
   const owned = (id) => S.cards[id] || 0;
   const ownedCount = () => CARDS.filter((c) => S.cards[c.id]).length;
+  // 通常カード = ガチャで出る動画のカード。隠しカード（hidden: LEGEND・ブルーダイヤ・血迷い）は
+  // 通常コンプリートの後にしか出ず、それまでは図鑑・排出率・実績の一覧にも出さない（持っていれば図鑑には出す）
+  const normalCards = () => CARDS.filter((c) => !c.hidden);
+  const hiddenCards = () => CARDS.filter((c) => c.hidden);
+  const normalOwned = () => normalCards().filter((c) => S.cards[c.id]).length;
+  const complete = () => !!S.ach.cardall || (CARDS.length > 0 && normalOwned() >= normalCards().length);
+  const trueComplete = () => complete() && hiddenCards().every((c) => S.cards[c.id]);
+  const visible = () => CARDS.filter((c) => !c.hidden || complete() || S.cards[c.id]);
 
   // ---------- 効果音（WebAudio で鳴らす小さなピコピコ音） ----------
   let ac = null;
@@ -179,13 +187,13 @@
     { id: "card1", name: "はじめの一枚", desc: "カードを1枚手に入れる", coins: 30, test: () => ownedCount() >= 1 },
     { id: "card10", name: "コレクター見習い", desc: "カードを10種類集める", coins: 100, test: () => ownedCount() >= 10 },
     { id: "card30", name: "コレクター", desc: "カードを30種類集める", coins: 200, test: () => ownedCount() >= 30 },
-    { id: "cardhalf", name: "図鑑はんぶん", desc: "図鑑の半分をうめる", coins: 400, test: () => CARDS.length && ownedCount() >= CARDS.length / 2 },
-    { id: "cardall", name: "図鑑コンプリート", desc: "すべてのカードを集める", coins: 3000, test: () => CARDS.length && ownedCount() >= CARDS.length },
+    { id: "cardhalf", name: "図鑑はんぶん", desc: "図鑑の半分をうめる", coins: 400, test: () => CARDS.length && normalOwned() >= normalCards().length / 2 },
+    { id: "cardall", name: "図鑑コンプリート", desc: "ガチャのカードをすべて集める", coins: 3000, test: () => CARDS.length && normalOwned() >= normalCards().length },
     { id: "pull1", name: "ガチャデビュー", desc: "ガチャを1回まわす", coins: 20, test: () => S.stats.pulls >= 1 },
     { id: "pull50", name: "ガチャ沼", desc: "ガチャを50回まわす", coins: 300, test: () => S.stats.pulls >= 50 },
     { id: "ssr", name: "キラキラ", desc: "SSR以上のカードを手に入れる", coins: 80, test: () => rarOwned("SSR") || rarOwned("UR") || rarOwned("LEGEND") },
     { id: "ur", name: "神引き", desc: "URカードを手に入れる", coins: 200, test: () => rarOwned("UR") },
-    { id: "legend", name: "伝説", desc: "LEGENDカードを手に入れる", coins: 777, test: () => rarOwned("LEGEND") },
+    { id: "legend", name: "伝説", desc: "LEGENDカードを手に入れる", coins: 777, hidden: true, test: () => rarOwned("LEGEND") },
     { id: "watch3", name: "視聴者", desc: "このサイトで動画を3本見る", coins: 50, test: () => Object.keys(S.watchDone).length >= 3 },
     { id: "watch15", name: "常連さん", desc: "このサイトで動画を15本見る", coins: 300, test: () => Object.keys(S.watchDone).length >= 15 },
     { id: "hl10", name: "再生回数マスター", desc: "ハイ＆ローで10連続正解", coins: 150, test: () => (S.best.highlow || 0) >= 10 },
@@ -194,7 +202,11 @@
     { id: "days7", name: "毎日来てる", desc: "7日このサイトに来る", coins: 300, test: () => S.stats.days >= 7 },
     { id: "daikichi", name: "大吉", desc: "おみくじで大吉を引く", coins: 77, test: () => !!S.flags.daikichi },
     { id: "chimayoi", name: "？？？", realName: "常に血迷ってます", desc: "隠し要素を見つける", coins: 77, secret: true, test: () => !!S.flags.chimayoi },
+    // 隠し実績: 通常コンプリートの後に一覧に出る
+    { id: "truecomp", name: "真のコンプリート", desc: "隠しカードもすべて集める", coins: 3000, hidden: true, test: () => trueComplete() },
   ];
+  // 一覧に出す実績（hidden は通常コンプリートの後か、達成したら出る）
+  const achList = () => ACH.filter((a) => !a.hidden || complete() || S.ach[a.id]);
   let checking = false;
   function checkAch() {
     if (checking || !CARDS.length) return;
@@ -208,6 +220,10 @@
           sfx.good();
         }, 700);
         setTimeout(() => addCoins(a.coins, `実績「${name}」`), 1300);
+        if (a.id === "cardall") setTimeout(() => {
+          notify("<b>？？？ が解放された</b><span>LEGEND と隠しカード、隠し実績が出てくるようになりました</span>", "note-level", 6000);
+          sfx.legend();
+        }, 3200);
       }
     }
     checking = false;
@@ -217,7 +233,7 @@
   // ---------- カード描画 ----------
   const fmtN = (n) => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + "万" : (n ?? 0).toLocaleString();
   const fmtT = (s) => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
-  const KIND = { thumb: "サムネ", scene: "ネタ", special: "スペシャル" };
+  const KIND = { thumb: "サムネ", scene: "ネタ", special: "隠し" };
   const VTYPE = { video: "動画", short: "ショート", live: "配信" };
   function stats(c) {
     if (c.kind === "thumb") return [["再生", fmtN(c.views)], ["いいね", fmtN(c.likes || 0)], ["長さ", fmtT(c.dur)]];
@@ -388,10 +404,9 @@
     }
     setTimeout(() => document.body.classList.remove("chimayoi"), 5200);
     cards().then(() => {
-      if (!S.flags.chimayoi) {
-        S.flags.chimayoi = today();
-        giveCard("sp-chimayoi");
-      }
+      if (!S.flags.chimayoi) { S.flags.chimayoi = today(); save(); checkAch(); }
+      // 隠しカードは通常コンプリートの後だけ
+      if (complete() && !owned("sp-chimayoi")) giveCard("sp-chimayoi");
     });
   }
   const KONAMI = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
@@ -412,7 +427,7 @@
 
   // トップやあそぶページの見本カード（SR 以上から3枚）
   function showcase() {
-    const pool = CARDS.filter((c) => c.gacha !== false && c.img && RARITY[c.rarity].order >= 3);
+    const pool = CARDS.filter((c) => c.gacha !== false && !c.hidden && c.img && RARITY[c.rarity].order >= 3);
     $$("[data-showcase]").forEach((el) => {
       const p = pool.slice(), pick = [];
       while (pick.length < 3 && p.length) pick.push(p.splice(Math.floor(Math.random() * p.length), 1)[0]);
@@ -438,7 +453,7 @@
 
   window.JG = {
     S, RARITY, PRICE, ACH, TITLES, sfx, cards, get list() { return CARDS; }, get by() { return BY; },
-    owned, ownedCount, addCoins, spend, giveCard, checkAch, cardHTML, openCard, tilt, notify, save, today,
+    owned, ownedCount, normalCards, hiddenCards, normalOwned, complete, trueComplete, visible, achList, addCoins, spend, giveCard, checkAch, cardHTML, openCard, tilt, notify, save, today,
     level, levelXp, title, watchTick, needFor, strip, chimayoi, esc, fmtN, fmtT, COIN_SVG, ROOT,
     reset() { dead = true; try { localStorage.removeItem(KEY); } catch { /* 消せなくても再読み込みする */ } location.reload(); },
     setBest(key, val) { const nb = val > (S.best[key] || 0); if (nb) S.best[key] = val; save(); checkAch(); return nb; },

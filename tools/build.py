@@ -650,7 +650,7 @@ FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("
 GAMES = [
     ("highlow", "ハイ＆ロー", "2つの動画、再生回数が多いのはどっち？ 連続で当てるほどコインが増えます。"),
     ("quiz", "サムネクイズ", "だんだんハッキリしていくサムネを見て、どの動画か当てよう。早く当てるほど高得点。全10問。"),
-    ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で限定カード。"),
+    ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で実績ボーナス。"),
 ]
 
 
@@ -666,7 +666,9 @@ def card_flavor(v):
 
 
 def build_cards(vids, ch):
-    """図鑑・ガチャ・ゲームで使う全カード（サムネ＋ネタ場面＋スペシャル）。動画のカード（サムネ・ネタ）はガチャだけで出る。スペシャルは LEGEND がガチャ、ほかはミニゲーム・おみくじ・隠し要素"""
+    """図鑑・ガチャ・ゲームで使う全カード（サムネ＋ネタ場面＋隠しカード）。
+    動画のカード（サムネ・ネタ）がガチャで出る「通常カード」。隠しカード（hidden: LEGEND・ブルーダイヤ・血迷い）は
+    通常コンプリートの後にしか出ず、図鑑にも出ない（fun.js の complete()）"""
     try:
         with open(SCENES, encoding="utf-8") as f:
             doc = json.load(f)
@@ -705,18 +707,15 @@ def build_cards(vids, ch):
     desc = [l.strip() for l in (ch.get("description") or "").splitlines() if l.strip()]
     cards += [
         {"id": "sp-legend", "kind": "special", "name": ch["name"], "rarity": "LEGEND", "img": "assets/avatar.jpg",
-         "sub": ch.get("handle"), "flavor": desc[-1] if desc else "", "how": "special", "hint": "ガチャでごくまれに出る（0.2%）",
+         "sub": ch.get("handle"), "flavor": desc[-1] if desc else "", "how": "special", "hint": "ガチャでごくまれに出る（1%・通常コンプリートの後だけ）", "hidden": True,
          "stats": [["登録者", f'{ch.get("subscribers") or "?"}人'], ["動画", f"{len(vids)}本"], ["総再生", fmt_views(total)]]},
         {"id": "sp-diamond", "kind": "special", "name": "ブルーダイヤ", "rarity": "UR", "artText": "◆", "artClass": "art-dia",
-         "sub": "ミニゲーム限定", "flavor": "3000点を掘りあてた人だけが持てる", "how": "special",
-         "hint": "ミニゲーム「ダイヤ掘り」で 3000 点以上", "gacha": False,
-         "stats": [["条件", "3000点"], ["ゲーム", "ダイヤ掘り"], ["種類", "限定"]]},
-        {"id": "sp-daikichi", "kind": "special", "name": "大吉", "rarity": "SR", "artText": "吉", "sub": "今日のおみくじ",
-         "flavor": "今日はいいことあるかも", "how": "special", "hint": "あそぶページのおみくじで大吉を引く", "gacha": False,
-         "stats": [["運勢", "大吉"], ["おみくじ", "1日1回"], ["種類", "限定"]]},
+         "sub": "隠しカード", "flavor": "3000点を掘りあてた人だけが持てる", "how": "special",
+         "hint": "ミニゲーム「ダイヤ掘り」で 3000 点以上（通常コンプリートの後だけ）", "gacha": False, "hidden": True,
+         "stats": [["条件", "3000点"], ["ゲーム", "ダイヤ掘り"], ["種類", "隠し"]]},
         {"id": "sp-chimayoi", "kind": "special", "name": desc[0].rstrip("。") if desc else "血迷いモード", "rarity": "UR",
          "img": "assets/avatar.jpg", "artClass": "art-glitch", "sub": "隠しカード", "flavor": "見つけてしまったね。",
-         "how": "special", "hint": "？？？ このサイトのどこかに隠されている…", "gacha": False,
+         "how": "special", "hint": "？？？ このサイトのどこかに隠されている…", "gacha": False, "hidden": True,
          "stats": [["発見", "？"], ["条件", "？"], ["種類", "隠し"]]},
     ]
     for i, c in enumerate(cards):
@@ -728,20 +727,22 @@ def build_cards(vids, ch):
 
 def build_dex(cards, ch):
     root = "../"
-    counts = {r: sum(1 for c in cards if c["rarity"] == r) for r in RAR_ORDER}
-    tabs = [("", "すべて", len(cards))] + [(r, r, counts[r]) for r in RAR_ORDER if counts[r]]
+    normal = [c for c in cards if not c.get("hidden")]
+    counts = {r: sum(1 for c in normal if c["rarity"] == r) for r in RAR_ORDER}
+    # LEGEND のタブも置いておき、通常コンプリートまで dex.js が隠す
+    tabs = [("", "すべて", len(normal))] + [(r, r, counts[r]) for r in RAR_ORDER if counts[r] or r == "LEGEND"]
     tab_html = "".join(f'<button class="tab" role="tab" data-rar="{k}" aria-selected="{"true" if not k else "false"}">{t}<span>{n}</span></button>'
                        for k, t, n in tabs)
     body = f'''<section class="list-head">
   <div class="wrap">
     <p class="hero-kicker">CARD COLLECTION</p>
     <h1 class="page-title">カード図鑑</h1>
-    <p class="page-sub">動画のネタ場面とサムネがカードになりました。全 {len(cards)} 種類。動画のカードはガチャで、限定カードはミニゲームやおみくじで集めよう。カードを押すとくわしく見られます。</p>
+    <p class="page-sub">動画のネタ場面とサムネがカードになりました。全 {len(normal)} 種類をガチャで集めよう。カードを押すとくわしく見られます。</p>
     <div class="dex-prog" id="dex-prog"></div>
     <div class="toolbar">
       <div class="tabs" role="tablist" id="rar-tabs">{tab_html}</div>
       <div class="tools">
-        <select id="kind" aria-label="種類"><option value="">種類: すべて</option><option value="thumb">サムネ</option><option value="scene">ネタ場面</option><option value="special">スペシャル</option></select>
+        <select id="kind" aria-label="種類"><option value="">種類: すべて</option><option value="thumb">サムネ</option><option value="scene">ネタ場面</option><option value="special" hidden>隠し</option></select>
         <select id="sort" aria-label="並べ替え"><option value="no">番号順</option><option value="rar">レア度順</option></select>
         <label class="switch"><input type="checkbox" id="owned-only"><span class="switch-ui" aria-hidden="true"></span><span>持っているカードだけ</span></label>
       </div>
@@ -755,22 +756,23 @@ def build_dex(cards, ch):
     <div class="hero-cta center-cta"><a class="btn btn-primary" href="{root}gacha/">ガチャを回す</a><a class="btn btn-ghost" href="{root}fun/">ミニゲームであそぶ</a></div>
   </div>
 </section>'''
-    return page(root=root, title="カード図鑑", desc=f"{ch['name']} の動画のネタ場面やサムネを集めるカード図鑑。全{len(cards)}種類。",
+    return page(root=root, title="カード図鑑", desc=f"{ch['name']} の動画のネタ場面やサムネを集めるカード図鑑。全{len(normal)}種類。",
                 body=body, page_id="dex", ch=ch, canonical=SITE_URL + "cards/", nav="cards", scripts=["js/dex.js"])
 
 
 def build_gacha(cards, ch):
     root = "../"
-    n = sum(1 for c in cards if c.get("gacha") is not False)
+    n = sum(1 for c in cards if c.get("gacha") is not False and not c.get("hidden"))
     body = f'''<section class="gacha-wrap">
   <div class="wrap">
     <p class="hero-kicker">GACHA</p>
     <h1 class="page-title">カードガチャ</h1>
-    <p class="page-sub">一連と10連が引けます。引いたカードのレア度でコインがもらえます（N 1 · R 3 · SR 10 · SSR 30 · UR 100 · LEGEND 500）。10連は SR 以上が 1 枚確定。全 {n} 種類から出ます。</p>
+    <p class="page-sub">一連と10連が引けます。引いたカードのレア度でコインがもらえます（N 1 · R 3 · SR 10 · SSR 30 · UR 100）。10連は SR 以上が 1 枚確定。全 {n} 種類から出ます。演出中に画面をタップするとスキップできます（一連）。</p>
     <div class="gacha-stage" id="stage">
       <div class="rays" id="rays"></div>
       <button class="pack idle" id="pack" type="button" aria-label="一連を引く"></button>
       <div class="burst" id="burst"></div>
+      <span class="skip-hint">タップでスキップ</span>
     </div>
     <div class="gacha-ctrl">
       <span class="coins">{COIN_SVG}<span data-coins>0</span></span>
@@ -811,7 +813,7 @@ def build_fun(cards, vids, ch):
 <section class="sec">
   <div class="wrap">
     <div class="fun-grid">
-      <a class="fun-tile tile-gacha" href="{root}gacha/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><h3>カードガチャ</h3><p>全 {len(cards)} 種類のカードを集めよう</p></a>
+      <a class="fun-tile tile-gacha" href="{root}gacha/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><h3>カードガチャ</h3><p>全 {sum(1 for c in cards if not c.get("hidden"))} 種類のカードを集めよう</p></a>
       <a class="fun-tile" href="{root}cards/"><span class="ft-art ft-grid">{grid_html}</span><h3>カード図鑑</h3><p id="dex-count">集めたカードを見る</p></a>
       <a class="fun-tile" href="highlow/"><span class="ft-art ft-split"><img src="{img(b)}" alt="" loading="lazy"><img src="{img(a)}" alt="" loading="lazy"></span><h3>ハイ＆ロー</h3><p>再生回数が多いのはどっち？</p></a>
       <a class="fun-tile" href="quiz/"><span class="ft-art ft-blur"><img src="{img(q)}" alt="" loading="lazy"></span><h3>サムネクイズ</h3><p>ぼやけたサムネから動画を当てろ</p></a>
@@ -821,7 +823,7 @@ def build_fun(cards, vids, ch):
 </section>
 <section class="sec">
   <div class="wrap">
-    <div class="sec-head"><div><h2>今日のおみくじ</h2><p class="sec-sub">1日1回。大吉が出たら +100 コインと限定カード</p></div></div>
+    <div class="sec-head"><div><h2>今日のおみくじ</h2><p class="sec-sub">1日1回。大吉が出たら +100 コイン</p></div></div>
     <div class="omikuji">
       <button class="omi-box" id="omi-box" type="button" aria-label="おみくじを引く"><span class="omi-tube">おみくじ</span></button>
       <div class="omi-result" id="omi-result"></div>
@@ -838,7 +840,7 @@ def build_fun(cards, vids, ch):
   <div class="wrap">
     <div class="sec-head"><div><h2>コインの集め方</h2></div></div>
     <ul class="howto">
-      <li><b>ガチャを引く</b>出たカードのレア度でコイン（N 1 · R 3 · SR 10 · SSR 30 · UR 100 · LEGEND 500）</li>
+      <li><b>ガチャを引く</b>出たカードのレア度でコイン（N 1 · R 3 · SR 10 · SSR 30 · UR 100）</li>
       <li><b>動画を見る</b>1分ごとに +5。はじめて見た動画は +30</li>
       <li><b>ネタ場面を見る</b>その場面を見ると +20</li>
       <li><b>毎日来る</b>このページで毎日 +100</li>
@@ -882,7 +884,7 @@ def build_game(slug, name, lead, ch):
 
 def play_band(cards):
     """トップページの「カードであそぶ」帯"""
-    n = len(cards)
+    n = sum(1 for c in cards if not c.get("hidden"))
     return f'''<section class="sec">
   <div class="wrap">
     <div class="play-band">

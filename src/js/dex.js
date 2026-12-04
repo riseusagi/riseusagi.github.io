@@ -6,10 +6,11 @@
   const pad = (n) => String(n).padStart(3, "0");
   let rar = "", kind = "", sort = "no", ownedOnly = false;
 
+  // 見せるカード: 通常カード＋（通常コンプリート後は隠しカードも。前は持っている隠しカードだけ）
   function prog() {
-    const total = J.list.length, got = J.ownedCount();
+    const vis = J.visible(), total = vis.length, got = vis.filter((c) => J.owned(c.id)).length;
     const per = Object.keys(J.RARITY).map((r) => {
-      const all = J.list.filter((c) => c.rarity === r);
+      const all = vis.filter((c) => c.rarity === r);
       if (!all.length) return "";
       return `<span class="rar-${r}">${r} ${all.filter((c) => J.owned(c.id)).length}/${all.length}</span>`;
     }).join("");
@@ -17,8 +18,24 @@
       <span class="bar"><i style="width:${total ? (got / total) * 100 : 0}%"></i></span><span class="per">${per}</span>`;
   }
 
+  // レア度タブの数と、LEGEND タブ・「隠し」の種類を出すかどうか
+  function tabs() {
+    const vis = J.visible();
+    document.querySelectorAll("#rar-tabs .tab").forEach((t) => {
+      const n = t.dataset.rar ? vis.filter((c) => c.rarity === t.dataset.rar).length : vis.length;
+      t.querySelector("span").textContent = n;
+      t.hidden = !!t.dataset.rar && !n;
+      if (t.hidden && rar === t.dataset.rar) { rar = ""; }
+    });
+    document.querySelectorAll("#rar-tabs .tab").forEach((b) => b.setAttribute("aria-selected", b.dataset.rar === rar ? "true" : "false"));
+    const sp = $('#kind option[value="special"]');
+    sp.hidden = !vis.some((c) => c.hidden);
+    if (sp.hidden && kind === "special") { kind = ""; $("#kind").value = ""; }
+  }
+
   function render() {
-    const list = J.list.filter((c) => (!rar || c.rarity === rar) && (!kind || c.kind === kind) && (!ownedOnly || J.owned(c.id)));
+    tabs();
+    const list = J.visible().filter((c) => (!rar || c.rarity === rar) && (!kind || c.kind === kind) && (!ownedOnly || J.owned(c.id)));
     if (sort === "rar") list.sort((a, b) => J.RARITY[b.rarity].order - J.RARITY[a.rarity].order || a.no - b.no);
     $("#dex").innerHTML = list.map((c) => {
       const n = J.owned(c.id);

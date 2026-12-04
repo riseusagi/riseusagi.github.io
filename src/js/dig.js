@@ -292,14 +292,14 @@
     const nb = J.setBest("dig", score);
     $("#best").textContent = S.best.dig || 0;
     S.stats.games++;
-    const coins = Math.floor(score / 20);
+    const coins = Math.floor(score / 20) * 2; // 2026-12-04 に 2 倍
     const list = Object.keys(ORE).filter((k) => ores[k]).map((k) => `${ORE[k].name} ×${ores[k]}`).join(" · ");
     overlay(`<div><h2>タイムアップ！</h2><div class="go-score">${score}</div>
       <p>${nb && score ? '<span class="nb">ベスト更新！</span> · ' : ""}深さ ${Math.max(0, maxY - SURF + 1)}m</p>
       <p>${list || "鉱石なし"}</p><p>+${coins} コイン</p>
       <div class="hero-cta"><button class="btn btn-primary" type="button" data-start>もう一回</button><a class="btn btn-ghost" href="../">あそぶへ</a></div></div>`, "game-over");
     if (coins) J.addCoins(coins, `ダイヤ掘り ${score}点`);
-    if (score >= 3000 && !J.owned("sp-diamond")) setTimeout(() => J.giveCard("sp-diamond"), 1200);
+    if (score >= 3000 && J.complete() && !J.owned("sp-diamond")) setTimeout(() => J.giveCard("sp-diamond"), 1200);
   }
 
   // ---------- 操作 ----------
@@ -349,7 +349,7 @@
   J.cards().then(() => {
     $("#best").textContent = S.best.dig || 0;
     overlay(`<div><h2>ダイヤ掘り</h2><p>60秒で地下を掘りすすめて、鉱石を集めよう。</p>
-      <div class="rules"><span>・深く行くほどダイヤや金が増える</span><span>・鉱石を続けて掘るとコンボで点数アップ</span><span>・溶岩を掘ると −3 秒</span><span>・3000 点で限定カード「ブルーダイヤ」</span></div>
+      <div class="rules"><span>・深く行くほどダイヤや金が増える</span><span>・鉱石を続けて掘るとコンボで点数アップ</span><span>・溶岩を掘ると −3 秒</span><span>・3000 点で${J.complete() ? "隠しカード「ブルーダイヤ」" : "実績「ダイヤの匠」"}</span></div>
       <div class="hero-cta"><button class="btn btn-primary" type="button" data-start>スタート</button></div></div>`, "game-start");
   });
 })();

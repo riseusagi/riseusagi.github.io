@@ -5,24 +5,26 @@
   const $ = (s, el = document) => el.querySelector(s);
   const esc = J.esc;
 
+  const prog = () => { const v = J.visible(); return `${v.filter((c) => J.owned(c.id)).length} / ${v.length}`; };
   function status() {
     const lv = J.level(), cur = J.levelXp(lv), nxt = J.levelXp(lv + 1);
     const pct = Math.min(100, ((S.earned - cur) / (nxt - cur)) * 100);
     $("#st-main").innerHTML = `<div class="st-lv"><b>Lv.${lv}</b><span>${esc(J.title(lv))}</span></div>
       <div class="st-bar"><i style="width:${pct}%"></i></div>
       <div class="st-sub"><span>次のレベルまで <b>${(nxt - S.earned).toLocaleString()}</b></span>
-      <span>カード <b>${J.ownedCount()} / ${J.list.length}</b></span>
+      <span>カード <b>${prog()}</b></span>
       <span>見た動画 <b>${Object.keys(S.watchDone).length}</b></span>
       <span>来た日数 <b>${S.stats.days}</b></span></div>`;
     $("#daily").hidden = !!S.daily.bonus;
-    $("#dex-count").textContent = `${J.ownedCount()} / ${J.list.length} 種類あつめた`;
+    $("#dex-count").textContent = `${prog()} 種類あつめた`;
     $("#mute").textContent = `効果音: ${S.mute ? "オフ" : "オン"}`;
   }
 
   function achs() {
-    const done = J.ACH.filter((a) => S.ach[a.id]).length;
-    $("#ach-count").textContent = `${done} / ${J.ACH.length} 達成`;
-    $("#ach").innerHTML = J.ACH.map((a) => {
+    const list = J.achList();
+    const done = list.filter((a) => S.ach[a.id]).length;
+    $("#ach-count").textContent = `${done} / ${list.length} 達成`;
+    $("#ach").innerHTML = list.map((a) => {
       const ok = !!S.ach[a.id];
       const name = a.secret && !ok ? "？？？" : a.realName || a.name;
       return `<div class="ach${ok ? " done" : ""}"><i>${ok ? "🏆" : a.secret ? "❓" : "🏆"}</i><div><b>${esc(name)}</b><span>${esc(a.desc)}</span><em>+${a.coins} コイン${ok ? ` · ${esc(S.ach[a.id])}` : ""}</em></div></div>`;
@@ -31,7 +33,7 @@
 
   // ---------- おみくじ ----------
   const FORTUNES = [
-    { r: "大吉", w: 10, coins: 100, cls: "omi-dk", msg: "最高の一日になりそう！ 限定カードをどうぞ" },
+    { r: "大吉", w: 10, coins: 100, cls: "omi-dk", msg: "最高の一日になりそう！" },
     { r: "中吉", w: 18, coins: 50, msg: "いい感じ。ガチャを回すならいまかも" },
     { r: "小吉", w: 22, coins: 30, msg: "ちょっといいことがありそう" },
     { r: "吉", w: 25, coins: 20, msg: "ふつうがいちばん" },
@@ -76,7 +78,6 @@
     if (f.r === "大吉") {
       J.sfx.rare();
       S.flags.daikichi = J.today();
-      if (!J.owned("sp-daikichi")) setTimeout(() => J.giveCard("sp-daikichi"), 500);
     } else if (f.r === "凶") J.sfx.bad(); else J.sfx.good();
     setTimeout(() => { J.addCoins(f.coins, `おみくじ「${f.r}」`); J.checkAch(); }, 900);
   }
