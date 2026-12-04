@@ -47,7 +47,9 @@
   function controls() {
     // 一連の演出中は一連ボタンを押せるまま（押すとスキップ）。disabled だとスマホでタップが届かない
     btnOne.disabled = busy && !skippable;
+    // 文字は重ねた 2 つの span（一連／スキップ）を is-skip で切り替える
     btnOne.classList.toggle("is-skip", busy && skippable);
+    btnOne.setAttribute("aria-label", busy && skippable ? "スキップ" : "一連");
     btnTen.disabled = busy || S.coins < J.PRICE.ten;
   }
 

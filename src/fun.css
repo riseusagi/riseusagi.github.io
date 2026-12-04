@@ -483,3 +483,8 @@ body.chimayoi main { animation: chimayoi 0.9s ease-in-out infinite alternate; }
 .gacha-stage.skipping .skip-hint { display: none; }
 /* 一連・10連・パックは連打してもダブルタップで拡大しない */
 .gacha-ctrl .btn, .gacha-stage { touch-action: manipulation; }
+/* 一連の演出中は一連ボタンの文字だけ「スキップ」に（2 つの文字を重ねて幅は変えない） */
+.one-lbl { display: inline-grid; place-items: center; }
+.one-lbl > span { grid-area: 1 / 1; }
+.one-lbl > span:last-child, #one.is-skip .one-lbl > span:first-child { visibility: hidden; }
+#one.is-skip .one-lbl > span:last-child { visibility: visible; }

@@ -776,7 +776,7 @@ def build_gacha(cards, ch):
     </div>
     <div class="gacha-ctrl">
       <span class="coins">{COIN_SVG}<span data-coins>0</span></span>
-      <button class="btn btn-gold" id="one" type="button">一連</button>
+      <button class="btn btn-gold" id="one" type="button"><span class="one-lbl"><span>一連</span><span>スキップ</span></span></button>
       <button class="btn btn-primary" id="ten" type="button">10連 <small>{COIN_SVG}400</small></button>
     </div>
     <p class="gacha-note">パックを押しても一連を引けます · 10連は SR 以上が 1 枚以上確定 · コインは動画を見たりミニゲームで増やせます（<a href="{root}fun/">あそぶ</a>）</p>
