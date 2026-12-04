@@ -984,6 +984,1492 @@
    "rarity": "R",
    "hype": 3,
    "frame": "work/scenes/LPsREeUJDLI/h_000060.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-395",
+   "video": "y9_xhKR7wak",
+   "t": 395,
+   "ft": 396,
+   "name": "積んだ×4",
+   "flavor": "「あ、死んだ。あ、積んだわ。積んだ。積んだ。積んじゃった」",
+   "rarity": "N",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_003960.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-445",
+   "video": "y9_xhKR7wak",
+   "t": 445,
+   "ft": 446,
+   "name": "デス数25",
+   "flavor": "「え、デス数25多すぎだろ」（キル数は1）",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_004460.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-545",
+   "video": "y9_xhKR7wak",
+   "t": 545,
+   "ft": 546,
+   "name": "いい人だと思ったのに",
+   "flavor": "「この人いい人じゃねって思って、欲しいって言うからあげたら殺された」",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_005460.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-795",
+   "video": "y9_xhKR7wak",
+   "t": 795,
+   "ft": 800,
+   "name": "木の上は安全",
+   "flavor": "「木の上にはモンスターが出現しないので、実は安全だったりするんですよね。ああ、死ぬ」",
+   "rarity": "SSR",
+   "hype": 4,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_008000.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-905",
+   "video": "y9_xhKR7wak",
+   "t": 905,
+   "ft": 908,
+   "name": "10万円のPC",
+   "flavor": "「これ10万円のPCなんでね」（スペックを全部言ったあと）",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_009080.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-1125",
+   "video": "y9_xhKR7wak",
+   "t": 1125,
+   "ft": 1126,
+   "name": "聞いてないわ、ボケ",
+   "flavor": "「エンダーマンの陰にスケルトン隠れてるの聞いてないわ。ボケ」",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_011260.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-1330",
+   "video": "y9_xhKR7wak",
+   "t": 1330,
+   "ft": 1333,
+   "name": "YouTubeさん許して",
+   "flavor": "「ごめんなさい。許してください。YouTubeさん許してください」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_013330.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-1355",
+   "video": "y9_xhKR7wak",
+   "t": 1355,
+   "ft": 1356,
+   "name": "まともな人がいない",
+   "flavor": "「どこにもまともな人がいない。エヴァンゲリオンくらいまともな人がいね」",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_013560.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-1410",
+   "video": "y9_xhKR7wak",
+   "t": 1410,
+   "ft": 1413,
+   "name": "第2話でワンピース発見",
+   "flavor": "「目的を一瞬で果たしてしまった。ワンピース第2話でルフィがワンピース見つけちゃったみたいな」",
+   "rarity": "UR",
+   "hype": 5,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_014130.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-1535",
+   "video": "y9_xhKR7wak",
+   "t": 1535,
+   "ft": 1540,
+   "name": "俺がバカ",
+   "flavor": "「俺がバカだっていうのがはっきりわかんだね」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_015400.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-1628",
+   "video": "y9_xhKR7wak",
+   "t": 1628,
+   "ft": 1633,
+   "name": "麦茶を持ってきました",
+   "flavor": "「ただいま帰りました。今、麦茶を持ってきました。麦茶は美味しいぞ」",
+   "rarity": "N",
+   "hype": 1,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_016330.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-2150",
+   "video": "y9_xhKR7wak",
+   "t": 2150,
+   "ft": 2151,
+   "name": "空気読めないストレイ",
+   "flavor": "「あのストレイが空気読めなかったんですね。視聴者さんじゃないです。ごめんなさいね」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_021510.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-2300",
+   "video": "y9_xhKR7wak",
+   "t": 2300,
+   "ft": 2301,
+   "name": "TPAがわからない",
+   "flavor": "「TPを受け取れねえぞ。どうなってんだ？ 受け取り方がわかんねえ」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_023010.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-3300",
+   "video": "y9_xhKR7wak",
+   "t": 3300,
+   "ft": 3301,
+   "name": "フリじゃねえよ",
+   "flavor": "「クリスタル置くなよ。フリじゃねえよ。置くなよ」（このあと「やめようね」×6）",
+   "rarity": "SSR",
+   "hype": 5,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_033010.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-3760",
+   "video": "y9_xhKR7wak",
+   "t": 3760,
+   "ft": 3774,
+   "name": "なぜか2倍",
+   "flavor": "「アイテム2倍に増えちゃったんだけど。どうしてくれんの？」（増えてる）",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_037740.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-4410",
+   "video": "y9_xhKR7wak",
+   "t": 4410,
+   "ft": 4413,
+   "name": "金に目がない",
+   "flavor": "「騙されるわけないけど、僕は金に目がないんでアセプトします」",
+   "rarity": "SSR",
+   "hype": 5,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_044130.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-4505",
+   "video": "y9_xhKR7wak",
+   "t": 4505,
+   "ft": 4506,
+   "name": "ドクタードーナツ",
+   "flavor": "「ドクタードーナツって誰？ ミスタードーナツだろ？」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_045060.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-4580",
+   "video": "y9_xhKR7wak",
+   "t": 4580,
+   "ft": 4585,
+   "name": "半分人間不信",
+   "flavor": "「俺、半分人間不信になってる」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_045850.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-4735",
+   "video": "y9_xhKR7wak",
+   "t": 4735,
+   "ft": 4734,
+   "name": "泣いていい？",
+   "flavor": "「もう近づきたくない。泣きたい。泣いていい？」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_047340.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-6062",
+   "video": "y9_xhKR7wak",
+   "t": 6062,
+   "ft": 6063,
+   "name": "草1個5K",
+   "flavor": "「作業台1個5Kで売ってる…草1個5Kで売ってる。普通の草」",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_060630.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-6150",
+   "video": "y9_xhKR7wak",
+   "t": 6150,
+   "ft": 6149,
+   "name": "これが転売ヤーか",
+   "flavor": "「これ、俺が一番嫌いな転売ヤーってやつじゃない？」",
+   "rarity": "SR",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_061490.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-6695",
+   "video": "y9_xhKR7wak",
+   "t": 6695,
+   "ft": 6700,
+   "name": "歌うと配信BAN",
+   "flavor": "「歌うな。配信BANされちゃう」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_067000.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-6718",
+   "video": "y9_xhKR7wak",
+   "t": 6718,
+   "ft": 6717,
+   "name": "風呂入ってきます",
+   "flavor": "「これね、風呂入ってきます。バイ」（配信おわり）",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_067170.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-160",
+   "video": "ukJakUHBjWA",
+   "t": 160,
+   "ft": 165,
+   "name": "崖から落ちちゃった",
+   "flavor": "「崖から落ちちゃった。マジかよ。完全に油断してた」",
+   "rarity": "N",
+   "hype": 3,
+   "frame": "work/scenes/ukJakUHBjWA/h_001650.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-520",
+   "video": "ukJakUHBjWA",
+   "t": 520,
+   "ft": 527,
+   "name": "さすが底辺YouTuber",
+   "flavor": "「同時視聴者数1。さすが底辺YouTuberだな」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/ukJakUHBjWA/h_005270.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-730",
+   "video": "ukJakUHBjWA",
+   "t": 730,
+   "ft": 737,
+   "name": "RPGの主人公",
+   "flavor": "「なんか壺を割ってくRPGの主人公みたいだ」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/ukJakUHBjWA/h_007370.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-760",
+   "video": "ukJakUHBjWA",
+   "t": 760,
+   "ft": 761,
+   "name": "腐肉を装備",
+   "flavor": "「腐肉を胴体に装備しようとしちゃった」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/ukJakUHBjWA/h_007610.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-815",
+   "video": "ukJakUHBjWA",
+   "t": 815,
+   "ft": 814,
+   "name": "それ毒なんよ",
+   "flavor": "「スイカと青くなったもの。おやつ」（もうおやつじゃなくて、それ毒なんよ）",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/ukJakUHBjWA/h_008140.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-1080",
+   "video": "ukJakUHBjWA",
+   "t": 1080,
+   "ft": 1081,
+   "name": "マイクラ歴6年",
+   "flavor": "「マイクラ5年なんで。違う、今年で6年だ。5年は昨日までだ」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/ukJakUHBjWA/h_010810.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-1440",
+   "video": "ukJakUHBjWA",
+   "t": 1440,
+   "ft": 1441,
+   "name": "ランタンがヒューと落ちた",
+   "flavor": "「ランタンがヒューと落ちた。普通に落ちた。あ、燃えた」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/ukJakUHBjWA/h_014410.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-1480",
+   "video": "ukJakUHBjWA",
+   "t": 1480,
+   "ft": 1483,
+   "name": "連打は本当にバカだった",
+   "flavor": "「昔、敵倒す時って連打してたけど、よく思えばそれって本当にバカだったな」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.33,
+    0,
+    0.99,
+    0.66
+   ],
+   "frame": "work/scenes/ukJakUHBjWA/h_014830.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-1705",
+   "video": "ukJakUHBjWA",
+   "t": 1705,
+   "ft": 1712,
+   "name": "うんこ色のベッド",
+   "flavor": "「いい感じの色のベッドもらってこう。えっと、うんこ色と黄色と黒」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.3,
+    0,
+    1,
+    0.7
+   ],
+   "frame": "work/scenes/ukJakUHBjWA/h_017120.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-2015",
+   "video": "ukJakUHBjWA",
+   "t": 2015,
+   "ft": 2018,
+   "name": "お願い、みんな見て",
+   "flavor": "「同時視聴者数ずっと1人。何これ？ 本当にお願い、みんな見て」",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.35,
+    0.0,
+    1.0,
+    0.65
+   ],
+   "frame": "work/scenes/ukJakUHBjWA/h_020180.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-2175",
+   "video": "ukJakUHBjWA",
+   "t": 2175,
+   "ft": 2180,
+   "name": "サムネにしたい",
+   "flavor": "「素晴らしいワンショット。もうこれサムネにしちゃいたいくらいだ」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.05,
+    0.0,
+    0.95,
+    0.58
+   ],
+   "frame": "work/scenes/ukJakUHBjWA/h_021800.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-25",
+   "video": "Z5_tA2yx0LA",
+   "t": 25,
+   "ft": 32,
+   "name": "ワールド名が決まらない",
+   "flavor": "「ワールド名は何にしようか？ 何にしよう？」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/Z5_tA2yx0LA/h_000320.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-112",
+   "video": "Z5_tA2yx0LA",
+   "t": 112,
+   "ft": 115,
+   "name": "空飛ぶ船を数える",
+   "flavor": "「空に船が浮かんでる。1、2、3、4、5、6、7、8個もある」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/Z5_tA2yx0LA/h_001150.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-383",
+   "video": "Z5_tA2yx0LA",
+   "t": 383,
+   "ft": 390,
+   "name": "サンタクロースか",
+   "flavor": "「なんであんた突いてんの？ サンタクロースか」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/Z5_tA2yx0LA/h_003900.jpg",
+   "blur": [
+    [
+     0.66,
+     0.66,
+     0.9,
+     1.0
+    ]
+   ]
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-410",
+   "video": "Z5_tA2yx0LA",
+   "t": 410,
+   "ft": 413,
+   "name": "うるさすぎて眠れない",
+   "flavor": "「うるさすぎるって。眠れないって。あ、おはようございます」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/Z5_tA2yx0LA/h_004130.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-440",
+   "video": "Z5_tA2yx0LA",
+   "t": 440,
+   "ft": 451,
+   "name": "俺の勝ちだ",
+   "flavor": "「こっちには来れません。うえい。俺の勝ちだ」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/Z5_tA2yx0LA/h_004510.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-615",
+   "video": "Z5_tA2yx0LA",
+   "t": 615,
+   "ft": 622,
+   "name": "足に刺さった",
+   "flavor": "「やばい、刺された。刺さってるわ。足に行った」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/Z5_tA2yx0LA/h_006220.jpg"
+  },
+  {
+   "id": "s-iVo3v6bwzwM-158",
+   "video": "iVo3v6bwzwM",
+   "t": 158,
+   "ft": 163,
+   "name": "ありがてえけど",
+   "flavor": "「こういうMODなのね。ありがてえ。ありがてえけど。ちょっと待って」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/iVo3v6bwzwM/h_001630.jpg"
+  },
+  {
+   "id": "s-vhcCE-yUSMs-5",
+   "video": "vhcCE-yUSMs",
+   "t": 5,
+   "ft": 6,
+   "name": "あと2人で引退回避",
+   "flavor": "「あと2人増えれば、俺の引退を回避できるわけよ」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/vhcCE-yUSMs/h_000060.jpg"
+  },
+  {
+   "id": "s-vhcCE-yUSMs-192",
+   "video": "vhcCE-yUSMs",
+   "t": 192,
+   "ft": 195,
+   "name": "解除してなければ",
+   "flavor": "「さっきの人が登録解除してなければ、もう100人行ってました」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/vhcCE-yUSMs/h_001950.jpg"
+  },
+  {
+   "id": "s-vhcCE-yUSMs-460",
+   "video": "vhcCE-yUSMs",
+   "t": 460,
+   "ft": 461,
+   "name": "そこのあなた（誰もいない）",
+   "flavor": "「そこのあなた、チャンネル登録してください。そこにあなたは誰もいないけど」",
+   "rarity": "SSR",
+   "hype": 4,
+   "frame": "work/scenes/vhcCE-yUSMs/h_004610.jpg"
+  },
+  {
+   "id": "s-vhcCE-yUSMs-540",
+   "video": "vhcCE-yUSMs",
+   "t": 540,
+   "ft": 541,
+   "name": "100人のまま終わる作戦",
+   "flavor": "「このタイミングで配信が終われば、100人のままキープして終われる」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/vhcCE-yUSMs/h_005410.jpg"
+  },
+  {
+   "id": "s-dHOJEREJBJY-335",
+   "video": "dHOJEREJBJY",
+   "t": 335,
+   "ft": 755,
+   "name": "座って乗るホバーボード",
+   "flavor": "「自作したホバーボードに乗って行きます。座って乗るタイプのホバーボードな」",
+   "rarity": "SR",
+   "hype": 3,
+   "crop": [
+    0.15,
+    0.12,
+    0.67,
+    0.6
+   ],
+   "frame": "work/scenes/dHOJEREJBJY/h_007550.jpg"
+  },
+  {
+   "id": "s-67QvED6t8nc-105",
+   "video": "67QvED6t8nc",
+   "t": 105,
+   "ft": 104,
+   "name": "記念配信に誰も来ない",
+   "flavor": "「100人記念雑談配信、誰も来ないのかい？」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/67QvED6t8nc/h_001040.jpg"
+  },
+  {
+   "id": "s-_Mfwgx7-7Lo-12",
+   "video": "_Mfwgx7-7Lo",
+   "t": 12,
+   "ft": 19,
+   "name": "土ブロックを燃やす",
+   "flavor": "「2桁に突入したということで、今回はこの土ブロックを燃やしていきたいと思います」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/_Mfwgx7-7Lo/h_000190.jpg"
+  },
+  {
+   "id": "s-Oi98WUmtJx0-42",
+   "video": "Oi98WUmtJx0",
+   "t": 42,
+   "ft": 47,
+   "name": "カメラを増やせば画質UP",
+   "flavor": "「カメラを増やせば画質が良くなって、お客さんもいっぱい買ってくれます」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.22,
+    0.05,
+    0.82,
+    0.8
+   ],
+   "frame": "work/scenes/Oi98WUmtJx0/h_000470.jpg"
+  },
+  {
+   "id": "s-Oi98WUmtJx0-76",
+   "video": "Oi98WUmtJx0",
+   "t": 76,
+   "ft": 79,
+   "name": "Appleロゴも必然的に",
+   "flavor": "「もちろんAppleロゴも、ま、必然的にこうなりますよね」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/Oi98WUmtJx0/h_000790.jpg"
+  },
+  {
+   "id": "s-Oi98WUmtJx0-120",
+   "video": "Oi98WUmtJx0",
+   "t": 120,
+   "ft": 125,
+   "name": "iPhoneライフが楽しくなる",
+   "flavor": "「これがあればあなたのiPhoneライフが楽しくなります」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/Oi98WUmtJx0/h_001250.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-245",
+   "video": "grTbgVEN91Y",
+   "t": 245,
+   "ft": 246,
+   "name": "今夜はサーモン祭り",
+   "flavor": "「あそこにすごい鮭が集まってる。今夜はサーモン祭りか」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/grTbgVEN91Y/h_002460.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-366",
+   "video": "grTbgVEN91Y",
+   "t": 366,
+   "ft": 369,
+   "name": "普通にあった",
+   "flavor": "「待って。ピッケランがない。どこかで落としたか。まずい…普通にあった」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/grTbgVEN91Y/h_003690.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-426",
+   "video": "grTbgVEN91Y",
+   "t": 426,
+   "ft": 429,
+   "name": "順調に底辺YouTuber",
+   "flavor": "「視聴者数ゼロ。よし、順調に底辺YouTuberしてる」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/grTbgVEN91Y/h_004290.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-479",
+   "video": "grTbgVEN91Y",
+   "t": 479,
+   "ft": 482,
+   "name": "不穏なマーク",
+   "flavor": "「なんか不穏なマーク書いてあるけど。海賊？ 海賊？ なんかヤバそうだけど、行くか」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.2,
+    0.02,
+    0.8,
+    0.6
+   ],
+   "frame": "work/scenes/grTbgVEN91Y/h_004820.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-616",
+   "video": "grTbgVEN91Y",
+   "t": 616,
+   "ft": 621,
+   "name": "本当に動くのか？",
+   "flavor": "「とっても立派な船だな。これ、動くのか？ 本当に動くのか？」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.22,
+    0.0,
+    0.82,
+    0.58
+   ],
+   "frame": "work/scenes/grTbgVEN91Y/h_006210.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-858",
+   "video": "grTbgVEN91Y",
+   "t": 858,
+   "ft": 863,
+   "name": "ピッケランも使えない",
+   "flavor": "「ピッケランに頼るしかねえか。マジかよ。ピッケランも使えない。こんなことあるのか」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/grTbgVEN91Y/h_008630.jpg"
+  },
+  {
+   "id": "s-grTbgVEN91Y-1057",
+   "video": "grTbgVEN91Y",
+   "t": 1057,
+   "ft": 1060,
+   "name": "ただの影かい",
+   "flavor": "「ただの影かい」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/grTbgVEN91Y/h_010600.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-3",
+   "video": "hmW4A2PS6p8",
+   "t": 3,
+   "ft": 2,
+   "name": "25人に増えてる？",
+   "flavor": "「わっ、チャンネル登録者数25人に増えてる？」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/hmW4A2PS6p8/h_000020.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-149",
+   "video": "hmW4A2PS6p8",
+   "t": 149,
+   "ft": 154,
+   "name": "ダッシュないんだこれ",
+   "flavor": "「もう無理無理無理。出てきた。全力で逃げる。ダッシュないんだこれ」",
+   "rarity": "SSR",
+   "hype": 5,
+   "frame": "work/scenes/hmW4A2PS6p8/h_001540.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-202",
+   "video": "hmW4A2PS6p8",
+   "t": 202,
+   "ft": 207,
+   "name": "無駄にスタイルいい",
+   "flavor": "「そうなんだよ、無駄にスタイルいいんだよ」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/hmW4A2PS6p8/h_002070.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-306",
+   "video": "hmW4A2PS6p8",
+   "t": 306,
+   "ft": 305,
+   "name": "ヌルゲーだな",
+   "flavor": "「あれ、意外とあんまり怖くないぞ…ヌルゲーだな」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/hmW4A2PS6p8/h_003050.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-336",
+   "video": "hmW4A2PS6p8",
+   "t": 336,
+   "ft": 343,
+   "name": "バッテリーゲットだぜ",
+   "flavor": "「バッテリーがない。バッテリーゲットだぜ」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/hmW4A2PS6p8/h_003430.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-444",
+   "video": "hmW4A2PS6p8",
+   "t": 444,
+   "ft": 447,
+   "name": "聞こえてきたら終わり",
+   "flavor": "「ピエン、ピエン、ピエンって聞こえてきたら終わり」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/hmW4A2PS6p8/h_004470.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-496",
+   "video": "hmW4A2PS6p8",
+   "t": 496,
+   "ft": 506,
+   "name": "抱きしめて、ピエン",
+   "flavor": "「いるー！ 死んだー！ 抱きしめて、ピエン」",
+   "rarity": "UR",
+   "hype": 5,
+   "frame": "work/scenes/hmW4A2PS6p8/h_005060.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-519",
+   "video": "hmW4A2PS6p8",
+   "t": 519,
+   "ft": 524,
+   "name": "プライドないやつ",
+   "flavor": "「意外とピエンってぬるいんだな。ピエンってプライドないやつなんだな」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/hmW4A2PS6p8/h_005240.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-559",
+   "video": "hmW4A2PS6p8",
+   "t": 559,
+   "ft": 562,
+   "name": "飯食ってくる",
+   "flavor": "「そうそう、飯食わなきゃいけないわ。よっしゃ飯食ってくんで、一旦放置か」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/hmW4A2PS6p8/h_005620.jpg"
+  },
+  {
+   "id": "s-GgIvYVsTP4o-994",
+   "video": "GgIvYVsTP4o",
+   "t": 994,
+   "ft": 999,
+   "name": "石炭発見、ラッキー",
+   "flavor": "「お、石炭発見、ラッキー。早く帰ろう」",
+   "rarity": "N",
+   "hype": 1,
+   "frame": "work/scenes/GgIvYVsTP4o/h_009990.jpg"
+  },
+  {
+   "id": "s-GgIvYVsTP4o-1110",
+   "video": "GgIvYVsTP4o",
+   "t": 1110,
+   "ft": 1109,
+   "name": "効いてないって",
+   "flavor": "「これは効いてないって。効いてるけど」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/GgIvYVsTP4o/h_011090.jpg"
+  },
+  {
+   "id": "s-GgIvYVsTP4o-1331",
+   "video": "GgIvYVsTP4o",
+   "t": 1331,
+   "ft": 1330,
+   "name": "写真撮ろう",
+   "flavor": "「うわ、すご！ 写真撮ろう」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/GgIvYVsTP4o/h_013300.jpg"
+  },
+  {
+   "id": "s-Tkjjn3zkcdU-0",
+   "video": "Tkjjn3zkcdU",
+   "t": 0,
+   "ft": 3,
+   "name": "スイッチで大変身",
+   "flavor": "「このスイッチを押すと大変身」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/Tkjjn3zkcdU/h_000030.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-834",
+   "video": "3eT3aSrzRe4",
+   "t": 834,
+   "ft": 837,
+   "name": "ランタン忘れた",
+   "flavor": "「よし。で…やば、ランタン持ってくの忘れちゃった」",
+   "rarity": "N",
+   "hype": 2,
+   "frame": "work/scenes/3eT3aSrzRe4/h_008370.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-1231",
+   "video": "3eT3aSrzRe4",
+   "t": 1231,
+   "ft": 1232,
+   "name": "英語は得意だけど",
+   "flavor": "「トグルドブラインディングってなに？ わかんない。俺、英語は得意だけど得意ではないから」",
+   "rarity": "SSR",
+   "hype": 4,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/3eT3aSrzRe4/h_012320.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-1258",
+   "video": "3eT3aSrzRe4",
+   "t": 1258,
+   "ft": 1263,
+   "name": "クソ動画になってしまった",
+   "flavor": "「2話さ、内容薄いしさ、BGMと効果音全部付け忘れたせいでクソ動画になってしまったんだよね」",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/3eT3aSrzRe4/h_012630.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-1834",
+   "video": "3eT3aSrzRe4",
+   "t": 1834,
+   "ft": 1835,
+   "name": "ノー押すな",
+   "flavor": "「チャンネル登録してくださいには、はいとイエスとイエス高須クリニックとノーがあります」「ノー押すな」",
+   "rarity": "UR",
+   "hype": 5,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/3eT3aSrzRe4/h_018350.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-1908",
+   "video": "3eT3aSrzRe4",
+   "t": 1908,
+   "ft": 1913,
+   "name": "底辺って言うな",
+   "flavor": "「底辺って言うな。底辺だけど」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/3eT3aSrzRe4/h_019130.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-2505",
+   "video": "3eT3aSrzRe4",
+   "t": 2505,
+   "ft": 2510,
+   "name": "編集をサボってます",
+   "flavor": "「俺は編集をしなくていいライブ配信で、動画編集をサボってます」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/3eT3aSrzRe4/h_025100.jpg",
+   "crop": [
+    0.33,
+    0,
+    1,
+    0.67
+   ]
+  },
+  {
+   "id": "s-3eT3aSrzRe4-2745",
+   "video": "3eT3aSrzRe4",
+   "t": 2745,
+   "ft": 2744,
+   "name": "村人を殴っちゃった",
+   "flavor": "「やべー、ごめんごめんごめん。やべ、村人のこと殴っちゃった」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.3,
+    0.0,
+    0.95,
+    0.65
+   ],
+   "frame": "work/scenes/3eT3aSrzRe4/h_027440.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-3068",
+   "video": "3eT3aSrzRe4",
+   "t": 3068,
+   "ft": 3069,
+   "name": "出港即溺れる",
+   "flavor": "「出港だ。行きましょう。やばい、溺れる。助けて、出れなくなった」",
+   "rarity": "SR",
+   "hype": 4,
+   "frame": "work/scenes/3eT3aSrzRe4/h_030690.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-3545",
+   "video": "3eT3aSrzRe4",
+   "t": 3545,
+   "ft": 3548,
+   "name": "万引きじゃねえ",
+   "flavor": "「しれっと万引きしていく。万引きじゃねえ、窃盗していく」",
+   "rarity": "SSR",
+   "hype": 5,
+   "frame": "work/scenes/3eT3aSrzRe4/h_035480.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-4366",
+   "video": "3eT3aSrzRe4",
+   "t": 4366,
+   "ft": 4369,
+   "name": "船どこに止めた？",
+   "flavor": "「あれ？ てか僕ってどこに船止めたんだっけ。これやばくね？ 終わりじゃんこれ」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/3eT3aSrzRe4/h_043690.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-4860",
+   "video": "3eT3aSrzRe4",
+   "t": 4860,
+   "ft": 4867,
+   "name": "どこのドイツだ",
+   "flavor": "「眠れねー。騒音だ。夜中にも爆音で流してるやつはどこのドイツだ」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/3eT3aSrzRe4/h_048670.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-5900",
+   "video": "3eT3aSrzRe4",
+   "t": 5900,
+   "ft": 5901,
+   "name": "森の洋館じゃなかった",
+   "flavor": "「森の洋館か。いや、森の洋館ではない、村だ。めちゃくちゃ暗い村」",
+   "rarity": "R",
+   "hype": 3,
+   "frame": "work/scenes/3eT3aSrzRe4/h_059010.jpg"
+  },
+  {
+   "id": "s-3eT3aSrzRe4-7110",
+   "video": "3eT3aSrzRe4",
+   "t": 7110,
+   "ft": 7113,
+   "name": "正夢",
+   "flavor": "「ゲーミングパソコンで影MODでサバイバルして遊ぶ夢を見たんだよね。まさかそれが正夢になるなんて」",
+   "rarity": "SR",
+   "hype": 3,
+   "frame": "work/scenes/3eT3aSrzRe4/h_071130.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-573",
+   "video": "y9_xhKR7wak",
+   "t": 573,
+   "ft": 576,
+   "name": "地球が悪い",
+   "flavor": "「これ地球が悪いんです。地球がちょっと曲線になってんですよね」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_005760.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-2450",
+   "video": "y9_xhKR7wak",
+   "t": 2450,
+   "ft": 2453,
+   "name": "TPAコマンド詐欺",
+   "flavor": "「TPAコマンド詐欺」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_024530.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-3273",
+   "video": "y9_xhKR7wak",
+   "t": 3273,
+   "ft": 3280,
+   "name": "チャット非表示できた",
+   "flavor": "「チャット非表示あった。非表示できたわ。やったぜ」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_032800.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-6010",
+   "video": "y9_xhKR7wak",
+   "t": 6010,
+   "ft": 6011,
+   "name": "悲しい現実",
+   "flavor": "「同接何人？」「1人です。悲しい現実」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_060110.jpg"
+  },
+  {
+   "id": "s-ukJakUHBjWA-1560",
+   "video": "ukJakUHBjWA",
+   "t": 1560,
+   "ft": 1563,
+   "name": "関係ないけど",
+   "flavor": "「あ、関係ないけど。タスクバーのアイコンっていっぱい開くとちっちゃくなるよ。そういうもんだよ」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/ukJakUHBjWA/h_015630.jpg"
+  },
+  {
+   "id": "s-Z5_tA2yx0LA-661",
+   "video": "Z5_tA2yx0LA",
+   "t": 661,
+   "ft": 660,
+   "name": "本当に廃坑がある",
+   "flavor": "「は、本当だ。本当に廃坑があるぞ」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.3,
+    0.0,
+    1.0,
+    0.7
+   ],
+   "frame": "work/scenes/Z5_tA2yx0LA/h_006600.jpg"
+  },
+  {
+   "id": "s-vhcCE-yUSMs-483",
+   "video": "vhcCE-yUSMs",
+   "t": 483,
+   "ft": 484,
+   "name": "アンチ対策",
+   "flavor": "「謎にうるせえアンチとかが『100人行ってないから引退しろよ』って言うかもしれないから」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.2,
+    0.07,
+    0.8,
+    0.67
+   ],
+   "frame": "work/scenes/vhcCE-yUSMs/h_004840.jpg"
+  },
+  {
+   "id": "s-rBLHr6c38QE-1115",
+   "video": "rBLHr6c38QE",
+   "t": 1115,
+   "ft": 1271,
+   "name": "無限ループ",
+   "flavor": "「やべ、これか。無限ループしてるわ。やばい」",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.0,
+    0.25,
+    0.42,
+    0.75
+   ],
+   "blur": [
+    [
+     0.32,
+     0.6,
+     0.42,
+     0.75
+    ]
+   ],
+   "frame": "work/scenes/rBLHr6c38QE/h_012710.jpg"
+  },
+  {
+   "id": "s-rBLHr6c38QE-3020",
+   "video": "rBLHr6c38QE",
+   "t": 3020,
+   "ft": 3023,
+   "name": "どうせ誰も見てない",
+   "flavor": "「新動画のネタここでバラしちゃった。まあ大丈夫か、どうせこのチャンネル見てる人なんて誰もいねえんだからよ」",
+   "rarity": "SSR",
+   "hype": 5,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/rBLHr6c38QE/h_030230.jpg"
+  },
+  {
+   "id": "s-rBLHr6c38QE-3223",
+   "video": "rBLHr6c38QE",
+   "t": 3223,
+   "ft": 3226,
+   "name": "なぜかペンタブを持っている",
+   "flavor": "「全く絵描かないのに、しかも絵下手なのに、なぜか俺ペンタブ買ってんだよね」",
+   "rarity": "SR",
+   "hype": 4,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/rBLHr6c38QE/h_032260.jpg"
+  },
+  {
+   "id": "s-rBLHr6c38QE-4343",
+   "video": "rBLHr6c38QE",
+   "t": 4343,
+   "ft": 4346,
+   "name": "シンプルに違う",
+   "flavor": "「これか？ 絶対違うな。違う方とかそういう次元じゃなくて、シンプルに違うわ」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/rBLHr6c38QE/h_043460.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-5372",
+   "video": "y9_xhKR7wak",
+   "t": 5372,
+   "ft": 5377,
+   "name": "ヘルプミー",
+   "flavor": "「いや、あの、ヘルプ、ヘルプミー、ヘルプ。死んじゃう。死んじゃう」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_053770.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-5556",
+   "video": "y9_xhKR7wak",
+   "t": 5556,
+   "ft": 5559,
+   "name": "みんなでガチャしようぜ",
+   "flavor": "「ちょ待って。みんなでガチャしようぜ。みんなでガチャしようぜ」",
+   "rarity": "UR",
+   "hype": 5,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_055590.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-5759",
+   "video": "y9_xhKR7wak",
+   "t": 5759,
+   "ft": 5758,
+   "name": "身内でやった方が楽しい",
+   "flavor": "「他人と交流するより、身内でワイワイやった方が楽しいわ、これ」",
+   "rarity": "R",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_057580.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-5900",
+   "video": "y9_xhKR7wak",
+   "t": 5900,
+   "ft": 5903,
+   "name": "パニック",
+   "flavor": "「アメジストブロック落としたかも。パニック。パニック」",
+   "rarity": "N",
+   "hype": 2,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_059030.jpg"
+  },
+  {
+   "id": "s-y9_xhKR7wak-5310",
+   "video": "y9_xhKR7wak",
+   "t": 5310,
+   "ft": 5313,
+   "name": "やっぱ天才かな",
+   "flavor": "「TP送った。え、これ見つけたのだいぶ熱くね。やっぱ天才かな」",
+   "rarity": "SR",
+   "hype": 3,
+   "crop": [
+    0.015,
+    0.095,
+    0.765,
+    0.845
+   ],
+   "frame": "work/scenes/y9_xhKR7wak/h_053130.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-1683",
+   "video": "hmW4A2PS6p8",
+   "t": 1683,
+   "ft": 1684,
+   "name": "ほとんど見てません",
+   "flavor": "「えーと、今の視聴者数は……えー、ほとんど見てません」",
+   "rarity": "SSR",
+   "hype": 4,
+   "frame": "work/scenes/hmW4A2PS6p8/h_016840.jpg"
+  },
+  {
+   "id": "s-hmW4A2PS6p8-1751",
+   "video": "hmW4A2PS6p8",
+   "t": 1751,
+   "ft": 1753,
+   "name": "さすがに怖すぎる",
+   "flavor": "「やばいね、ちょっとこれね、さすがに怖すぎる」",
+   "rarity": "SSR",
+   "hype": 4,
+   "frame": "work/scenes/hmW4A2PS6p8/h_017530.jpg"
   }
  ]
 }
