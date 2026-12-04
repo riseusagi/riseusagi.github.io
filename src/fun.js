@@ -309,6 +309,7 @@
     <div class="jg-mi-act">
       ${link && c.embed !== false ? `<a class="btn btn-primary btn-sm" href="${link}">${c.kind === "scene" ? "この場面を見る" : "この動画を見る"}</a>` : link ? `<a class="btn btn-ghost btn-sm" href="${link}">動画ページへ</a>` : ""}
       ${has ? `<a class="btn btn-ghost btn-sm" href="${share}" target="_blank" rel="noopener">X で自慢</a>` : ""}
+      ${has && tradable(c) ? `<a class="btn btn-ghost btn-sm" href="${ROOT}market/?sell=${encodeURIComponent(c.id)}">マーケットに出品</a>` : ""}
     </div>
   </div>
 </div>`;
@@ -436,8 +437,138 @@
     });
   }
 
+  // ---------- マーケット（カードの売り買い） ----------
+  // 出品・購入・売上の受け渡しだけサーバー（market/api/market.js、Vercel + Upstash Redis）。
+  // コインとカードはこのブラウザに保存したまま。本人確認はこのブラウザで作る秘密のキー S.market.key
+  const MARKET_API = "https://jg2-market.vercel.app/api/market";
+  // 出品できるのは動画のカード（LEGEND と隠しカードは不可）。最低価格はレア度のコイン
+  const tradable = (c) => !!c && !c.hidden && c.kind !== "special" && RARITY[c.rarity].order <= 5;
+  const floorPrice = (c) => RARITY[c.rarity].coin;
+  function mstate() {
+    if (!S.market) S.market = {};
+    const m = S.market;
+    if (!m.key) {
+      const a = new Uint8Array(16);
+      crypto.getRandomValues(a);
+      m.key = [...a].map((x) => x.toString(16).padStart(2, "0")).join("");
+    }
+    m.done ||= {}; m.ack ||= []; m.sold ||= 0; m.bought ||= 0; m.income ||= 0; m.listed ||= 0;
+    return m;
+  }
+  async function marketCall(body) {
+    let r;
+    try {
+      r = await fetch(MARKET_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: mstate().key, ...body }) });
+    } catch {
+      throw Object.assign(new Error("network"), { code: "network" });
+    }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || "http"), { code: j.error || "http", data: j });
+    return j;
+  }
+  // 受け取り箱（売れた・買った・戻ってきた）をこのブラウザに反映する。同じものは 2 回反映しない
+  function marketApply(list) {
+    const m = mstate();
+    let n = 0;
+    for (const e of list || []) {
+      if (!e || !e.f) continue;
+      if (!m.done[e.f]) {
+        m.done[e.f] = Date.now();
+        n++;
+        const c = BY[e.c], name = c ? c.name : "カード";
+        if (e.t === "sold") {
+          m.sold++; m.income += e.p;
+          addCoins(e.p, `マーケットで「${name}」が売れた`);
+        } else if (e.t === "buy") {
+          S.coins = Math.max(0, S.coins - e.p);
+          m.bought++;
+          if (c) giveCard(e.c, { quiet: true, noCheck: true });
+          bump();
+          notify(`${c ? `<span class="nc-card">${cardHTML(c, { mini: true })}</span>` : ""}<span><b>カードを買った</b><span>${esc(name)} · ${e.p} コイン</span></span>`, "note-card" + (c ? " r-" + c.rarity : ""), 4200);
+          sfx.coin();
+        } else if (e.t === "return") {
+          if (c) giveCard(e.c, { quiet: true, noCheck: true });
+          notify(`<b>${e.why === "expire" ? "出品の期限が切れました" : "出品を取り下げました"}</b><span>「${esc(name)}」が戻ってきました</span>`, "", 3600);
+        }
+      }
+      if (!m.ack.includes(e.f)) m.ack.push(e.f);
+    }
+    // 反映した記録は 120 日で捨てる（サーバーの受け取り箱は 90 日で消える）
+    const old = Date.now() - 120 * 864e5;
+    for (const [f, t] of Object.entries(m.done)) if (t < old) delete m.done[f];
+    save(true);
+    if (n) { checkAch(); document.dispatchEvent(new CustomEvent("jg:change")); }
+    return n;
+  }
+  // 受け取り箱を見る。マーケットを一度も使っていない人は通信しない。force でなければ 15 秒に 1 回まで
+  let syncing = null;
+  function marketSync(force) {
+    if (!S.market || !S.market.key) return Promise.resolve(null);
+    const m = mstate();
+    if (!force && Date.now() - (m.lastSync || 0) < 15000) return Promise.resolve(null);
+    if (syncing) return syncing;
+    syncing = (async () => {
+      const ack = m.ack.slice(0, 200);
+      const j = await marketCall({ a: "sync", ack });
+      m.ack = m.ack.filter((f) => !ack.includes(f));
+      m.lastSync = Date.now();
+      m.sid = j.sid;
+      if (marketApply(j.inbox)) {
+        // 反映したぶんはすぐ消してもらう（失敗しても次の sync で消える）
+        const more = m.ack.slice(0, 200);
+        marketCall({ a: "sync", ack: more }).then(() => { m.ack = m.ack.filter((f) => !more.includes(f)); save(); }).catch(() => {});
+      }
+      save();
+      return j;
+    })().finally(() => { syncing = null; });
+    return syncing;
+  }
+  async function marketBrowse() {
+    let r;
+    try { r = await fetch(MARKET_API, { cache: "no-store" }); } catch { throw Object.assign(new Error("network"), { code: "network" }); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || "http"), { code: j.error || "http" });
+    return j;
+  }
+  // 出品。先にこのブラウザから 1 枚抜いて、失敗したら戻す
+  async function marketList(id, price) {
+    const c = BY[id];
+    if (!tradable(c) || !owned(id)) throw Object.assign(new Error("bad_card"), { code: "bad_card" });
+    const m = mstate();
+    S.cards[id] -= 1;
+    if (S.cards[id] <= 0) { delete S.cards[id]; delete S.newCards[id]; }
+    save(true);
+    try {
+      const j = await marketCall({ a: "list", card: id, price });
+      m.listed++;
+      save(true);
+      document.dispatchEvent(new CustomEvent("jg:change"));
+      return j.listing;
+    } catch (e) {
+      S.cards[id] = (S.cards[id] || 0) + 1;
+      save(true);
+      throw e;
+    }
+  }
+  async function marketBuy(l) {
+    if (S.coins < l.p) throw Object.assign(new Error("coins"), { code: "coins" });
+    const j = await marketCall({ a: "buy", id: l.id, price: l.p });
+    marketApply([j.entry]);
+    return j.entry;
+  }
+  async function marketCancel(id) {
+    const j = await marketCall({ a: "cancel", id });
+    marketApply([j.entry]);
+    return j.entry;
+  }
+  const market = {
+    tradable, floorPrice, sync: marketSync, browse: marketBrowse, list: marketList, buy: marketBuy, cancel: marketCancel,
+    get state() { return mstate(); }, get used() { return !!(S.market && S.market.key); },
+  };
+
   // ---------- 初回とデイリー ----------
   cards().then(() => {
+    marketSync().catch(() => {});
     if (!S.flags.welcome) {
       S.flags.welcome = today();
       setTimeout(() => {
@@ -453,7 +584,7 @@
 
   window.JG = {
     S, RARITY, PRICE, ACH, TITLES, sfx, cards, get list() { return CARDS; }, get by() { return BY; },
-    owned, ownedCount, normalCards, hiddenCards, normalOwned, complete, trueComplete, visible, achList, addCoins, spend, giveCard, checkAch, cardHTML, openCard, tilt, notify, save, today,
+    owned, ownedCount, normalCards, hiddenCards, normalOwned, complete, trueComplete, visible, achList, addCoins, spend, giveCard, checkAch, cardHTML, openCard, tilt, notify, save, today, market,
     level, levelXp, title, watchTick, needFor, strip, chimayoi, esc, fmtN, fmtT, COIN_SVG, ROOT,
     reset() { dead = true; try { localStorage.removeItem(KEY); } catch { /* 消せなくても再読み込みする */ } location.reload(); },
     setBest(key, val) { const nb = val > (S.best[key] || 0); if (nb) S.best[key] = val; save(); checkAch(); return nb; },

@@ -488,3 +488,50 @@ body.chimayoi main { animation: chimayoi 0.9s ease-in-out infinite alternate; }
 .one-lbl > span { grid-area: 1 / 1; }
 .one-lbl > span:last-child, #one.is-skip .one-lbl > span:first-child { visibility: hidden; }
 #one.is-skip .one-lbl > span:last-child { visibility: visible; }
+
+/* ---------- マーケット ---------- */
+.mk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: 18px 0 4px; }
+.mk-coins { display: flex; align-items: center; gap: 8px; font-family: var(--pixel); font-size: 28px; color: #ffe3a0; }
+.mk-coins .coin-ic { width: 26px; height: 26px; }
+.mk-me { color: var(--muted); font-size: 13px; letter-spacing: .04em; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 28px 18px; }
+.mk-item { display: flex; flex-direction: column; gap: 10px; }
+.mk-item.own .tcard { box-shadow: 0 0 0 2px var(--cyan); }
+.mk-meta { display: flex; flex-direction: column; gap: 2px; }
+.mk-price { display: flex; align-items: center; gap: 6px; font-family: var(--pixel); font-size: 22px; color: #ffe3a0; }
+.mk-price .coin-ic { width: 20px; height: 20px; }
+.mk-sub { color: var(--muted); font-size: 12px; }
+.mk-sub em { font-style: normal; color: var(--cyan); }
+.mk-item .btn { width: 100%; }
+.mk-item .btn.sure { filter: brightness(1.15); animation: blink 1.1s steps(2) infinite; }
+.mk-sell { display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: 30px; align-items: start; }
+.mk-form { position: sticky; top: 90px; display: flex; flex-direction: column; gap: 12px; padding: 20px; background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.mk-form-card { width: min(220px, 100%); margin: 0 auto 4px; }
+.mk-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.mk-input { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-2); }
+.mk-input:focus-within { box-shadow: inset 0 0 0 1px var(--cyan), 0 0 0 4px rgba(143,216,255,.15); }
+.mk-input .coin-ic { width: 22px; height: 22px; flex: none; }
+.mk-input input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #ffe3a0; font-family: var(--pixel); font-size: 22px; }
+.mk-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.mk-sell > div > .mk-hint { margin-bottom: 14px; }
+.mk-warn { margin: 0; color: #ffb35a; font-size: 13px; }
+.mk-pick { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; }
+.mk-pick .dex-item.on .tcard { box-shadow: 0 0 0 3px var(--cyan), 0 0 24px -4px rgba(143,216,255,.7); }
+.mk-stats { margin: 0 0 20px; color: var(--muted); }
+.mk-stats b { color: var(--text); font-family: var(--pixel); }
+.mk-error { margin: 20px 0 0; color: #ff8a8a; text-align: center; }
+.mk-rules { margin-top: 46px; }
+body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacity: .6; }
+@media (max-width: 760px) {
+  .mk-sell { grid-template-columns: 1fr; }
+  .mk-form { position: static; }
+  .mk-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 12px; }
+}
+/* あそぶページのマーケットのタイル（横長の帯。カードは右側に並べる） */
+.tile-market { grid-column: 1 / -1; min-height: 230px; }
+.tile-market .ft-fan { inset: 0 0 0 40%; }
+.tile-market .ft-fan .tcard { width: 116px; }
+.tile-market:hover .ft-fan .tcard:nth-child(1) { transform: rotate(-22deg) translate(-110px, 6px); }
+.tile-market:hover .ft-fan .tcard:nth-child(3) { transform: rotate(22deg) translate(110px, 6px); }
+.tile-market:hover .ft-fan .tcard:nth-child(2) { transform: translateY(-18px) scale(1.04); }
+.tile-market .ft-art::after { background: linear-gradient(90deg, rgba(5,6,13,.95) 30%, rgba(5,6,13,.15) 75%); }

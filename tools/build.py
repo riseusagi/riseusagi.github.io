@@ -5,6 +5,7 @@
   videos/index.html     全動画（種類タブ・検索・並べ替え）
   v/<動画ID>/index.html 動画ごとの専用ページ（埋め込みプレイヤー・連続再生・次の動画・この動画のカード）
   cards/ gacha/ fun/    カード図鑑・ガチャ・あそぶ（ミニゲーム fun/highlow, fun/quiz, fun/dig）
+  market/               マーケット（カードの売り買い。API は market/api/market.js を Vercel で公開）
   cards.json            全カード（サムネ・名場面 data/scenes.json・スペシャル）
   404.html, sitemap.xml, robots.txt
 
@@ -645,7 +646,7 @@ def build_404(ch):
 # ---------- あそび（カード・ガチャ・ミニゲーム） ----------
 SCENES = os.path.join(ROOT, "data", "scenes.json")
 RAR_ORDER = ["LEGEND", "UR", "SSR", "SR", "R", "N"]
-FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("fun/", "あそぶ"),
+FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("market/", "マーケット"), ("fun/", "あそぶ"),
              ("fun/highlow/", "ハイ＆ロー"), ("fun/quiz/", "サムネクイズ"), ("fun/dig/", "ダイヤ掘り")]
 GAMES = [
     ("highlow", "ハイ＆ロー", "2つの動画、再生回数が多いのはどっち？ 連続で当てるほどコインが増えます。"),
@@ -753,7 +754,7 @@ def build_dex(cards, ch):
   <div class="wrap">
     <div class="dex" id="dex"></div>
     <p class="empty" id="empty" hidden>この条件のカードはまだ持っていません。</p>
-    <div class="hero-cta center-cta"><a class="btn btn-primary" href="{root}gacha/">ガチャを回す</a><a class="btn btn-ghost" href="{root}fun/">ミニゲームであそぶ</a></div>
+    <div class="hero-cta center-cta"><a class="btn btn-primary" href="{root}gacha/">ガチャを回す</a><a class="btn btn-ghost" href="{root}market/">マーケット</a><a class="btn btn-ghost" href="{root}fun/">ミニゲームであそぶ</a></div>
   </div>
 </section>'''
     return page(root=root, title="カード図鑑", desc=f"{ch['name']} の動画のネタ場面やサムネを集めるカード図鑑。全{len(normal)}種類。",
@@ -787,6 +788,69 @@ def build_gacha(cards, ch):
                 body=body, page_id="gacha", ch=ch, canonical=SITE_URL + "gacha/", nav="cards", scripts=["js/gacha.js"])
 
 
+def build_market(cards, ch):
+    """マーケット（コインでカードを売り買い）。出品・購入・売上は market/api/market.js（Vercel）"""
+    root = "../"
+    rar_opts = "".join(f'<option value="{r}">{r}</option>' for r in RAR_ORDER if r != "LEGEND")
+    body = f'''<section class="list-head">
+  <div class="wrap">
+    <p class="hero-kicker">MARKET</p>
+    <h1 class="page-title">マーケット</h1>
+    <p class="page-sub">コインでカードを売り買いできます。好きな値段で出品して、だれかが買うとそのコインが入ります。出品できるのは動画のカード（ネタ場面・サムネ）だけで、期限は 7 日。売れなかったカードは戻ってきます。</p>
+    <div class="mk-bar">
+      <span class="mk-coins">{COIN_SVG}<span data-coins>0</span></span>
+      <span class="mk-me" id="mk-me"></span>
+    </div>
+    <div class="toolbar">
+      <div class="tabs" role="tablist" id="mk-tabs">
+        <button class="tab" role="tab" data-tab="buy" aria-selected="true">買う<span id="n-buy"></span></button>
+        <button class="tab" role="tab" data-tab="sell" aria-selected="false">出品する</button>
+        <button class="tab" role="tab" data-tab="mine" aria-selected="false">自分の出品<span id="n-mine"></span></button>
+      </div>
+      <div class="tools" id="buy-tools">
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2Zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/></svg><input type="search" id="q" placeholder="カードの名前でさがす" aria-label="カードの名前でさがす"></label>
+        <select id="rar" aria-label="レア度"><option value="">レア度: すべて</option>{rar_opts}</select>
+        <select id="sort" aria-label="並べ替え"><option value="new">新しい順</option><option value="cheap">安い順</option><option value="high">高い順</option></select>
+        <label class="switch"><input type="checkbox" id="notown"><span class="switch-ui" aria-hidden="true"></span><span>持っていないカードだけ</span></label>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="sec sec-list">
+  <div class="wrap">
+    <div class="mk-panel" id="p-buy">
+      <div class="mk-grid" id="buy-list"></div>
+      <p class="empty" id="buy-empty" hidden>いま出品されているカードはありません。</p>
+    </div>
+    <div class="mk-panel" id="p-sell" hidden>
+      <div class="mk-sell">
+        <div class="mk-form" id="sell-form"></div>
+        <div>
+          <p class="mk-hint">出品するカードを選んでください。最後の 1 枚を出品すると、売れるか取り下げるまで図鑑では「まだ持っていない」になります。</p>
+          <div class="dex mk-pick" id="sell-pick"></div>
+          <p class="empty" id="sell-empty" hidden>出品できるカードを持っていません。<a href="{root}gacha/">ガチャ</a>で集めよう。</p>
+        </div>
+      </div>
+    </div>
+    <div class="mk-panel" id="p-mine" hidden>
+      <p class="mk-stats" id="mk-stats"></p>
+      <div class="mk-grid" id="mine-list"></div>
+      <p class="empty" id="mine-empty" hidden>出品中のカードはありません。</p>
+    </div>
+    <p class="mk-error" id="mk-error" hidden></p>
+    <ul class="howto mk-rules">
+      <li><b>値段</b>レア度ごとに最低価格があります（N 1 · R 3 · SR 10 · SSR 30 · UR 100）。いちばん高くて 999,999</li>
+      <li><b>出品</b>1 人 20 枚まで。期限は 7 日で、売れなかったら戻ってきます</li>
+      <li><b>売上</b>売れたら、次にこのサイトを開いたときに売れた値段のコインが入ります</li>
+      <li><b>出せないカード</b>LEGEND と隠しカードは出品できません</li>
+      <li><b>データ</b>出品と売上だけサーバーに置きます。コインとカードはこのブラウザに保存されるので、ブラウザのデータを消すと出品中のカードや売上も受け取れなくなります</li>
+    </ul>
+  </div>
+</section>'''
+    return page(root=root, title="マーケット", desc=f"{ch['name']} 公式サイトのカードマーケット。コインでカードを売り買いしよう。",
+                body=body, page_id="market", ch=ch, canonical=SITE_URL + "market/", nav="cards", scripts=["js/market.js"])
+
+
 def build_fun(cards, vids, ch):
     root = "../"
     ok = {c["video"] for c in cards if c["kind"] == "thumb"}  # スキンが映っていないサムネだけ使う
@@ -815,6 +879,7 @@ def build_fun(cards, vids, ch):
     <div class="fun-grid">
       <a class="fun-tile tile-gacha" href="{root}gacha/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><h3>カードガチャ</h3><p>全 {sum(1 for c in cards if not c.get("hidden"))} 種類のカードを集めよう</p></a>
       <a class="fun-tile" href="{root}cards/"><span class="ft-art ft-grid">{grid_html}</span><h3>カード図鑑</h3><p id="dex-count">集めたカードを見る</p></a>
+      <a class="fun-tile tile-market" href="{root}market/"><span class="ft-art"><span class="ft-fan" data-showcase></span></span><span class="ft-tag">NEW</span><h3>マーケット</h3><p>コインでカードを売り買い</p></a>
       <a class="fun-tile" href="highlow/"><span class="ft-art ft-split"><img src="{img(b)}" alt="" loading="lazy"><img src="{img(a)}" alt="" loading="lazy"></span><h3>ハイ＆ロー</h3><p>再生回数が多いのはどっち？</p></a>
       <a class="fun-tile" href="quiz/"><span class="ft-art ft-blur"><img src="{img(q)}" alt="" loading="lazy"></span><h3>サムネクイズ</h3><p>ぼやけたサムネから動画を当てろ</p></a>
       <a class="fun-tile" href="dig/"><span class="ft-art"><span class="ft-blocks"></span></span><h3>ダイヤ掘り</h3><p>60秒でどこまで掘れる？</p></a>
@@ -845,6 +910,7 @@ def build_fun(cards, vids, ch):
       <li><b>ネタ場面を見る</b>その場面を見ると +20</li>
       <li><b>毎日来る</b>このページで毎日 +100</li>
       <li><b>ミニゲーム</b>スコアに応じてコイン</li>
+      <li><b>マーケット</b>出品したカードが売れたら、その値段のコイン</li>
       <li><b>実績</b>条件を満たすとボーナス</li>
     </ul>
     <div class="settings"><button class="btn btn-ghost btn-sm" id="mute" type="button">効果音: オン</button><button class="btn btn-ghost btn-sm" id="reset" type="button">データを消す</button></div>
@@ -931,6 +997,7 @@ def main():
     write("cards.json", json.dumps({"updated": data.get("updated"), "cards": cards}, ensure_ascii=False, separators=(",", ":")))
     write("cards/index.html", build_dex(cards, ch))
     write("gacha/index.html", build_gacha(cards, ch))
+    write("market/index.html", build_market(cards, ch))
     write("fun/index.html", build_fun(cards, vids, ch))
     for slug, name, lead in GAMES:
         write(f"fun/{slug}/index.html", build_game(slug, name, lead, ch))

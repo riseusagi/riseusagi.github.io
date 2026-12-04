@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 tools/raw_*
 work/
+.vercel/
+.env*
+node_modules/

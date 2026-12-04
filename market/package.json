@@ -1,0 +1,6 @@
+{
+  "name": "jg2-market",
+  "private": true,
+  "type": "module",
+  "description": "じゅうゲーマース2。公式サイトのカードマーケット API（Vercel Functions + Upstash Redis）"
+}
