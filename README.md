@@ -81,6 +81,8 @@ $g = "C:\Users\takam\Claude\ytsite\market\.vercel\cli"; $env:TMP = $env:TEMP = "
 
 `market/.env.local`（Redis の鍵）と `market/.vercel/` はコミットしない（`.gitignore` 済み）。
 
+API の動作テストは `market` フォルダで `node test.mjs .env.local`（本番の API と Redis を使い、最後にテストのデータを消す）。
+
 ## 自動更新のしくみ
 
 GitHub Actions（`.github/workflows/pages.yml`）が **毎日 6:00（日本時間）** に動きます。
