@@ -481,3 +481,5 @@ body.chimayoi main { animation: chimayoi 0.9s ease-in-out infinite alternate; }
 .skip-hint { position: absolute; right: 18px; bottom: 16px; z-index: 3; opacity: 0; pointer-events: none; font-family: var(--hud, var(--pixel)); font-size: 12px; font-weight: 600; letter-spacing: .14em; color: #8fd8ff; transition: opacity .2s; }
 .gacha-stage.skipping .slot, .gacha-stage.skipping .slot .flip, .gacha-stage.skipping .slot-coin { transition: none !important; }
 .gacha-stage.skipping .skip-hint { display: none; }
+/* 一連・10連・パックは連打してもダブルタップで拡大しない */
+.gacha-ctrl .btn, .gacha-stage { touch-action: manipulation; }

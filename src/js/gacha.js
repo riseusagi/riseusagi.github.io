@@ -5,6 +5,8 @@
   const $ = (s, el = document) => el.querySelector(s);
   // 一連の演出は画面タップでスキップできる（スキップ中の wait はすぐ終わる）
   let skipReq = false, skippable = false;
+  // 演出中に押し始めたタップ／クリックは、その後の click で次を引いたりカードを開いたりしない
+  let downBusy = false;
   const wakers = new Set();
   const wait = (ms) => new Promise((r) => {
     if (skipReq) return r();
@@ -43,7 +45,9 @@
   }
 
   function controls() {
-    btnOne.disabled = busy;
+    // 一連の演出中は一連ボタンを押せるまま（押すとスキップ）。disabled だとスマホでタップが届かない
+    btnOne.disabled = busy && !skippable;
+    btnOne.classList.toggle("is-skip", busy && skippable);
     btnTen.disabled = busy || S.coins < J.PRICE.ten;
   }
 
@@ -67,9 +71,9 @@
       return;
     }
     busy = true;
-    controls();
     skipReq = false;
     skippable = n === 1;
+    controls();
     stage.classList.toggle("can-skip", skippable);
     S.stats.pulls += n;
     const got = [];
@@ -147,15 +151,17 @@
   }
 
   // 演出中に画面のどこかをタップしたらスキップ
-  document.addEventListener("pointerdown", () => { if (busy) skip(); }, true);
+  document.addEventListener("pointerdown", () => { downBusy = busy; if (busy) skip(); }, true);
+  // キーボードの click は detail が 0（pointerdown が無い）
+  const fromBusyTap = (e) => e.detail > 0 && downBusy;
   stage.addEventListener("click", (e) => {
     const s = e.target.closest(".slot");
     if (s) {
       if (!s.classList.contains("open")) flip(s);
-      else if (!busy) J.openCard(s.dataset.id);
+      else if (!busy && !fromBusyTap(e)) J.openCard(s.dataset.id);
       return;
     }
-    if (e.target.closest("#pack") && !busy) {
+    if (e.target.closest("#pack") && !busy && !fromBusyTap(e)) {
       pull(1);
     }
   });
@@ -163,7 +169,10 @@
     const s = e.target.closest(".slot");
     if (s && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); s.click(); }
   });
-  btnOne.addEventListener("click", () => pull(1));
+  btnOne.addEventListener("click", (e) => {
+    if (busy || fromBusyTap(e)) { skip(); return; }
+    pull(1);
+  });
   btnTen.addEventListener("click", () => pull(10));
 
   let ratesKey = "";
