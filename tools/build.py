@@ -768,7 +768,7 @@ def build_gacha(cards, ch):
   <div class="wrap">
     <p class="hero-kicker">GACHA</p>
     <h1 class="page-title">カードガチャ</h1>
-    <p class="page-sub">一連と10連が引けます。引いたカードのレア度でコインがもらえます（N 1 · R 3 · SR 10 · SSR 30 · UR 100）。10連は SR 以上が 1 枚確定。全 {n} 種類から出ます。演出中に画面をタップするとスキップできます（一連）。</p>
+    <p class="page-sub">一連と10連が引けます。引いたカードのレア度でコインがもらえます（N 1 · R 3 · SR 10 · SSR 30 · UR 100）。10連は SR 以上が 1 枚確定。全 {n} 種類から出ます。演出中に画面をタップするとスキップできます（一連。SSR 以上が出たときはスキップできません）。</p>
     <div class="gacha-stage" id="stage">
       <div class="rays" id="rays"></div>
       <button class="pack idle" id="pack" type="button" aria-label="一連を引く"></button>

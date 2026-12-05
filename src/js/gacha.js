@@ -73,10 +73,6 @@
       return;
     }
     busy = true;
-    skipReq = false;
-    skippable = n === 1;
-    controls();
-    stage.classList.toggle("can-skip", skippable);
     S.stats.pulls += n;
     const got = [];
     for (let i = 0; i < n; i++) got.push(roll());
@@ -84,6 +80,11 @@
     if (n === 10 && !got.some((c) => J.RARITY[c.rarity].order >= 3)) got[9] = roll(3);
     const best = got.reduce((a, c) => (J.RARITY[c.rarity].order > J.RARITY[a.rarity].order ? c : a));
     const bo = J.RARITY[best.rarity].order;
+    // スキップできるのは一連だけ。SSR 以上が出たときは演出を最後まで見せる
+    skipReq = false;
+    skippable = n === 1 && bo < 4;
+    controls();
+    stage.classList.toggle("can-skip", skippable);
 
     // ため → ピカッ
     showPack();
@@ -159,7 +160,8 @@
   stage.addEventListener("click", (e) => {
     const s = e.target.closest(".slot");
     if (s) {
-      if (!s.classList.contains("open")) flip(s);
+      // SSR 以上は演出中に先にめくれない（溜めてからめくる）
+      if (!s.classList.contains("open")) { if (!(busy && J.RARITY[J.by[s.dataset.id].rarity].order >= 4)) flip(s); }
       else if (!busy && !fromBusyTap(e)) J.openCard(s.dataset.id);
       return;
     }
