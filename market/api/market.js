@@ -16,8 +16,8 @@ const R_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_
 const ORIGINS = ["https://riseusagi.github.io", "http://localhost:5190", "http://127.0.0.1:5190"];
 const CARDS_URL = "https://riseusagi.github.io/cards.json";
 // 最低価格 = そのレア度を引いたときにもらえるコイン（これより安いと買ってすぐ得をする抜け道になる）
-const FLOOR = { N: 1, R: 3, SR: 10, SSR: 30, UR: 100 };
-const MAX_PRICE = 999999;
+const FLOOR = { N: 1, R: 3, SR: 10, SSR: 30, UR: 100, LEGEND: 500 };
+const MAX_PRICE = 999999999;
 const PER_SELLER = 20; // 1 人が同時に出品できる数
 const TOTAL = 3000; // 全体の出品数の上限
 const TTL = 7 * 24 * 3600 * 1000; // 出品の期限（過ぎたら出品者に戻す）
@@ -77,7 +77,8 @@ async function cardsBy() {
   }
   return cardsCache.by;
 }
-const tradable = (c) => c && !c.hidden && c.kind !== "special" && c.rarity in FLOOR;
+// 動画のカードと LEGEND だけ（LEGEND 以外の隠しカードは出品できない）
+const tradable = (c) => c && c.rarity in FLOOR && (c.id === "sp-legend" || (!c.hidden && c.kind !== "special"));
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const newId = () => Date.now().toString(36) + randomBytes(3).toString("hex");

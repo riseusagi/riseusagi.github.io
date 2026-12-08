@@ -6,7 +6,8 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = J.esc;
   const yen = (n) => Number(n).toLocaleString("ja-JP");
-  const RAR_ORDER = ["UR", "SSR", "SR", "R", "N"];
+  const RAR_ORDER = ["LEGEND", "UR", "SSR", "SR", "R", "N"];
+  const MAX = M.MAX_PRICE;
 
   let listings = [], mine = [], tab = "buy", picked = null, loaded = false, busy = false;
   const ERR = {
@@ -71,22 +72,48 @@
 </div>`;
   }
 
+  // 検索・レア度・持っていないカードだけ（買う・ショップ共通）
+  function pass(c) {
+    const q = $("#q").value.trim().toLowerCase(), rar = $("#rar").value, notown = $("#notown").checked;
+    if (!c) return false;
+    if (rar && c.rarity !== rar) return false;
+    if (notown && J.owned(c.id)) return false;
+    if (q && !(c.name + " " + (c.sub || "")).toLowerCase().includes(q)) return false;
+    return true;
+  }
   function renderBuy() {
     const ids = new Set(mine.map((l) => l.id));
-    const q = $("#q").value.trim().toLowerCase(), rar = $("#rar").value, notown = $("#notown").checked, sort = $("#sort").value;
-    let list = listings.filter((l) => {
-      const c = J.by[l.c];
-      if (!c) return false;
-      if (rar && c.rarity !== rar) return false;
-      if (notown && J.owned(c.id)) return false;
-      if (q && !(c.name + " " + (c.sub || "")).toLowerCase().includes(q)) return false;
-      return true;
-    });
+    const sort = $("#sort").value;
+    let list = listings.filter((l) => pass(J.by[l.c]));
     list.sort(sort === "cheap" ? (a, b) => a.p - b.p || b.t - a.t : sort === "high" ? (a, b) => b.p - a.p || b.t - a.t : (a, b) => b.t - a.t);
     $("#buy-list").innerHTML = list.map((l) => item(l, ids.has(l.id))).join("");
     $("#buy-empty").hidden = !loaded || list.length > 0;
-    $("#buy-empty").textContent = listings.length ? "この条件の出品はありません。" : "いま出品されているカードはありません。";
+    $("#buy-empty").innerHTML = (listings.length ? "この条件の出品はありません。" : "いま出品されているカードはありません。") +
+      `<br><button class="btn btn-ghost btn-sm" type="button" data-tab="shop">ショップを見る（どのカードもいつでも買えます）</button>`;
     $("#n-buy").textContent = listings.length || "";
+  }
+
+  // 公式ショップ（決まった値段。持っていないカードも LEGEND も買える）
+  function renderShop() {
+    const sort = $("#sort").value;
+    const list = M.shopItems().filter(pass);
+    const ro = (c) => RAR_ORDER.indexOf(c.rarity);
+    list.sort(sort === "cheap" ? (a, b) => M.shopPrice(a) - M.shopPrice(b) || a.no - b.no
+      : sort === "high" ? (a, b) => M.shopPrice(b) - M.shopPrice(a) || a.no - b.no
+      : (a, b) => ro(a) - ro(b) || (a.no || 0) - (b.no || 0));
+    $("#shop-list").innerHTML = list.map((c) => {
+      const p = M.shopPrice(c), has = J.owned(c.id);
+      return `<div class="mk-item">
+  <div class="mk-card">${J.cardHTML(c)}</div>
+  <div class="mk-meta">
+    <span class="mk-price">${J.COIN_SVG}<b>${yen(p)}</b></span>
+    <span class="mk-sub">公式ショップ</span>
+    <span class="mk-sub">${has ? `所持 ${has} 枚` : `<em>まだ持っていない</em>`}</span>
+  </div>
+  <button class="btn btn-gold btn-sm" type="button" data-shop="${esc(c.id)}"${S.coins < p ? " disabled" : ""}>買う</button>
+</div>`;
+    }).join("");
+    $("#shop-empty").hidden = list.length > 0;
   }
 
   function renderMine() {
@@ -121,8 +148,8 @@
     const low = same.length ? Math.min(...same) : 0;
     const def = Math.max(min, low || min * 5);
     f.innerHTML = `<div class="mk-form-card">${J.cardHTML(c)}</div>
-<label class="mk-field"><span>値段（${yen(min)} 〜 999,999 コイン）</span>
-  <span class="mk-input">${J.COIN_SVG}<input type="number" id="price" inputmode="numeric" min="${min}" max="999999" step="1" value="${def}"></span></label>
+<label class="mk-field"><span>値段（${yen(min)} 〜 ${yen(MAX)} コイン）</span>
+  <span class="mk-input">${J.COIN_SVG}<input type="number" id="price" inputmode="numeric" min="${min}" max="${MAX}" step="1" value="${def}"></span></label>
 <p class="mk-hint">${same.length ? `いま出品中の同じカード: ${same.length} 枚（いちばん安くて ${yen(low)} コイン）` : "いま同じカードは出品されていません。"}</p>
 ${has === 1 ? `<p class="mk-warn">最後の 1 枚です。出品中は図鑑で「まだ持っていない」になります。</p>` : `<p class="mk-hint">出品すると所持が ${has} 枚 → ${has - 1} 枚になります。</p>`}
 <button class="btn btn-gold" type="button" id="do-sell">この値段で出品する</button>`;
@@ -132,14 +159,16 @@ ${has === 1 ? `<p class="mk-warn">最後の 1 枚です。出品中は図鑑で�
   function render() {
     renderBuy();
     renderMine();
+    if (tab === "shop") renderShop();
     if (tab === "sell") renderSell();
   }
 
   function setTab(t) {
     tab = t;
     $$("#mk-tabs .tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
-    for (const k of ["buy", "sell", "mine"]) $("#p-" + k).hidden = k !== t;
-    $("#buy-tools").hidden = t !== "buy";
+    for (const k of ["buy", "shop", "sell", "mine"]) $("#p-" + k).hidden = k !== t;
+    $("#buy-tools").hidden = t !== "buy" && t !== "shop";
+    if (t === "shop") renderShop();
     if (t === "sell") renderSell();
   }
 
@@ -156,7 +185,26 @@ ${has === 1 ? `<p class="mk-warn">最後の 1 枚です。出品中は図鑑で�
 
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-tab]");
-    if (t && t.closest("#mk-tabs")) { setTab(t.dataset.tab); return; }
+    if (t && (t.closest("#mk-tabs") || t.closest(".empty"))) { setTab(t.dataset.tab); return; }
+
+    // ショップで買う: 1 回目で値段の確認、2 回目で買う
+    const sb = e.target.closest("[data-shop]");
+    if (sb) {
+      const c = J.by[sb.dataset.shop];
+      if (!c) return;
+      const p = M.shopPrice(c);
+      if (S.coins < p) { showErr({ code: "coins" }); return; }
+      if (!sb.dataset.sure) {
+        sb.dataset.sure = "1";
+        sb.textContent = `${yen(p)} コインで買う？`;
+        sb.classList.add("sure");
+        setTimeout(() => { if (sb.isConnected) { delete sb.dataset.sure; sb.textContent = "買う"; sb.classList.remove("sure"); } }, 3500);
+        return;
+      }
+      try { M.shopBuy(c.id); } catch (err) { showErr(err); }
+      render();
+      return;
+    }
 
     const pk = e.target.closest("[data-pick]");
     if (pk) { picked = pk.dataset.pick; renderSell(); J.sfx.click(); $("#sell-form").scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
@@ -210,7 +258,7 @@ ${has === 1 ? `<p class="mk-warn">最後の 1 枚です。出品中は図鑑で�
       const c = J.by[picked];
       const p = Number($("#price").value);
       const min = M.floorPrice(c);
-      if (!Number.isInteger(p) || p < min || p > 999999) { showErr({ code: "bad_price" }); $("#price").focus(); return; }
+      if (!Number.isInteger(p) || p < min || p > MAX) { showErr({ code: "bad_price" }); $("#price").focus(); return; }
       run(async () => {
         const l = await M.list(c.id, p);
         J.notify(`<span class="nc-card">${J.cardHTML(c, { mini: true })}</span><span><b>出品しました</b><span>${esc(c.name)} · ${yen(p)} コイン</span></span>`, "note-card r-" + c.rarity, 4000);
@@ -224,7 +272,7 @@ ${has === 1 ? `<p class="mk-warn">最後の 1 枚です。出品中は図鑑で�
       });
     }
   });
-  for (const id of ["#q", "#rar", "#sort", "#notown"]) $(id).addEventListener("input", renderBuy);
+  for (const id of ["#q", "#rar", "#sort", "#notown"]) $(id).addEventListener("input", () => { renderBuy(); if (tab === "shop") renderShop(); });
   // 売れた・戻ってきたなどでカードやコインが変わったら描き直す
   document.addEventListener("jg:change", () => { if (loaded) render(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && loaded) refresh(); });
@@ -234,6 +282,7 @@ ${has === 1 ? `<p class="mk-warn">最後の 1 枚です。出品中は図鑑で�
     // カード詳細の「マーケットに出品」から来たら、そのカードを選んだ状態で出品タブを開く
     const want = new URLSearchParams(location.search).get("sell");
     if (want && J.owned(want) && M.tradable(J.by[want])) { picked = want; setTab("sell"); }
+    else if (location.hash === "#shop") setTab("shop");
     render();
     refresh();
   });

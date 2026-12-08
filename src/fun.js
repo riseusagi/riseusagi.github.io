@@ -113,6 +113,17 @@
     dig: () => noise(0.07, 0.06),
     boom: () => { noise(0.45, 0.16); tone(90, 0.4, "sawtooth", 0.08, 0, 40); },
     level: () => [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.16, "square", 0.05, i * 0.1)),
+    // 3D ゲーム用
+    swing: () => noise(0.06, 0.035),
+    hit: () => { noise(0.05, 0.09); tone(170, 0.08, "square", 0.04, 0, 80); },
+    hurt: () => tone(330, 0.2, "sawtooth", 0.06, 0, 110),
+    dash: () => tone(280, 0.12, "triangle", 0.05, 0, 900),
+    jump: () => tone(330, 0.12, "square", 0.035, 0, 660),
+    crash: () => { noise(0.3, 0.13); tone(110, 0.28, "sawtooth", 0.07, 0, 45); },
+    drop: () => tone(520, 0.07, "triangle", 0.07, 0, 300),
+    perfect: () => [784, 1047, 1319].forEach((f, i) => tone(f, 0.1, "triangle", 0.06, i * 0.05)),
+    horn: () => { tone(415, 0.28, "square", 0.04); tone(523, 0.28, "square", 0.03); },
+    siren: () => { tone(700, 0.25, "triangle", 0.03, 0, 950); tone(950, 0.25, "triangle", 0.03, 0.25, 700); },
   };
 
   // ---------- 通知 ----------
@@ -199,6 +210,11 @@
     { id: "hl10", name: "再生回数マスター", desc: "ハイ＆ローで10連続正解", coins: 150, test: () => (S.best.highlow || 0) >= 10 },
     { id: "quiz10", name: "サムネ博士", desc: "サムネクイズで全問正解", coins: 200, test: () => (S.best.quizCorrect || 0) >= 10 },
     { id: "dig3000", name: "ダイヤの匠", desc: "ダイヤ掘りで3000点", coins: 200, test: () => (S.best.dig || 0) >= 3000 },
+    { id: "arena10", name: "アリーナの勇者", desc: "ブロックアリーナで WAVE 10 に到達", coins: 200, test: () => (S.best.arena || 0) >= 10 },
+    { id: "arena25", name: "アリーナの覇者", desc: "ブロックアリーナで WAVE 25 に到達", coins: 600, test: () => (S.best.arena || 0) >= 25 },
+    { id: "city1", name: "街の便利屋", desc: "ブロックシティで依頼を 10 回こなす", coins: 200, test: () => (S.best.cityJobs || 0) >= 10 },
+    { id: "cityall", name: "街のすみずみまで", desc: "ブロックシティの隠しコインをすべて見つける", coins: 500, test: () => (S.best.cityFound || 0) >= 30 },
+    { id: "tower30", name: "高層建築", desc: "ブロックタワーで 30 段つむ", coins: 150, test: () => (S.best.tower || 0) >= 30 },
     { id: "days7", name: "毎日来てる", desc: "7日このサイトに来る", coins: 300, test: () => S.stats.days >= 7 },
     { id: "daikichi", name: "大吉", desc: "おみくじで大吉を引く", coins: 77, test: () => !!S.flags.daikichi },
     { id: "chimayoi", name: "？？？", realName: "常に血迷ってます", desc: "隠し要素を見つける", coins: 77, secret: true, test: () => !!S.flags.chimayoi },
@@ -441,9 +457,27 @@
   // 出品・購入・売上の受け渡しだけサーバー（market/api/market.js、Vercel + Upstash Redis）。
   // コインとカードはこのブラウザに保存したまま。本人確認はこのブラウザで作る秘密のキー S.market.key
   const MARKET_API = "https://jg2-market.vercel.app/api/market";
-  // 出品できるのは動画のカード（LEGEND と隠しカードは不可）。最低価格はレア度のコイン
-  const tradable = (c) => !!c && !c.hidden && c.kind !== "special" && RARITY[c.rarity].order <= 5;
+  // 出品できるのは動画のカードと LEGEND（ほかの隠しカードは不可）。最低価格はレア度のコイン、上限は 999,999,999
+  const tradable = (c) => !!c && (c.id === "sp-legend" || (!c.hidden && c.kind !== "special" && RARITY[c.rarity].order <= 5));
   const floorPrice = (c) => RARITY[c.rarity].coin;
+  const MAX_PRICE = 999999999;
+  // 公式ショップ: 持っていないカードも、決まった値段でいつでも買える（通信なし）
+  const SHOP_PRICE = { N: 30, R: 100, SR: 300, SSR: 1000, UR: 3000, LEGEND: 30000 };
+  const shopItems = () => CARDS.filter((c) => tradable(c));
+  const shopPrice = (c) => SHOP_PRICE[c.rarity] || 0;
+  function shopBuy(id) {
+    const c = BY[id];
+    if (!c || !tradable(c)) throw Object.assign(new Error("bad_card"), { code: "bad_card" });
+    if (!spend(shopPrice(c))) throw Object.assign(new Error("coins"), { code: "coins" });
+    S.stats.shop = (S.stats.shop || 0) + 1;
+    // ショップで買ったカードではレア度のコインは出さない（買ってすぐ戻ってくるのを防ぐ）
+    giveCard(id, { quiet: true });
+    notify(`<span class="nc-card">${cardHTML(c, { mini: true })}</span><span><b>ショップで買った</b><span>${esc(c.name)} · ${shopPrice(c).toLocaleString("ja-JP")} コイン</span><em class="rar-${c.rarity}">${RARITY[c.rarity].label}</em></span>`,
+      "note-card r-" + c.rarity, 4200);
+    (RARITY[c.rarity].order >= 4 ? sfx.rare : sfx.coin)();
+    document.dispatchEvent(new CustomEvent("jg:change"));
+    return c;
+  }
   function mstate() {
     if (!S.market) S.market = {};
     const m = S.market;
@@ -562,7 +596,7 @@
     return j.entry;
   }
   const market = {
-    tradable, floorPrice, sync: marketSync, browse: marketBrowse, list: marketList, buy: marketBuy, cancel: marketCancel,
+    tradable, floorPrice, MAX_PRICE, shopItems, shopPrice, shopBuy, sync: marketSync, browse: marketBrowse, list: marketList, buy: marketBuy, cancel: marketCancel,
     get state() { return mstate(); }, get used() { return !!(S.market && S.market.key); },
   };
 

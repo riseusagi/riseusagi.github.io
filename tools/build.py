@@ -647,12 +647,21 @@ def build_404(ch):
 SCENES = os.path.join(ROOT, "data", "scenes.json")
 RAR_ORDER = ["LEGEND", "UR", "SSR", "SR", "R", "N"]
 FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("market/", "マーケット"), ("fun/", "あそぶ"),
-             ("fun/highlow/", "ハイ＆ロー"), ("fun/quiz/", "サムネクイズ"), ("fun/dig/", "ダイヤ掘り")]
+             ("fun/highlow/", "ハイ＆ロー"), ("fun/quiz/", "サムネクイズ"), ("fun/dig/", "ダイヤ掘り"),
+             ("fun/arena/", "ブロックアリーナ"), ("fun/city/", "ブロックシティ"), ("fun/tower/", "ブロックタワー")]
 GAMES = [
     ("highlow", "ハイ＆ロー", "2つの動画、再生回数が多いのはどっち？ 連続で当てるほどコインが増えます。"),
     ("quiz", "サムネクイズ", "だんだんハッキリしていくサムネを見て、どの動画か当てよう。早く当てるほど高得点。全10問。"),
     ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で実績ボーナス。"),
+    ("arena", "ブロックアリーナ", "押し寄せるモンスターを剣でたおす 3D アクション。ウェーブをこえるたびに強化を選び、集めたソウルでずっと強くなれます。"),
+    ("city", "ブロックシティ", "ブロックの街を歩き回って、どの車にも乗れる 3D オープンワールド。依頼をこなしてお金をかせぎ、街にかくれたコインを探そう。"),
+    ("tower", "ブロックタワー", "左右に動くブロックをタイミングよく止めて、どこまで高く積めるか。ぴったり重ねるとボーナス。"),
 ]
+GAMES_3D = {"arena", "city", "tower"}
+# three.js は CDN から（import map で "three" の名前で読めるようにする）
+THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
+G3D_HEAD = (f'<script type="importmap">{{"imports":{{"three":"{THREE_URL}"}}}}</script>\n'
+            f'<link rel="modulepreload" href="{THREE_URL}" crossorigin>')
 
 
 def card_flavor(v):
@@ -788,15 +797,18 @@ def build_gacha(cards, ch):
                 body=body, page_id="gacha", ch=ch, canonical=SITE_URL + "gacha/", nav="cards", scripts=["js/gacha.js"])
 
 
+SHOP_PRICE = {"N": 30, "R": 100, "SR": 300, "SSR": 1000, "UR": 3000, "LEGEND": 30000}  # fun.js の SHOP_PRICE と同じ
+
+
 def build_market(cards, ch):
     """マーケット（コインでカードを売り買い）。出品・購入・売上は market/api/market.js（Vercel）"""
     root = "../"
-    rar_opts = "".join(f'<option value="{r}">{r}</option>' for r in RAR_ORDER if r != "LEGEND")
+    rar_opts = "".join(f'<option value="{r}">{r}</option>' for r in RAR_ORDER)
     body = f'''<section class="list-head">
   <div class="wrap">
     <p class="hero-kicker">MARKET</p>
     <h1 class="page-title">マーケット</h1>
-    <p class="page-sub">コインでカードを売り買いできます。好きな値段で出品して、だれかが買うとそのコインが入ります。出品できるのは動画のカード（ネタ場面・サムネ）だけで、期限は 7 日。売れなかったカードは戻ってきます。</p>
+    <p class="page-sub">コインでカードを売り買いできます。好きな値段で出品して、だれかが買うとそのコインが入ります。出品できるのは動画のカード（ネタ場面・サムネ）と LEGEND で、期限は 7 日。売れなかったカードは戻ってきます。ショップなら、持っていないカードも LEGEND もいつでも買えます。</p>
     <div class="mk-bar">
       <span class="mk-coins">{COIN_SVG}<span data-coins>0</span></span>
       <span class="mk-me" id="mk-me"></span>
@@ -804,6 +816,7 @@ def build_market(cards, ch):
     <div class="toolbar">
       <div class="tabs" role="tablist" id="mk-tabs">
         <button class="tab" role="tab" data-tab="buy" aria-selected="true">買う<span id="n-buy"></span></button>
+        <button class="tab" role="tab" data-tab="shop" aria-selected="false">ショップ</button>
         <button class="tab" role="tab" data-tab="sell" aria-selected="false">出品する</button>
         <button class="tab" role="tab" data-tab="mine" aria-selected="false">自分の出品<span id="n-mine"></span></button>
       </div>
@@ -822,6 +835,11 @@ def build_market(cards, ch):
       <div class="mk-grid" id="buy-list"></div>
       <p class="empty" id="buy-empty" hidden>いま出品されているカードはありません。</p>
     </div>
+    <div class="mk-panel" id="p-shop" hidden>
+      <p class="mk-hint">公式ショップでは、どのカードも決まった値段で買えます（持っていないカードも LEGEND も）。値段: {" · ".join(f"{r} {p:,}" for r, p in SHOP_PRICE.items())} コイン</p>
+      <div class="mk-grid" id="shop-list"></div>
+      <p class="empty" id="shop-empty" hidden>この条件のカードはありません。</p>
+    </div>
     <div class="mk-panel" id="p-sell" hidden>
       <div class="mk-sell">
         <div class="mk-form" id="sell-form"></div>
@@ -839,10 +857,11 @@ def build_market(cards, ch):
     </div>
     <p class="mk-error" id="mk-error" hidden></p>
     <ul class="howto mk-rules">
-      <li><b>値段</b>レア度ごとに最低価格があります（N 1 · R 3 · SR 10 · SSR 30 · UR 100）。いちばん高くて 999,999</li>
+      <li><b>値段</b>レア度ごとに最低価格があります（N 1 · R 3 · SR 10 · SSR 30 · UR 100 · LEGEND 500）。いちばん高くて 999,999,999</li>
       <li><b>出品</b>1 人 20 枚まで。期限は 7 日で、売れなかったら戻ってきます</li>
       <li><b>売上</b>売れたら、次にこのサイトを開いたときに売れた値段のコインが入ります</li>
-      <li><b>出せないカード</b>LEGEND と隠しカードは出品できません</li>
+      <li><b>ショップ</b>どのカードも決まった値段でいつでも買えます。ショップで買ったカードではレア度のコインは出ません</li>
+      <li><b>出せないカード</b>LEGEND 以外の隠しカードは出品できません</li>
       <li><b>データ</b>出品と売上だけサーバーに置きます。コインとカードはこのブラウザに保存されるので、ブラウザのデータを消すと出品中のカードや売上も受け取れなくなります</li>
     </ul>
   </div>
@@ -883,6 +902,9 @@ def build_fun(cards, vids, ch):
       <a class="fun-tile" href="highlow/"><span class="ft-art ft-split"><img src="{img(b)}" alt="" loading="lazy"><img src="{img(a)}" alt="" loading="lazy"></span><h3>ハイ＆ロー</h3><p>再生回数が多いのはどっち？</p></a>
       <a class="fun-tile" href="quiz/"><span class="ft-art ft-blur"><img src="{img(q)}" alt="" loading="lazy"></span><h3>サムネクイズ</h3><p>ぼやけたサムネから動画を当てろ</p></a>
       <a class="fun-tile" href="dig/"><span class="ft-art"><span class="ft-blocks"></span></span><h3>ダイヤ掘り</h3><p>60秒でどこまで掘れる？</p></a>
+      <a class="fun-tile tile-3d tile-arena" href="arena/"><span class="ft-art ft-scene ft-arena"><i></i><i></i><i></i><b></b></span><span class="ft-tag">NEW · 3D</span><h3>ブロックアリーナ</h3><p>やりこみ 3D アクション。ボスをたおして強くなれ</p></a>
+      <a class="fun-tile tile-3d tile-city" href="city/"><span class="ft-art ft-scene ft-city"><i></i><i></i><i></i><i></i><i></i><b></b></span><span class="ft-tag">NEW · 3D</span><h3>ブロックシティ</h3><p>街を歩いて、車に乗って、自由に走り回る</p></a>
+      <a class="fun-tile tile-3d tile-tower" href="tower/"><span class="ft-art ft-scene ft-tower"><i></i><i></i><i></i><i></i><i></i></span><span class="ft-tag">NEW · 3D</span><h3>ブロックタワー</h3><p>どこまで高く積める？</p></a>
     </div>
   </div>
 </section>
@@ -926,7 +948,11 @@ def build_game(slug, name, lead, ch):
         "highlow": '<span>連続正解</span><b id="streak">0</b><span>ベスト</span><b id="best">0</b>',
         "quiz": '<span>問題</span><b id="qno">-</b><span>スコア</span><b id="score">0</b><span>ベスト</span><b id="best">0</b>',
         "dig": '<span>のこり</span><b id="time">60</b><span>スコア</span><b id="score">0</b><span>ベスト</span><b id="best">0</b>',
+        "arena": '<span>WAVE</span><b id="wave">-</b><span>ベスト</span><b id="best">0</b>',
+        "city": '<span>お金</span><b id="money">0</b><span>隠しコイン</span><b id="found">0</b>',
+        "tower": '<span>段</span><b id="score">0</b><span>ベスト</span><b id="best">0</b>',
     }[slug]
+    is3d = slug in GAMES_3D
     inner = ""
     if slug == "dig":
         inner = ('<div class="dig-box"><canvas id="cv" width="480" height="480"></canvas>'
@@ -941,11 +967,12 @@ def build_game(slug, name, lead, ch):
     <h1 class="page-title">{esc(name)}</h1>
     <p class="page-sub">{esc(lead)}</p>
     <div class="game-hud">{hud}<i class="spacer"></i><span>コイン</span>{COIN_SVG}<b data-coins>0</b></div>
-    <div class="game-card" id="game">{inner}</div>
+    <div class="game-card{" g3d-card" if is3d else ""}" id="game">{inner}</div>
   </div>
 </section>'''
     return page(root=root, title=name, desc=f"{ch['name']} 公式サイトのミニゲーム「{name}」。{lead}",
-                body=body, page_id="game-" + slug, ch=ch, canonical=f"{SITE_URL}fun/{slug}/", nav="fun", scripts=[f"js/{slug}.js"])
+                body=body, page_id="game-" + slug, ch=ch, canonical=f"{SITE_URL}fun/{slug}/", nav="fun",
+                head_extra=G3D_HEAD if is3d else "", scripts=(["js/g3d.js"] if is3d else []) + [f"js/{slug}.js"])
 
 
 def play_band(cards):
