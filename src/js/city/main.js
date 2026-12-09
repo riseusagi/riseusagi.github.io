@@ -1,4 +1,4 @@
-// じゅうゲーマースめっちゃあほ（略して GTA。タイトルだけのしゃれ）— 本体。無限に続くリアルな街を歩いて、どの車にも乗れて、仕事・店・警察・天気がある 3D オープンワールド
+// じゅうゲーマースとてもあほ（略して GTA。タイトルだけのしゃれ）— 本体。無限に続くリアルな街を歩いて、どの車にも乗れて、仕事・店・警察・天気がある 3D オープンワールド
 // 描画・空と昼夜と天気・カメラ・操作・物理ループ・衝突と爆発・プレイヤー（歩き/運転）・保存
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1184,8 +1184,8 @@ void main(){
   updateSky(0, 0);
   const sec = (S.best && S.best.cityJobs) || 0;
   const title = () => G3.overlay(box, `<div class="oc-title">
-      <p class="oc-kicker">JUU<b>G</b>AMERS ME<b>T</b>CHA <b>A</b>HO</p>
-      <h2>じゅうゲーマース<br>めっちゃあほ</h2>
+      <p class="oc-kicker">JUU<b>G</b>AMERS <b>T</b>OTEMO <b>A</b>HO</p>
+      <h2>じゅうゲーマース<br>とてもあほ</h2>
       <p class="oc-abbr">略して <b>GTA</b></p>
       <p>どこまでも続く街を、歩いても、どの車を奪って走ってもいい。仕事でかせいで、店で買って、警察から逃げきれ。</p>
       <ul><li>所持金 <b>¥${CS.money.toLocaleString()}</b></li><li>終えた仕事 <b>${CS.jobs}</b></li><li>隠しパッケージ <b>${CS.pk.length} / ${PACKAGES.length}</b></li></ul>

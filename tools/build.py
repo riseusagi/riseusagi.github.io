@@ -675,13 +675,13 @@ SCENES = os.path.join(ROOT, "data", "scenes.json")
 RAR_ORDER = ["LEGEND", "UR", "SSR", "SR", "R", "N"]
 FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("market/", "マーケット"), ("fun/", "あそぶ"),
              ("fun/highlow/", "ハイ＆ロー"), ("fun/quiz/", "サムネクイズ"), ("fun/dig/", "ダイヤ掘り"),
-             ("fun/arena/", "ブロックアリーナ"), ("fun/city/", "じゅうゲーマースめっちゃあほ"), ("fun/tower/", "ブロックタワー")]
+             ("fun/arena/", "ブロックアリーナ"), ("fun/city/", "じゅうゲーマースとてもあほ"), ("fun/tower/", "ブロックタワー")]
 GAMES = [
     ("highlow", "ハイ＆ロー", "2つの動画、再生回数が多いのはどっち？ 連続で当てるほどコインが増えます。"),
     ("quiz", "サムネクイズ", "だんだんハッキリしていくサムネを見て、どの動画か当てよう。早く当てるほど高得点。全10問。"),
     ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で実績ボーナス。"),
     ("arena", "ブロックアリーナ", "押し寄せるモンスターを剣でたおす 3D アクション。ウェーブをこえるたびに強化を選び、集めたソウルでずっと強くなれます。"),
-    ("city", "じゅうゲーマースめっちゃあほ", "略して GTA。どこまでも続くリアルな街を、歩いても、どの車に乗って走ってもいい 3D オープンワールド。仕事でかせいで、銃や服や車を買い、警察から逃げきれ。"),
+    ("city", "じゅうゲーマースとてもあほ", "略して GTA。どこまでも続くリアルな街を、歩いても、どの車に乗って走ってもいい 3D オープンワールド。仕事でかせいで、銃や服や車を買い、警察から逃げきれ。"),
     ("tower", "ブロックタワー", "左右に動くブロックをタイミングよく止めて、どこまで高く積めるか。ぴったり重ねるとボーナス。"),
 ]
 GAMES_3D = {"arena", "city", "tower"}
@@ -931,7 +931,7 @@ def build_fun(cards, vids, ch):
       <a class="fun-tile" href="quiz/"><span class="ft-art ft-blur"><img src="{img(q)}" alt="" loading="lazy"></span><h3>サムネクイズ</h3><p>ぼやけたサムネから動画を当てろ</p></a>
       <a class="fun-tile" href="dig/"><span class="ft-art"><span class="ft-blocks"></span></span><h3>ダイヤ掘り</h3><p>60秒でどこまで掘れる？</p></a>
       <a class="fun-tile tile-3d tile-arena" href="arena/"><span class="ft-art ft-scene ft-arena"><i></i><i></i><i></i><b></b></span><span class="ft-tag">NEW · 3D</span><h3>ブロックアリーナ</h3><p>やりこみ 3D アクション。ボスをたおして強くなれ</p></a>
-      <a class="fun-tile tile-3d tile-city" href="city/"><span class="ft-art ft-scene ft-city"><i></i><i></i><i></i><i></i><i></i><b></b></span><span class="ft-tag">略して GTA · OPEN WORLD</span><h3>じゅうゲーマースめっちゃあほ</h3><p>リアルな街を歩いて、車を奪って、仕事も警察も自由に</p></a>
+      <a class="fun-tile tile-3d tile-city" href="city/"><span class="ft-art ft-scene ft-city"><i></i><i></i><i></i><i></i><i></i><b></b></span><span class="ft-tag">略して GTA · OPEN WORLD</span><h3>じゅうゲーマースとてもあほ</h3><p>リアルな街を歩いて、車を奪って、仕事も警察も自由に</p></a>
       <a class="fun-tile tile-3d tile-tower" href="tower/"><span class="ft-art ft-scene ft-tower"><i></i><i></i><i></i><i></i><i></i></span><span class="ft-tag">NEW · 3D</span><h3>ブロックタワー</h3><p>どこまで高く積める？</p></a>
     </div>
   </div>

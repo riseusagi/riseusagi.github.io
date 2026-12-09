@@ -694,7 +694,7 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
   .tile-arena, .tile-city, .tile-3d.tile-tower { grid-column: auto; }
 }
 
-/* じゅうゲーマースめっちゃあほ（略して GTA） */
+/* じゅうゲーマースとてもあほ（略して GTA） */
 .oc-box { --oc-glass: rgba(8,11,18,.62); --oc-line: rgba(255,255,255,.14); --oc-gold: #ffd24a; --oc-green: #7ee08a; }
 .oc-hud { position: absolute; inset: 0; z-index: 9; pointer-events: none; color: #fff; font-family: var(--sans); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
 .oc-tl { position: absolute; left: 16px; top: 14px; display: grid; gap: 6px; }
