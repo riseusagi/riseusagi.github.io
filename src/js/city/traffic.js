@@ -1,0 +1,327 @@
+// 交通（NPC の車）: 道路網に沿った経路、純追従ステアリング、信号・前方車両に合わせた速度制御、衝突後の挙動
+import * as THREE from 'three';
+import {
+  G, ROADS, lineClass, segExists, nodeClear, nodeSignalized, nodeCrossing, signalState, lanePoint, roadQuery, urban, heightAt, cellInfo,
+} from './world.js';
+import { clamp } from './noise.js';
+import { Vehicle } from './vehicle.js';
+import { CARS, CAR_COLORS, SPORT_COLORS, TRAFFIC_MIX } from './cars.js';
+
+const _lp = { x: 0, z: 0, dx: 0, dz: 0 };
+
+function pickType(u) {
+  let tot = 0;
+  const mix = TRAFFIC_MIX.map(([t, w]) => { let ww = w; if (t === 'taxi') ww *= u > 0.55 ? 1.5 : 0.1; if (t === 'pickup' || t === 'truck') ww *= u < 0.4 ? 2 : 1; tot += ww; return [t, ww]; });
+  let r = Math.random() * tot;
+  for (const [t, w] of mix) { r -= w; if (r <= 0) return t; }
+  return 'sedan';
+}
+
+export class Traffic {
+  constructor({ scene, world, M, audio }) {
+    this.scene = scene; this.world = world; this.M = M; this.audio = audio;
+    this.cars = [];
+    this.density = 1;
+    this.spawnCool = 0;
+    this.time = 0;
+  }
+
+  targetCount(u) { return Math.round(this.density * (7 + 24 * clamp((u - 0.15) / 0.75, 0, 1))); }
+
+  speedLimit(cls, x, z) {
+    const u = urban(x, z);
+    const f = u < 0.3 ? 1.18 : u < 0.5 ? 0.95 : 0.72;
+    return ROADS[cls].speed * f;
+  }
+
+  // ---------------------------------------------------------------- 経路
+  newPath(ai, a, i, s, dir, lane) {
+    ai.path = []; ai.pi = 0;
+    ai.edge = { a, i, k: Math.floor(s / G), dir, lane };
+    ai.cursor = s;
+    this.extend(ai);
+  }
+  pushPoint(ai, x, z, v, extra) {
+    const p = { x, z, v, sig: null, node: null };
+    if (extra) Object.assign(p, extra);
+    ai.path.push(p);
+  }
+  // 現在の辺の残りを追加し、交差点で次の辺を選ぶ
+  extend(ai) {
+    const e = ai.edge;
+    const cls = lineClass(e.i);
+    const sEnd = e.dir > 0 ? (e.k + 1) * G : e.k * G;
+    const nodeK = Math.round(sEnd / G);
+    const cross = e.a === 0 ? nodeCrossing(e.i, nodeK) : nodeCrossing(nodeK, e.i);
+    const clr = nodeClear(e.a, e.i, nodeK);
+    const lim = this.speedLimit(cls, e.a === 0 ? e.i * G : sEnd, e.a === 0 ? sEnd : e.i * G) * ai.drv;
+    const stopS = sEnd - e.dir * (cross ? clr + (urban(e.a === 0 ? e.i * G : sEnd, e.a === 0 ? sEnd : e.i * G) > 0.36 ? 4.6 : 1.0) : 0);
+    // 辺に沿った点
+    let s = ai.cursor;
+    const step = 6;
+    while ((stopS - s) * e.dir > 0.5) {
+      s += e.dir * Math.min(step, Math.abs(stopS - s));
+      lanePoint(e.a, e.i, s, e.dir, e.lane, _lp);
+      this.pushPoint(ai, _lp.x, _lp.z, lim);
+    }
+    const nx = e.a === 0 ? e.i : nodeK, nz = e.a === 0 ? nodeK : e.i;
+    const last = ai.path[ai.path.length - 1];
+    if (last && cross) {
+      last.node = { cx: nx, cz: nz, sig: nodeSignalized(nx, nz), axis: e.a };
+    }
+    // 次の辺
+    const opts = [];
+    const dx = e.a === 0 ? 0 : e.dir, dz = e.a === 0 ? e.dir : 0;
+    const consider = (a, i, k, dir, kind) => { if (segExists(a, i, k)) opts.push({ a, i, k, dir, kind }); };
+    consider(e.a, e.i, e.k + e.dir, e.dir, 'S');
+    if (cross) {
+      // 交差する線
+      const ci = nodeK, along = e.i; // 交差線の番号、その線上での node の位置 = e.i
+      const ca = 1 - e.a;
+      for (const d2 of [1, -1]) {
+        const k2 = d2 > 0 ? along : along - 1;
+        const ndx = ca === 0 ? 0 : d2, ndz = ca === 0 ? d2 : 0;
+        const crs = dx * ndz - dz * ndx;
+        consider(ca, ci, k2, d2, crs > 0 ? 'R' : 'L');
+      }
+    }
+    let next;
+    if (!opts.length) next = { a: e.a, i: e.i, k: e.k, dir: -e.dir, kind: 'U' };
+    else {
+      const w = opts.map((o) => (o.kind === 'S' ? 0.55 : 0.225));
+      let r = Math.random() * w.reduce((p, c) => p + c, 0);
+      next = opts[opts.length - 1];
+      for (let k = 0; k < opts.length; k++) { r -= w[k]; if (r <= 0) { next = opts[k]; break; } }
+    }
+    const ncls = lineClass(next.i), nl = ROADS[ncls].lanes;
+    let lane = next.kind === 'R' ? nl - 1 : next.kind === 'L' ? 0 : Math.min(e.lane, nl - 1);
+    if (next.kind === 'S' && nl > 1 && Math.random() < 0.15) lane = 1 - Math.min(lane, 1);
+    const nodeS = next.dir > 0 ? next.k * G : (next.k + 1) * G; // 次の辺の出発 node の位置（next の線上）
+    const nclr = cross || next.kind === 'U' ? nodeClear(next.a, next.i, Math.round(nodeS / G)) : 0;
+    const startS = nodeS + next.dir * (nclr + (cross && next.kind !== 'S' ? 1.5 : 0));
+    lanePoint(next.a, next.i, startS, next.dir, lane, _lp);
+    const B = { x: _lp.x, z: _lp.z };
+    if (last && (next.kind === 'L' || next.kind === 'R' || next.kind === 'U')) {
+      const A = last;
+      let C;
+      if (next.kind === 'U') C = { x: (A.x + B.x) / 2 + (e.a === 0 ? 0 : e.dir * 8), z: (A.z + B.z) / 2 + (e.a === 0 ? e.dir * 8 : 0) };
+      else C = e.a === 0 ? { x: A.x, z: B.z } : { x: B.x, z: A.z };
+      const tv = next.kind === 'R' ? 6.5 : next.kind === 'L' ? 8.5 : 4;
+      for (let k = 1; k <= 6; k++) {
+        const t = k / 7, u = 1 - t;
+        this.pushPoint(ai, u * u * A.x + 2 * u * t * C.x + t * t * B.x, u * u * A.z + 2 * u * t * C.z + t * t * B.z, tv);
+      }
+      if (A.v > tv) A.v = Math.max(tv, A.v * 0.6);
+    }
+    this.pushPoint(ai, B.x, B.z, this.speedLimit(ncls, B.x, B.z) * ai.drv);
+    ai.edge = { a: next.a, i: next.i, k: next.k, dir: next.dir, lane };
+    ai.cursor = startS;
+  }
+
+  // ---------------------------------------------------------------- 出現・消滅
+  trySpawn(player, camera) {
+    const pp = player.body.pos;
+    for (let tries = 0; tries < 10; tries++) {
+      const ang = Math.random() * Math.PI * 2, r = 110 + Math.random() * 220;
+      const x = pp.x + Math.cos(ang) * r, z = pp.z + Math.sin(ang) * r;
+      const rq = roadQuery(x, z, 25);
+      if (!rq) continue;
+      const { a, i } = rq;
+      const s = rq.s;
+      const k = Math.floor(s / G), fr = s / G - k;
+      if (fr < 0.2 || fr > 0.8) continue;
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      const cls = lineClass(i);
+      const lane = Math.floor(Math.random() * ROADS[cls].lanes);
+      lanePoint(a, i, s, dir, lane, _lp);
+      const px = _lp.x, pz = _lp.z;
+      // 画面内の近くには出さない
+      const dxp = px - camera.position.x, dzp = pz - camera.position.z, dd = Math.hypot(dxp, dzp);
+      const cf = camera.getWorldDirection(new THREE.Vector3());
+      if (dd < 200 && (dxp * cf.x + dzp * cf.z) / dd > 0.25) continue;
+      let clear = true;
+      for (const c of this.cars) { const b = c.body.pos; if ((b.x - px) ** 2 + (b.z - pz) ** 2 < 18 * 18) { clear = false; break; } }
+      if ((pp.x - px) ** 2 + (pp.z - pz) ** 2 < 40 * 40) clear = false;
+      if (!clear) continue;
+      const type = pickType(urban(px, pz));
+      const spec = CARS[type];
+      const color = type === 'taxi' ? 0xf2c21b : spec.geo.sporty ? SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)] : type === 'truck' ? 0xe9e9e6 : CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
+      const car = new Vehicle(type, spec, { color, scene: this.scene, plateTex: this.M.plateTex });
+      const yaw = Math.atan2(_lp.dx, _lp.dz);
+      const ai = { drv: 0.88 + Math.random() * 0.22, state: 'drive', stunT: 0, stuckT: 0, waitT: 0, honkT: 0, path: [], pi: 0 };
+      car.ai = ai;
+      car.assist.steer = false;
+      this.newPath(ai, a, i, s, dir, lane);
+      const v0 = Math.min(ai.path[0]?.v ?? 10, 14) * 0.8;
+      car.spawn(px, heightAt(px, pz), pz, yaw, v0);
+      this.world.add(car.body);
+      this.cars.push(car);
+      if (this.onSpawn) this.onSpawn(car);
+      return car;
+    }
+    return null;
+  }
+  remove(car) {
+    this.world.remove(car.body);
+    car.dispose();
+    const i = this.cars.indexOf(car); if (i >= 0) this.cars.splice(i, 1);
+  }
+  clear() { while (this.cars.length) this.remove(this.cars[0]); }
+  // プレイヤーが乗り込むときに交通から外す
+  detach(car) { const i = this.cars.indexOf(car); if (i >= 0) this.cars.splice(i, 1); car.ai = null; car.assist.steer = true; }
+  // 乗り捨てた車を交通の管理下（駐車）へ
+  adopt(car) { car.ai = { state: 'parked', path: [], pi: 0, stunT: 0, drv: 1 }; car.input.up = 0; car.input.down = 0; car.input.steer = 0; car.input.hand = 1; car.assist.steer = false; if (!this.cars.includes(car)) this.cars.push(car); }
+  // 道の上にいる車を、ふつうに走る車として交通に戻す（パトカーの帰り道など）
+  adoptDriving(car) {
+    const b = car.body, f = b.ax[2];
+    const rq = roadQuery(b.pos.x, b.pos.z, 6);
+    car.ai = { drv: 0.9 + Math.random() * 0.15, state: 'drive', stunT: 0, stuckT: 0, waitT: 0, honkT: 0, path: [], pi: 0 };
+    car.assist.steer = false; car.input.hand = 0;
+    if (!rq || b.ax[1].y < 0.6) car.ai.state = 'parked';
+    else { const dir = rq.tx * f.x + rq.tz * f.z >= 0 ? 1 : -1; this.newPath(car.ai, rq.a, rq.i, rq.s + dir * 3, dir, ROADS[lineClass(rq.i)].lanes - 1); }
+    if (!this.cars.includes(car)) this.cars.push(car);
+  }
+
+  // ---------------------------------------------------------------- 毎フレーム
+  update(dt, player, camera, simTime, night, extra = []) {
+    this.time = simTime;
+    const pp = player.body.pos;
+    const u = urban(pp.x, pp.z);
+    const want = this.targetCount(u);
+    for (const c of [...this.cars]) {
+      const d = Math.hypot(c.body.pos.x - pp.x, c.body.pos.z - pp.z);
+      if (c.keep) continue;
+      if (d > 430 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
+    }
+    this.spawnCool -= dt;
+    if (this.cars.length < want && this.spawnCool <= 0) { this.trySpawn(player, camera); this.spawnCool = 0.12; }
+    else if (this.cars.length > want + 4) {
+      // 多すぎる分は遠い順に
+      let far = null, fd = 0;
+      for (const c of this.cars) { const d = c.body.pos.distanceTo(pp); if (!c.keep && d > fd && d > 180) { fd = d; far = c; } }
+      if (far) this.remove(far);
+    }
+    const all = [player, ...extra, ...this.cars];
+    for (const c of this.cars) { c.lights = night && !c.exploded; this.drive(c, dt, all, player); }
+  }
+
+  drive(car, dt, all, player) {
+    const ai = car.ai, b = car.body, I = car.input;
+    const up = b.ax[1];
+    if (ai.state === 'parked') { I.up = 0; I.down = 0.5; I.hand = 1; I.steer = 0; return; }
+    if (ai.state === 'wreck') { I.up = 0; I.down = 1; I.hand = 1; I.steer = 0; return; }
+    if (ai.state === 'stunned') {
+      ai.stunT -= dt; I.up = 0; I.down = 0.6; I.steer = 0;
+      if (ai.stunT <= 0) {
+        if (up.y < 0.6 || car.health < 250) { ai.state = 'wreck'; return; }
+        const rq = roadQuery(b.pos.x, b.pos.z, 4);
+        if (!rq) { ai.state = 'wreck'; return; }
+        const f = b.ax[2];
+        const tdir = rq.tx * f.x + rq.tz * f.z > 0 ? 1 : -1;
+        const cls = lineClass(rq.i);
+        this.newPath(ai, rq.a, rq.i, rq.s + tdir * 3, tdir, ROADS[cls].lanes - 1);
+        ai.state = 'drive'; ai.stuckT = 0;
+      }
+      return;
+    }
+    const pos = b.pos, fwd = b.ax[2], left = b.ax[0];
+    const P = ai.path;
+    // 通過した点を進める
+    while (ai.pi < P.length - 1) {
+      const p = P[ai.pi];
+      const dx = p.x - pos.x, dz = p.z - pos.z;
+      if (dx * fwd.x + dz * fwd.z < 1.5 || dx * dx + dz * dz < 9) ai.pi++; else break;
+    }
+    if (ai.pi > 30) { P.splice(0, ai.pi - 2); ai.pi = 2; }
+    let guard = 0;
+    while (P.length - ai.pi < 14 && guard++ < 4) this.extend(ai);
+    // 先読み点
+    const sp = car.speed;
+    const Ld = clamp(5 + sp * 0.5, 6, 22);
+    let tx = P[ai.pi].x, tz = P[ai.pi].z;
+    {
+      let acc = Math.hypot(tx - pos.x, tz - pos.z);
+      for (let k = ai.pi + 1; k < P.length && acc < Ld; k++) {
+        const seg = Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z);
+        if (acc + seg >= Ld) { const t = (Ld - acc) / seg; tx = P[k - 1].x + (P[k].x - P[k - 1].x) * t; tz = P[k - 1].z + (P[k].z - P[k - 1].z) * t; acc = Ld; break; }
+        acc += seg; tx = P[k].x; tz = P[k].z;
+      }
+    }
+    // サイレンを鳴らした車が後ろから来たら、右に寄って道をゆずる
+    let yieldK = 0;
+    if (this.sirens) for (const sc of this.sirens) {
+      if (sc === car) continue;
+      const rx = sc.body.pos.x - pos.x, rz = sc.body.pos.z - pos.z;
+      if (rx * rx + rz * rz > 2025) continue;
+      const along = rx * fwd.x + rz * fwd.z, same = sc.body.ax[2].x * fwd.x + sc.body.ax[2].z * fwd.z;
+      if (along < 4 && along > -45 && same > 0.4 && sc.speed > 5) yieldK = Math.max(yieldK, 1 - Math.max(0, -along) / 45);
+    }
+    if (yieldK > 0) { tx -= left.x * 1.9 * yieldK; tz -= left.z * 1.9 * yieldK; }
+    const dx = tx - pos.x, dz = tz - pos.z;
+    const dist = Math.max(3, Math.hypot(dx, dz));
+    const lat = dx * left.x + dz * left.z;
+    const kap = 2 * lat / (dist * dist);
+    const delta = Math.atan(car.spec.geo.wb * kap);
+    const maxA = car.maxSteer();
+    I.steer = clamp(-delta / maxA, -1, 1);
+    // 目標速度
+    let vt = 30;
+    let acc = 0, prev = pos;
+    const decel = 3.2;
+    for (let k = ai.pi; k < P.length && acc < 70; k++) {
+      const p = P[k];
+      acc += Math.hypot(p.x - prev.x, p.z - prev.z); prev = p;
+      vt = Math.min(vt, Math.sqrt(p.v * p.v + 2 * decel * acc));
+      if (p.node) {
+        let stop = false;
+        if (p.node.sig) {
+          const st = signalState(p.node.cx, p.node.cz, this.time, p.node.axis);
+          if (st === 2 || (st === 1 && acc > 10)) stop = true;
+        } else {
+          // 信号のない交差点: 中に他の車がいれば待つ
+          const nxw = p.node.cx * G, nzw = p.node.cz * G;
+          if (acc < 25) for (const o of all) {
+            if (o === car) continue;
+            const ox = o.body.pos.x - nxw, oz = o.body.pos.z - nzw;
+            if (ox * ox + oz * oz < 100 && o.speed > 1) { stop = true; break; }
+          }
+          if (stop) { ai.waitT += dt; if (ai.waitT > 4) stop = false; } else ai.waitT = 0;
+        }
+        if (stop) vt = Math.min(vt, Math.sqrt(2 * decel * Math.max(0, acc - 2)));
+        if (stop) break;
+      }
+    }
+    if (yieldK > 0) vt = Math.min(vt, 30 - 25 * yieldK);
+    // 前の車
+    let blockedByPlayer = false;
+    for (const o of all) {
+      if (o === car) continue;
+      const rx = o.body.pos.x - pos.x, rz = o.body.pos.z - pos.z;
+      const along = rx * fwd.x + rz * fwd.z;
+      if (along < 0 || along > 45) continue;
+      const side = Math.abs(rx * left.x + rz * left.z);
+      if (side > 2.3) continue;
+      const gap = along - (car.spec.geo.L + o.spec.geo.L) / 2;
+      const ov = Math.max(0, o.body.v.dot(fwd));
+      const v = Math.max(0, Math.min(ov + (gap - 6) * 0.5, Math.sqrt(2 * 4 * Math.max(0, gap - 3.5))));
+      if (v < vt) { vt = v; blockedByPlayer = o === player && gap < 12; }
+    }
+    const err = vt - car.vf;
+    if (vt < 0.4 && car.vf < 1.2) { I.up = 0; I.down = 0.8; }
+    else { I.up = clamp(err * 0.35 + 0.08, 0, 1); I.down = err < -0.8 ? clamp(-err * 0.25, 0, 1) : 0; }
+    I.hand = 0;
+    // 渋滞・クラクション
+    if (blockedByPlayer && player.speed < 0.5) {
+      ai.honkT += dt;
+      if (ai.honkT > 2.5 && this.audio) { this.audio.honkAt(pos, 0.5 + Math.random() * 0.4); ai.honkT = -3 - Math.random() * 4; }
+    } else ai.honkT = Math.min(ai.honkT, 0);
+    if (vt > 3 && car.speed < 0.6) { ai.stuckT += dt; if (ai.stuckT > 12) ai.state = 'wreck'; } else ai.stuckT = 0;
+  }
+
+  // 衝突を受けた NPC
+  hit(car, dv) {
+    if (!car.ai) return;
+    if (car.ai.state === 'drive' && dv > 3.5) { car.ai.state = 'stunned'; car.ai.stunT = 2 + Math.random() * 3; }
+    else if (car.ai.state === 'parked' && dv > 2) car.input.hand = 0;
+  }
+}

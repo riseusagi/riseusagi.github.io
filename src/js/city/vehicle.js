@@ -1,0 +1,405 @@
+// 車両の運動: レイキャスト式サスペンション、合成スリップのタイヤモデル、エンジン・クラッチ・変速機・差動、空力、損傷
+import * as THREE from 'three';
+import { Body } from './physics.js';
+import { buildCarModel, dentModel, repairModel } from './carmodel.js';
+import { groundInfo, SURF_MU, SURF_RR } from './world.js';
+import { clamp, damp } from './noise.js';
+
+const V = THREE.Vector3;
+const _M = new V(), _P = new V(), _vel = new V(), _wf = new V(), _wl = new V(), _n = new V(), _tmp = new V();
+const RPM = 60 / (2 * Math.PI);
+
+function interp(curve, x) {
+  if (x <= curve[0][0]) return curve[0][1] * (x / curve[0][0]);
+  for (let i = 1; i < curve.length; i++) {
+    if (x <= curve[i][0]) { const [x0, y0] = curve[i - 1], [x1, y1] = curve[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); }
+  }
+  return curve[curve.length - 1][1];
+}
+// 正規化スリップ s（ピーク=1）→ 摩擦の割合
+function tireCurve(s) {
+  if (s < 1) return Math.sin(s * Math.PI / 2);
+  return 1 - 0.24 * (1 - Math.exp(-(s - 1) * 1.4));
+}
+
+export class Vehicle {
+  constructor(type, spec, { color, scene, plateTex = null, darkRims = false }) {
+    this.type = type; this.spec = spec;
+    const g = spec.geo;
+    this.model = buildCarModel(spec, color, { plateTex, darkRims });
+    this.color = color;
+    scene.add(this.model.group);
+    this.scene = scene;
+    this.cgH = spec.cgH;
+    this.comZ = (spec.frontW - 0.5) * g.wb;
+    const S = this.model.shape;
+    const bodyBot = Math.max(g.clear, 0.17), bodyTop = g.yBelt;
+    const len = (S.zF - S.zR) * 0.97, cz = (S.zF + S.zR) / 2;
+    const shapes = [{ c: new V(0, (bodyBot + bodyTop) / 2 - this.cgH, cz - this.comZ), h: new V(g.W / 2 * 0.96, (bodyTop - bodyBot) / 2, len / 2) }];
+    if (g.truck) {
+      shapes.push({ c: new V(0, (g.yBelt + g.roofH) / 2 - this.cgH, (g.zA + g.zD) / 2 - this.comZ), h: new V(g.W / 2 * 0.9, (g.roofH - g.yBelt) / 2, (g.zA - g.zD) / 2 * 0.9) });
+      const b0 = g.yBelt - 0.35;
+      shapes.push({ c: new V(0, (b0 + g.boxH) / 2 - this.cgH, (g.boxZ + S.zR) / 2 - this.comZ), h: new V(g.W / 2 + 0.02, (g.boxH - b0) / 2, (g.boxZ - S.zR) / 2) });
+    } else {
+      shapes.push({ c: new V(0, (g.yBelt + g.roofH) / 2 - this.cgH, (g.zA + g.zD) / 2 - this.comZ), h: new V(g.W / 2 * g.tumble * 0.92, (g.roofH - g.yBelt) / 2, (g.zA - g.zD) / 2 * 0.86) });
+    }
+    const m = spec.mass, L = g.L, W = g.W, H = (g.truck ? g.boxH : g.roofH) * 0.7;
+    const inertia = new V(m / 12 * (L * L + H * H) * 0.85, m / 12 * (L * L + W * W) * 0.9, m / 12 * (W * W + H * H) * 0.95);
+    this.body = new Body({ mass: m, shapes, inertia, friction: 0.42, restitution: 0.1, kind: 'vehicle' });
+    this.body.userData = this;
+
+    this.wheels = [];
+    for (let i = 0; i < 4; i++) {
+      const front = i < 2, left = i % 2 === 0;
+      const share = front ? spec.frontW / 2 : (1 - spec.frontW) / 2;
+      const k = front ? spec.k[0] : spec.k[1];
+      const st = m * 9.81 * share / k;
+      const driven = spec.drive === 2 ? true : spec.drive === 0 ? !front : front;
+      this.wheels.push({
+        i, front, left, driven,
+        x: (left ? 1 : -1) * g.track / 2, y: g.wheelR + spec.rest - st - this.cgH, z: (front ? g.wb / 2 : -g.wb / 2) - this.comZ,
+        k, c: front ? spec.c[0] : spec.c[1], rest: spec.rest, R: g.wheelR, I: 1.1 * (g.wheelR / 0.33) ** 2 * (g.truck ? 4 : 1),
+        Fz0: m * 9.81 * share,
+        omega: 0, angle: 0, steer: 0, comp: st, contact: false, Fz: 0, kappa: 0, alpha: 0, slipV: 0, surf: 0, absF: 1,
+        cp: new V(), cn: new V(0, 1, 0), Fx: 0, Fy: 0, len: spec.rest,
+      });
+    }
+    this.nDriven = this.wheels.filter((w) => w.driven).length;
+
+    this.input = { up: 0, down: 0, steer: 0, hand: 0 };
+    this.throttle = 0; this.brake = 0; this.hand = 0; this.steerAngle = 0;
+    this.gear = 1; this.rpm = spec.idle; this.shiftT = 0; this.shiftCool = 0; this.clutch = 1;
+    this.auto = true; this.revHold = 0; this.fwdHold = 0;
+    this.assist = { abs: true, tcs: true, steer: true };
+    this.tcsCut = 0;
+    this.health = 1000; this.engineDead = false;
+    this.lights = false; this.vf = 0; this.speed = 0;
+    this.lastDent = 0; this.dentDirty = false; this.time = 0;
+    this.slipMax = 0; this.onShift = null;
+    this.ai = null;
+  }
+
+  spawn(x, y, z, yaw, speed = 0) {
+    const q = new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), yaw);
+    this.body.setPose(new V(x, y + this.cgH + 0.02, z), q);
+    this.body.v.set(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed);
+    this.body.w.set(0, 0, 0);
+    for (const w of this.wheels) { w.omega = speed / w.R; w.comp = w.rest * 0.5; }
+    this.gear = 1; this.rpm = this.spec.idle;
+    this.syncVisual(1);
+  }
+
+  dispose() {
+    this.scene.remove(this.model.group);
+    this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1])) o.geometry.dispose(); });
+    this.model.paint.dispose(); this.model.headMat.dispose(); this.model.tailMat.dispose(); this.model.revMat.dispose();
+  }
+
+  get gearCount() { return this.spec.gears.length; }
+  ratio(gear = this.gear) {
+    if (gear === 0) return 0;
+    const sp = this.spec;
+    return (gear < 0 ? -sp.gears[0] * 1.05 : sp.gears[gear - 1]) * sp.final;
+  }
+
+  // 運転操作 → スロットル・ブレーキ・ギア
+  driverLogic(dt) {
+    const I = this.input, v = this.vf;
+    let thr = 0, brk = 0;
+    if (this.ai) {
+      // 交通の車: ブレーキはそのままブレーキ（止まってもバックに入れない）
+      thr = I.up; brk = I.down;
+      if (this.gear < 1 && this.shiftT <= 0) this.gear = 1;
+    } else if (this.auto) {
+      if (this.gear >= 0) {
+        thr = I.up; brk = I.down;
+        if (I.down > 0.1 && v < 0.8 && I.up < 0.1) { this.revHold += dt; if (this.revHold > 0.22) { this.gear = -1; this.revHold = 0; } }
+        else this.revHold = 0;
+        if (this.gear === 0 && I.up > 0.1) this.gear = 1;
+      } else {
+        thr = I.down; brk = I.up;
+        if (I.up > 0.1 && v > -0.8 && I.down < 0.1) { this.fwdHold += dt; if (this.fwdHold > 0.12) { this.gear = 1; this.fwdHold = 0; } }
+        else this.fwdHold = 0;
+      }
+    } else { thr = I.up; brk = I.down; }
+    if (this.engineDead) thr = 0;
+    this.throttle = thr * (1 - this.tcsCut);
+    this.brake = brk;
+    this.hand = I.hand;
+  }
+
+  autoShift(dt) {
+    const sp = this.spec;
+    if (this.shiftT > 0) {
+      this.shiftT -= dt;
+      if (this.shiftT <= 0 && this.pendingGear !== undefined) { this.gear = this.pendingGear; this.pendingGear = undefined; this.shiftCool = 0.7; }
+      return;
+    }
+    this.shiftCool -= dt;
+    if (!this.auto || this.gear < 1 || this.shiftCool > 0) return;
+    const wr = this.drivenOmega();
+    const shaft = (g) => Math.abs(wr * this.ratio(g)) * RPM;
+    const t = this.throttle;
+    const up = sp.redline * (0.5 + 0.44 * t), down = sp.redline * (0.28 + 0.3 * t);
+    const slipping = this.slipMax > 6;
+    if (this.gear < this.gearCount && shaft(this.gear) > up && !slipping && this.vf > 1) this.shift(this.gear + 1);
+    else if (this.gear > 1 && shaft(this.gear) < down && shaft(this.gear - 1) < sp.redline * 0.86) this.shift(this.gear - 1);
+  }
+  shift(g) {
+    if (g === this.gear) return;
+    this.pendingGear = g;
+    this.shiftT = this.spec.geo.sporty ? 0.14 : 0.26;
+    if (this.onShift) this.onShift(g > this.gear ? 1 : -1);
+  }
+  shiftUp() { if (this.shiftT > 0) return; if (this.gear < this.gearCount) this.shift(this.gear === -1 ? 0 : this.gear + 1); }
+  shiftDown() { if (this.shiftT > 0) return; if (this.gear > -1) { if (this.gear === 1 && this.vf > 2) return; this.shift(this.gear - 1); } }
+
+  // 速度に応じたハンドルの最大切れ角（高速では前輪が限界を大きく超えないように）
+  maxSteer() { return this.spec.steer * Math.max(0.22, 1 / (1 + (Math.abs(this.vf) / 15) ** 1.7)); }
+
+  drivenOmega() {
+    let s = 0;
+    for (const w of this.wheels) if (w.driven) s += w.omega;
+    return s / this.nDriven;
+  }
+
+  step(dt) {
+    this.time += dt;
+    const b = this.body, sp = this.spec, g = sp.geo;
+    const left = b.ax[0], up = b.ax[1], fwd = b.ax[2];
+    this.vf = b.v.dot(fwd);
+    this.speed = b.v.length();
+    this.driverLogic(dt);
+    this.autoShift(dt);
+
+    // ステアリング
+    const as = Math.abs(this.vf);
+    const maxA = this.maxSteer();
+    let target = -this.input.steer * maxA;
+    if (this.assist.steer && as > 4) {
+      const vl = b.v.dot(left);
+      const beta = Math.atan2(vl, Math.max(Math.abs(this.vf), 1));
+      target += clamp(beta, -0.5, 0.5) * 0.45 * (1 - Math.abs(this.input.steer) * 0.5);
+    }
+    target = clamp(target, -sp.steer, sp.steer);
+    const rate = 2.6;
+    this.steerAngle += clamp(target - this.steerAngle, -rate * dt, rate * dt);
+    const d = this.steerAngle;
+    if (Math.abs(d) > 1e-4) {
+      const Rt = g.wb / Math.tan(Math.abs(d));
+      const inner = Math.atan(g.wb / Math.max(0.5, Rt - g.track / 2)), outer = Math.atan(g.wb / (Rt + g.track / 2));
+      const sgn = Math.sign(d);
+      this.wheels[0].steer = sgn * (sgn > 0 ? inner : outer);
+      this.wheels[1].steer = sgn * (sgn > 0 ? outer : inner);
+    } else { this.wheels[0].steer = 0; this.wheels[1].steer = 0; }
+
+    // エンジン・クラッチ
+    const ratio = this.ratio(this.gear);
+    const wavg = this.drivenOmega();
+    const shaftRpm = Math.abs(wavg * ratio) * RPM;
+    const shifting = this.shiftT > 0;
+    let engTq = 0, engaged = false;
+    const thr = this.throttle;
+    const launch = sp.idle * 1.25 + thr * (sp.redline * 0.42 - sp.idle * 1.25);
+    const tmax = interp(sp.torque, sp.redline * 0.7);
+    const eb = tmax * 0.13 * (0.3 + 0.7 * this.rpm / sp.redline);
+    const healthF = this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300;
+    if (this.gear === 0 || shifting) {
+      const free = sp.idle + thr * (sp.redline * 1.02 - sp.idle);
+      this.rpm = damp(this.rpm, shifting ? Math.max(sp.idle, shaftRpm * 0.85 + thr * 600) : free, shifting ? 14 : 6, dt);
+    } else if (shaftRpm < launch) {
+      // 半クラッチ（発進）
+      this.rpm = damp(this.rpm, Math.max(launch, shaftRpm), 10, dt);
+      engTq = Math.max(thr * interp(sp.torque, this.rpm) * healthF, thr < 0.05 && !this.brake ? tmax * 0.06 : 0);
+      if (this.brake > 0.2 && thr < 0.05) engTq = 0;
+    } else {
+      engaged = true;
+      this.rpm = shaftRpm;
+      engTq = thr * interp(sp.torque, this.rpm) * healthF - (1 - thr) * eb;
+      if (this.rpm > sp.redline) { engTq = -eb; }
+    }
+    if (this.engineDead) engTq = Math.min(engTq, 0);
+    this.engTq = engTq;
+    const wheelTq = engTq * ratio * 0.9;
+    const Ieng = engaged ? sp.ieng * ratio * ratio / this.nDriven : 0;
+
+    // サスペンション（1 回目: 接地と縮み）
+    for (const w of this.wheels) {
+      b.localToWorld(w.x, w.y, w.z, _M);
+      w.mx = _M.x; w.my = _M.y; w.mz = _M.z;
+      const len = w.rest + w.R;
+      if (up.y < 0.2) { w.contact = false; w.newComp = 0; continue; }
+      let gi = groundInfo(_M.x, _M.z, false);
+      let t = (_M.y - gi.h) / up.y;
+      const px = _M.x - up.x * t, pz = _M.z - up.z * t;
+      gi = groundInfo(px, pz, true);
+      const den = up.x * gi.nx + up.y * gi.ny + up.z * gi.nz;
+      t = ((_M.x - px) * gi.nx + (_M.y - gi.h) * gi.ny + (_M.z - pz) * gi.nz) / den;
+      if (t > len || t < -0.5) { w.contact = false; w.newComp = 0; w.len = w.rest; continue; }
+      w.contact = true;
+      w.newComp = Math.min(len - t, w.rest + 0.06);
+      w.cp.set(_M.x - up.x * t, _M.y - up.y * t, _M.z - up.z * t);
+      w.cn.set(gi.nx, gi.ny, gi.nz);
+      w.surf = gi.surf;
+      w.len = w.rest - w.newComp;
+    }
+    // スタビライザー
+    const arb = [0, 0];
+    for (let a = 0; a < 2; a++) {
+      const L = this.wheels[a * 2], R = this.wheels[a * 2 + 1];
+      arb[a] = (L.newComp - R.newComp) * sp.arb[a];
+    }
+    // タイヤ
+    let slipMax = 0, tcsK = 0;
+    const rollF = sp.roll;
+    for (const w of this.wheels) {
+      const comp = w.newComp;
+      const cv = (comp - w.comp) / dt;
+      w.comp = comp;
+      let Td = 0;
+      if (w.driven) {
+        let share = 1 / this.nDriven;
+        if (sp.drive === 2) share = (w.front ? sp.frontSplit : 1 - sp.frontSplit) / 2;
+        Td = wheelTq * share;
+      }
+      // LSD（左右の回転差を抑える）
+      if (w.driven) {
+        const o = this.wheels[w.i ^ 1];
+        Td -= clamp((w.omega - o.omega) * 40, -400, 400);
+      }
+      let Tb = this.brake * (w.front ? sp.brake[0] : sp.brake[1]);
+      // ABS: ロックしかけたら圧を抜く（車輪ごとに 10Hz 程度で脈動）
+      if (this.assist.abs && this.speed > 2.5 && !(this.hand > 0.1 && !w.front)) Tb *= w.absF;
+      if (!w.front) Tb += this.hand * sp.hand;
+      const I = w.I + (w.driven ? Ieng : 0);
+      if (!w.contact) {
+        w.omega += Td * dt / I;
+        const st = Tb * dt / I * 3;
+        w.omega = w.omega > 0 ? Math.max(0, w.omega - st) : Math.min(0, w.omega + st);
+        w.omega *= 0.999;
+        w.Fz = 0; w.slipV = 0; w.kappa = 0; w.alpha = 0; w.absF = 1;
+        w.angle += w.omega * dt;
+        continue;
+      }
+      let Fs = w.k * comp + w.c * clamp(cv, -2.2, 2.2) * (cv < 0 ? 1.35 : 1);
+      if (comp > w.rest * 0.9) Fs += (comp - w.rest * 0.9) * w.k * 14;
+      Fs += w.left ? arb[w.front ? 0 : 1] : -arb[w.front ? 0 : 1];
+      Fs = Math.max(0, Fs);
+      w.Fz = Fs;
+      // タイヤ座標系
+      const ca = Math.cos(w.steer), sa = Math.sin(w.steer);
+      _wf.set(fwd.x * ca + left.x * sa, fwd.y * ca + left.y * sa, fwd.z * ca + left.z * sa);
+      const n = w.cn;
+      _wf.addScaledVector(n, -_wf.dot(n)).normalize();
+      _wl.crossVectors(n, _wf);
+      b.velAt(w.cp.x, w.cp.y, w.cp.z, _vel);
+      const vx = _vel.dot(_wf), vy = _vel.dot(_wl);
+      const Fz = Math.min(Fs, w.Fz0 * 3.2);
+      const mu = sp.mu * SURF_MU[w.surf] * (1 - 0.1 * (Fz / w.Fz0 - 1));
+      const Fmax = mu * Fz;
+      // 車輪の回転とタイヤ力を同時に解く（陰的）:
+      //   ω' = ブレーキ(ω + Td·dt/I − Fx·R·dt/I)、κ' = (ω'R − vx)/vd、Fx = タイヤ(κ', 横滑り)
+      const omD = w.omega + Td * dt / I;
+      const stop = (Tb + SURF_RR[w.surf] * Fz * w.R * (1 + Math.abs(vx) * 0.01)) * dt / I;
+      const vd = Math.max(Math.abs(vx), 1.5);
+      const tanA = vy / Math.max(Math.abs(vx), 3);
+      const kp = 0.11, ap = sp.geo.sporty ? 0.12 : 0.14;
+      const sy = tanA / ap, sy2 = sy * sy;
+      const RdtI = w.R * dt / I;
+      const omAt = (F) => { const o = omD - F * RdtI; return o > 0 ? Math.max(0, o - stop) : Math.min(0, o + stop); };
+      const fxAt = (k) => { const sx = k / kp, s = Math.sqrt(sx * sx + sy2); return s < 1e-6 ? 0 : Fmax * tireCurve(s) * sx / s; };
+      let lo = -Fmax, hi = Fmax;
+      for (let it = 0; it < 14; it++) {
+        const mid = (lo + hi) * 0.5;
+        if (mid - fxAt((omAt(mid) * w.R - vx) / vd) > 0) hi = mid; else lo = mid;
+      }
+      let Fx = (lo + hi) * 0.5;
+      const om = omAt(Fx);
+      const kappa = (om * w.R - vx) / vd;
+      const sx = kappa / kp, s = Math.sqrt(sx * sx + sy2);
+      let Fy = s > 1e-6 ? -Fmax * tireCurve(s) * sy / s : 0;
+      const mEff = b.mass * 0.25;
+      const lim = Math.abs(vy) * mEff / dt;
+      if (Math.abs(Fy) > lim) Fy = Math.sign(Fy) * lim;
+      w.omega = om;
+      w.angle += w.omega * dt;
+      w.kappa = kappa; w.alpha = Math.atan(tanA); w.Fx = Fx; w.Fy = Fy;
+      w.slipV = Math.sqrt((om * w.R - vx) ** 2 + vy * vy);
+      if (w.slipV > slipMax) slipMax = w.slipV;
+      // ABS の圧（ロックしかけ = 強いマイナスのスリップ）
+      if (kappa < -0.13 && this.brake > 0.1) w.absF = Math.max(0.15, w.absF - dt * 14); else w.absF = Math.min(1, w.absF + dt * 7);
+      // TCS 用: 駆動方向の空転
+      if (w.driven && Math.abs(vx) < 45) { const ks = kappa * Math.sign(wheelTq || 1); if (ks > tcsK) tcsK = ks; }
+      // 力を加える（サス: 車体の上方向、タイヤ: 接地点を少し持ち上げてロールを抑える）
+      b.addForceAtPoint(up.x * Fs, up.y * Fs, up.z * Fs, w.cp.x, w.cp.y, w.cp.z);
+      const lift = (1 - rollF) * ((b.pos.x - w.cp.x) * up.x + (b.pos.y - w.cp.y) * up.y + (b.pos.z - w.cp.z) * up.z);
+      const ax = w.cp.x + up.x * lift, ay = w.cp.y + up.y * lift, az = w.cp.z + up.z * lift;
+      b.addForceAtPoint(_wf.x * Fx + _wl.x * Fy, _wf.y * Fx + _wl.y * Fy, _wf.z * Fx + _wl.z * Fy, ax, ay, az);
+    }
+    this.slipMax = slipMax;
+    if (this.assist.tcs && tcsK > 0.14 && Math.max(this.input.up, this.input.down) > 0.05) this.tcsCut = Math.min(0.9, this.tcsCut + dt * (3 + (tcsK - 0.14) * 30));
+    else this.tcsCut = Math.max(0, this.tcsCut - dt * 2.2);
+    // 空力
+    const v2 = b.v.lengthSq(), vl = Math.sqrt(v2);
+    if (vl > 0.5) {
+      const k = 0.5 * 1.225 * sp.cda * vl;
+      b.f.x -= b.v.x * k; b.f.y -= b.v.y * k; b.f.z -= b.v.z * k;
+      if (sp.cl > 0) {
+        const df = 0.5 * 1.225 * sp.cl * this.vf * this.vf;
+        b.localToWorld(0, 0, g.wb / 2 - this.comZ, _P); b.addForceAtPoint(-up.x * df * 0.45, -up.y * df * 0.45, -up.z * df * 0.45, _P.x, _P.y, _P.z);
+        b.localToWorld(0, 0, -g.wb / 2 - this.comZ, _P); b.addForceAtPoint(-up.x * df * 0.55, -up.y * df * 0.55, -up.z * df * 0.55, _P.x, _P.y, _P.z);
+      }
+    }
+  }
+
+  // 衝突の処理（world.step の後に呼ぶ）
+  handleImpact() {
+    const b = this.body;
+    if (b.impact <= 0) return 0;
+    const dv = b.impact / b.mass;
+    if (dv < 2.2) return dv;
+    if (this.time - this.lastDent < 0.06) return dv;
+    this.lastDent = this.time;
+    const dmg = (dv - 2.2) * 28;
+    this.health = Math.max(0, this.health - dmg);
+    if (this.health <= 0) this.engineDead = true;
+    // 凹み（モデル座標へ）
+    const q = b.q.clone().invert();
+    const p = _tmp.copy(b.impactP).sub(b.pos).applyQuaternion(q);
+    p.y += this.cgH; p.z += this.comZ;
+    const dir = b.impactN.clone().applyQuaternion(q);
+    if (dentModel(this.model, p, dir, Math.min(0.22, (dv - 2.2) * 0.03), 0.55 + Math.min(0.5, dv * 0.03))) this.dentDirty = true;
+    return dv;
+  }
+  repair() { repairModel(this.model); this.health = 1000; this.engineDead = false; }
+  reset() {
+    const b = this.body;
+    const f = b.ax[2];
+    const yaw = Math.atan2(f.x, f.z);
+    const gi = groundInfo(b.pos.x, b.pos.z, false);
+    this.spawn(b.pos.x, gi.h + 0.6, b.pos.z, yaw, 0);
+  }
+
+  syncVisual(alpha) {
+    const b = this.body, grp = this.model.group;
+    const p = _tmp.lerpVectors(b.prevPos, b.pos, alpha);
+    grp.quaternion.slerpQuaternions(b.prevQ, b.q, alpha);
+    const off = _P.set(0, -this.cgH, -this.comZ).applyQuaternion(grp.quaternion);
+    grp.position.copy(p).add(off);
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i], mw = this.model.wheels[i];
+      const len = w.contact ? w.rest - w.comp : w.rest;
+      mw.pivot.position.set(w.x, w.y - len + this.cgH, w.z + this.comZ);
+      mw.pivot.rotation.y = w.steer;
+      mw.spin.rotation.x = w.angle % (Math.PI * 2);
+    }
+    const night = this.lights;
+    this.model.headMat.emissiveIntensity = night ? 3.2 : 0;
+    this.model.tailMat.emissiveIntensity = (this.brake > 0.05 ? 3.5 : 0) + (night ? 0.9 : 0);
+    this.model.revMat.emissiveIntensity = this.gear === -1 ? 2.2 : 0;
+    if (this.dentDirty && this.time - this.lastDent > 0.05) {
+      this.dentDirty = false;
+      for (const m of this.model.deform) if (m.userData.dirty) { m.geometry.computeVertexNormals(); m.userData.dirty = false; }
+    }
+  }
+}

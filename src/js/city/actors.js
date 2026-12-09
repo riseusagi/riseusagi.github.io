@@ -1,0 +1,495 @@
+// 人: 当たり判定つきの移動、歩道を歩く人・逃げる人・警官・ギャング、落ちたお金
+import * as THREE from 'three';
+import { G, cellInfo, heightAt, groundInfo } from './world.js';
+import { clamp, damp } from './noise.js';
+import { makePerson, randomLook, copLook, stepAnim } from './human.js';
+
+const V = THREE.Vector3;
+const TAU = Math.PI * 2;
+const _a = new V(), _b = new V();
+const angTo = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * k; };
+
+// ---------------------------------------------------------------- 人の移動（建物・小物・車に当たる）
+// h: { pos, vel, r, onGround }。cars: 近くの車。戻り値: 車にはねられたらその情報
+const HIT = { car: null, speed: 0, nx: 0, nz: 0 };
+export function moveHuman(chunks, h, dt, cars) {
+  const p = h.pos, v = h.vel, r = h.r || 0.3;
+  v.y -= 9.81 * dt;
+  p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
+  let floor = heightAt(p.x, p.z);
+  const yb = p.y;
+  chunks.queryStatics(p.x - r - 0.05, yb - 0.4, p.z - r - 0.05, p.x + r + 0.05, yb + 1.75, p.z + r + 0.05, (s) => {
+    const a0 = s.ax[0], a2 = s.ax[2];
+    const dx = p.x - s.c.x, dz = p.z - s.c.z;
+    const lx = dx * a0.x + dz * a0.z, lz = dx * a2.x + dz * a2.z;
+    const hx = s.h[0], hz = s.h[2], top = s.maxY;
+    if (top - yb < 0.5) { // ひざより低い: 乗れる
+      if (Math.abs(lx) < hx + r * 0.5 && Math.abs(lz) < hz + r * 0.5 && top > floor) floor = top;
+      return;
+    }
+    const cx = lx < -hx ? -hx : lx > hx ? hx : lx, cz = lz < -hz ? -hz : lz > hz ? hz : lz;
+    let ex = lx - cx, ez = lz - cz, d2 = ex * ex + ez * ez, push;
+    if (d2 >= r * r) return;
+    if (d2 > 1e-8) { const d = Math.sqrt(d2); ex /= d; ez /= d; push = r - d; }
+    else { const px = hx - Math.abs(lx), pz = hz - Math.abs(lz); if (px < pz) { ex = Math.sign(lx) || 1; ez = 0; push = px + r; } else { ex = 0; ez = Math.sign(lz) || 1; push = pz + r; } }
+    const wx = ex * a0.x + ez * a2.x, wz = ex * a0.z + ez * a2.z;
+    p.x += wx * push; p.z += wz * push;
+    const vn = v.x * wx + v.z * wz; if (vn < 0) { v.x -= vn * wx; v.z -= vn * wz; }
+  });
+  HIT.car = null; HIT.speed = 0;
+  if (cars) for (const c of cars) {
+    const b = c.body;
+    const qx = p.x - b.pos.x, qz = p.z - b.pos.z;
+    if (qx * qx + qz * qz > 49) continue;
+    const A0 = b.ax[0], A1 = b.ax[1], A2 = b.ax[2];
+    for (const sh of b.shapes) {
+      const ox = p.x - sh.wc.x, oy = p.y + 0.9 - sh.wc.y, oz = p.z - sh.wc.z;
+      const ly = ox * A1.x + oy * A1.y + oz * A1.z;
+      if (Math.abs(ly) > sh.h[1] + 0.85) continue;
+      // 屋根の上に乗る
+      if (ly > sh.h[1] + 0.55 && v.y <= 0.5) {
+        const lx0 = ox * A0.x + oy * A0.y + oz * A0.z, lz0 = ox * A2.x + oy * A2.y + oz * A2.z;
+        if (Math.abs(lx0) < sh.h[0] && Math.abs(lz0) < sh.h[2]) { const top = sh.wc.y + sh.h[1] * Math.abs(A1.y); if (top > floor) floor = top; }
+        continue;
+      }
+      // 車の水平な軸で 2D の押し出し
+      let ax = A0.x, az = A0.z, bx = A2.x, bz = A2.z;
+      const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1; ax /= la; az /= la; bx /= lb; bz /= lb;
+      const lx = ox * ax + oz * az, lz = ox * bx + oz * bz;
+      const hx = sh.h[0], hz = sh.h[2];
+      const cx = lx < -hx ? -hx : lx > hx ? hx : lx, cz = lz < -hz ? -hz : lz > hz ? hz : lz;
+      let ex = lx - cx, ez = lz - cz, d2 = ex * ex + ez * ez, push;
+      if (d2 >= r * r) continue;
+      if (d2 > 1e-8) { const d = Math.sqrt(d2); ex /= d; ez /= d; push = r - d; }
+      else { const px = hx - Math.abs(lx), pz = hz - Math.abs(lz); if (px < pz) { ex = Math.sign(lx) || 1; ez = 0; push = px + r; } else { ex = 0; ez = Math.sign(lz) || 1; push = pz + r; } }
+      const wx = ex * ax + ez * bx, wz = ex * az + ez * bz;
+      p.x += wx * push; p.z += wz * push;
+      // 車の速さ（人に向かう向き）
+      const close = (b.v.x - v.x) * wx + (b.v.z - v.z) * wz;
+      if (close > HIT.speed) { HIT.speed = close; HIT.car = c; HIT.nx = wx; HIT.nz = wz; }
+      const vn = (v.x - b.v.x) * wx + (v.z - b.v.z) * wz; if (vn < 0) { v.x -= vn * wx; v.z -= vn * wz; }
+    }
+  }
+  const snap = h.onGround ? 0.42 : 0.03;
+  if (v.y <= 0 && p.y <= floor + snap) { p.y = floor; v.y = 0; h.onGround = true; }
+  else h.onGround = false;
+  if (p.y < floor - 1.5) { p.y = floor; v.y = 0; }
+  return HIT;
+}
+
+// ---------------------------------------------------------------- 歩道の道のり（街区のまわり）
+function routeFor(b) {
+  const sw = b.sw;
+  const X0 = b.x0 + sw * 0.5, X1 = b.x1 - sw * 0.5, Z0 = b.z0 + sw * 0.5, Z1 = b.z1 - sw * 0.5;
+  return { b, C: [[X0, Z0], [X0, Z1], [X1, Z1], [X1, Z0]], has: [b.W, b.N, b.E, b.S], sw };
+}
+const INWARD = [[1, 0], [0, -1], [-1, 0], [0, 1]];
+function routePoint(R, k, t, off, out) {
+  const A = R.C[k], B = R.C[(k + 1) & 3];
+  out.x = A[0] + (B[0] - A[0]) * t + INWARD[k][0] * off;
+  out.z = A[1] + (B[1] - A[1]) * t + INWARD[k][1] * off;
+  return out;
+}
+function sideLen(R, k) { const A = R.C[k], B = R.C[(k + 1) & 3]; return Math.hypot(B[0] - A[0], B[1] - A[1]) || 1; }
+// いまの場所にいちばん近い歩道
+function nearestRoute(x, z) {
+  const c = cellInfo(Math.floor(x / G), Math.floor(z / G));
+  if (!c.block || c.park) return null;
+  const b = c.block;
+  if (!(b.W || b.N || b.E || b.S)) return null;
+  const R = routeFor(b);
+  let best = null, bd = Infinity;
+  for (let k = 0; k < 4; k++) {
+    if (!R.has[k]) continue;
+    const A = R.C[k], B = R.C[(k + 1) & 3];
+    const dx = B[0] - A[0], dz = B[1] - A[1], L2 = dx * dx + dz * dz;
+    const t = clamp(((x - A[0]) * dx + (z - A[1]) * dz) / L2, 0, 1);
+    const px = A[0] + dx * t, pz = A[1] + dz * t, d = (px - x) ** 2 + (pz - z) ** 2;
+    if (d < bd) { bd = d; best = { R, k, t }; }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- 人たち
+export class Peds {
+  constructor(GM) {
+    this.GM = GM;
+    this.list = [];
+    this.drops = [];
+    this.spawnT = 0;
+    this.maxCiv = 30;
+    const g = new THREE.BoxGeometry(0.22, 0.08, 0.12);
+    this.cashMat = new THREE.MeshStandardMaterial({ color: 0x3fae5a, emissive: 0x1a6a2a, emissiveIntensity: 0.6, roughness: 0.6 });
+    this.ammoMat = new THREE.MeshStandardMaterial({ color: 0xc9a23a, emissive: 0x6a4a10, emissiveIntensity: 0.6, roughness: 0.4, metalness: 0.5 });
+    this.dropGeo = g;
+  }
+
+  // 新しい人
+  add(o) {
+    const look = o.look || (o.role === 'cop' ? copLook() : randomLook());
+    if (o.role === 'gang') { look.shirt = o.boss ? 0x7a1420 : [0x1a1a1a, 0x5a1a22, 0x2a2a30][Math.floor(Math.random() * 3)]; look.pants = 0x1a1a1e; look.hair = Math.random() < 0.5 ? 3 : 2; look.capC = 0x8a1e22; }
+    const pd = {
+      person: makePerson(look), pos: new V(o.x, o.y ?? heightAt(o.x, o.z), o.z), vel: new V(), r: 0.3, onGround: true,
+      hp: o.hp ?? (o.role === 'cop' ? 120 : o.role === 'gang' ? (o.boss ? 260 : 110) : 60),
+      role: o.role || 'civ', state: o.state || 'walk', route: null, k: 0, t: 0, d: 1, off: 0,
+      speed: o.speed ?? 1.15 + Math.random() * 0.45, timer: 0, threat: new V(), weapon: o.weapon || null, fireCool: 1 + Math.random(), clip: 0,
+      car: o.car || null, boss: !!o.boss, home: o.home ? new V(o.home.x, 0, o.home.z) : null, far: 0, onRoad: false, roadT: 0,
+      hitT: 0, deadT: 0, arrestT: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, seeT: 0, sees: false, aggro: false, tag: o.tag || null,
+      yaw: o.yaw ?? Math.random() * TAU,
+    };
+    pd.person.yaw = pd.yaw;
+    if (pd.weapon) pd.person.gun = pd.weapon === 'pistol' ? 1 : 2;
+    if (o.route) { pd.route = o.route.R; pd.k = o.route.k; pd.t = o.route.t; pd.d = Math.random() < 0.5 ? 1 : -1; pd.off = (Math.random() - 0.5) * pd.route.sw * 0.5; }
+    this.list.push(pd);
+    return pd;
+  }
+  remove(pd) {
+    const i = this.list.indexOf(pd); if (i >= 0) this.list.splice(i, 1);
+    this.uncount(pd);
+  }
+  // パトカーの外にいる警官の数を減らす
+  uncount(pd) { if (pd.role === 'cop' && pd.car && pd.car.cop && !pd.counted) { pd.counted = true; pd.car.cop.out = Math.max(0, pd.car.cop.out - 1); } }
+  count(role) { let n = 0; for (const p of this.list) if (p.role === role && p.state !== 'dead') n++; return n; }
+
+  // 歩道に人を出す
+  trySpawn(px, pz, cam) {
+    const GM = this.GM;
+    for (let tries = 0; tries < 6; tries++) {
+      const a = Math.random() * TAU, d = 40 + Math.random() * 110;
+      const x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
+      const nr = nearestRoute(x, z);
+      if (!nr) continue;
+      const q = routePoint(nr.R, nr.k, nr.t, 0, { x: 0, z: 0 });
+      const dd = Math.hypot(q.x - px, q.z - pz);
+      if (dd < 32) continue;
+      if (cam && dd < 80) { cam.getWorldDirection(_a); if (((q.x - cam.position.x) * _a.x + (q.z - cam.position.z) * _a.z) / dd > 0.3) continue; }
+      return this.add({ x: q.x, z: q.z, route: nr });
+    }
+    void GM;
+    return null;
+  }
+
+  // 銃声・爆発など: 近くの人が逃げる
+  alarm(pos, radius, fear = 1) {
+    for (const p of this.list) {
+      if (p.role !== 'civ' || p.state === 'dead' || p.state === 'down') continue;
+      const d = Math.hypot(p.pos.x - pos.x, p.pos.z - pos.z);
+      if (d > radius) continue;
+      if (p.state === 'fight' && fear < 1.5) continue;
+      this.scare(p, pos, 7 + Math.random() * 6);
+    }
+  }
+  scare(p, pos, t) {
+    p.threat.copy(pos);
+    if (p.state !== 'flee' && p.state !== 'cower' && Math.random() < 0.18) { p.state = 'cower'; p.timer = 2.5 + Math.random() * 3; return; }
+    p.state = 'flee'; p.timer = t; p.speed = 5 + Math.random() * 1.4;
+  }
+
+  // ダメージ（dir: 飛ばす向き）
+  hurt(p, dmg, { byPlayer = false, dir = null, knock = 0, head = false } = {}) {
+    if (p.state === 'dead') return false;
+    const GM = this.GM;
+    p.hp -= dmg * (head ? 2.6 : 1);
+    p.hitT = 0.25;
+    if (p.hp <= 0) {
+      p.state = 'dead'; p.deadT = 0; p.person.lie = Math.max(p.person.lie, 0.01); p.person.lieDir = Math.random() < 0.5 ? 1 : -1;
+      p.person.aim = 0; p.person.hands = 0; p.person.crouch = 0;
+      if (dir) { p.vel.x += dir.x * (2 + knock); p.vel.z += dir.z * (2 + knock); p.vel.y = Math.max(p.vel.y, 1 + knock * 0.3); p.person.lieDir = 1; p.person.yaw = Math.atan2(-dir.x, -dir.z); p.yaw = p.person.yaw; }
+      // お金を落とす
+      const r = Math.random();
+      if (p.role === 'cop') { this.drop(p.pos, 40 + Math.floor(Math.random() * 60), 'cash'); this.drop(p.pos, 12, 'ammo'); }
+      else if (p.role === 'gang') { this.drop(p.pos, (p.boss ? 400 : 60) + Math.floor(Math.random() * 120), 'cash'); if (Math.random() < 0.6) this.drop(p.pos, 20, 'ammo'); }
+      else if (r < 0.7) this.drop(p.pos, 10 + Math.floor(Math.random() * 70), 'cash');
+      this.uncount(p);
+      if (byPlayer) GM.onPedKilled(p);
+      this.alarm(p.pos, 30, 1.2);
+      return true;
+    }
+    if (knock > 0 || (dmg > 20 && Math.random() < 0.3)) {
+      p.state = 'down'; p.timer = 2 + Math.random() * 2; p.person.lieDir = 1;
+      if (dir) { p.vel.x += dir.x * (1.5 + knock); p.vel.z += dir.z * (1.5 + knock); p.vel.y = Math.max(p.vel.y, 0.6 + knock * 0.3); p.person.yaw = Math.atan2(-dir.x, -dir.z); p.yaw = p.person.yaw; }
+    } else if (p.role === 'civ') {
+      if (byPlayer && dmg < 25 && Math.random() < 0.35 && !p.person.look.fem) { p.state = 'fight'; p.timer = 10; p.speed = 4.2; }
+      else this.scare(p, byPlayer ? GM.P.pos : p.pos, 8);
+    }
+    if (byPlayer && (p.role === 'cop' || p.role === 'gang')) p.aggro = true;
+    if (byPlayer) GM.onPedHurt(p, dmg);
+    return false;
+  }
+
+  drop(pos, amount, kind) {
+    const m = new THREE.Mesh(this.dropGeo, kind === 'ammo' ? this.ammoMat : this.cashMat);
+    const x = pos.x + (Math.random() - 0.5) * 0.8, z = pos.z + (Math.random() - 0.5) * 0.8;
+    m.position.set(x, heightAt(x, z) + 0.2, z);
+    m.castShadow = true;
+    this.GM.scene.add(m);
+    this.drops.push({ m, amount, kind, t: 0 });
+  }
+
+  // 人どうしを少し離す
+  separate() {
+    const L = this.list;
+    for (let i = 0; i < L.length; i++) {
+      const a = L[i];
+      if (a.far > 50 || a.state === 'dead' || a.state === 'down') continue;
+      for (let j = i + 1; j < L.length; j++) {
+        const b = L[j];
+        if (b.far > 50 || b.state === 'dead' || b.state === 'down') continue;
+        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d2 = dx * dx + dz * dz;
+        if (d2 > 0.42 || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2), push = (0.65 - d) * 0.5;
+        a.pos.x -= dx / d * push; a.pos.z -= dz / d * push; b.pos.x += dx / d * push; b.pos.z += dz / d * push;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ 毎フレーム
+  update(dt, cars) {
+    const GM = this.GM, P = GM.P;
+    const pp = P.car ? P.car.body.pos : P.pos;
+    // 出す・消す
+    const u = groundInfo(pp.x, pp.z, false).u;
+    const want = Math.round(this.maxCiv * clamp((u - 0.25) / 0.55, 0.08, 1) * (GM.night > 0.6 ? 0.55 : 1) * (GM.weather.rain > 0.5 ? 0.6 : 1));
+    this.spawnT -= dt;
+    if (this.spawnT <= 0 && this.count('civ') < want) { this.trySpawn(pp.x, pp.z, GM.camera); this.spawnT = 0.15; }
+    for (const p of [...this.list]) {
+      p.far = Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z);
+      if (p.tag) { if (p.far > 900) this.remove(p); continue; }
+      if ((p.state === 'dead' && (p.deadT > 40 || p.far > 120)) || p.far > (p.role === 'civ' ? 190 : 320)) this.remove(p);
+    }
+    if (this.count('civ') > want + 8) {
+      let far = null; for (const p of this.list) if (p.role === 'civ' && p.far > 90 && (!far || p.far > far.far)) far = p;
+      if (far) this.remove(far);
+    }
+    // 照準を向けられている人
+    const aimRay = P.aim && !P.car && P.weapon !== 'fist' ? GM.aimRay : null;
+    for (const p of this.list) this.think(p, dt, cars, aimRay);
+    this.separate();
+    // 落ちているお金
+    for (const d of [...this.drops]) {
+      d.t += dt;
+      d.m.rotation.y += dt * 2;
+      d.m.position.y += Math.sin(d.t * 3) * 0.002;
+      const dx = d.m.position.x - pp.x, dz = d.m.position.z - pp.z, dist2 = dx * dx + dz * dz;
+      if (dist2 < (P.car ? 6.5 : 1.4)) { GM.pickup(d.kind, d.amount, d.m.position); this.killDrop(d); }
+      else if (d.t > 70 || dist2 > 250 * 250) this.killDrop(d);
+    }
+  }
+  killDrop(d) { this.GM.scene.remove(d.m); const i = this.drops.indexOf(d); if (i >= 0) this.drops.splice(i, 1); }
+
+  think(p, dt, cars, aimRay) {
+    const GM = this.GM, P = GM.P, ps = p.person;
+    ps.punch = Math.max(0, ps.punch - dt * 3);
+    p.hitT = Math.max(0, p.hitT - dt);
+    // 遠い人はかんたんに
+    const near = p.far < 70;
+    let want = null, spd = 0; // 目標の向き（x,z）と速さ
+    const tp = P.car ? P.car.body.pos : P.pos;
+    switch (p.state) {
+      case 'walk': {
+        if (!p.route) { const nr = nearestRoute(p.pos.x, p.pos.z); if (nr) { p.route = nr.R; p.k = nr.k; p.t = nr.t; p.off = (Math.random() - 0.5) * nr.R.sw * 0.5; } else { p.state = 'idle'; p.timer = 30; break; } }
+        const R = p.route, L = sideLen(R, p.k);
+        p.t += p.d * p.speed * dt / L;
+        if (p.t > 1) {
+          const nk = (p.k + 1) & 3;
+          if (R.has[nk]) { p.k = nk; p.t = 0; } else { p.d = -1; p.t = 1; }
+          if (Math.random() < 0.12) { p.state = 'idle'; p.timer = 2 + Math.random() * 6; }
+        } else if (p.t < 0) {
+          const pk = (p.k + 3) & 3;
+          if (R.has[pk]) { p.k = pk; p.t = 1; } else { p.d = 1; p.t = 0; }
+        }
+        routePoint(R, p.k, clamp(p.t + p.d * 1.2 / L, 0, 1), p.off, _b);
+        want = _b; spd = p.speed;
+        // 車がこちらに来たらよける
+        for (const c of cars) {
+          if (c.speed < 5) continue;
+          const b = c.body; const rx = p.pos.x - b.pos.x, rz = p.pos.z - b.pos.z;
+          const along = (rx * b.v.x + rz * b.v.z) / c.speed;
+          if (along < 0 || along > c.speed * 1.1 + 3) continue;
+          const side = Math.abs((rx * b.v.z - rz * b.v.x) / c.speed);
+          if (side < 2.2) { p.state = 'flee'; p.threat.set(b.pos.x, 0, b.pos.z); p.timer = 2.5; p.speed = 6; break; }
+        }
+        // 照準を向けられたら手を上げる
+        if (aimRay && p.role === 'civ' && p.far < 22 && this.aimedAt(p, aimRay)) { p.state = 'hands'; p.timer = 1; }
+        break;
+      }
+      case 'idle':
+        p.timer -= dt;
+        if (p.timer <= 0) p.state = 'walk';
+        if (aimRay && p.role === 'civ' && p.far < 22 && this.aimedAt(p, aimRay)) { p.state = 'hands'; p.timer = 1; }
+        break;
+      case 'hands':
+        ps.hands = Math.min(1, ps.hands + dt * 4);
+        if (aimRay && this.aimedAt(p, aimRay)) p.timer = Math.min(p.timer + dt, 4); else p.timer -= dt * 2;
+        if (p.timer > 3.5 || p.timer <= 0) { ps.hands = 0; this.scare(p, P.pos, 9); }
+        p.yaw = Math.atan2(P.pos.x - p.pos.x, P.pos.z - p.pos.z);
+        break;
+      case 'cower':
+        ps.crouch = Math.min(1, ps.crouch + dt * 4); ps.hands = Math.min(0.7, ps.hands + dt * 3);
+        p.timer -= dt;
+        if (p.timer <= 0) { ps.crouch = 0; ps.hands = 0; p.state = 'flee'; p.timer = 7; p.speed = 5.5; }
+        break;
+      case 'flee': {
+        p.timer -= dt;
+        _b.set(p.pos.x + (p.pos.x - p.threat.x), 0, p.pos.z + (p.pos.z - p.threat.z));
+        // 逃げる向きに少しゆらぎ
+        const a = Math.atan2(_b.x - p.pos.x, _b.z - p.pos.z) + Math.sin(p.timer * 1.3 + p.strafe) * 0.5;
+        _b.set(p.pos.x + Math.sin(a) * 5, 0, p.pos.z + Math.cos(a) * 5);
+        want = _b; spd = p.speed;
+        if (p.timer <= 0) { p.state = 'walk'; p.route = null; p.speed = 1.15 + Math.random() * 0.45; }
+        break;
+      }
+      case 'fight': {
+        p.timer -= dt;
+        const d = Math.hypot(tp.x - p.pos.x, tp.z - p.pos.z);
+        if (P.car || P.dead || p.timer <= 0) { p.state = 'walk'; p.route = null; p.speed = 1.3; break; }
+        if (d > 1.1) { want = _b.set(tp.x, 0, tp.z); spd = 4; }
+        else { p.yaw = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z); p.fireCool -= dt; if (p.fireCool <= 0) { p.fireCool = 0.9; ps.punch = 1; setTimeout(() => { if (p.state === 'fight' && Math.hypot(P.pos.x - p.pos.x, P.pos.z - p.pos.z) < 1.5) GM.damagePlayer(5 + Math.random() * 4, { from: p.pos }); }, 160); } }
+        break;
+      }
+      case 'down':
+        p.timer -= dt;
+        if (p.timer <= 0 && p.onGround) { p.state = p.role === 'civ' ? 'flee' : 'walk'; p.timer = 6; p.speed = 5; if (p.role === 'civ') p.threat.copy(tp); }
+        break;
+      case 'dead':
+        p.deadT += dt;
+        break;
+      case 'hail': // タクシーを待つ人
+        ps.hands = 0.5 + Math.sin(performance.now() * 0.006) * 0.2;
+        p.yaw = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z);
+        break;
+      case 'goto': // 指定の場所へ（車に戻るなど）
+        if (p.home) { want = _b.set(p.home.x, 0, p.home.z); spd = p.speed; if (Math.hypot(p.home.x - p.pos.x, p.home.z - p.pos.z) < 1.4) { if (p.onArrive) p.onArrive(p); else p.state = 'idle'; } }
+        break;
+      case 'armed':
+        this.armed(p, dt, tp);
+        want = p._want; spd = p._spd;
+        break;
+      default: break;
+    }
+    // 降参のポーズを戻す
+    if (p.state !== 'hands' && p.state !== 'cower' && p.state !== 'hail') ps.hands = Math.max(0, ps.hands - dt * 3);
+    if (p.state !== 'cower') ps.crouch = Math.max(0, ps.crouch - dt * 3);
+    // 倒れる・起きる
+    const lying = p.state === 'down' || p.state === 'dead';
+    ps.lie = clamp(ps.lie + (lying ? dt * 3.5 : -dt * 1.6), 0, 1);
+    // 動き
+    const ground = p.onGround;
+    if (want && !lying) {
+      const dx = want.x - p.pos.x, dz = want.z - p.pos.z, l = Math.hypot(dx, dz);
+      const tvx = l > 0.05 ? dx / l * spd : 0, tvz = l > 0.05 ? dz / l * spd : 0;
+      const k = ground ? 1 - Math.exp(-10 * dt) : 1 - Math.exp(-1 * dt);
+      p.vel.x += (tvx - p.vel.x) * k; p.vel.z += (tvz - p.vel.z) * k;
+      if (l > 0.05 && spd > 0.2) p.yaw = angTo(p.yaw, Math.atan2(dx, dz), 1 - Math.exp(-8 * dt));
+    } else if (ground) { const k = 1 - Math.exp(-(lying ? 3 : 12) * dt); p.vel.x -= p.vel.x * k; p.vel.z -= p.vel.z * k; }
+    if (near || !p.onGround || lying || p.vel.y !== 0) {
+      const hit = moveHuman(GM.chunks, p, dt, p.far < 40 ? cars : null);
+      if (hit.car && hit.speed > 3.2) this.runOver(p, hit);
+    } else {
+      p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
+      p.roadT -= dt; if (p.roadT <= 0) { p.roadT = 0.5 + Math.random() * 0.3; p.pos.y = heightAt(p.pos.x, p.pos.z); }
+    }
+    // 道路の上にいるか（車が止まるため）
+    p.roadT -= dt;
+    if (near && p.roadT <= 0) { p.roadT = 0.4 + Math.random() * 0.2; p.onRoad = groundInfo(p.pos.x, p.pos.z, false).onRoad; }
+    // 見た目
+    ps.x = p.pos.x; ps.y = p.pos.y; ps.z = p.pos.z; ps.yaw = p.yaw;
+    ps.speed = lying ? 0 : Math.hypot(p.vel.x, p.vel.z);
+    ps.air = p.onGround || lying ? 0 : 1;
+    stepAnim(ps, dt);
+  }
+
+  // 車にはねられた
+  runOver(p, hit) {
+    if (p.state === 'dead' && p.vel.y > 0) return;
+    const c = hit.car, sp = hit.speed;
+    const dir = _a.set(hit.nx, 0, hit.nz);
+    p.vel.x = c.body.v.x * 0.75 + hit.nx * sp * 0.25; p.vel.z = c.body.v.z * 0.75 + hit.nz * sp * 0.25; p.vel.y = 1.2 + sp * 0.12;
+    const byPlayer = c === this.GM.P.car;
+    this.GM.audio && this.GM.thud(p.pos, sp);
+    if (p.state === 'dead') return;
+    this.hurt(p, (sp - 2.5) * 11, { byPlayer, dir, knock: 0 });
+    if (p.state !== 'dead') { p.state = 'down'; p.timer = 2.5 + Math.random() * 2; }
+    if (byPlayer) this.GM.crime(p.state === 'dead' ? 0 : 0.6, p.pos, 'car');
+    // 車も少しだけ減速
+    c.body.v.multiplyScalar(0.985);
+  }
+
+  aimedAt(p, ray) {
+    const ox = p.pos.x - ray.o.x, oz = p.pos.z - ray.o.z;
+    const t = ox * ray.d.x + oz * ray.d.z;
+    if (t < 0) return false;
+    const px = ray.o.x + ray.d.x * t, pz = ray.o.z + ray.d.z * t;
+    return (px - p.pos.x) ** 2 + (pz - p.pos.z) ** 2 < 1.2;
+  }
+
+  // ------------------------------------------------------------ 武器を持つ人（警官・ギャング）
+  armed(p, dt, tp) {
+    const GM = this.GM, P = GM.P, ps = p.person;
+    p._want = null; p._spd = 0;
+    const lvl = GM.police.level;
+    const hostile = p.role === 'gang' ? (p.aggro || p.far < 38) : lvl > 0;
+    const d = Math.hypot(tp.x - p.pos.x, tp.z - p.pos.z);
+    // 見えるか（ときどき調べる）
+    p.seeT -= dt;
+    if (p.seeT <= 0) {
+      p.seeT = 0.3 + Math.random() * 0.2;
+      p.sees = d < 75 && !P.dead && GM.lineClear(p.pos.x, p.pos.y + 1.5, p.pos.z, tp.x, tp.y + 1.3, tp.z);
+      if (p.sees && p.role === 'cop') GM.police.spotted();
+    }
+    if (!hostile) {
+      ps.aim = Math.max(0, ps.aim - dt * 3);
+      if (p.role === 'cop') {
+        // 手配がとけた: 車に戻る
+        if (p.car && !p.car.exploded && GM.police.cars.includes(p.car)) { p._want = p.car.body.pos; p._spd = 2.2; if (Math.hypot(p.car.body.pos.x - p.pos.x, p.car.body.pos.z - p.pos.z) < 3) { this.remove(p); GM.police.boarded(p); } }
+        else if (p.far > 60) this.remove(p);
+      }
+      return;
+    }
+    p.yawT = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z);
+    // 警官: 手配 1 で歩いていれば捕まえに来る
+    const arrest = p.role === 'cop' && lvl <= 1 && !(P.aim && P.weapon !== 'fist') && !P.shotCop;
+    if (arrest) {
+      ps.aim = Math.max(0, ps.aim - dt * 3);
+      if (P.car && P.car.speed > 3) {
+        // 車で逃げた: 自分の車に戻る
+        if (d > 25 && p.car && GM.police.cars.includes(p.car)) { p._want = p.car.body.pos; p._spd = 5; if (Math.hypot(p.car.body.pos.x - p.pos.x, p.car.body.pos.z - p.pos.z) < 3) { this.remove(p); GM.police.boarded(p); } return; }
+      }
+      if (d > 1.3) { p._want = tp; p._spd = d > 6 ? 5.6 : 3; }
+      else { p.yaw = p.yawT; if (!P.car || P.car.speed < 1) { p.arrestT += dt; if (p.arrestT > 1.3) GM.busted(); } }
+      if (d > 2) p.arrestT = Math.max(0, p.arrestT - dt);
+      return;
+    }
+    // 撃ち合い
+    const range = p.role === 'cop' ? 34 : 30;
+    if (P.car && P.car.speed > 6 && d > 28 && p.role === 'cop' && p.car && GM.police.cars.includes(p.car)) {
+      // 車で逃げた: 戻って追いかける
+      p._want = p.car.body.pos; p._spd = 5.5; ps.aim = 0;
+      if (Math.hypot(p.car.body.pos.x - p.pos.x, p.car.body.pos.z - p.pos.z) < 3) { this.remove(p); GM.police.boarded(p); }
+      return;
+    }
+    if (!p.sees || d > range) {
+      ps.aim = Math.max(0, ps.aim - dt * 2);
+      p._want = tp; p._spd = 5.4;
+      return;
+    }
+    // 見えている: 構えて撃つ。ときどき横に動く
+    ps.aim = Math.min(1, ps.aim + dt * 4);
+    ps.aimPitch = Math.atan2((tp.y + 1.1) - (p.pos.y + 1.4), d) * -1;
+    p.yaw = angTo(p.yaw, p.yawT, 1 - Math.exp(-10 * dt));
+    p.strafeT -= dt;
+    if (p.strafeT <= 0) { p.strafeT = 1 + Math.random() * 2; p.strafe = Math.random() < 0.5 ? -1 : Math.random() < 0.5 ? 1 : 0; }
+    const want = d > 18 ? 1 : d < 8 ? -1 : 0;
+    const fx = Math.sin(p.yawT), fz = Math.cos(p.yawT);
+    _b.set(p.pos.x + fx * want * 3 + fz * p.strafe * 3, 0, p.pos.z + fz * want * 3 - fx * p.strafe * 3);
+    p._want = _b; p._spd = want === 0 && p.strafe === 0 ? 0 : 1.8;
+    p.fireCool -= dt;
+    if (p.fireCool <= 0 && ps.aim > 0.8) {
+      const w = p.weapon || 'pistol';
+      const burst = w === 'smg' || w === 'rifle';
+      p.fireCool = (w === 'pistol' ? 0.7 : w === 'shotgun' ? 1.3 : 0.16) * (0.8 + Math.random() * 0.6);
+      if (burst) { p.clip = (p.clip || 0) + 1; if (p.clip > 5) { p.clip = 0; p.fireCool = 1.2 + Math.random(); } }
+      GM.arms.npcFire(p, w);
+    }
+  }
+}

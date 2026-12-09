@@ -278,8 +278,34 @@ _VER = {}
 def asset(root, name):
     if name not in _VER:
         p = os.path.join(SRC, name)
-        _VER[name] = hashlib.md5(open(p, "rb").read()).hexdigest()[:8] if os.path.exists(p) else "0"
+        d = os.path.dirname(p)
+        if name.endswith("/main.js") and os.path.isdir(d):
+            # ES モジュールの入口: フォルダ内の全 .js をまとめたハッシュ（中の import にも同じ ?v= を付ける）
+            h = hashlib.md5()
+            for f in sorted(os.listdir(d)):
+                if f.endswith(".js"):
+                    h.update(f.encode() + open(os.path.join(d, f), "rb").read())
+            _VER[name] = h.hexdigest()[:8]
+        else:
+            _VER[name] = hashlib.md5(open(p, "rb").read()).hexdigest()[:8] if os.path.exists(p) else "0"
     return f"{root}{name}?v={_VER[name]}"
+
+
+def version_modules(folder):
+    """public/js/<folder>/*.js の相対 import に ?v= を付けて、更新時に古いモジュールが残らないようにする"""
+    name = f"js/{folder}/main.js"
+    asset("", name)
+    v = _VER[name]
+    d = os.path.join(OUT, "js", folder)
+    for f in os.listdir(d):
+        if not f.endswith(".js"):
+            continue
+        fp = os.path.join(d, f)
+        t = open(fp, encoding="utf-8").read()
+        t = re.sub(r"""(from\s+|import\s*\(\s*)(['"])\./([\w-]+)\.js\2""",
+                   lambda m: f"{m.group(1)}{m.group(2)}./{m.group(3)}.js?v={v}{m.group(2)}", t)
+        with open(fp, "w", encoding="utf-8", newline="\n") as w:
+            w.write(t)
 
 
 def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_type="website", head_extra="", nav="",
@@ -292,7 +318,8 @@ def page(*, root, title, desc, body, page_id, ch, canonical, og_image=None, og_t
         f'<a href="{root}{h}" data-nav="{k}"{" aria-current=page" if k == nav else ""}>{t}</a>'
         for k, h, t in navs
     )
-    page_js = "".join(f'<script src="{asset(root, s)}" defer></script>' for s in scripts)
+    page_js = "".join(f'<script type="module" src="{asset(root, s[7:])}"></script>' if s.startswith("module:")
+                      else f'<script src="{asset(root, s)}" defer></script>' for s in scripts)
     sub = f"{ch['url']}?sub_confirmation=1"
     return f'''<!doctype html>
 <html lang="ja">
@@ -648,19 +675,20 @@ SCENES = os.path.join(ROOT, "data", "scenes.json")
 RAR_ORDER = ["LEGEND", "UR", "SSR", "SR", "R", "N"]
 FUN_PAGES = [("cards/", "カード図鑑"), ("gacha/", "カードガチャ"), ("market/", "マーケット"), ("fun/", "あそぶ"),
              ("fun/highlow/", "ハイ＆ロー"), ("fun/quiz/", "サムネクイズ"), ("fun/dig/", "ダイヤ掘り"),
-             ("fun/arena/", "ブロックアリーナ"), ("fun/city/", "ブロックシティ"), ("fun/tower/", "ブロックタワー")]
+             ("fun/arena/", "ブロックアリーナ"), ("fun/city/", "じゅうゲーマースめっちゃあほ"), ("fun/tower/", "ブロックタワー")]
 GAMES = [
     ("highlow", "ハイ＆ロー", "2つの動画、再生回数が多いのはどっち？ 連続で当てるほどコインが増えます。"),
     ("quiz", "サムネクイズ", "だんだんハッキリしていくサムネを見て、どの動画か当てよう。早く当てるほど高得点。全10問。"),
     ("dig", "ダイヤ掘り", "60秒で地下を掘りすすめて鉱石を集めよう。溶岩に注意。3000点で実績ボーナス。"),
     ("arena", "ブロックアリーナ", "押し寄せるモンスターを剣でたおす 3D アクション。ウェーブをこえるたびに強化を選び、集めたソウルでずっと強くなれます。"),
-    ("city", "ブロックシティ", "ブロックの街を歩き回って、どの車にも乗れる 3D オープンワールド。依頼をこなしてお金をかせぎ、街にかくれたコインを探そう。"),
+    ("city", "じゅうゲーマースめっちゃあほ", "略して GTA。どこまでも続くリアルな街を、歩いても、どの車に乗って走ってもいい 3D オープンワールド。仕事でかせいで、銃や服や車を買い、警察から逃げきれ。"),
     ("tower", "ブロックタワー", "左右に動くブロックをタイミングよく止めて、どこまで高く積めるか。ぴったり重ねるとボーナス。"),
 ]
 GAMES_3D = {"arena", "city", "tower"}
 # three.js は CDN から（import map で "three" の名前で読めるようにする）
 THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
-G3D_HEAD = (f'<script type="importmap">{{"imports":{{"three":"{THREE_URL}"}}}}</script>\n'
+THREE_ADDONS = "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+G3D_HEAD = (f'<script type="importmap">{{"imports":{{"three":"{THREE_URL}","three/addons/":"{THREE_ADDONS}"}}}}</script>\n'
             f'<link rel="modulepreload" href="{THREE_URL}" crossorigin>')
 
 
@@ -903,7 +931,7 @@ def build_fun(cards, vids, ch):
       <a class="fun-tile" href="quiz/"><span class="ft-art ft-blur"><img src="{img(q)}" alt="" loading="lazy"></span><h3>サムネクイズ</h3><p>ぼやけたサムネから動画を当てろ</p></a>
       <a class="fun-tile" href="dig/"><span class="ft-art"><span class="ft-blocks"></span></span><h3>ダイヤ掘り</h3><p>60秒でどこまで掘れる？</p></a>
       <a class="fun-tile tile-3d tile-arena" href="arena/"><span class="ft-art ft-scene ft-arena"><i></i><i></i><i></i><b></b></span><span class="ft-tag">NEW · 3D</span><h3>ブロックアリーナ</h3><p>やりこみ 3D アクション。ボスをたおして強くなれ</p></a>
-      <a class="fun-tile tile-3d tile-city" href="city/"><span class="ft-art ft-scene ft-city"><i></i><i></i><i></i><i></i><i></i><b></b></span><span class="ft-tag">NEW · 3D</span><h3>ブロックシティ</h3><p>街を歩いて、車に乗って、自由に走り回る</p></a>
+      <a class="fun-tile tile-3d tile-city" href="city/"><span class="ft-art ft-scene ft-city"><i></i><i></i><i></i><i></i><i></i><b></b></span><span class="ft-tag">略して GTA · OPEN WORLD</span><h3>じゅうゲーマースめっちゃあほ</h3><p>リアルな街を歩いて、車を奪って、仕事も警察も自由に</p></a>
       <a class="fun-tile tile-3d tile-tower" href="tower/"><span class="ft-art ft-scene ft-tower"><i></i><i></i><i></i><i></i><i></i></span><span class="ft-tag">NEW · 3D</span><h3>ブロックタワー</h3><p>どこまで高く積める？</p></a>
     </div>
   </div>
@@ -949,7 +977,7 @@ def build_game(slug, name, lead, ch):
         "quiz": '<span>問題</span><b id="qno">-</b><span>スコア</span><b id="score">0</b><span>ベスト</span><b id="best">0</b>',
         "dig": '<span>のこり</span><b id="time">60</b><span>スコア</span><b id="score">0</b><span>ベスト</span><b id="best">0</b>',
         "arena": '<span>WAVE</span><b id="wave">-</b><span>ベスト</span><b id="best">0</b>',
-        "city": '<span>お金</span><b id="money">0</b><span>隠しコイン</span><b id="found">0</b>',
+        "city": '<span>所持金</span><b id="money">0</b><span>隠しパッケージ</span><b id="found">0</b>',
         "tower": '<span>段</span><b id="score">0</b><span>ベスト</span><b id="best">0</b>',
     }[slug]
     is3d = slug in GAMES_3D
@@ -972,7 +1000,7 @@ def build_game(slug, name, lead, ch):
 </section>'''
     return page(root=root, title=name, desc=f"{ch['name']} 公式サイトのミニゲーム「{name}」。{lead}",
                 body=body, page_id="game-" + slug, ch=ch, canonical=f"{SITE_URL}fun/{slug}/", nav="fun",
-                head_extra=G3D_HEAD if is3d else "", scripts=(["js/g3d.js"] if is3d else []) + [f"js/{slug}.js"])
+                head_extra=G3D_HEAD if is3d else "", scripts=(["js/g3d.js"] if is3d else []) + (["module:js/city/main.js"] if slug == "city" else [f"js/{slug}.js"]))
 
 
 def play_band(cards):
@@ -1028,6 +1056,7 @@ def main():
     write("fun/index.html", build_fun(cards, vids, ch))
     for slug, name, lead in GAMES:
         write(f"fun/{slug}/index.html", build_game(slug, name, lead, ch))
+    version_modules("city")
 
     # サイトマップ（Google に全ページの場所と更新日を伝える）
     day = jst(data.get("updated")).strftime("%Y-%m-%d") if data.get("updated") else ""

@@ -1,0 +1,1199 @@
+// じゅうゲーマースめっちゃあほ（略して GTA。タイトルだけのしゃれ）— 本体。無限に続くリアルな街を歩いて、どの車にも乗れて、仕事・店・警察・天気がある 3D オープンワールド
+// 描画・空と昼夜と天気・カメラ・操作・物理ループ・衝突と爆発・プレイヤー（歩き/運転）・保存
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createMaterials } from './materials.js';
+import { createPropGeos, createTreeGeos } from './props.js';
+import { ChunkManager } from './chunks.js';
+import { World, boxBox } from './physics.js';
+import { G, groundInfo, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU } from './world.js';
+import { Vehicle } from './vehicle.js';
+import { CARS } from './cars.js';
+import { Traffic } from './traffic.js';
+import { Effects, BREAK_SPEED } from './effects.js';
+import { GameAudio } from './audio.js';
+import { clamp, damp, smooth, lerp } from './noise.js';
+import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
+import { Peds, moveHuman } from './actors.js';
+import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
+import { Police } from './police.js';
+import { Places, shopAt, homePlace, PACKAGES } from './places.js';
+import { UI } from './ui.js';
+
+const V = THREE.Vector3;
+const FDT = 1 / 120;
+const TAU = Math.PI * 2;
+
+async function boot() {
+  if (!window.JG || !window.G3D) await new Promise((r) => addEventListener('DOMContentLoaded', r, { once: true }));
+  const J = window.JG, S = J.S, G3 = window.G3D;
+  const $ = (s, r = document) => r.querySelector(s);
+  const touch = G3.touch;
+
+  // ---------------------------------------------------------------- 保存
+  const DEF_LOOK = { s: 1, w: 1.03, fem: false, skin: SKINS[1], hairC: 0x2a1d14, shirt: 0x2a3d66, pants: 0x1e2430, shoes: 0x1a1a1a, hair: 0, sleeve: 0, capC: 0x1e1e22, jacket: false };
+  const CS = (S.city = Object.assign({ money: 0, jobs: 0 }, S.city || {}));
+  if (CS.v !== 2) { CS.v = 2; CS.money = Math.max(500, CS.money || 0); CS.pk = []; CS.guns = {}; CS.armor = 0; CS.cars = []; CS.hour = 9; CS.at = null; delete CS.found; delete CS.stunts; delete CS.dayT; }
+  CS.pk ||= []; CS.guns ||= {}; CS.cars ||= []; CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
+  // 画質はスマホと PC で別々に覚える（スマホは軽い設定から）
+  const QK = touch ? 'qT' : 'quality';
+  CS.opt = Object.assign({ quality: 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1 }, CS.opt || {});
+  const save = () => { CS.hour = GM.hour; const fp = GM.focusPos(); if (isFinite(fp.x)) CS.at = [Math.round(fp.x), Math.round(fp.z)]; CS.armor = Math.round(P.armor); J.save(); };
+
+  // ---------------------------------------------------------------- 画面
+  const card = $('#game');
+  card.innerHTML = `<div class="g3d-box oc-box" id="box" tabindex="-1">
+    <canvas class="g3d-cv" id="cv"></canvas>
+    <div class="g3d-touch oc-touch" id="touch" hidden>
+      <div class="g3d-zone" id="zone"></div>
+      <div class="oc-look" id="look"></div>
+      <div class="oc-tb">
+        <button type="button" data-b="fire" data-m="foot">攻撃</button><button type="button" data-b="aim" data-m="foot">構え</button>
+        <button type="button" data-b="jump" data-m="foot">ジャンプ</button><button type="button" data-b="wpn" data-m="foot">武器</button>
+        <button type="button" data-b="hand" data-m="car">サイド</button><button type="button" data-b="horn" data-m="car">♪</button>
+        <button type="button" data-b="cam" data-m="car">視点</button>
+        <button type="button" data-b="enter" class="big">乗る</button><button type="button" data-b="act" class="act" hidden>入る</button>
+      </div>
+    </div>
+    <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
+  </div>`;
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック · 構える 右クリック · 武器 1〜5 · 店に入る E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  <section class="ct-info">
+    <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
+    <ul class="howto">
+      <li><b>自由に</b>どこまでも続く街を歩いても、どの車に乗ってもいい。止まっている車も、走っている車も F で奪える</li>
+      <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
+      <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に</li>
+      <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
+      <li><b>隠しパッケージ</b>街のあちこちに 50 個。公園や交差点の角をさがそう</li>
+      <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
+    </ul>
+  </section>`);
+  const box = $('#box'), cv = $('#cv');
+  const hudMoney = $('#money'), hudFound = $('#found');
+
+  // ---------------------------------------------------------------- 描画の準備
+  const QUALITY = {
+    low: { pr: 1, shadow: 1024, shadowR: 40, radius: 330, bloom: false, msaa: 0, peds: 18 },
+    mid: { pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 30 },
+    high: { pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 40 },
+  };
+  let Q = QUALITY[CS.opt[QK]] || QUALITY.mid;
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, powerPreference: 'high-performance' });
+  } catch (e) { G3.failed(box); return; }
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xa0b4c8, 150, 600);
+  const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 2400);
+  const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: Q.msaa });
+  const composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.92);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  // ---------------------------------------------------------------- 空
+  const SKY_VERT = 'varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }';
+  const SKY_FRAG = `
+uniform vec3 uSun, uMoon, uZenith, uHorizon, uGround, uSunCol, uGlow, uCloudCol;
+uniform float uNight, uTime, uCloud;
+varying vec3 vDir;
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+void main(){
+  vec3 d = normalize(vDir);
+  float h = d.y, hb = max(h, 0.0);
+  vec3 col = mix(uHorizon, uZenith, pow(hb, 0.55));
+  if (h < 0.0) col = mix(uHorizon, uGround, smoothstep(0.0, 0.1, -h));
+  float sd = max(dot(d, uSun), 0.0);
+  vec2 dh = normalize(d.xz + vec2(1e-5)), sh = normalize(uSun.xz + vec2(1e-5));
+  float az = max(dot(dh, sh), 0.0);
+  col += uGlow * pow(az, 4.0) * exp(-abs(h) * 7.0);
+  col += uSunCol * (pow(sd, 8.0) * 0.12 + pow(sd, 90.0) * 0.45) * (1.0 - uCloud * 0.6);
+  col += uSunCol * smoothstep(0.99962, 0.99985, sd) * 40.0 * (1.0 - smoothstep(0.55, 0.9, uCloud));
+  float md = max(dot(d, uMoon), 0.0);
+  col += vec3(0.85, 0.9, 1.0) * (smoothstep(0.99975, 0.99992, md) * 3.0 + pow(md, 60.0) * 0.05) * uNight * (1.0 - uCloud * 0.8);
+  if (uNight > 0.01 && h > 0.0) {
+    vec3 p = d * 260.0; vec3 c = floor(p); float r = h31(c);
+    if (r > 0.996) { float s = smoothstep(0.45, 0.0, length(fract(p) - 0.5)); col += vec3(s * (r - 0.996) * 600.0 * uNight * smoothstep(0.0, 0.2, h)) * (1.0 - uCloud); }
+  }
+  if (h > 0.0) {
+    vec2 uv = d.xz / (h + 0.08) * 0.9 + vec2(uTime * 0.0035, uTime * 0.0012);
+    float n = fbm(uv);
+    float cov = smoothstep(1.0 - uCloud, 1.25 - uCloud, n) * smoothstep(0.0, 0.25, h);
+    vec3 cc = uCloudCol * (0.72 + 0.45 * fbm(uv * 2.0 + 3.0)) + uSunCol * pow(sd, 6.0) * 0.25;
+    col = mix(col, cc, cov * 0.92);
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+  const skyU = {
+    uSun: { value: new V(0, 1, 0) }, uMoon: { value: new V(0, -1, 0) }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
+    uGround: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uCloudCol: { value: new THREE.Color() },
+    uNight: { value: 0 }, uTime: { value: 0 }, uCloud: { value: 0.42 },
+  };
+  const skyMat = new THREE.ShaderMaterial({ uniforms: skyU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false });
+  const sky = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), skyMat);
+  sky.scale.setScalar(100); sky.frustumCulled = false; sky.renderOrder = 999;
+  scene.add(sky);
+  const envScene = new THREE.Scene();
+  const envSky = new THREE.Mesh(sky.geometry, skyMat); envSky.scale.setScalar(50); envScene.add(envSky);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let envRT = null, envHour = -99, envTimer = 0;
+
+  const hemi = new THREE.HemisphereLight(0xbcd0e8, 0x4a4438, 0.8); scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffffff, 3);
+  sun.castShadow = true; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
+  scene.add(sun); scene.add(sun.target);
+  function setupShadow() {
+    sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+    const c = sun.shadow.camera; c.left = -Q.shadowR; c.right = Q.shadowR; c.top = Q.shadowR; c.bottom = -Q.shadowR; c.near = 1; c.far = 600; c.updateProjectionMatrix();
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  setupShadow();
+  const headLight = new THREE.SpotLight(0xfff2dc, 0, 140, 0.48, 0.55, 1.6);
+  scene.add(headLight); scene.add(headLight.target);
+
+  // ---------------------------------------------------------------- 世界
+  const M = createMaterials();
+  const PROPS = createPropGeos();
+  const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius });
+  const world = new World({ ground: (x, z) => groundInfo(x, z, true), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
+  const audio = new GameAudio();
+  audio.setVolume(CS.opt.volume);
+  const effects = new Effects({ scene, M, props: PROPS, world, audio });
+  const traffic = new Traffic({ scene, world, M, audio });
+  traffic.density = CS.opt.density;
+  const crowd = new Crowd(scene, 120);
+
+  // ---------------------------------------------------------------- プレイヤー
+  const P = {
+    pos: new V(), vel: new V(), r: 0.3, onGround: true, yaw: 0,
+    person: makePerson(CS.look), hp: CS.maxHp, maxHp: CS.maxHp, armor: CS.armor || 0,
+    car: null, ragT: 0, dead: false, inv: 0, freeze: 0, crouch: false,
+    aim: false, aimT: 0, weapon: 'fist', clip: {}, reloadT: 0, fireCool: 0, punchHit: false,
+    lastHurt: 99, shotCop: false, airVy: 0,
+  };
+  P.person.look = CS.look;
+  const foot = { body: { pos: P.pos, v: P.vel }, spec: { geo: { L: 0.6 } }, speed: 0 };
+
+  const GM = {
+    THREE, scene, camera, renderer, world, chunks, traffic, effects, audio, M, crowd, box, touch, J, CS, P,
+    qKey: QK, hour: CS.hour ?? 9, night: 0, day: 1, time: 0, paused: true, mouseLocked: false,
+    weather: { kind: 'clear', rain: 0, fog: 0, cloud: 0.35, wet: 0, nextT: 120 + Math.random() * 200, target: { rain: 0, fog: 0, cloud: 0.35 } },
+    aimRay: { o: new V(), d: new V() },
+  };
+  const peds = (GM.peds = new Peds(GM));
+  const arms = (GM.arms = new Arms(GM));
+  const police = (GM.police = new Police(GM));
+  const places = (GM.places = new Places(GM));
+  const ui = (GM.ui = new UI(GM, box));
+
+  GM.focusPos = () => (P.car ? P.car.body.pos : P.pos);
+  GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
+  GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
+  GM.toast = (m, s) => ui.toast(m, s);
+  GM.banner = (t, s, cls) => ui.big(t, s, cls);
+  GM.save = save;
+  GM.camYaw = () => camS.yaw;
+  GM.envDirty = () => { envTimer = 0; };
+  GM.beep = (f) => { if (!audio.ctx || audio.ctx.state !== 'running') return; audio.tone(audio.sfx, audio.ctx.currentTime, 0.18, 'square', f, f, 0.08); };
+  GM.thud = (pos, sp) => { if (!audio.ctx || audio.ctx.state !== 'running') return; const t = audio.ctx.currentTime, o = audio.out(pos); audio.tone(o, t, 0.18, 'sine', 120, 50, clamp(sp / 15, 0.2, 1)); audio.noiseBurst(o, t, 0.12, 'lowpass', 900, 200, 0.8, clamp(sp / 18, 0.15, 0.8)); };
+  GM.crime = (pts, pos, kind) => police.crime(pts, pos, kind);
+  GM.spend = (n) => { if (CS.money < n) { ui.toast('お金が足りない', 1.8); return false; } CS.money -= n; save(); return true; };
+  GM.reward = (n, label, coins = 0) => {
+    CS.money += n; ui.toast(`+¥${n.toLocaleString()}　${label}`, 2.5);
+    if (coins > 0) J.addCoins(coins, `GTA ${label}`);
+    J.sfx.coin && J.sfx.coin();
+    save();
+  };
+  GM.heal = (n) => { P.hp = Math.min(P.maxHp, P.hp + n); };
+  GM.applyLook = () => { P.person.look = CS.look; };
+  GM.pickup = (kind, amount) => {
+    if (kind === 'cash') { CS.money += amount; ui.toast(`+¥${amount}`, 1.2); }
+    else { const w = P.weapon !== 'fist' ? P.weapon : Object.keys(CS.guns)[0]; if (w) { CS.guns[w] += amount; ui.toast(`弾 +${amount}`, 1.2); } else { CS.money += 30; ui.toast('+¥30', 1.2); } }
+    J.sfx.coin && J.sfx.coin();
+  };
+  GM.foundPackage = (id) => {
+    if (CS.pk.includes(id)) return;
+    CS.pk.push(id);
+    const n = CS.pk.length;
+    CS.money += 1000;
+    J.addCoins(20, 'GTA 隠しパッケージ');
+    J.setBest('cityFound', n);
+    ui.big('隠しパッケージ', `${n} / ${PACKAGES.length}　+¥1,000`, 'gold', 2.6);
+    if (n === PACKAGES.length) { CS.money += 50000; J.addCoins(500, 'GTA 全パッケージ'); ui.toast('ぜんぶ見つけた！ +¥50,000', 4); }
+    J.sfx.coin && J.sfx.coin();
+    save();
+  };
+  GM.jobDone = (Jb, msg) => {
+    const pay = Array.isArray(Jb.pay) ? Jb.pay[(Jb.place || 1) - 1] : Jb.pay || 0;
+    CS.money += pay;
+    const coins = clamp(Math.round(pay / 50), 5, 80);
+    J.addCoins(coins, `GTA ${Jb.name}`);
+    CS.jobs++; J.setBest('cityJobs', CS.jobs);
+    ui.big('成功', msg, 'ok', 3);
+    J.sfx.win && J.sfx.win();
+    save();
+  };
+  GM.onPedKilled = (p) => {
+    if (p.role === 'cop') police.crime(6, p.pos, 'copkill');
+    else if (p.role === 'civ') police.crime(1.6, p.pos, 'kill');
+  };
+  GM.onPedHurt = (p) => {
+    if (p.role === 'cop') { police.crime(2, p.pos, 'copkill'); P.shotCop = true; }
+    else if (p.role === 'civ') police.crime(0.4, p.pos, 'hit');
+  };
+
+  // ---------------------------------------------------------------- 体力
+  GM.damagePlayer = (dmg, o = {}) => {
+    if (P.dead || P.inv > 0 || dmg <= 0) return;
+    if (P.armor > 0) { const a = Math.min(P.armor, dmg * 0.7); P.armor -= a; dmg -= a; }
+    P.hp -= dmg; P.lastHurt = 0;
+    ui.hurt(clamp(dmg / 35, 0.15, 0.6));
+    if (o.from && !P.car) { /* 当たった向きの表示は省略 */ }
+    if (P.hp <= 0) wasted();
+  };
+  function wasted() {
+    if (P.dead) return;
+    P.dead = true; P.hp = 0;
+    if (P.car) { exitCar(true); }
+    P.ragT = 99;
+    ui.big('たおれた', '病院へ運ばれます', 'fail', 4);
+    if (places.job) places.endJob(false, null, true);
+    setTimeout(() => respawn('hospital'), 3800);
+  }
+  GM.busted = () => {
+    if (P.dead) return;
+    P.dead = true;
+    if (P.car) exitCar(false);
+    P.person.hands = 1;
+    ui.big('逮捕された', '罰金を払って釈放', 'fail', 4);
+    if (places.job) places.endJob(false, null, true);
+    setTimeout(() => respawn('jail'), 3600);
+  };
+  function nearestHospital() {
+    const fp = GM.focusPos();
+    let best = null, bd = Infinity;
+    const ccx = Math.floor(fp.x / G), ccz = Math.floor(fp.z / G);
+    for (let dz = -14; dz <= 14; dz++) for (let dx = -14; dx <= 14; dx++) {
+      const s = shopAt(ccx + dx, ccz + dz);
+      if (s && s.kind === 'hospital') { const d = Math.hypot(s.x - fp.x, s.z - fp.z); if (d < bd) { bd = d; best = s; } }
+    }
+    return best || homePlace();
+  }
+  function respawn(kind) {
+    const fee = Math.min(CS.money, kind === 'jail' ? 500 + Math.round(CS.money * 0.04) : 300 + Math.round(CS.money * 0.02));
+    CS.money -= fee;
+    police.clear(null);
+    const s = kind === 'jail' ? places.sidewalkSpot(120, 200) : nearestHospital();
+    placePlayer(s.x + (s.fx || 0) * 1.4, s.z + (s.fz || 0) * 1.4);
+    if (s.fx !== undefined) { P.yaw = Math.atan2(s.fx, s.fz); camS.yaw = P.yaw; camS.pitch = 0.15; }
+    P.dead = false; P.ragT = 0; P.hp = P.maxHp; P.inv = 3; P.person.lie = 0; P.person.hands = 0; P.vel.set(0, 0, 0);
+    ui.toast(kind === 'jail' ? `釈放された（罰金 ¥${fee.toLocaleString()}）` : `病院で治療を受けた（¥${fee.toLocaleString()}）`, 4);
+    save();
+  }
+  function placePlayer(x, z) {
+    P.pos.set(x, heightAt(x, z) + 0.05, z); P.vel.set(0, 0, 0);
+    const t0 = performance.now();
+    while (chunks.update(x, z, 30) > 0 && performance.now() - t0 < 800) { /* 生成 */ }
+    camS.init = false;
+  }
+  GM.unstuck = () => { if (P.car) exitCar(false); const s = places.sidewalkSpot(10, 40); placePlayer(s.x, s.z); };
+  GM.sleep = () => {
+    const was = GM.hour;
+    GM.hour = 8; envTimer = 0; P.hp = P.maxHp;
+    ui.big('おはよう', `${Math.floor(was)} 時 → 8 時`, 'ok', 2.5);
+    save();
+  };
+
+  // ---------------------------------------------------------------- 車
+  function applyCarAssist(c) { c.auto = true; c.assist.abs = true; c.assist.tcs = true; c.assist.steer = true; c.onShift = (d) => audio.shift(d); }
+  function makeCar(type, color, x, z, yaw, speed = 0) {
+    const spec = CARS[type];
+    const v = new Vehicle(type, spec, { color, scene, plateTex: M.plateTex, darkRims: !!spec.geo.sporty });
+    v.spawn(x, heightAt(x, z), z, yaw, speed);
+    world.add(v.body);
+    return v;
+  }
+  GM.repairCar = (c) => {
+    c.repair(); c.exploded = false; c.burnT = 0;
+    const p = c.model.paint; p.color.setHex(c.color); p.roughness = 0.3; p.metalness = 0.5; p.clearcoat = 1;
+    ui.toast('修理した', 1.5);
+  };
+  GM.registerCar = (c) => {
+    if (!c) return;
+    if (CS.cars.length >= 8) { ui.toast('登録できるのは 8 台まで（スマホで手放せます）', 2.5); return; }
+    CS.cars.push({ type: c.type === 'taxi' ? 'sedan' : c.type, color: c.color });
+    c.owned = true;
+    ui.toast(`${CARS[c.type].name} を登録した`, 2); save();
+  };
+  // 道の上の、見えにくい場所に車を出す
+  function roadSpawnNear(minD, maxD) {
+    const fp = GM.focusPos(), _lp = { x: 0, z: 0, dx: 0, dz: 0 };
+    for (let k = 0; k < 30; k++) {
+      const a = Math.random() * TAU, d = minD + Math.random() * (maxD - minD);
+      const rq = roadQuery(fp.x + Math.cos(a) * d, fp.z + Math.sin(a) * d, 30);
+      if (!rq) continue;
+      const fr = rq.s / G - Math.floor(rq.s / G);
+      if (fr < 0.18 || fr > 0.82) continue;
+      lanePoint(rq.a, rq.i, rq.s, 1, 0, _lp);
+      let clear = true;
+      for (const c of GM.allCars()) if ((c.body.pos.x - _lp.x) ** 2 + (c.body.pos.z - _lp.z) ** 2 < 100) { clear = false; break; }
+      if (clear) return { x: _lp.x, z: _lp.z, yaw: Math.atan2(_lp.dx, _lp.dz) };
+    }
+    return null;
+  }
+  GM.callCar = (i) => {
+    const o = CS.cars[i]; if (!o) return;
+    if (police.level > 0) { ui.toast('追われているときは呼べない', 2); return; }
+    if (!GM.spend(200)) return;
+    const sp = roadSpawnNear(30, 70);
+    if (!sp) { CS.money += 200; ui.toast('近くに道がない', 2); return; }
+    const c = makeCar(o.type, o.color, sp.x, sp.z, sp.yaw, 0);
+    c.owned = true;
+    traffic.adopt(c);
+    places.waypoint = { x: sp.x, z: sp.z, col: 0x5aff8a, r: 3, label: '自分の車' }; places.routeT = 0;
+    ui.toast(`${CARS[o.type].name} を近くの道に届けた（地図の目印）`, 3);
+  };
+  GM.buyCar = (type, shop) => {
+    const cols = CARS[type].geo.sporty ? [0xc4161c, 0xf2b705, 0x1b4fd1, 0x101214] : [0xe9e9e6, 0x15171a, 0x1c2f55, 0x7b1414];
+    const color = cols[Math.floor(Math.random() * cols.length)];
+    CS.cars.push({ type, color });
+    const rq = roadQuery(shop.x, shop.z, 20);
+    const _lp = { x: 0, z: 0, dx: 0, dz: 0 };
+    let x = shop.x - (shop.fx || 0) * 6, z = shop.z - (shop.fz || 0) * 6, yaw = 0;
+    if (rq) { lanePoint(rq.a, rq.i, rq.s, 1, 0, _lp); x = _lp.x; z = _lp.z; yaw = Math.atan2(_lp.dx, _lp.dz); }
+    const c = makeCar(type, color, x, z, yaw, 0);
+    c.owned = true; traffic.adopt(c);
+    ui.big('購入', `${CARS[type].name}　店の前の道に出しました`, 'ok', 3);
+    save();
+  };
+
+  // 爆発
+  function explodeCar(c, byPlayer) {
+    c.exploded = true; c.health = 0; c.engineDead = true; c.lights = false;
+    const p = c.body.pos.clone();
+    effects.explode(p, c.body.v); audio.explosion(p);
+    c.body.v.y += 5.5; c.body.w.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3);
+    const pm = c.model.paint; pm.color.setHex(0x1b1917); pm.roughness = 0.95; pm.metalness = 0.15; pm.clearcoat = 0;
+    for (const o of world.bodies) {
+      if (o === c.body) continue;
+      const d = o.pos.distanceTo(p);
+      if (d > 13) continue;
+      const f = 1 - d / 13;
+      const dir = o.pos.clone().sub(p); dir.y = 0; dir.normalize(); dir.y = 0.6;
+      o.v.addScaledVector(dir, f * 10 * Math.min(1, 1800 / o.mass));
+      if (o.sleeping) o.wake();
+      const ov = o.userData;
+      if (ov instanceof Vehicle) { ov.health = Math.max(0, ov.health - f * 700); if (ov.health <= 0) { ov.engineDead = true; ov.lastHitBy = byPlayer; } traffic.hit(ov, 12); }
+    }
+    chunks.queryStatics(p.x - 7, p.y - 3, p.z - 7, p.x + 7, p.y + 6, p.z + 7, (s) => {
+      if (!s.breakable || s.dead) return;
+      chunks.breakStatic(s);
+      const dv = new V(s.c.x - p.x, 0, s.c.z - p.z).normalize().multiplyScalar(9);
+      effects.spawnDebris(s, null, dv, s.c);
+    });
+    GM.blast(p, 12, byPlayer);
+    if (c === P.car) { exitCar(true); GM.damagePlayer(999); }
+    camS.shake = Math.max(camS.shake, clamp(1.3 - p.distanceTo(camera.position) / 40, 0, 1.3));
+    if (byPlayer) police.crime(c.cop ? 6 : 2.5, p, c.cop ? 'copcar' : 'boom');
+  }
+  GM.blast = (p, r, byPlayer) => {
+    peds.alarm(p, 70, 2);
+    for (const pd of [...peds.list]) {
+      const d = pd.pos.distanceTo(p); if (d > r) continue;
+      const f = 1 - d / r, dir = new V(pd.pos.x - p.x, 0, pd.pos.z - p.z).normalize();
+      peds.hurt(pd, f * 170, { byPlayer, dir, knock: 3 + f * 5 });
+    }
+    if (!P.car && !P.dead) {
+      const d = P.pos.distanceTo(p);
+      if (d < r) { const f = 1 - d / r; knockPlayer(new V(P.pos.x - p.x, 0, P.pos.z - p.z).normalize(), 3 + f * 6, 1.5 + f); GM.damagePlayer(f * 95); }
+    }
+  };
+  GM.hurtCar = (c, dmg, byPlayer) => {
+    if (c.exploded) return;
+    c.health = Math.max(0, c.health - dmg);
+    if (byPlayer) c.lastHitBy = true;
+    if (c.health <= 0) c.engineDead = true;
+    if (c.ai && c.ai.state === 'drive' && byPlayer) {
+      traffic.hit(c, 4);
+      if (Math.random() < 0.35 && c.speed < 6) driverFlees(c);
+    }
+  };
+  function driverFlees(c) {
+    const b = c.body, g = c.spec.geo;
+    const x = b.pos.x + b.ax[0].x * (g.W / 2 + 0.7), z = b.pos.z + b.ax[0].z * (g.W / 2 + 0.7);
+    const p = peds.add({ x, z });
+    peds.scare(p, P.pos, 9); p.state = 'flee';
+    c.ai.state = 'parked'; c.input.hand = 1;
+  }
+
+  // ---------------------------------------------------------------- 乗る・降りる
+  function nearestCar() {
+    let best = null, bd = 1e9;
+    for (const c of GM.allCars()) {
+      if (c.rival || c.exploded) continue;
+      const b = c.body, dx = b.pos.x - P.pos.x, dz = b.pos.z - P.pos.z;
+      // 車の箱からの距離
+      const lx = Math.abs(dx * b.ax[0].x + dz * b.ax[0].z) - c.spec.geo.W / 2, lz = Math.abs(dx * b.ax[2].x + dz * b.ax[2].z) - c.spec.geo.L / 2;
+      const d = Math.hypot(Math.max(0, lx), Math.max(0, lz));
+      if (d < 2.2 && d < bd && Math.abs(b.pos.y - P.pos.y) < 2.5) { bd = d; best = c; }
+    }
+    return best;
+  }
+  function enterCar(c) {
+    if (c.ai) {
+      const st = c.ai.state;
+      if ((st === 'drive' || st === 'stunned') && !c.owned) {
+        // 運転手を引きずり出す
+        const b = c.body, g = c.spec.geo;
+        const p = peds.add({ x: b.pos.x + b.ax[0].x * (g.W / 2 + 0.8), z: b.pos.z + b.ax[0].z * (g.W / 2 + 0.8) });
+        p.state = 'down'; p.timer = 1.5; p.vel.set(b.ax[0].x * 2, 1, b.ax[0].z * 2);
+        police.crime(1, b.pos, 'jack');
+        ui.toast('車を奪った！', 1.5);
+      }
+      traffic.detach(c);
+    }
+    if (c.cop) { police.detach(c); police.crime(2, c.body.pos, 'jack'); }
+    const ji = places.jobCars.indexOf(c); if (ji >= 0) places.jobCars.splice(ji, 1);
+    P.car = c; c.keep = false;
+    applyCarAssist(c);
+    c.input.up = 0; c.input.down = 0; c.input.hand = 0;
+    P.aim = false; P.reloadT = 0;
+    camState.init = false;
+    if (c.type === 'taxi' && !places.job) ui.toast('タクシーの仕事: スマホ（Tab）→ 仕事 → タクシー', 3);
+    doorSound();
+  }
+  function exitCar(force) {
+    const c = P.car; if (!c) return;
+    const b = c.body, g = c.spec.geo;
+    const fast = c.speed > 7 && !force;
+    P.pos.set(b.pos.x + b.ax[0].x * (g.W / 2 + 0.55) + b.ax[2].x * 0.3, b.pos.y - c.cgH + 0.05, b.pos.z + b.ax[0].z * (g.W / 2 + 0.55) + b.ax[2].z * 0.3);
+    P.pos.y = Math.max(P.pos.y, heightAt(P.pos.x, P.pos.z));
+    P.vel.copy(b.v).multiplyScalar(fast ? 0.7 : 0); P.vel.y = 0;
+    P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
+    P.car = null;
+    if (c.cop && c.cop.mode === 'stolen') { c.cop.mode = 'stolen'; }
+    traffic.adopt(c);
+    if (fast) { c.input.hand = 0; c.input.down = 0; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); GM.damagePlayer(c.speed * 0.9); }
+    camS.yaw = Math.atan2(b.ax[2].x, b.ax[2].z); camS.pitch = 0.18; camS.init = false;
+    doorSound();
+  }
+  function doorSound() { if (!audio.ctx || audio.ctx.state !== 'running') return; const t = audio.ctx.currentTime; audio.noiseBurst(audio.sfx, t, 0.08, 'lowpass', 700, 200, 1, 0.35); audio.tone(audio.sfx, t, 0.08, 'sine', 160, 70, 0.3); }
+  function knockPlayer(dir, sp, t) {
+    P.ragT = Math.max(P.ragT, t);
+    P.vel.x = dir.x * sp; P.vel.z = dir.z * sp; P.vel.y = Math.max(P.vel.y, 1 + sp * 0.2);
+    P.person.lieDir = 1; P.yaw = Math.atan2(-dir.x, -dir.z);
+    P.aim = false;
+  }
+
+  // 小物を壊す
+  world.onBreak = (s, body, sp) => {
+    if (s.dead) return true;
+    const need = BREAK_SPEED[s.kind] ?? 5;
+    if (body.kind === 'vehicle') { if (sp < need) return false; }
+    else if (body.kind === 'debris') { if (sp < need * 1.6 || body.mass < 80) return false; }
+    else return false;
+    let hit = false;
+    for (const sh of body.shapes) if (boxBox(sh.wc, body.ax, sh.h, s.c, s.ax, s.h) > 0) { hit = true; break; }
+    if (!hit) return false;
+    chunks.breakStatic(s);
+    const cp = new V(s.c.x, Math.min(s.c.y, body.pos.y), s.c.z);
+    effects.spawnDebris(s, body, body.v.clone(), cp);
+    return true;
+  };
+  // 交通にパトカーを混ぜる
+  traffic.onSpawn = (c) => {
+    const u = groundInfo(c.body.pos.x, c.body.pos.z, false).u;
+    if (c.type === 'sedan' && Math.random() < (u > 0.5 ? 0.12 : 0.05)) police.livery(c);
+  };
+
+  // ---------------------------------------------------------------- 時刻・空・天気
+  const _c1 = new THREE.Color();
+  const mixC = (out, a, b, t) => out.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
+  function updateSky(dt, realT) {
+    const W = GM.weather;
+    const th = (GM.hour - 6) / 24 * TAU;
+    const sd = skyU.uSun.value.set(-Math.cos(th), Math.sin(th) * 0.92, 0.38).normalize();
+    skyU.uMoon.value.set(Math.cos(th), -Math.sin(th) * 0.85, 0.3).normalize();
+    const e = sd.y;
+    const dayF = smooth(-0.12, 0.16, e), nightF = 1 - smooth(-0.1, 0.06, e);
+    GM.day = dayF; GM.night = nightF;
+    const ov = W.cloud; // 曇り具合
+    const ss = Math.exp(-(((e - 0.02) / 0.11) ** 2)) * (1 - ov * 0.7);
+    mixC(skyU.uZenith.value, [0.003, 0.005, 0.012], [0.16, 0.33, 0.72], dayF).lerp(_c1.setRGB(0.18, 0.2, 0.42), ss * 0.45).lerp(_c1.setRGB(0.36, 0.39, 0.43).multiplyScalar(0.15 + dayF * 0.85), smooth(0.45, 1, ov) * 0.85);
+    mixC(skyU.uHorizon.value, [0.016, 0.019, 0.03], [0.6, 0.71, 0.84], dayF).lerp(_c1.setRGB(0.88, 0.56, 0.36), ss * 0.55).lerp(_c1.setRGB(0.55, 0.58, 0.61).multiplyScalar(0.08 + dayF * 0.92), smooth(0.45, 1, ov) * 0.8 + W.fog * 0.5);
+    skyU.uGround.value.copy(skyU.uHorizon.value).multiplyScalar(0.35);
+    const sunUp = smooth(-0.05, 0.05, e);
+    mixC(skyU.uSunCol.value, [1, 0.95, 0.88], [1, 0.5, 0.22], ss).multiplyScalar(sunUp);
+    skyU.uGlow.value.setRGB(1, 0.42, 0.14).multiplyScalar(ss * 1.1);
+    mixC(skyU.uCloudCol.value, [0.02, 0.025, 0.035], [0.95, 0.95, 0.97], dayF).lerp(_c1.setRGB(1, 0.62, 0.45).multiplyScalar(Math.max(dayF, 0.3)), ss * 0.6).multiplyScalar(1 - smooth(0.5, 1, ov) * 0.45);
+    skyU.uNight.value = nightF; skyU.uTime.value = realT; skyU.uCloud.value = 0.3 + ov * 0.65;
+    scene.fog.color.copy(skyU.uHorizon.value);
+    const R = Q.radius;
+    scene.fog.near = lerp(R * 0.22, 12, W.fog) * (1 - W.rain * 0.4);
+    scene.fog.far = lerp(R * 0.96, 140, W.fog) * (1 - W.rain * 0.35);
+    const shade = 1 - smooth(0.4, 1, ov) * 0.75;
+    if (e > -0.04) {
+      sun.color.copy(skyU.uSunCol.value).multiplyScalar(1 / Math.max(0.001, sunUp)); sun.intensity = 3.1 * smooth(-0.03, 0.14, e) * shade;
+      sun.userData.dir = sd;
+    } else {
+      sun.color.setRGB(0.55, 0.65, 0.95); sun.intensity = 0.22 * nightF * smooth(0, 0.2, skyU.uMoon.value.y) * shade;
+      sun.userData.dir = skyU.uMoon.value;
+    }
+    mixC(hemi.color, [0.06, 0.07, 0.1], [0.62, 0.67, 0.74], dayF);
+    mixC(hemi.groundColor, [0.025, 0.024, 0.03], [0.32, 0.29, 0.24], dayF);
+    hemi.intensity = (0.42 + 0.5 * dayF) * (1 + (1 - shade) * 0.5);
+    scene.environmentIntensity = 0.15 + 0.55 * dayF;
+    renderer.toneMappingExposure = 1.0 + nightF * 0.4;
+    bloom.strength = 0.26 + nightF * 0.16;
+    M.night.uNight.value = Math.max(nightF, smooth(0.6, 1, ov) * 0.35 * dayF);
+    M.night.uLitFrac.value = 0.24 + 0.14 * nightF;
+    M.bulb.emissiveIntensity = 9 * Math.max(nightF, smooth(0.7, 1, ov) * 0.4 + W.fog * 0.3);
+    M.pool.opacity = 0.5 * nightF;
+    effects.setLight(Math.max(dayF * (0.55 + 0.45 * shade), 0.08));
+    // ぬれた道
+    W.wet = damp(W.wet, W.rain > 0.15 ? 1 : 0, W.rain > 0.15 ? 0.12 : 0.03, dt);
+    M.road.roughness = lerp(0.88, 0.22, W.wet); M.road.metalness = lerp(0, 0.15, W.wet);
+    M.walk.roughness = lerp(0.92, 0.45, W.wet);
+    SURF_MU[0] = lerp(1, 0.76, W.wet); SURF_MU[1] = lerp(0.92, 0.72, W.wet); SURF_MU[2] = lerp(0.62, 0.5, W.wet);
+    envTimer -= dt;
+    if (envTimer <= 0 && (Math.abs(GM.hour - envHour) > 0.04 || !envRT || W.changed)) {
+      envTimer = 2.5; envHour = GM.hour; W.changed = false;
+      const old = envRT;
+      envRT = pmrem.fromScene(envScene, 0, 0.1, 100);
+      scene.environment = envRT.texture;
+      if (old) old.dispose();
+    }
+  }
+  const KINDS = [['clear', 45, 0, 0, 0.3], ['cloudy', 22, 0, 0, 0.75], ['rain', 20, 1, 0.12, 0.95], ['storm', 5, 1, 0.25, 1], ['fog', 8, 0, 1, 0.6]];
+  function updateWeather(dt) {
+    const W = GM.weather;
+    W.nextT -= dt;
+    if (W.nextT <= 0) {
+      W.nextT = 180 + Math.random() * 300;
+      let r = Math.random() * 100, k = KINDS[0];
+      for (const q of KINDS) { r -= q[1]; if (r <= 0) { k = q; break; } }
+      W.kind = k[0]; W.target = { rain: k[2], fog: k[3], cloud: k[4] };
+      W.changed = true;
+    }
+    W.rain = damp(W.rain, W.target.rain, 0.08, dt);
+    W.fog = damp(W.fog, W.target.fog, 0.06, dt);
+    W.cloud = damp(W.cloud, W.target.cloud, 0.06, dt);
+  }
+  // 雨粒
+  const RAIN_N = 2400;
+  const rainGeo = new THREE.BufferGeometry();
+  const rainPos = new Float32Array(RAIN_N * 6), rainOff = new Float32Array(RAIN_N * 3);
+  for (let i = 0; i < RAIN_N; i++) { rainOff[i * 3] = (Math.random() - 0.5) * 50; rainOff[i * 3 + 1] = Math.random() * 26; rainOff[i * 3 + 2] = (Math.random() - 0.5) * 50; }
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3).setUsage(THREE.DynamicDrawUsage));
+  const rainMat = new THREE.LineBasicMaterial({ color: 0xb8c4d4, transparent: true, opacity: 0, depthWrite: false });
+  const rain = new THREE.LineSegments(rainGeo, rainMat); rain.frustumCulled = false; scene.add(rain);
+  let rainSnd = null;
+  function updateRain(dt) {
+    const W = GM.weather, k = W.rain;
+    rain.visible = k > 0.03;
+    if (audio.ctx && audio.ctx.state === 'running') {
+      if (!rainSnd) {
+        const s = audio.ctx.createBufferSource(); s.buffer = audio.white; s.loop = true;
+        const f = audio.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.5;
+        const g = audio.ctx.createGain(); g.gain.value = 0;
+        s.connect(f).connect(g).connect(audio.master); s.start();
+        rainSnd = g;
+      }
+      rainSnd.gain.setTargetAtTime(k * (P.car ? 0.09 : 0.16), audio.ctx.currentTime, 0.4);
+    }
+    if (!rain.visible) return;
+    rainMat.opacity = 0.32 * k * (0.5 + GM.day * 0.5);
+    const cp = camera.position, fall = 22 * dt;
+    const wx = 1.5, wz = 0.6;
+    for (let i = 0; i < RAIN_N; i++) {
+      let y = rainOff[i * 3 + 1] - fall; if (y < 0) y += 26; rainOff[i * 3 + 1] = y;
+      const x = cp.x + ((rainOff[i * 3] - cp.x * 0.0) % 50 + 75) % 50 - 25, z = cp.z + ((rainOff[i * 3 + 2]) % 50 + 75) % 50 - 25;
+      const yy = cp.y - 8 + y;
+      rainPos[i * 6] = x; rainPos[i * 6 + 1] = yy; rainPos[i * 6 + 2] = z;
+      rainPos[i * 6 + 3] = x + wx * 0.03; rainPos[i * 6 + 4] = yy - 0.55; rainPos[i * 6 + 5] = z + wz * 0.03;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+
+  // ---------------------------------------------------------------- 入力
+  const keys = new Set();
+  const ms = { l: false, r: false };
+  let started = false, visible = true;
+  const tb = {}; // タッチのボタン
+  const pressed = new Set(); // このフレームで押されたキー
+  const active = () => started && visible && !GM.paused;
+  addEventListener('keydown', (e) => {
+    if (!started || !visible) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
+    if (e.code === 'Escape' && ui.isOpen) { ui.close(); return; }
+    if ((e.code === 'Tab' || e.code === 'KeyM') && !e.repeat) { if (ui.isOpen) ui.close(); else { unlock(); ui.openPhone('map'); } return; }
+    if (GM.paused) return;
+    if (!e.repeat) pressed.add(e.code);
+    keys.add(e.code);
+  });
+  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('blur', () => { keys.clear(); ms.l = ms.r = false; });
+  const lockPointer = () => { if (touch || !started) return; try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 使えない */ } };
+  const unlock = () => { if (document.pointerLockElement) document.exitPointerLock(); };
+  GM.lockPointer = lockPointer;
+  document.addEventListener('pointerlockchange', () => {
+    GM.mouseLocked = document.pointerLockElement === cv;
+    if (!GM.mouseLocked && started && !GM.paused && !ui.isOpen) ui.pause();
+  });
+  cv.addEventListener('mousedown', (e) => {
+    if (!started || GM.paused) return;
+    if (!GM.mouseLocked && !touch) { lockPointer(); return; }
+    if (e.button === 0) ms.l = true; if (e.button === 2) ms.r = true;
+  });
+  addEventListener('mouseup', (e) => { if (e.button === 0) ms.l = false; if (e.button === 2) ms.r = false; });
+  box.addEventListener('contextmenu', (e) => e.preventDefault());
+  addEventListener('mousemove', (e) => {
+    if (!GM.mouseLocked || GM.paused) return;
+    const k = 0.0022 * CS.opt.sens;
+    if (P.car) { camState.oy -= e.movementX * k; camState.op = clamp(camState.op + e.movementY * k * 0.8, -0.25, 1.1); camState.idle = 0; }
+    else { camS.yaw -= e.movementX * k * (P.aim ? 0.6 : 1); camS.pitch = clamp(camS.pitch + e.movementY * k * (P.aim ? 0.6 : 1), -1.25, 1.3); }
+  });
+  cv.addEventListener('wheel', (e) => {
+    if (!started || GM.paused) return;
+    e.preventDefault();
+    if (P.car) camState.zoom = clamp(camState.zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08), 0.6, 2.2);
+    else cycleWeapon(e.deltaY > 0 ? 1 : -1);
+  }, { passive: false });
+  // タッチ
+  let stick = null;
+  if (touch) {
+    const T = $('#touch', box);
+    stick = G3.stick($('#zone', box), box);
+    const look = $('#look', box);
+    let lid = null, lx = 0, ly = 0;
+    look.addEventListener('pointerdown', (e) => { lid = e.pointerId; lx = e.clientX; ly = e.clientY; look.setPointerCapture(e.pointerId); });
+    look.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== lid) return;
+      const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
+      const k = 0.0055 * CS.opt.sens;
+      if (P.car) { camState.oy -= dx * k; camState.op = clamp(camState.op + dy * k * 0.7, -0.25, 1.1); camState.idle = 0; }
+      else { camS.yaw -= dx * k; camS.pitch = clamp(camS.pitch + dy * k * 0.8, -1.25, 1.3); }
+    });
+    const endL = (e) => { if (e.pointerId === lid) lid = null; };
+    look.addEventListener('pointerup', endL); look.addEventListener('pointercancel', endL);
+    for (const b of T.querySelectorAll('[data-b]')) {
+      const k = b.dataset.b;
+      tb[k] = G3.hold(b, () => {
+        if (k === 'enter') pressed.add('KeyF');
+        else if (k === 'jump') pressed.add('Space');
+        else if (k === 'wpn') cycleWeapon(1);
+        else if (k === 'act') pressed.add('KeyE');
+        else if (k === 'cam') pressed.add('KeyV');
+        else if (k === 'aim') P.touchAim = !P.touchAim;
+      });
+    }
+    tb.btns = T;
+  }
+  $('#fs', box).addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (box.requestFullscreen) box.requestFullscreen().catch(() => box.classList.toggle('g3d-max'));
+    else box.classList.toggle('g3d-max');
+  });
+  const k = (...c) => c.some((x) => keys.has(x));
+
+  function cycleWeapon(dir) {
+    const own = WEAPON_ORDER.filter((w) => w === 'fist' || w in CS.guns);
+    let i = own.indexOf(P.weapon);
+    i = (i + dir + own.length) % own.length;
+    setWeapon(own[i]);
+  }
+  function setWeapon(w) {
+    if (w !== 'fist' && !(w in CS.guns)) { ui.toast(`${WEAPONS[w].name} は持っていない（ガンショップで買える）`, 2); return; }
+    if (P.weapon === w) return;
+    P.weapon = w; P.reloadT = 0;
+    if (w !== 'fist' && P.clip[w] === undefined) P.clip[w] = Math.min(WEAPONS[w].mag, CS.guns[w]);
+  }
+
+  // ---------------------------------------------------------------- カメラ
+  const camS = { yaw: 0, pitch: 0.18, init: false, shake: 0, fov: 62, aimK: 0, recoil: 0, y: 0 };
+  const camState = { mode: 0, yaw: 0, oy: 0, op: 0, idle: 9, zoom: 1, init: false, y: 0 };
+  const _f = new V(), _l = new V(), _d = new V(), _p = new V(), _r = new V();
+  const _qy = new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), Math.PI), _qc = new THREE.Quaternion();
+  function angDamp(a, b, rate, dt) { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * (1 - Math.exp(-rate * dt)); }
+  function footCamera(dt) {
+    const aimK = (camS.aimK = damp(camS.aimK, P.aim ? 1 : 0, 12, dt));
+    if (!camS.init) { camS.init = true; camS.y = P.pos.y; }
+    camS.y = damp(camS.y, P.pos.y, 14, dt);
+    const lie = P.person.lie;
+    const yaw = camS.yaw, pitch = camS.pitch - camS.recoil;
+    const head = _l.set(P.pos.x, camS.y + 1.58 - (P.crouch ? 0.42 : 0) - lie * 1.0, P.pos.z);
+    _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    _r.set(-Math.cos(yaw), 0, Math.sin(yaw));
+    const dist = lerp(3.4, 1.45, aimK) + lie * 1.5 + (P.dead ? 2.5 : 0);
+    const side = lerp(0.42, 0.62, aimK);
+    const pivot = _f.copy(head).addScaledVector(_r, side);
+    _p.copy(pivot).addScaledVector(_d, -dist);
+    const t = chunks.segmentHit(head.x, head.y, head.z, _p.x, _p.y, _p.z);
+    if (t < 1) _p.lerpVectors(head, _p, Math.max(0.05, t - 0.25 / dist));
+    const gh = heightAt(_p.x, _p.z) + 0.3;
+    if (_p.y < gh) _p.y = gh;
+    camera.position.copy(_p);
+    camera.lookAt(pivot.x + _d.x * 20, pivot.y + _d.y * 20, pivot.z + _d.z * 20);
+    return 62 - aimK * 16;
+  }
+  function carCamera(dt) {
+    const car = P.car, g = car.spec.geo, grp = car.model.group, q = grp.quaternion;
+    _f.set(0, 0, 1).applyQuaternion(q);
+    let fov = 60 + clamp(car.speed * 0.22, 0, 16);
+    if (camState.mode === 3) {
+      _p.set(0, g.yCowl + 0.42, g.zB + 0.08).applyQuaternion(q).add(grp.position);
+      camera.position.copy(_p);
+      _qc.copy(q).multiply(_qy);
+      if (k('KeyC')) _qc.multiply(_qy);
+      camera.quaternion.copy(_qc);
+      fov = 72 + clamp(car.speed * 0.15, 0, 12);
+    } else {
+      let hd = Math.atan2(_f.x, _f.z);
+      const v = car.body.v;
+      if (car.speed > 4 && car.vf > 0) { const vh = Math.atan2(v.x, v.z); let d = vh - hd; d = Math.atan2(Math.sin(d), Math.cos(d)); hd += d * 0.35; }
+      if (!camState.init) { camState.yaw = hd; camState.init = true; camState.y = grp.position.y; }
+      camState.yaw = angDamp(camState.yaw, hd, car.speed > 2 ? 5 : 2.5, dt);
+      camState.idle += dt;
+      if (camState.idle > 1.6) { camState.oy = angDamp(camState.oy, 0, 2.2, dt); camState.op = damp(camState.op, 0, 2.2, dt); }
+      const yaw = camState.yaw + camState.oy + (k('KeyC') ? Math.PI : 0);
+      const nearM = camState.mode === 1, highM = camState.mode === 2;
+      const dist = (g.L * 0.62 + (highM ? 10.5 : nearM ? 2.4 : 4.3)) * camState.zoom;
+      const h = g.truck ? g.boxH : g.roofH;
+      const pitch = clamp((highM ? 0.62 : nearM ? 0.13 : 0.15) + camState.op, -0.2, 1.25);
+      camState.y = damp(camState.y, grp.position.y, 9, dt);
+      _l.set(grp.position.x, camState.y + h * 0.75 + 0.2, grp.position.z);
+      _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      _p.copy(_l).addScaledVector(_d, -dist);
+      const t = chunks.segmentHit(_l.x, _l.y, _l.z, _p.x, _p.y, _p.z);
+      if (t < 1) _p.lerpVectors(_l, _p, Math.max(0.06, t - 0.3 / dist));
+      const gh = heightAt(_p.x, _p.z) + 0.45;
+      if (_p.y < gh) _p.y = gh;
+      camera.position.copy(_p);
+      const ahead = (highM ? 6 : 4) * Math.min(1, camState.zoom);
+      camera.lookAt(_l.x + Math.sin(yaw) * ahead, _l.y - 0.1, _l.z + Math.cos(yaw) * ahead);
+      // 降りたときの向きを合わせておく
+      camS.yaw = yaw;
+    }
+    return fov;
+  }
+  function updateCamera(dt) {
+    let fov = P.car ? carCamera(dt) : footCamera(dt);
+    camS.recoil = damp(camS.recoil, 0, 10, dt);
+    camS.shake = Math.max(0, camS.shake - dt * 2.2);
+    const sh = camS.shake * camS.shake * 0.18 + (P.car ? clamp((P.car.speed - 30) / 60, 0, 1) * 0.012 : 0);
+    if (sh > 0) { camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh; camera.position.z += (Math.random() - 0.5) * sh; }
+    camS.fov = damp(camS.fov, fov, 6, dt);
+    if (Math.abs(camera.fov - camS.fov) > 0.01) { camera.fov = camS.fov; camera.updateProjectionMatrix(); }
+    sky.position.copy(camera.position);
+    camera.getWorldDirection(GM.aimRay.d); GM.aimRay.o.copy(camera.position);
+  }
+
+  // ---------------------------------------------------------------- 歩くプレイヤー
+  const _m = new V(), _cd = new V();
+  function updateFoot(dt, cars) {
+    const ps = P.person;
+    P.inv = Math.max(0, P.inv - dt);
+    P.lastHurt += dt;
+    // 体力は半分まで少しずつ戻る
+    if (P.lastHurt > 6 && P.hp < P.maxHp * 0.5 && !P.dead) P.hp = Math.min(P.maxHp * 0.5, P.hp + dt * 2);
+    let mx = 0, mz = 0, mag = 0, run = false;
+    const can = !P.dead && P.ragT <= 0 && !P.freeze;
+    if (can) {
+      if (touch && stick) { mx = stick.x; mz = stick.y; mag = Math.min(1, Math.hypot(mx, mz)); run = mag > 0.92; }
+      else { mz = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0); mx = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); mag = mx || mz ? 1 : 0; run = k('ShiftLeft', 'ShiftRight'); }
+      if (pressed.has('KeyC')) P.crouch = !P.crouch;
+    }
+    const cy = camS.yaw;
+    let dx = Math.sin(cy) * mz + -Math.cos(cy) * mx, dz = Math.cos(cy) * mz + Math.sin(cy) * mx;
+    const dl = Math.hypot(dx, dz); if (dl > 0) { dx /= dl; dz /= dl; }
+    let sp = P.crouch ? 1.7 : run ? 6.8 : touch ? 4.2 * clamp(mag / 0.8, 0.35, 1) : 4.0;
+    if (P.aim) sp = Math.min(sp, 2.4);
+    if (run) P.crouch = false;
+    const tvx = dx * sp * mag, tvz = dz * sp * mag;
+    const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-1.5 * dt);
+    if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
+    else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
+    if (can && pressed.has('Space') && P.onGround && !P.crouch) { P.vel.y = 4.8; P.onGround = false; }
+    // 向き
+    if (P.aim || P.aimT > 0) P.yaw = angDamp(P.yaw, cy, 18, dt);
+    else if (mag > 0 && can) P.yaw = angDamp(P.yaw, Math.atan2(dx, dz), 10, dt);
+    const vyBefore = P.vel.y;
+    const hit = moveHuman(chunks, P, dt, cars);
+    if (hit.car && hit.speed > 4.5 && !P.dead && P.inv <= 0) {
+      const sp2 = hit.speed;
+      knockPlayer(new V(hit.nx, 0, hit.nz), sp2 * 0.55, 1.6 + sp2 * 0.05);
+      GM.damagePlayer((sp2 - 4) * 5.5);
+      GM.thud(P.pos, sp2);
+    }
+    // 着地の衝撃
+    if (P.onGround && vyBefore < -10.5) { GM.damagePlayer((-vyBefore - 10.5) * 9); if (vyBefore < -14) knockPlayer(new V(Math.sin(P.yaw), 0, Math.cos(P.yaw)), 0.5, 1.2); }
+    if (P.pos.y < -200) { const s = places.sidewalkSpot(5, 30); placePlayer(s.x, s.z); }
+    // 倒れている
+    if (P.ragT > 0 && !P.dead) { P.ragT -= dt; }
+    const lying = P.ragT > 0 || P.dead;
+    ps.lie = clamp(ps.lie + (lying && !P.busted ? dt * 4 : -dt * 1.8), 0, 1);
+    if (P.dead && ps.hands > 0) ps.lie = 0;
+    // 見た目
+    ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw;
+    ps.speed = lying ? 0 : Math.hypot(P.vel.x, P.vel.z);
+    ps.air = P.onGround || lying ? 0 : 1;
+    ps.crouch = damp(ps.crouch, P.crouch && !lying ? 1 : 0, 10, dt);
+    const W = WEAPONS[P.weapon];
+    ps.gun = W.gun || 0;
+    ps.aim = damp(ps.aim, (P.aim || P.aimT > 0) && !W.melee && P.reloadT <= 0 && !lying ? 1 : 0, 14, dt);
+    ps.aimPitch = clamp(camS.pitch * 0.9, -1, 1);
+    stepAnim(ps, dt);
+    foot.speed = Math.hypot(P.vel.x, P.vel.z);
+  }
+  // 攻撃
+  function updateCombat(dt) {
+    const W = WEAPONS[P.weapon];
+    P.fireCool -= dt; P.aimT = Math.max(0, P.aimT - dt);
+    const can = !P.dead && P.ragT <= 0 && !P.car && !P.freeze;
+    P.aim = can && (ms.r || (touch && P.touchAim)) && !W.melee;
+    const fire = can && (ms.l || (tb.fire && tb.fire.on));
+    // 武器の切り替え
+    for (let i = 0; i < WEAPON_ORDER.length; i++) if (pressed.has('Digit' + (i + 1))) setWeapon(WEAPON_ORDER[i]);
+    if (pressed.has('KeyQ')) cycleWeapon(-1);
+    // リロード
+    if (P.reloadT > 0) {
+      P.reloadT -= dt;
+      if (P.reloadT <= 0) { const have = CS.guns[P.weapon] || 0; P.clip[P.weapon] = Math.min(W.mag, have); }
+      return;
+    }
+    if (can && !W.melee && pressed.has('KeyR') && (P.clip[P.weapon] || 0) < Math.min(W.mag, CS.guns[P.weapon] || 0)) { P.reloadT = W.reload; arms.reloadSound(); }
+    if (!fire || P.fireCool > 0) { if (!ms.l) P.semi = false; return; }
+    if (W.melee) {
+      P.fireCool = W.rate; P.person.punch = 1; P.aimT = 0.4;
+      setTimeout(() => {
+        const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+        for (const p of peds.list) {
+          if (p.state === 'dead') continue;
+          const dx = p.pos.x - P.pos.x, dz = p.pos.z - P.pos.z, d = Math.hypot(dx, dz);
+          if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4) continue;
+          peds.hurt(p, W.dmg + Math.random() * 6, { byPlayer: true, dir: _cd.set(fx, 0, fz), knock: p.hp < 30 ? 1.5 : 0 });
+          GM.thud(p.pos, 6);
+          break;
+        }
+      }, 140);
+      return;
+    }
+    if (!W.auto && P.semi && !touch) return;
+    P.semi = true;
+    const clip = P.clip[P.weapon] || 0;
+    if (clip <= 0) {
+      if ((CS.guns[P.weapon] || 0) > 0) { P.reloadT = W.reload; arms.reloadSound(); } else { arms.click(); P.fireCool = 0.3; ui.toast('弾がない（ガンショップで買える）', 1.5); }
+      return;
+    }
+    P.clip[P.weapon] = clip - 1; CS.guns[P.weapon] = Math.max(0, (CS.guns[P.weapon] || 0) - 1);
+    P.fireCool = W.rate; P.aimT = 0.8;
+    // 体の向きが合うまでは少しずれる
+    const muzzle = muzzleOf(P.person, W.gun === 2, _m);
+    const spread = (P.aim ? 1 : 2.4) * (P.onGround ? 1 : 2) * (P.crouch ? 0.7 : 1) * (1 + Math.hypot(P.vel.x, P.vel.z) * 0.12);
+    const r = arms.playerFire(P.weapon, muzzle, camera.position, GM.aimRay.d, spread);
+    camS.recoil += (W.gun === 2 ? 0.012 : 0.018) * (W.pellets ? 3 : 1);
+    camS.yaw += (Math.random() - 0.5) * 0.006;
+    if (r.hit) ui.hitMark(r.killed);
+  }
+
+  // ---------------------------------------------------------------- 運転
+  const input = { up: 0, down: 0, steer: 0, hand: 0, horn: false };
+  function readCar(dt) {
+    const car = P.car;
+    let up = 0, down = 0, tgt = 0, hand = 0;
+    if (!P.freeze) {
+      if (touch && stick) { up = stick.y > 0.12 ? clamp(stick.y * 1.3, 0, 1) : 0; down = stick.y < -0.2 ? clamp(-stick.y * 1.3, 0, 1) : 0; tgt = clamp(stick.x * 1.15, -1, 1); hand = tb.hand && tb.hand.on ? 1 : 0; input.horn = !!(tb.horn && tb.horn.on); }
+      else { up = k('KeyW', 'ArrowUp') ? 1 : 0; down = k('KeyS', 'ArrowDown') ? 1 : 0; tgt = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); hand = k('Space') ? 1 : 0; input.horn = k('KeyH'); }
+    } else { hand = 1; input.horn = false; }
+    const spd = car.speed;
+    if (touch) input.steer = damp(input.steer, tgt, 8, dt);
+    else {
+      const rate = tgt === 0 ? 6 : Math.sign(tgt) !== Math.sign(input.steer) && input.steer !== 0 ? 8 : 3.2 - Math.min(1.7, spd / 25);
+      input.steer += clamp(tgt - input.steer, -rate * dt, rate * dt);
+    }
+    input.up = damp(input.up, up, up > input.up ? 7 : 12, dt);
+    input.down = damp(input.down, down, 10, dt);
+    const I = car.input;
+    I.up = input.up > 0.02 ? input.up : 0; I.down = input.down > 0.02 ? input.down : 0; I.steer = input.steer; I.hand = hand;
+    if (pressed.has('KeyV')) { camState.mode = (camState.mode + 1) % 4; ui.toast(['視点: 遠め', '視点: 近め', '視点: 上から', '視点: 運転席'][camState.mode], 1.2); }
+    if (pressed.has('KeyR') && car.body.ax[1].y < 0.55 && car.speed < 3) {
+      const f = car.body.ax[2]; car.spawn(car.body.pos.x, heightAt(car.body.pos.x, car.body.pos.z) + 0.3, car.body.pos.z, Math.atan2(f.x, f.z), 0); ui.toast('車を起こした', 1.2);
+    }
+    if (input.horn && !car._honked) { car._honked = true; peds.alarm(car.body.pos, 8, 0.5); }
+    if (!input.horn) car._honked = false;
+  }
+
+  // ---------------------------------------------------------------- 画面サイズ
+  function resize(w, h) {
+    const pr = Math.min(devicePixelRatio || 1, Q.pr);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(pr);
+    composer.setSize(w, h);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  let boxW = 0, boxH = 0;
+  new ResizeObserver(() => { boxW = box.clientWidth; boxH = box.clientHeight; if (boxW && boxH) resize(boxW, boxH); }).observe(box);
+  GM.applyOpt = () => {
+    const O = CS.opt;
+    Q = QUALITY[O[QK]] || QUALITY.mid;
+    rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
+    bloom.enabled = Q.bloom;
+    chunks.radius = Q.radius;
+    peds.maxCiv = Math.round(Q.peds * O.density);
+    traffic.density = O.density * (O[QK] === 'low' ? 0.7 : 1);
+    audio.setVolume(O.volume);
+    setupShadow();
+    if (boxW) resize(boxW, boxH);
+  };
+  GM.applyOpt();
+
+  // ---------------------------------------------------------------- 一時停止
+  const pauseWhy = new Set();
+  GM.setPaused = (on, why) => {
+    if (on) pauseWhy.add(why); else pauseWhy.delete(why);
+    const was = GM.paused;
+    GM.paused = pauseWhy.size > 0 || !started;
+    if (GM.paused && !was) { keys.clear(); ms.l = ms.r = false; audio.suspend(true); unlock(); }
+    if (!GM.paused && was) { audio.suspend(false); last = performance.now(); }
+  };
+  G3.watchVisible(box, (v) => { visible = v; GM.setPaused(!v, 'hidden'); });
+
+  // ---------------------------------------------------------------- メインループ
+  let acc = 0, last = performance.now(), simTime = 0, realT = 0;
+  let placeT = 0, placeKey = '', sigT = 0, saveT = 10, hudT = 0;
+  const hitMap = new Map(), hits = [];
+  const obstacles = [];
+  function frame(now) {
+    requestAnimationFrame(frame);
+    let dt = (now - last) / 1000; last = now;
+    if (!(dt > 0)) dt = 1 / 60;
+    dt = Math.min(dt, 0.1);
+    if (GM.paused) { if (!started) { realT += dt; titleCam(dt); render(); } return; }
+    realT += dt;
+    GM.hour = (GM.hour + dt / 60) % 24;
+    GM.time = simTime;
+    updateWeather(dt);
+    const night = GM.night > 0.45;
+    const cars = GM.allCars();
+
+    // 入力と人
+    if (P.car) {
+      readCar(dt); P.car.lights = !P.car.exploded && night;
+      if (pressed.has('KeyF') && !P.freeze) { if (P.car.speed < 25) exitCar(false); else ui.toast('速すぎて降りられない', 1.2); }
+    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0) { const c = nearestCar(); if (c) enterCar(c); }
+    if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
+    else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
+    // 店
+    const here = places.here;
+    const showAct = !!here && !P.dead;
+    ui.prompt(P.dead ? null : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : (!P.car && nearestCar() ? `${touch ? '「乗る」' : 'F'}: 車に乗る` : null));
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
+    if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
+
+    // 交通・パトカー
+    const focus = P.car || foot;
+    obstacles.length = 0;
+    for (const p of peds.list) if (p.onRoad && p.far < 120) obstacles.push(p.obst || (p.obst = { body: { pos: p.pos, v: p.vel }, spec: { geo: { L: 0.6 } }, speed: 0 }));
+    for (const c of police.cars) obstacles.push(c);
+    for (const c of places.jobCars) obstacles.push(c);
+    traffic.update(dt, focus, camera, simTime, night, obstacles);
+    police.update(dt);
+
+    // 物理（固定刻み）
+    const all = GM.allCars();
+    acc += dt;
+    let n = 0;
+    hitMap.clear();
+    while (acc >= FDT && n < 8) {
+      for (const c of all) c.step(FDT);
+      world.step(FDT);
+      simTime += FDT;
+      for (const c of all) {
+        const b = c.body;
+        const dv = c.handleImpact();
+        if (dv > 0.5 || b.scrape > 0) {
+          let h = hitMap.get(c);
+          if (!h) { h = { car: c, dv: 0, p: new V(), scrape: 0, scrapeP: new V(), v: new V(), sp: 0, other: null }; hitMap.set(c, h); }
+          if (dv > h.dv) { h.dv = dv; h.p.copy(b.impactP); h.other = b.impactOther; }
+          const sc = b.scrape / b.mass * 120;
+          if (sc > h.scrape) { h.scrape = sc; h.scrapeP.copy(b.scrapeP); }
+          h.v.copy(b.v); h.sp = c.speed;
+        }
+      }
+      acc -= FDT; n++;
+    }
+    if (n === 8) acc = 0;
+    const alpha = acc / FDT;
+    hits.length = 0;
+    for (const h of hitMap.values()) {
+      hits.push(h);
+      const c = h.car;
+      c.crashCool = Math.max(0, (c.crashCool || 0) - dt);
+      if (h.dv > 1.8 && !(c.crashCool > 0)) {
+        c.crashCool = 0.12;
+        if (c.body.pos.distanceTo(camera.position) < 160) audio.crash((h.dv - 1.2) / 12, h.p, h.dv > 3);
+        if (c === P.car) { camS.shake = Math.max(camS.shake, clamp(h.dv * 0.06, 0, 1)); if (h.dv > 9) GM.damagePlayer((h.dv - 9) * 2.5); }
+        // 自車がほかの車にぶつかった
+        if (c === P.car && h.other && h.other.userData instanceof Vehicle && h.dv > 3) {
+          const o = h.other.userData;
+          if (o.cop || police.cars.includes(o)) police.crime(1.2, c.body.pos, 'copcar');
+          else police.crime(0.3, c.body.pos, 'crash');
+        }
+      }
+      if (c.ai) traffic.hit(c, h.dv);
+      if (c === P.car && h.sp > 2) audio.scrape(clamp((h.scrape - 0.8) / 6, 0, 1));
+    }
+    // 炎上と爆発
+    for (const c of all) {
+      if (c.exploded) continue;
+      if (c.health < 100) {
+        c.health = Math.max(0, c.health - 5 * dt);
+        if (c.health <= 0) {
+          c.engineDead = true; c.burnT = (c.burnT || 0) + dt;
+          if (c === P.car && c.burnT > 0.5 && !c.warned) { c.warned = true; ui.toast('火が出ている！ すぐ降りろ（F）', 3); }
+          if (c.burnT > 6) explodeCar(c, !!c.lastHitBy);
+        }
+      }
+    }
+
+    // 世界の読み込み
+    const fp = GM.focusPos();
+    chunks.update(fp.x, fp.z, 4);
+    sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
+
+    // 人
+    peds.update(dt, all);
+    places.update(dt);
+    arms.update(dt);
+
+    // 見た目
+    for (const c of all) c.syncVisual(alpha);
+    updateCamera(dt);
+    updateSky(dt, realT);
+    updateRain(dt);
+    crowd.begin();
+    if (!P.car) crowd.add(P.person);
+    camera.getWorldDirection(_cd);
+    for (const p of peds.list) {
+      if (p.far > 150) continue;
+      const dx = p.pos.x - camera.position.x, dz = p.pos.z - camera.position.z;
+      if (dx * _cd.x + dz * _cd.z < -6 && p.far > 12) continue;
+      crowd.add(p.person);
+    }
+    crowd.end();
+    // 影
+    {
+      const dir = sun.userData.dir || skyU.uSun.value;
+      const tex = (Q.shadowR * 2) / Q.shadow;
+      const cx = Math.round(fp.x / tex) * tex, cz = Math.round(fp.z / tex) * tex;
+      sun.target.position.set(cx, fp.y, cz);
+      sun.position.set(cx + dir.x * 300, fp.y + dir.y * 300, cz + dir.z * 300);
+      sun.castShadow = sun.intensity > 0.05;
+    }
+    // ヘッドライト
+    if (P.car) {
+      const car = P.car, g = car.spec.geo, sh = car.model.shape, b = car.body;
+      headLight.intensity = car.lights ? 520 : 0;
+      if (car.lights) { b.localToWorld(0, g.yNose + 0.05 - car.cgH, sh.zF - car.comZ + 0.2, headLight.position); b.localToWorld(0, -1.6 - car.cgH, sh.zF - car.comZ + 22, headLight.target.position); }
+    } else headLight.intensity = 0;
+    effects.setScale(renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)));
+    effects.update(dt, all, focus, camera.position, alpha, hits);
+    audio.update(dt, P.car, all, camera, input.horn && !!P.car);
+
+    // 地名
+    placeT -= dt;
+    if (placeT <= 0) {
+      placeT = 0.5;
+      const pn = placeName(fp.x, fp.z);
+      if (pn.key !== placeKey) { const first = placeKey === ''; placeKey = pn.key; if (!first) ui.area(pn.name, TYPE_NAME[pn.type]); }
+      const rq = roadQuery(fp.x, fp.z, 10);
+      ui.el.street.textContent = rq ? streetName(rq.a, rq.i) : pn.name;
+    }
+    ui.update(dt);
+    hudT -= dt;
+    if (hudT <= 0) { hudT = 0.5; if (hudMoney) hudMoney.textContent = G3.fmt(CS.money); if (hudFound) hudFound.textContent = `${CS.pk.length}/${PACKAGES.length}`; }
+    saveT -= dt; if (saveT <= 0) { saveT = 15; save(); }
+    pressed.clear();
+    render();
+  }
+  function render() { if (Q.bloom || Q.msaa) composer.render(); else renderer.render(scene, camera); }
+  function titleCam(dt) {
+    // タイトル: 街の上をゆっくり回る
+    const a = realT * 0.04, h = heightAt(P.pos.x, P.pos.z);
+    const tr = Q.radius * 0.36, th = Q.radius * 0.27;
+    _p.set(P.pos.x + Math.cos(a) * tr, h + th, P.pos.z + Math.sin(a) * tr);
+    // ビルの中に入らないように、見る先から手前に寄せる
+    const t = chunks.segmentHit(P.pos.x, h + 30, P.pos.z, _p.x, _p.y, _p.z);
+    if (t < 1) _p.set(lerp(P.pos.x, _p.x, t * 0.92), lerp(h + 30, _p.y, t * 0.92), lerp(P.pos.z, _p.z, t * 0.92));
+    camera.position.copy(_p);
+    camera.lookAt(P.pos.x, h + 6, P.pos.z);
+    sky.position.copy(camera.position);
+    updateSky(dt, realT);
+    const fp = P.pos; chunks.update(fp.x, fp.z, 6);
+    sun.target.position.set(fp.x, fp.y, fp.z);
+    const dir = sun.userData.dir || skyU.uSun.value;
+    sun.position.set(fp.x + dir.x * 300, fp.y + dir.y * 300, fp.z + dir.z * 300);
+    crowd.begin(); crowd.end();
+  }
+
+  // ---------------------------------------------------------------- 開始
+  {
+    const h = homePlace();
+    let x = h ? h.x + (h.fx || 0) * 1.3 : 0, z = h ? h.z + (h.fz || 0) * 1.3 : 0;
+    if (CS.at && isFinite(CS.at[0]) && Math.hypot(CS.at[0], CS.at[1]) < 200000) { x = CS.at[0]; z = CS.at[1]; }
+    P.pos.set(x, heightAt(x, z), z);
+    const t0 = performance.now();
+    while (chunks.update(x, z, 40) > 0 && performance.now() - t0 < 2200) { /* 生成 */ }
+    // 歩道にいなければ近くの歩道へ
+    const gi = groundInfo(x, z, false);
+    if (gi.onRoad) { const s = places.sidewalkSpot(3, 20, { x, z }); P.pos.set(s.x, heightAt(s.x, s.z), s.z); }
+    if (h && !CS.at) { P.yaw = Math.atan2(h.fx || 0, h.fz || 1); camS.yaw = P.yaw; }
+  }
+  updateSky(0, 0);
+  const sec = (S.best && S.best.cityJobs) || 0;
+  const title = () => G3.overlay(box, `<div class="oc-title">
+      <p class="oc-kicker">JUU<b>G</b>AMERS ME<b>T</b>CHA <b>A</b>HO</p>
+      <h2>じゅうゲーマース<br>めっちゃあほ</h2>
+      <p class="oc-abbr">略して <b>GTA</b></p>
+      <p>どこまでも続く街を、歩いても、どの車を奪って走ってもいい。仕事でかせいで、店で買って、警察から逃げきれ。</p>
+      <ul><li>所持金 <b>¥${CS.money.toLocaleString()}</b></li><li>終えた仕事 <b>${CS.jobs}</b></li><li>隠しパッケージ <b>${CS.pk.length} / ${PACKAGES.length}</b></li></ul>
+      <button class="btn btn-primary" type="button" id="oc-go">スタート</button>
+      <p class="oc-small">${touch ? '左で移動、右をなぞって視点。ボタンで攻撃・乗る' : 'クリックでマウス操作になります（Esc で解除）'} · Tab でスマホ</p>
+    </div>`, 'game-start');
+  title(); void sec;
+  $('#oc-go', box).addEventListener('click', () => {
+    G3.clear(box);
+    started = true;
+    if (touch) $('#touch', box).hidden = false;
+    audio.init(); audio.setVolume(CS.opt.volume);
+    police.initAudio();
+    ui.show(true);
+    GM.setPaused(false, 'title');
+    camS.init = false;
+    lockPointer();
+    const pn = placeName(P.pos.x, P.pos.z); placeKey = pn.key;
+    ui.area(pn.name, TYPE_NAME[pn.type]);
+    const ph = touch ? '右上の 📱' : 'Tab';
+    ui.toast(CS.jobs === 0 ? `まずは ${ph} のスマホから「仕事」へ。お金で武器や車が買える` : `おかえり。${ph} でスマホ`, 5);
+  });
+  // ほかの人に向けたデバッグ用
+  window.__city = { GM, P, police, peds, places, traffic, ui, arms, cam: camS, setHour: (h) => { GM.hour = h; envTimer = 0; }, tp: (x, z) => placePlayer(x, z), weather: (k) => { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; } } };
+  last = performance.now();
+  requestAnimationFrame(frame);
+}
+boot();

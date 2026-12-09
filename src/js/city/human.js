@@ -1,0 +1,274 @@
+// 人の見た目と動き: 部品（頭・胴・手足…）ごとの InstancedMesh にまとめて、骨の行列を手続きで計算する
+// 人の向き: +Z が前、+X が左（three.js の慣習）。足もと = (x, y, z)
+import * as THREE from 'three';
+import { clamp, lerp, smooth } from './noise.js';
+
+const TAU = Math.PI * 2;
+const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+const _l = new THREE.Matrix4(), _w = new THREE.Matrix4();
+const IDQ = new THREE.Quaternion();
+const M = Array.from({ length: 24 }, () => new THREE.Matrix4());
+const _c = new THREE.Color();
+
+// 肌・髪・服の色
+export const SKINS = [0xf1d0b5, 0xe8bc98, 0xd9a47c, 0xc68a62, 0xa8704c, 0x8a5636, 0x6a3f28, 0xf6dcc6];
+export const HAIRS = [0x1a1410, 0x2a1d14, 0x3e2a1c, 0x5a3c22, 0x8a6a42, 0xb08a58, 0xd8c08a, 0x6a6a6a, 0xc8c8c8, 0x7a2a1a];
+export const SHIRTS = [0xf2f2f2, 0x1e1e22, 0x2a3d66, 0x8a1e22, 0x3d6b4a, 0xc9a66b, 0x6b6b70, 0x9fb7d6, 0xd8705a, 0x4a3a5a, 0xe2c84a, 0x5a7a8a, 0xb4b4ac, 0x2a5a8a];
+export const PANTS = [0x1e2430, 0x2a3346, 0x3a3a3e, 0x55504a, 0x1a1a1c, 0x6a5a44, 0x2e3e5a, 0x8a8478, 0x443830];
+export const SHOES = [0x1a1a1a, 0x3a2a1e, 0xe8e8e8, 0x5a4a3a, 0x2a2a34];
+const pick = (a, r) => a[Math.floor(r() * a.length)];
+
+export function randomLook(r = Math.random) {
+  const fem = r() < 0.5;
+  return {
+    s: (fem ? 0.93 : 0.99) + r() * 0.09,
+    w: (fem ? 0.9 : 1) + r() * 0.12,
+    fem,
+    skin: pick(SKINS, r), hairC: pick(HAIRS, r), shirt: pick(SHIRTS, r), pants: pick(PANTS, r), shoes: pick(SHOES, r),
+    hair: fem ? (r() < 0.75 ? 1 : 0) : (r() < 0.12 ? 2 : r() < 0.2 ? 3 : 0),
+    sleeve: r() < 0.55 ? 1 : 0,
+    capC: pick([0x1e1e22, 0x8a1e22, 0x2a3d66, 0xe8e8e8, 0x3d6b4a], r),
+    jacket: r() < 0.3,
+  };
+}
+export function copLook() {
+  return { s: 1.0, w: 1.06, fem: false, skin: pick(SKINS, Math.random), hairC: 0x1a1410, shirt: 0x1d2a44, pants: 0x161c2a, shoes: 0x111111, hair: 3, sleeve: 1, capC: 0x141b2c, jacket: false, cop: true };
+}
+
+// 新しい人（見た目＋動きの状態）
+export function makePerson(look) {
+  return {
+    look, x: 0, y: 0, z: 0, yaw: 0,
+    ph: Math.random() * TAU, speed: 0, lie: 0, lieDir: 1, aim: 0, aimPitch: 0, punch: 0, sit: 0, hands: 0, crouch: 0, air: 0,
+    gun: 0, // 0 なし 1 ピストル 2 長い銃
+    hp: 100, visible: true,
+  };
+}
+
+// 歩く・走るの位相を進める（移動距離に合わせる）
+export function stepAnim(p, dt) {
+  const sp = p.speed;
+  const stride = sp < 2.2 ? 1.25 : lerp(1.25, 2.3, clamp((sp - 2.2) / 4, 0, 1));
+  p.ph = (p.ph + (sp * dt / stride) * Math.PI) % (TAU * 100);
+}
+
+// ---------------------------------------------------------------- 描画
+// 手足の形（関節の位置を中心にした丸い端・先が細くなる・筋肉のふくらみ）。上端 y=0 が関節、下端 y=-len が次の関節
+function limbGeo(r0, r1, len, bulge, at = 0.35, seg = 12) {
+  const pts = [];
+  const N = 6;
+  for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + (i / N) * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(a) * r1, -len + Math.sin(a) * r1)); }
+  const M = 10;
+  for (let i = M - 1; i >= 1; i--) {
+    const t = i / M;
+    const r = r0 + (r1 - r0) * t + bulge * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, t / (2 * at) ))), 1.4) * (t < 2 * at ? 1 : 0)
+      + bulge * 0.35 * Math.sin(Math.PI * t);
+    pts.push(new THREE.Vector2(r, -len * t));
+  }
+  for (let i = 0; i <= N; i++) { const a = (i / N) * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(a) * r0, Math.sin(a) * r0)); }
+  pts[0].x = 0; pts[pts.length - 1].x = 0;
+  return new THREE.LatheGeometry(pts, seg);
+}
+
+export class Crowd {
+  constructor(scene, max = 110) {
+    this.max = max;
+    const mat = (rough, metal = 0) => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: rough, metalness: metal });
+    const skin = mat(0.62), cloth = mat(0.88), hairM = mat(0.7), shoe = mat(0.55), eyeM = mat(0.3), gunM = mat(0.45, 0.6);
+    const cap = (r, h, rs = 12) => new THREE.CapsuleGeometry(r, h, 4, rs);
+    const sph = (ws, hs) => new THREE.SphereGeometry(1, ws, hs);
+    const hairCap = new THREE.SphereGeometry(1, 16, 10, 0, TAU, 0, Math.PI * 0.56);
+    const shoeG = new THREE.CapsuleGeometry(0.5, 1, 4, 10); shoeG.rotateX(Math.PI / 2);
+    const capTop = new THREE.CylinderGeometry(1, 1, 1, 14); capTop.translate(0, 0.5, 0);
+    const brim = new THREE.CylinderGeometry(1, 1, 1, 14, 1, false, -Math.PI / 2, Math.PI); brim.scale(1, 1, 1.4);
+    const gunG = new THREE.BoxGeometry(1, 1, 1);
+    const P = (name, geo, m, per = 1, shadow = true) => {
+      const im = new THREE.InstancedMesh(geo, m, max * per);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.setColorAt(0, _c.set(0xffffff));
+      im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      im.castShadow = shadow; im.receiveShadow = true;
+      im.frustumCulled = false;
+      im.count = 0;
+      scene.add(im);
+      this[name] = im;
+      this.parts.push(im);
+      return im;
+    };
+    this.parts = [];
+    P('head', sph(16, 12), skin);
+    P('hair', hairCap, hairM);
+    P('hairLong', cap(0.5, 1, 10), hairM);
+    P('eye', sph(6, 4), eyeM, 2, false);
+    P('neck', new THREE.CylinderGeometry(1, 1, 1, 10), skin);
+    P('torso', cap(0.5, 1, 14), cloth);
+    P('pelvis', cap(0.5, 1, 12), cloth);
+    P('upper', limbGeo(0.053, 0.043, 0.29, 0.009, 0.4), cloth, 4);
+    P('fore', limbGeo(0.043, 0.03, 0.235, 0.009, 0.25), skin, 2);
+    P('hand', sph(8, 6), skin, 2);
+    P('thigh', limbGeo(0.082, 0.056, 0.44, 0.012, 0.3), cloth, 2);
+    P('shin', limbGeo(0.056, 0.037, 0.42, 0.015, 0.28), cloth, 2);
+    P('shoe', shoeG, shoe, 2);
+    P('capT', capTop, cloth);
+    P('capB', brim, cloth);
+    P('gun', gunG, gunM, 2, false);
+    this.n = {};
+    this.handR = new THREE.Matrix4();
+  }
+  begin() { for (const im of this.parts) im.count = 0; }
+  end() {
+    for (const im of this.parts) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
+  }
+  put(im, m, ox, oy, oz, sx, sy, sz, col) {
+    if (im.count >= im.instanceMatrix.count) return;
+    _l.compose(_v.set(ox, oy, oz), IDQ, _s.set(sx, sy, sz));
+    _w.multiplyMatrices(m, _l);
+    im.setMatrixAt(im.count, _w);
+    im.setColorAt(im.count, _c.setHex(col));
+    im.count++;
+  }
+
+  // 1 人分の部品を書き込む。base を渡すと（車の座席など）その行列の中に置く
+  add(p, base = null) {
+    const L = p.look, s = L.s, w = L.w;
+    const sp = p.speed, run = smooth(2.4, 4.6, sp), moving = clamp(sp / 1.1, 0, 1);
+    const ph = p.ph;
+    // ---- 関節の角度 ----
+    let lean = lerp(0.02, 0.2, run) * moving, bob = (1 - Math.abs(Math.sin(ph))) * lerp(0.018, 0.05, run) * moving;
+    const A = lerp(0.42, 0.78, run) * moving;
+    let hipL = Math.sin(ph) * A, hipR = -hipL;
+    let kneeL = (Math.max(0, Math.sin(ph + 1.3)) * lerp(0.6, 1.5, run) + 0.06) * moving + 0.04;
+    let kneeR = (Math.max(0, Math.sin(ph + 1.3 + Math.PI)) * lerp(0.6, 1.5, run) + 0.06) * moving + 0.04;
+    const AA = lerp(0.32, 0.85, run) * moving;
+    let shL = -Math.sin(ph) * AA, shR = Math.sin(ph) * AA;
+    let abL = 0.09, abR = -0.09;
+    let elL = -(0.15 + lerp(0.1, 1.35, run) * moving), elR = elL;
+    let headP = 0, headY = 0, twist = 0;
+    // 息づかい
+    const breath = Math.sin(performance.now() * 0.0021 + p.ph * 3) * 0.006;
+    // 空中（ジャンプ）
+    if (p.air > 0) { kneeL = 0.9; kneeR = 0.4; hipL = -0.5; hipR = 0.2; shL = -0.8; shR = -0.6; abL = 0.4; abR = -0.4; }
+    // 座る（車）
+    if (p.sit) {
+      hipL = hipR = -1.45; kneeL = kneeR = 1.45; lean = -0.12; bob = 0;
+      shL = shR = -0.95; abL = 0.12; abR = -0.12; elL = elR = -0.55;
+      if (p.steer) { shL -= p.steer * 0.25; shR += p.steer * 0.25; }
+    }
+    // 両手を上げる（降参）
+    if (p.hands > 0) { shL = shR = lerp(shL, -3.0, p.hands); abL = lerp(abL, 0.35, p.hands); abR = lerp(abR, -0.35, p.hands); elL = elR = lerp(elL, -0.4, p.hands); }
+    // 構える
+    if (p.aim > 0) {
+      const k = p.aim, pitch = p.aimPitch;
+      shR = lerp(shR, -Math.PI / 2 - pitch, k); abR = lerp(abR, -0.05, k); elR = lerp(elR, 0, k);
+      if (p.gun === 2) { shL = lerp(shL, -Math.PI / 2 - pitch + 0.25, k); abL = lerp(abL, -0.55, k); elL = lerp(elL, -0.6, k); twist = lerp(0, 0.35, k); }
+      else { shL = lerp(shL, -Math.PI / 2 - pitch + 0.15, k); abL = lerp(abL, -0.45, k); elL = lerp(elL, -0.35, k); }
+      headP = -pitch * 0.6 * k;
+    }
+    // パンチ
+    if (p.punch > 0) {
+      const k = Math.sin(Math.min(1, p.punch) * Math.PI);
+      shR = lerp(shR, -1.55, k); abR = lerp(abR, 0.25, k); elR = lerp(elR, -0.05, k); twist = -0.45 * k;
+      shL = lerp(shL, -1.2, 0.6); elL = lerp(elL, -1.9, 0.6);
+    }
+    // しゃがむ
+    if (p.crouch > 0) { const k = p.crouch; hipL = lerp(hipL, -1.1, k); hipR = lerp(hipR, -0.6, k); kneeL = lerp(kneeL, 2.0, k); kneeR = lerp(kneeR, 1.4, k); lean = lerp(lean, 0.35, k); }
+    // 倒れる（lie: 0 立つ → 1 寝る）
+    const lie = p.lie;
+    if (lie > 0) {
+      const k = smooth(0, 1, lie);
+      abL = lerp(abL, 1.1, k); abR = lerp(abR, -1.3, k); shL = lerp(shL, -0.3, k); shR = lerp(shR, 0.2, k);
+      elL = lerp(elL, -0.5, k); elR = lerp(elR, -0.2, k);
+      hipL = lerp(hipL, -0.15, k); hipR = lerp(hipR, 0.1, k); kneeL = lerp(kneeL, 0.35, k); kneeR = lerp(kneeR, 0.1, k);
+      lean = lerp(lean, 0, k); bob = 0;
+    }
+    // ---- 骨 ----
+    const hipY = 0.93 * s;
+    const root = M[0];
+    if (base) root.copy(base); else root.identity();
+    _e.set(0, base ? 0 : p.yaw, 0, 'YXZ');
+    _q.setFromEuler(_e);
+    root.multiply(_l.compose(_v.set(base ? 0 : p.x, base ? 0 : p.y, base ? 0 : p.z), _q, _s.set(1, 1, 1)));
+    if (lie > 0) {
+      const k = smooth(0, 1, lie), th = -k * Math.PI / 2 * p.lieDir;
+      _e.set(th, 0, 0, 'XYZ'); _q.setFromEuler(_e);
+      root.multiply(_l.compose(_v.set(0, k * 0.13, 0), _q, _s.set(1, 1, 1)));
+    }
+    const sitDrop = p.sit ? -0.42 * s : 0;
+    const crouchDrop = p.crouch > 0 ? -0.32 * s * p.crouch : 0;
+    // 骨盤
+    const pel = M[1];
+    _e.set(lean, twist * 0.3, 0, 'YXZ'); _q.setFromEuler(_e);
+    pel.multiplyMatrices(root, _l.compose(_v.set(0, hipY + bob + sitDrop + crouchDrop + (p.air > 0 ? 0.05 : 0), 0), _q, _s.set(1, 1, 1)));
+    // 胸
+    const ch = M[2];
+    _e.set(lean * 0.4 + breath, twist, 0, 'YXZ'); _q.setFromEuler(_e);
+    ch.multiplyMatrices(pel, _l.compose(_v.set(0, 0.1 * s, 0), _q, _s.set(1, 1, 1)));
+    // 頭
+    const hd = M[3];
+    _e.set(headP - lean * 0.6, headY - twist * 0.6, 0, 'YXZ'); _q.setFromEuler(_e);
+    hd.multiplyMatrices(ch, _l.compose(_v.set(0, 0.5 * s, 0.01), _q, _s.set(1, 1, 1)));
+    // 腕
+    const arm = (side, sh, ab, el, mi) => {
+      const S0 = M[mi], E0 = M[mi + 1];
+      _e.set(sh, 0, ab, 'ZXY'); _q.setFromEuler(_e);
+      S0.multiplyMatrices(ch, _l.compose(_v.set(side * (0.185 * w), 0.41 * s, -0.005), _q, _s.set(1, 1, 1)));
+      _e.set(el, 0, 0, 'XYZ'); _q.setFromEuler(_e);
+      E0.multiplyMatrices(S0, _l.compose(_v.set(0, -0.29 * s, 0), _q, _s.set(1, 1, 1)));
+    };
+    arm(1, shL, abL, elL, 4);
+    arm(-1, shR, abR, elR, 6);
+    // 脚
+    const leg = (side, hp, kn, mi) => {
+      const H0 = M[mi], K0 = M[mi + 1];
+      _e.set(hp, 0, side * (p.lie > 0 ? 0.12 : 0.02), 'ZXY'); _q.setFromEuler(_e);
+      H0.multiplyMatrices(pel, _l.compose(_v.set(side * 0.092 * w, -0.03, 0), _q, _s.set(1, 1, 1)));
+      _e.set(kn, 0, 0, 'XYZ'); _q.setFromEuler(_e);
+      K0.multiplyMatrices(H0, _l.compose(_v.set(0, -0.44 * s, 0), _q, _s.set(1, 1, 1)));
+    };
+    leg(1, hipL, kneeL, 8);
+    leg(-1, hipR, kneeR, 10);
+    // ---- 部品 ----
+    const shirt = L.shirt, pants = L.pants, skin = L.skin;
+    this.put(this.pelvis, pel, 0, 0.0, 0, 0.33 * w, 0.12 * s, 0.21 * w, pants);
+    this.put(this.torso, ch, 0, 0.22 * s, 0, (L.fem ? 0.33 : 0.37) * w, 0.2 * s, (L.fem ? 0.2 : 0.22) * w, shirt);
+    this.put(this.neck, ch, 0, 0.44 * s, 0.005, 0.048, 0.09 * s, 0.05, skin);
+    this.put(this.head, hd, 0, 0.1 * s, 0, 0.093, 0.118 * s, 0.105, skin);
+    this.put(this.eye, hd, 0.036, 0.115 * s, 0.093, 0.012, 0.012, 0.008, 0x1a1a1a);
+    this.put(this.eye, hd, -0.036, 0.115 * s, 0.093, 0.012, 0.012, 0.008, 0x1a1a1a);
+    if (L.hair === 3) {
+      this.put(this.capT, hd, 0, 0.13 * s, -0.004, 0.105, 0.085, 0.112, L.capC);
+      this.put(this.capB, hd, 0, 0.135 * s, 0.07, 0.105, 0.012, 0.09, L.capC);
+    } else if (L.hair !== 2) {
+      this.put(this.hair, hd, 0, 0.106 * s, -0.012, 0.102, 0.13 * s, 0.116, L.hairC);
+      if (L.hair === 1) this.put(this.hairLong, hd, 0, 0.0, -0.07, 0.19, 0.12 * s, 0.07, L.hairC);
+    }
+    const armCol = L.sleeve ? shirt : skin;
+    const af = L.fem ? 0.88 : 1;
+    for (const [mi] of [[4], [6]]) {
+      this.put(this.upper, M[mi], 0, 0, 0, af, s, af, armCol);
+      if (!L.sleeve) this.put(this.upper, M[mi], 0, 0.005, 0, af * 1.16, s * 0.44, af * 1.16, shirt); // 半そで
+      this.put(this.fore, M[mi + 1], 0, 0, 0, af, s, af, armCol);
+      this.put(this.hand, M[mi + 1], 0, -0.29 * s, 0.005, 0.042, 0.07, 0.03, skin);
+    }
+    for (const mi of [8, 10]) {
+      this.put(this.thigh, M[mi], 0, 0, 0, w, s, w, pants);
+      this.put(this.shin, M[mi + 1], 0, 0, 0, 1, s, 1, pants);
+      this.put(this.shoe, M[mi + 1], 0, -0.45 * s, 0.04, 0.105, 0.075, 0.18, L.shoes);
+    }
+    // 手の銃
+    if (p.gun) {
+      const long = p.gun === 2;
+      this.put(this.gun, M[7], 0, -0.29 * s, long ? 0.26 : 0.09, 0.04, 0.075, long ? 0.75 : 0.19, 0x1c1c1e);
+      this.put(this.gun, M[7], 0, -0.34 * s, 0.0, 0.035, 0.11, 0.05, 0x1c1c1e);
+    }
+    this.handR.copy(M[7]);
+    (p.handM || (p.handM = new THREE.Matrix4())).copy(M[7]);
+    return M[3];
+  }
+}
+
+// 銃口の位置（右手の先）
+export function muzzleOf(person, long, out) {
+  if (!person.handM) return out.set(person.x, person.y + 1.35, person.z);
+  return out.set(0, -0.3, long ? 0.62 : 0.2).applyMatrix4(person.handM);
+}

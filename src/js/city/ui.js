@@ -1,0 +1,424 @@
+// 画面: HUD（お金・体力・手配度・時計・ミニマップ・武器・速度・仕事）、スマホ（地図・仕事・車・設定）、店の画面
+import { G, ROADS, lineClass, segExists, lineCenter } from './world.js';
+import { SHOPS, shopAt, homePlace, PACKAGES } from './places.js';
+import { WEAPONS, WEAPON_ORDER } from './weapons.js';
+import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
+import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
+
+const ROAD_COL = ['#d7dbe2', '#b3bac4', '#8a929d', '#68707b'];
+const _p = { x: 0, z: 0 };
+const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
+export const CAR_PRICE = { coupe: 42000, muscle: 36000, suv: 18000, sedan: 9000, hatch: 7000, pickup: 12000, van: 8000, truck: 15000 };
+
+export class UI {
+  constructor(GM, box) {
+    this.GM = GM; this.box = box;
+    box.insertAdjacentHTML('beforeend', `
+<div class="oc-hud" hidden>
+  <div class="oc-tl"><b class="oc-money">¥0</b><div class="oc-bars"><i class="oc-hp"><s></s></i><i class="oc-ar"><s></s></i></div></div>
+  <div class="oc-tr"><div class="oc-clock"><b>12:00</b><span></span></div><div class="oc-stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div></div>
+  <div class="oc-bl"><canvas class="oc-map" width="220" height="220"></canvas><div class="oc-street"></div></div>
+  <div class="oc-br"><div class="oc-wpn"><b></b><span></span></div><div class="oc-spd" hidden><b>0</b><span>km/h</span><i><s></s></i></div></div>
+  <div class="oc-job" hidden><b></b><span></span><em></em></div>
+  <div class="oc-prompt" hidden></div>
+  <div class="oc-toast"></div>
+  <div class="oc-cross" hidden><i></i></div>
+  <div class="oc-area"><b></b><span></span></div>
+  <div class="oc-hurt"></div>
+  <button class="oc-phone-btn" type="button" aria-label="スマホ">📱</button>
+</div>
+<div class="oc-big"><b></b><span></span></div>
+<div class="oc-panel" hidden></div>`);
+    const q = (s) => box.querySelector(s);
+    this.el = {
+      hud: q('.oc-hud'), money: q('.oc-money'), hp: q('.oc-hp s'), ar: q('.oc-ar s'), arWrap: q('.oc-ar'),
+      clock: q('.oc-clock b'), wx: q('.oc-clock span'), stars: q('.oc-stars'), map: q('.oc-map'), street: q('.oc-street'),
+      wpn: q('.oc-wpn'), wpnName: q('.oc-wpn b'), wpnAmmo: q('.oc-wpn span'), spd: q('.oc-spd'), spdN: q('.oc-spd b'), dmg: q('.oc-spd i s'),
+      job: q('.oc-job'), jobName: q('.oc-job b'), jobInfo: q('.oc-job span'), jobT: q('.oc-job em'),
+      prompt: q('.oc-prompt'), toast: q('.oc-toast'), cross: q('.oc-cross'), area: q('.oc-area'), hurt: q('.oc-hurt'),
+      big: q('.oc-big'), panel: q('.oc-panel'), phoneBtn: q('.oc-phone-btn'),
+    };
+    this.map = this.el.map.getContext('2d');
+    this.mapT = 0; this.toastT = 0; this.areaT = 0; this.bigT = 0; this.hurtA = 0;
+    this.el.phoneBtn.addEventListener('click', () => this.openPhone('map'));
+    this.bigMap = { scale: 0.32, cx: 0, cz: 0, drag: null };
+  }
+  show(on) { this.el.hud.hidden = !on; }
+
+  // ------------------------------------------------------------ 小さな表示
+  toast(msg, sec = 2.5) { this.el.toast.textContent = msg; this.el.toast.classList.add('on'); this.toastT = sec; }
+  area(name, sub) { this.el.area.querySelector('b').textContent = name; this.el.area.querySelector('span').textContent = sub || ''; this.el.area.classList.add('on'); this.areaT = 4; }
+  big(title, sub, cls = '', sec = 2.4) {
+    const e = this.el.big; e.className = 'oc-big on ' + cls;
+    e.querySelector('b').textContent = title; e.querySelector('span').textContent = sub || '';
+    this.bigT = sec;
+  }
+  prompt(t) { if (this._pt === t) return; this._pt = t; this.el.prompt.hidden = !t; if (t) this.el.prompt.textContent = t; }
+  stars(n, up) {
+    const S = this.el.stars.children;
+    for (let i = 0; i < 5; i++) S[i].classList.toggle('on', i < n);
+    if (up) { this.el.stars.classList.remove('up'); void this.el.stars.offsetWidth; this.el.stars.classList.add('up'); }
+  }
+  starsBlink(on) { this.el.stars.classList.toggle('blink', on); }
+  hurt(k) { this.hurtA = Math.min(1, this.hurtA + k); }
+  hitMark(kill) { const c = this.el.cross; c.classList.remove('hit', 'kill'); void c.offsetWidth; c.classList.add(kill ? 'kill' : 'hit'); }
+  jobStart(J) { this.el.job.hidden = false; this.jobInfo(J); }
+  jobInfo(J) { this.el.jobName.textContent = J.name; this.el.jobInfo.textContent = J.info || ''; }
+  jobEnd() { this.el.job.hidden = true; }
+
+  // ------------------------------------------------------------ 毎フレーム
+  update(dt) {
+    const GM = this.GM, P = GM.P, CS = GM.CS, e = this.el;
+    const money = yen(CS.money);
+    if (e.money.textContent !== money) e.money.textContent = money;
+    e.hp.style.width = Math.max(0, P.hp) + '%';
+    e.ar.style.width = P.armor + '%'; e.arWrap.hidden = P.armor <= 0;
+    const h = Math.floor(GM.hour), m = Math.floor((GM.hour - h) * 60);
+    const ck = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    if (e.clock.textContent !== ck) e.clock.textContent = ck;
+    const wx = GM.weather.rain > 0.3 ? '雨' : GM.weather.fog > 0.4 ? '霧' : GM.weather.cloud > 0.62 ? 'くもり' : (GM.night > 0.5 ? '夜' : '晴れ');
+    if (e.wx.textContent !== wx) e.wx.textContent = wx;
+    // 武器・速度
+    if (P.car) {
+      e.wpn.hidden = true; e.spd.hidden = false;
+      e.spdN.textContent = Math.round(P.car.speed * 3.6);
+      e.dmg.style.width = Math.max(0, P.car.health / 10) + '%';
+      e.dmg.style.background = P.car.health > 450 ? '#7fd46b' : P.car.health > 200 ? '#f2b33d' : '#ff4a4a';
+    } else {
+      e.wpn.hidden = false; e.spd.hidden = true;
+      const W = WEAPONS[P.weapon];
+      e.wpnName.textContent = W.name;
+      e.wpnAmmo.textContent = W.melee ? '' : P.reloadT > 0 ? 'リロード中…' : `${P.clip[P.weapon] || 0} / ${Math.max(0, (CS.guns[P.weapon] || 0) - (P.clip[P.weapon] || 0))}`;
+    }
+    e.cross.hidden = !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && GM.mouseLocked)));
+    e.cross.classList.toggle('aim', P.aim);
+    // 仕事の時計
+    const J = GM.places.job;
+    if (J) {
+      let t = '';
+      if (J.timer > 0 && (J.kind !== 'taxi' || J.stage === 1) && J.kind !== 'race') { const s = Math.ceil(J.timer); t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+      else if (J.kind === 'race' && J.stage >= 0) { const s = J.t; t = `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; }
+      else if (J.target) { const fp = GM.focusPos(); t = Math.round(Math.hypot(J.target.x - fp.x, J.target.z - fp.z)) + ' m'; }
+      e.jobT.textContent = t; e.jobT.classList.toggle('low', J.timer > 0 && J.timer < 15 && J.kind !== 'race');
+    }
+    // 消える表示
+    if (this.toastT > 0 && (this.toastT -= dt) <= 0) e.toast.classList.remove('on');
+    if (this.areaT > 0 && (this.areaT -= dt) <= 0) e.area.classList.remove('on');
+    if (this.bigT > 0 && (this.bigT -= dt) <= 0) e.big.classList.remove('on');
+    this.hurtA = Math.max(0, this.hurtA - dt * 1.5);
+    const low = P.hp < 30 && !P.dead ? 0.35 + Math.sin(performance.now() * 0.006) * 0.15 : 0;
+    e.hurt.style.opacity = Math.max(this.hurtA, low).toFixed(2);
+    this.mapT -= dt;
+    if (this.mapT <= 0) { this.mapT = 1 / 12; this.drawMini(); }
+  }
+
+  // ------------------------------------------------------------ 地図
+  roads(c, cx0, cz0, R, s, minCls = 3) {
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    for (let pass = 0; pass < 2; pass++) for (let a = 0; a < 2; a++) {
+      const along = a === 0 ? cz0 : cx0, cross = a === 0 ? cx0 : cz0;
+      const i0 = Math.floor((cross - R) / G) - 1, i1 = Math.ceil((cross + R) / G) + 1;
+      const k0 = Math.floor((along - R) / G), k1 = Math.floor((along + R) / G);
+      for (let i = i0; i <= i1; i++) {
+        const cls = lineClass(i);
+        if (cls > minCls) continue;
+        if ((pass === 0) !== (cls <= 1)) continue;
+        c.strokeStyle = ROAD_COL[cls];
+        c.lineWidth = Math.max(ROADS[cls].hw * 2, (cls <= 1 ? 3.2 : 2.2) / s);
+        c.beginPath();
+        let open = false;
+        for (let k = k0; k <= k1; k++) {
+          if (!segExists(a, i, k)) { open = false; continue; }
+          const n = cls === 1 ? 6 : 1;
+          for (let j = open ? 1 : 0; j <= n; j++) {
+            lineCenter(a, i, k * G + G * j / n, _p);
+            if (j === 0) c.moveTo(_p.x, _p.z); else c.lineTo(_p.x, _p.z);
+          }
+          open = true;
+        }
+        c.stroke();
+      }
+    }
+  }
+  blip(c, x, z, col, r, s, text) {
+    c.save(); c.translate(x, z); c.rotate(-this._rot || 0); c.scale(1 / s, 1 / s);
+    c.fillStyle = col; c.strokeStyle = 'rgba(0,0,0,0.75)'; c.lineWidth = 2;
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill(); c.stroke();
+    if (text) { c.fillStyle = '#111'; c.font = `700 ${Math.round(r * 1.25)}px "Noto Sans JP", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, 0.5); }
+    c.restore();
+  }
+  overlays(c, s, near) {
+    const GM = this.GM, P = GM.P, pl = GM.places;
+    // GPS の道すじ
+    if (pl.route && pl.route.length) {
+      c.strokeStyle = pl.target && pl.target.col === 0xb06aff ? '#c48aff' : pl.waypoint && pl.target === pl.waypoint ? '#ff5ad8' : '#ffd24a';
+      c.lineWidth = 5 / s; c.globalAlpha = 0.9;
+      c.beginPath(); const fp = GM.focusPos(); c.moveTo(fp.x, fp.z); for (const q of pl.route) c.lineTo(q.x, q.z); c.stroke(); c.globalAlpha = 1;
+    }
+    // 店
+    for (const sh of near) this.blip(c, sh.x, sh.z, sh.col, 8, s, sh.icon);
+    // 隠しパッケージ（見つけたもの）
+    // 警察・敵
+    const fl = Math.floor(performance.now() / 180) % 2;
+    for (const car of GM.police.cars) this.blip(c, car.body.pos.x, car.body.pos.z, fl ? '#ff3a4a' : '#3a6aff', 4.5, s);
+    for (const p of GM.peds.list) {
+      if (p.state === 'dead') continue;
+      if (p.role === 'cop') this.blip(c, p.pos.x, p.pos.z, fl ? '#ff3a4a' : '#3a6aff', 3, s);
+      else if (p.role === 'gang') this.blip(c, p.pos.x, p.pos.z, p.boss ? '#ff2020' : '#ff7a7a', p.boss ? 5 : 3.2, s);
+      else if (p.tag === 'fare') this.blip(c, p.pos.x, p.pos.z, '#ffd24a', 4.5, s);
+    }
+    if (GM.police.heli) this.blip(c, GM.police.heli.pos.x, GM.police.heli.pos.z, '#ffffff', 5, s);
+    for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
+    // 目的地
+    const t = pl.target;
+    if (t) this.blip(c, t.x, t.z, t === pl.waypoint ? '#ff5ad8' : t.col === 0xff4a4a ? '#ff4a4a' : t.col === 0xb06aff ? '#c48aff' : '#ffd24a', 6.5, s);
+    void P;
+  }
+  drawMini() {
+    const GM = this.GM, c = this.map, W = 220, H = 220, P = GM.P;
+    const s = GM.P.car ? 0.36 + 0.24 * Math.max(0, 1 - GM.P.car.speed / 30) : 0.75;
+    const fp = GM.focusPos();
+    const hd = GM.camYaw();
+    this._rot = Math.PI + hd;
+    c.clearRect(0, 0, W, H);
+    c.save();
+    c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); c.clip();
+    c.fillStyle = 'rgba(16,22,30,0.82)'; c.fillRect(0, 0, W, H);
+    c.translate(W / 2, H / 2 + 24);
+    c.rotate(Math.PI + hd);
+    c.scale(s, s);
+    c.translate(-fp.x, -fp.z);
+    const R = 170 / s;
+    this.roads(c, fp.x, fp.z, R, s);
+    this.overlays(c, s, GM.places.near);
+    c.restore();
+    // 自分
+    c.save(); c.translate(W / 2, H / 2 + 24);
+    const myYaw = P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw;
+    c.rotate(-(myYaw - hd));
+    c.fillStyle = '#ffffff'; c.strokeStyle = '#ff5a46'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(0, -9); c.lineTo(6.5, 7); c.lineTo(0, 3.5); c.lineTo(-6.5, 7); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+    // 北
+    c.save(); c.translate(W / 2, H / 2 + 24); c.rotate(Math.PI + hd);
+    c.translate(0, 92); c.rotate(-(Math.PI + hd));
+    c.fillStyle = '#ff5a46'; c.font = '700 14px "Chakra Petch", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', 0, 0);
+    c.restore();
+    c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 2; c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); c.stroke();
+  }
+
+  // ------------------------------------------------------------ パネル（スマホ・店）
+  open(html, cls = '') {
+    const GM = this.GM, e = this.el.panel;
+    e.className = 'oc-panel ' + cls; e.hidden = false;
+    e.innerHTML = `<div class="oc-card">${html}<button type="button" class="oc-x" aria-label="閉じる">×</button></div>`;
+    e.querySelector('.oc-x').onclick = () => this.close();
+    GM.setPaused(true, 'panel');
+    return e;
+  }
+  close() { this.el.panel.hidden = true; this.el.panel.innerHTML = ''; this.GM.setPaused(false, 'panel'); this.bigMapCv = null; }
+  get isOpen() { return !this.el.panel.hidden; }
+
+  openPhone(tab = 'map') {
+    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['opt', '設定']];
+    const e = this.open(`<div class="oc-tabs">${tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><div class="oc-body"></div>`, 'phone');
+    e.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => this.openPhone(b.dataset.tab); });
+    const body = e.querySelector('.oc-body');
+    if (tab === 'map') this.mapTab(body);
+    else if (tab === 'jobs') this.jobsTab(body);
+    else if (tab === 'cars') this.carsTab(body);
+    else this.optTab(body);
+  }
+  mapTab(body) {
+    const GM = this.GM, B = this.bigMap, fp = GM.focusPos();
+    B.cx = fp.x; B.cz = fp.z;
+    const n = GM.CS.pk.length;
+    body.innerHTML = `<div class="oc-mapwrap"><canvas class="oc-bigmap"></canvas>
+      <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-w>目印を消す</button></div>
+      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span>隠しパッケージ ${n} / ${PACKAGES.length}</span></div>
+      <p class="oc-maphint">地図をクリック（タップ）すると目印を置けます。ドラッグで移動</p></div>`;
+    const cv = body.querySelector('canvas');
+    this.bigMapCv = cv;
+    const fit = () => { const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * Math.min(2, devicePixelRatio || 1)); cv.height = Math.round(r.height * Math.min(2, devicePixelRatio || 1)); this.drawBig(); };
+    requestAnimationFrame(fit);
+    body.querySelector('[data-z="1"]').onclick = () => { B.scale = Math.min(2.4, B.scale * 1.5); this.drawBig(); };
+    body.querySelector('[data-z="-1"]').onclick = () => { B.scale = Math.max(0.06, B.scale / 1.5); this.drawBig(); };
+    body.querySelector('[data-c]').onclick = () => { const f = GM.focusPos(); B.cx = f.x; B.cz = f.z; this.drawBig(); };
+    body.querySelector('[data-w]').onclick = () => { GM.places.waypoint = null; this.drawBig(); };
+    cv.addEventListener('wheel', (ev) => { ev.preventDefault(); B.scale = Math.max(0.06, Math.min(2.4, B.scale * (ev.deltaY > 0 ? 1 / 1.2 : 1.2))); this.drawBig(); }, { passive: false });
+    let down = null, moved = false;
+    cv.addEventListener('pointerdown', (ev) => { down = { x: ev.clientX, y: ev.clientY, cx: B.cx, cz: B.cz }; moved = false; cv.setPointerCapture(ev.pointerId); });
+    cv.addEventListener('pointermove', (ev) => {
+      if (!down) return;
+      const k = (cv.width / cv.getBoundingClientRect().width) / B.scale;
+      const dx = ev.clientX - down.x, dy = ev.clientY - down.y;
+      if (Math.abs(dx) + Math.abs(dy) > 5) moved = true;
+      // 地図は北が上: 画面右 = -x（西が右にならないよう x を反転）
+      B.cx = down.cx + dx * k; B.cz = down.cz + dy * k;
+      this.drawBig();
+    });
+    cv.addEventListener('pointerup', (ev) => {
+      if (down && !moved) {
+        const r = cv.getBoundingClientRect(), k = cv.width / r.width;
+        const px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k;
+        const x = B.cx - (px - cv.width / 2) / B.scale, z = B.cz - (py - cv.height / 2) / B.scale;
+        GM.places.waypoint = { x, z, col: 0xff5ad8, r: 4, label: '目印' };
+        GM.places.routeT = 0;
+        this.drawBig();
+      }
+      down = null;
+    });
+  }
+  drawBig() {
+    const cv = this.bigMapCv; if (!cv) return;
+    const GM = this.GM, B = this.bigMap, c = cv.getContext('2d'), W = cv.width, H = cv.height, s = B.scale;
+    c.clearRect(0, 0, W, H);
+    c.fillStyle = '#121a22'; c.fillRect(0, 0, W, H);
+    c.save();
+    c.translate(W / 2, H / 2);
+    c.rotate(Math.PI); // 北（+z）が上
+    c.scale(s, s);
+    c.translate(-B.cx, -B.cz);
+    this._rot = Math.PI;
+    const R = Math.max(W, H) / s * 0.75;
+    this.roads(c, B.cx, B.cz, R, s, s < 0.12 ? 1 : s < 0.22 ? 2 : 3);
+    // 店（画面内）
+    const list = [];
+    const ccx = Math.floor(B.cx / G), ccz = Math.floor(B.cz / G), rr = Math.min(24, Math.ceil(R / G));
+    if (s > 0.1) for (let dz = -rr; dz <= rr; dz++) for (let dx = -rr; dx <= rr; dx++) { const sh = shopAt(ccx + dx, ccz + dz); if (sh) list.push(sh); }
+    const home = homePlace(); if (home) list.push(home);
+    this.overlays(c, s, list);
+    for (const id of GM.CS.pk) { const pk = PACKAGES[id]; if (pk) this.blip(c, pk.x, pk.z, '#40c8ff', 3, s); }
+    // 自分
+    const fp = GM.focusPos();
+    this.blip(c, fp.x, fp.z, '#ffffff', 7, s, '●');
+    c.restore();
+  }
+
+  jobsTab(body) {
+    const GM = this.GM, J = GM.places.job;
+    const jobs = [
+      ['delivery', '配達', '荷物を受け取って、時間内に届ける。歩きでも車でも'],
+      ['race', 'ストリートレース', '公道で 3 台と競争。1 位は ¥3,000（車が必要）'],
+      ['bounty', '賞金首', '武器を持ったギャングのボスをたおす。¥2,500（★ がつく）'],
+      ['taxi', 'タクシー', 'タクシーでお客さんを運ぶ。何人でも続けられる'],
+      ['heat', '逃走', 'いきなり ★★★。警察から逃げきれば ¥4,000'],
+    ];
+    body.innerHTML = `${J ? `<div class="oc-cur">いまの仕事: <b>${J.name}</b> <button type="button" data-cancel>やめる</button></div>` : ''}
+      <div class="oc-list">${jobs.map(([k, n, d]) => `<button type="button" class="oc-item" data-job="${k}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
+      <p class="oc-note">終わった仕事 ${GM.CS.jobs} 件。報酬の一部はサイトのコインにもなります</p>`;
+    body.querySelectorAll('[data-job]').forEach((b) => { b.onclick = () => { this.close(); GM.places.startJob(b.dataset.job); }; });
+    const cb = body.querySelector('[data-cancel]'); if (cb) cb.onclick = () => { GM.places.endJob(false, 'やめた'); this.openPhone('jobs'); };
+  }
+  carsTab(body) {
+    const GM = this.GM, CS = GM.CS, P = GM.P;
+    body.innerHTML = `<p class="oc-note">登録した車は、どこにいても呼べます（¥200）。車屋で買うか、セーフハウス・修理工場で乗っている車を登録できます</p>
+      <div class="oc-list">${CS.cars.map((c, i) => `<div class="oc-item row"><i class="sw" style="background:#${c.color.toString(16).padStart(6, '0')}"></i><b>${CARS[c.type]?.name || c.type}</b><button type="button" data-call="${i}">呼ぶ</button><button type="button" class="ghost" data-del="${i}">手放す</button></div>`).join('') || '<p class="oc-note">まだ車がありません</p>'}</div>
+      ${P.car ? '' : ''}`;
+    body.querySelectorAll('[data-call]').forEach((b) => { b.onclick = () => { this.close(); GM.callCar(Number(b.dataset.call)); }; });
+    body.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { CS.cars.splice(Number(b.dataset.del), 1); GM.save(); this.openPhone('cars'); }; });
+  }
+  optTab(body) {
+    const GM = this.GM, O = GM.CS.opt;
+    const seg = (key, list) => `<div class="oc-seg" data-k="${key}">${list.map(([v, t]) => `<button type="button" data-v="${v}" class="${String(O[key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+    body.innerHTML = `<h4>画質</h4>${seg(GM.qKey, [['low', '低'], ['mid', '中'], ['high', '高']])}
+      <h4>人と車の数</h4>${seg('density', [['0.5', '少ない'], ['1', 'ふつう'], ['1.4', '多い']])}
+      <h4>音量</h4><input type="range" min="0" max="100" value="${Math.round(O.volume * 100)}" data-vol>
+      <h4>視点の感度</h4><input type="range" min="20" max="250" value="${Math.round(O.sens * 100)}" data-sens>
+      <h4>操作</h4>
+      <table class="oc-keys"><tr><td>WASD</td><td>移動（車: アクセル・ブレーキ・ハンドル）</td></tr><tr><td>Shift</td><td>走る</td></tr><tr><td>Space</td><td>ジャンプ（車: サイドブレーキ）</td></tr>
+      <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
+      <tr><td>1〜5 / ホイール</td><td>武器を変える</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
+      <tr><td>V</td><td>車の視点</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
+      <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
+    body.querySelectorAll('.oc-seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
+    body.querySelector('[data-vol]').oninput = (ev) => { O.volume = Number(ev.target.value) / 100; GM.applyOpt(); GM.save(); };
+    body.querySelector('[data-sens]').oninput = (ev) => { O.sens = Number(ev.target.value) / 100; GM.save(); };
+    body.querySelector('[data-unstuck]').onclick = () => { this.close(); GM.unstuck(); };
+    body.querySelector('[data-time]').onclick = () => { GM.hour = (GM.hour + 3) % 24; GM.envDirty(); this.close(); };
+  }
+
+  // ------------------------------------------------------------ 店
+  openShop(s) {
+    const GM = this.GM;
+    if (s.kind === 'gun') this.gunShop();
+    else if (s.kind === 'cloth') this.clothShop();
+    else if (s.kind === 'food') this.simpleShop('ダイナー', 'ハンバーガーからステーキまで。体力が回復します', [
+      ['ハンバーガー', 60, '体力 +30', () => GM.heal(30)], ['ステーキ定食', 180, '体力 +70', () => GM.heal(70)], ['フルコース', 420, '体力 全回復＋最大値 +10（150 まで）', () => { GM.CS.maxHp = Math.min(150, (GM.CS.maxHp || 100) + 10); GM.P.maxHp = GM.CS.maxHp; GM.heal(999); }]]);
+    else if (s.kind === 'hospital') this.simpleShop('病院', '傷の手当て', [['治療', 200, '体力 全回復', () => GM.heal(999)]]);
+    else if (s.kind === 'garage') this.garage();
+    else if (s.kind === 'dealer') this.dealer(s);
+    else if (s.kind === 'home') this.home();
+  }
+  simpleShop(title, lead, items) {
+    const GM = this.GM;
+    const e = this.open(`<h3>${title}</h3><p class="oc-note">${lead}</p><div class="oc-list">${items.map(([n, p, d], i) => `<button type="button" class="oc-item buy" data-i="${i}"><b>${n}</b><span>${d}</span><em>${yen(p)}</em></button>`).join('')}</div><p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
+    e.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { const [n, p, , fn] = items[Number(b.dataset.i)]; if (GM.spend(p)) { fn(); GM.toast(n, 1.5); this.simpleShop(title, lead, items); } }; });
+  }
+  gunShop() {
+    const GM = this.GM, CS = GM.CS, P = GM.P;
+    const rows = WEAPON_ORDER.filter((k) => k !== 'fist').map((k) => {
+      const W = WEAPONS[k], own = k in CS.guns;
+      return `<div class="oc-item row"><b>${W.name}</b><span>${own ? `弾 ${CS.guns[k]}` : `威力 ${W.dmg}${W.pellets ? '×' + W.pellets : ''} · 装弾 ${W.mag}`}</span>
+        ${own ? `<button type="button" data-ammo="${k}">弾 +${W.ammo[0]}　${yen(W.ammo[1])}</button>` : `<button type="button" data-buy="${k}">買う　${yen(W.price)}</button>`}</div>`;
+    }).join('');
+    const e = this.open(`<h3>ガンショップ</h3><p class="oc-note">武器と弾。持っている武器は ${GM.touch ? '「武器」ボタン' : '1〜5 キーかホイール'}で持ちかえ</p><div class="oc-list">${rows}
+      <div class="oc-item row"><b>防弾ベスト</b><span>アーマー ${Math.round(P.armor)} / 100</span><button type="button" data-armor>着る　${yen(1500)}</button></div></div><p class="oc-wallet">所持金 ${yen(CS.money)}</p>`, 'shop');
+    e.querySelectorAll('[data-buy]').forEach((b) => { b.onclick = () => { const k = b.dataset.buy, W = WEAPONS[k]; if (GM.spend(W.price)) { CS.guns[k] = W.mag * 3; P.weapon = k; P.clip[k] = W.mag; GM.save(); GM.toast(`${W.name} を買った`, 1.5); this.gunShop(); } }; });
+    e.querySelectorAll('[data-ammo]').forEach((b) => { b.onclick = () => { const k = b.dataset.ammo, W = WEAPONS[k]; if (GM.spend(W.ammo[1])) { CS.guns[k] = Math.min(9999, CS.guns[k] + W.ammo[0]); GM.save(); this.gunShop(); } }; });
+    e.querySelector('[data-armor]').onclick = () => { if (P.armor < 100 && GM.spend(1500)) { P.armor = 100; CS.armor = 100; GM.save(); this.gunShop(); } };
+  }
+  clothShop() {
+    const GM = this.GM, L = GM.CS.look;
+    const pal = (key, list) => `<div class="oc-pal" data-k="${key}">${list.map((c) => `<button type="button" data-c="${c}" style="background:#${c.toString(16).padStart(6, '0')}" class="${L[key] === c ? 'on' : ''}"></button>`).join('')}</div>`;
+    const hair = [[0, 'ショート'], [1, 'ロング'], [2, 'ボウズ'], [3, 'キャップ']];
+    const e = this.open(`<h3>服屋</h3><p class="oc-note">着がえは 1 回 ${yen(150)}</p>
+      <h4>シャツ</h4>${pal('shirt', SHIRTS)}<h4>ズボン</h4>${pal('pants', PANTS)}<h4>くつ</h4>${pal('shoes', SHOES)}<h4>髪の色</h4>${pal('hairC', HAIRS)}<h4>肌</h4>${pal('skin', SKINS)}
+      <h4>髪型</h4><div class="oc-seg">${hair.map(([v, t]) => `<button type="button" data-hair="${v}" class="${L.hair === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <h4>そで</h4><div class="oc-seg"><button type="button" data-sl="1" class="${L.sleeve ? 'on' : ''}">長そで</button><button type="button" data-sl="0" class="${L.sleeve ? '' : 'on'}">半そで</button></div>
+      <p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
+    const change = (fn) => { if (GM.spend(150)) { fn(); GM.applyLook(); GM.save(); this.clothShop(); } };
+    e.querySelectorAll('.oc-pal').forEach((pl) => pl.querySelectorAll('button').forEach((b) => { b.onclick = () => change(() => { L[pl.dataset.k] = Number(b.dataset.c); }); }));
+    e.querySelectorAll('[data-hair]').forEach((b) => { b.onclick = () => change(() => { L.hair = Number(b.dataset.hair); }); });
+    e.querySelectorAll('[data-sl]').forEach((b) => { b.onclick = () => change(() => { L.sleeve = Number(b.dataset.sl); }); });
+  }
+  garage() {
+    const GM = this.GM, P = GM.P, car = P.car;
+    if (!car) { this.close(); return; }
+    const fix = Math.round(((1000 - car.health) / 1000) * 900 / 10) * 10 + 100;
+    const wanted = GM.police.level > 0;
+    const cols = car.spec.geo.sporty ? SPORT_COLORS : [0xc4161c, 0x1b4fd1, ...CAR_COLORS.slice(0, 12)];
+    const e = this.open(`<h3>修理・塗装</h3><p class="oc-note">${CARS[car.type]?.name || ''}　状態 ${Math.round(car.health / 10)}%</p>
+      <div class="oc-list"><button type="button" class="oc-item buy" data-fix><b>修理</b><span>へこみも直す</span><em>${yen(fix)}</em></button>
+      ${wanted ? `<button type="button" class="oc-item buy hot" data-spray><b>塗り直して手配を消す</b><span>見つかっていないときだけ（★${GM.police.level}）</span><em>${yen(600 + GM.police.level * 400)}</em></button>` : ''}
+      <button type="button" class="oc-item buy" data-reg><b>この車を登録</b><span>スマホからいつでも呼べる（最大 8 台）</span><em>${yen(0)}</em></button></div>
+      <h4>塗装（${yen(500)}）</h4><div class="oc-pal">${cols.map((c) => `<button type="button" data-c="${c}" style="background:#${c.toString(16).padStart(6, '0')}"></button>`).join('')}</div>
+      <p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
+    e.querySelector('[data-fix]').onclick = () => { if (GM.spend(fix)) { GM.repairCar(car); this.garage(); } };
+    const sp = e.querySelector('[data-spray]');
+    if (sp) sp.onclick = () => { if (GM.police.unseenT < 1.5) { GM.toast('警察に見られている！', 2); return; } if (GM.spend(600 + GM.police.level * 400)) { GM.police.clear('塗り直した。手配が消えた'); GM.repairCar(car); this.close(); } };
+    e.querySelector('[data-reg]').onclick = () => { GM.registerCar(car); this.garage(); };
+    e.querySelectorAll('.oc-pal button').forEach((b) => { b.onclick = () => { if (GM.spend(500)) { const c = Number(b.dataset.c); car.color = c; car.model.paint.color.setHex(c); car.paintOrig = { color: c }; GM.toast('塗装した', 1.5); this.garage(); } }; });
+  }
+  dealer(s) {
+    const GM = this.GM;
+    const e = this.open(`<h3>車屋</h3><p class="oc-note">買った車は店の前に出て、登録されます（スマホから呼べる）</p><div class="oc-list">${PLAYER_CARS.map((t) => `<button type="button" class="oc-item buy" data-t="${t}"><b>${CARS[t].name}</b><span>${CARS[t].desc}</span><em>${yen(CAR_PRICE[t] || 10000)}</em></button>`).join('')}</div><p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
+    e.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { const t = b.dataset.t; if (GM.spend(CAR_PRICE[t] || 10000)) { this.close(); GM.buyCar(t, s); } }; });
+  }
+  home() {
+    const GM = this.GM;
+    const e = this.open(`<h3>セーフハウス</h3><p class="oc-note">ここは自分の家。ゲームは自動で保存されます</p><div class="oc-list">
+      <button type="button" class="oc-item" data-sleep><b>寝る</b><span>朝まで休んで体力を全回復</span></button>
+      ${GM.P.car ? '<button type="button" class="oc-item" data-reg><b>乗っている車を登録</b><span>スマホから呼べるようになる</span></button>' : ''}</div>`, 'shop');
+    e.querySelector('[data-sleep]').onclick = () => { if (GM.police.level > 0) { GM.toast('追われているときは眠れない', 2); return; } this.close(); GM.sleep(); };
+    const r = e.querySelector('[data-reg]'); if (r) r.onclick = () => { GM.registerCar(GM.P.car); this.close(); };
+  }
+
+  // ------------------------------------------------------------ 一時停止・タイトル
+  pause() {
+    const GM = this.GM;
+    const e = this.open(`<h3>一時停止</h3><div class="oc-list"><button type="button" class="oc-item" data-go><b>つづける</b></button><button type="button" class="oc-item" data-ph><b>スマホを開く</b><span>地図・仕事・車・設定</span></button></div>`, 'pause');
+    e.querySelector('[data-go]').onclick = () => { this.close(); GM.lockPointer(); };
+    e.querySelector('[data-ph]').onclick = () => this.openPhone('map');
+  }
+}

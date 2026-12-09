@@ -1,0 +1,904 @@
+// チャンク（100m 四方）の生成・読み込み・破棄。道路・街区・建物・地形・木・小物・当たり判定
+import * as THREE from 'three';
+import {
+  G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
+  cellInfo, smoothHeightAt, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
+} from './world.js';
+import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
+import { MeshBuilder } from './meshbuilder.js';
+import { roadU, ROAD_V_M, TILE } from './textures.js';
+
+export const DETAIL_R = 270, DROP_R = 340, TREE_HI_R = 230;
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const _c = new THREE.Color();
+
+export function makeStatic(cx, cy, cz, hx, hy, hz, yaw, extra) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const ax = [new THREE.Vector3(c, 0, -s), new THREE.Vector3(0, 1, 0), new THREE.Vector3(s, 0, c)];
+  const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
+  return Object.assign({
+    c: new THREE.Vector3(cx, cy, cz), h: [hx, hy, hz], ax,
+    minX: cx - ex, maxX: cx + ex, minY: cy - hy, maxY: cy + hy, minZ: cz - ez, maxZ: cz + ez,
+    dead: false, stamp: 0, breakable: false, friction: 0.35,
+  }, extra || null);
+}
+
+class StaticIndex {
+  constructor(x0, z0) { this.x0 = x0 - 12; this.z0 = z0 - 12; this.cs = (G + 24) / 4; this.b = []; for (let i = 0; i < 16; i++) this.b.push([]); }
+  ci(v) { const i = Math.floor(v / this.cs); return i < 0 ? 0 : i > 3 ? 3 : i; }
+  add(s) {
+    const i0 = this.ci(s.minX - this.x0), i1 = this.ci(s.maxX - this.x0), j0 = this.ci(s.minZ - this.z0), j1 = this.ci(s.maxZ - this.z0);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.b[j * 4 + i].push(s);
+  }
+  query(minX, minY, minZ, maxX, maxY, maxZ, stamp, cb) {
+    const i0 = this.ci(minX - this.x0), i1 = this.ci(maxX - this.x0), j0 = this.ci(minZ - this.z0), j1 = this.ci(maxZ - this.z0);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const L = this.b[j * 4 + i];
+      for (let k = 0; k < L.length; k++) {
+        const s = L[k];
+        if (s.stamp === stamp || s.dead) continue;
+        s.stamp = stamp;
+        if (s.maxX < minX || s.minX > maxX || s.maxZ < minZ || s.minZ > maxZ || s.maxY < minY || s.minY > maxY) continue;
+        cb(s);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 建物の部品
+function l2w(fp, lx, ly, lz) {
+  const c = Math.cos(fp.yaw), s = Math.sin(fp.yaw);
+  return [fp.x + lx * c + lz * s, ly, fp.z - lx * s + lz * c];
+}
+function n2w(fp, nx, ny, nz) {
+  const c = Math.cos(fp.yaw), s = Math.sin(fp.yaw);
+  return [nx * c + nz * s, ny, -nx * s + nz * c];
+}
+function setTile(mb, tile, seed, tint) { mb.ex = [tile.i, seed, 0, tile.fl]; mb.col = tint; }
+
+// 箱の 4 面（fp: x,z,hx,hz,yaw）。vBase は窓の段の基準高さ
+function walls(mb, fp, y0, y1, tile, vBase, seed, tint) {
+  setTile(mb, tile, seed, tint);
+  const sides = [[1, 0, fp.hx, fp.hz], [-1, 0, fp.hx, fp.hz], [0, 1, fp.hz, fp.hx], [0, -1, fp.hz, fp.hx]];
+  const v0 = (y0 - vBase) / tile.hm, v1 = (y1 - vBase) / tile.hm;
+  for (const [nx, nz, dist, half] of sides) {
+    // 面の中心（ローカル）と、外から見た右方向（ローカル）= up × n = (nz, -nx)
+    const cx = nx * dist, cz = nz * dist, rx = nz, rz = -nx;
+    const w = 2 * half;
+    const LB = l2w(fp, cx - rx * half, y0, cz - rz * half), RB = l2w(fp, cx + rx * half, y0, cz + rz * half);
+    const RT = l2w(fp, cx + rx * half, y1, cz + rz * half), LT = l2w(fp, cx - rx * half, y1, cz - rz * half);
+    const n = n2w(fp, nx, 0, nz);
+    const u1 = w / tile.wm;
+    mb.face(LB, RB, RT, LT, n[0], 0, n[2], [0, v0, u1, v0, u1, v1, 0, v1]);
+  }
+}
+function roofTop(mb, fp, y, tile, seed, tint) {
+  setTile(mb, tile, seed, tint);
+  const P = [l2w(fp, -fp.hx, y, -fp.hz), l2w(fp, fp.hx, y, -fp.hz), l2w(fp, fp.hx, y, fp.hz), l2w(fp, -fp.hx, y, fp.hz)];
+  const U = [-fp.hx / tile.wm, -fp.hz / tile.hm, fp.hx / tile.wm, -fp.hz / tile.hm, fp.hx / tile.wm, fp.hz / tile.hm, -fp.hx / tile.wm, fp.hz / tile.hm];
+  mb.face(P[0], P[1], P[2], P[3], 0, 1, 0, U);
+}
+function boxPart(mb, fp, y0, y1, wallTile, roof, vBase, seed, tint, roofTint) {
+  walls(mb, fp, y0, y1, wallTile, vBase, seed, tint);
+  if (roof) roofTop(mb, fp, y1, roof, seed, roofTint || tint);
+}
+// 切妻屋根（棟はローカル x 方向）
+function gable(mb, fp, y1, rise, oh, roofT, wallT, seed, roofTint, wallTint) {
+  const hx = fp.hx + oh, hz = fp.hz + oh;
+  const slope = rise / fp.hz;
+  const ye = y1 - oh * slope;
+  const len = Math.sqrt(hz * hz + (rise + oh * slope) ** 2);
+  const ny = hz / len, nz = (rise + oh * slope) / len;
+  setTile(mb, roofT, seed, roofTint);
+  for (const sg of [1, -1]) {
+    const A = l2w(fp, -hx, ye, sg * hz), B = l2w(fp, hx, ye, sg * hz), C = l2w(fp, hx, y1 + rise, 0), D = l2w(fp, -hx, y1 + rise, 0);
+    const n = n2w(fp, 0, ny, sg * nz);
+    const u = 2 * hx / roofT.wm, v = len / roofT.hm;
+    mb.face(A, B, C, D, n[0], n[1], n[2], [0, 0, u, 0, u, v, 0, v]);
+  }
+  setTile(mb, wallT, seed, wallTint);
+  for (const sg of [1, -1]) {
+    const A = l2w(fp, sg * fp.hx, y1, -fp.hz), B = l2w(fp, sg * fp.hx, y1, fp.hz), C = l2w(fp, sg * fp.hx, y1 + rise, 0);
+    const n = n2w(fp, sg, 0, 0);
+    const v0 = 0.66, v1 = 0.66 + rise / wallT.hm;
+    mb.triFace(A, B, C, n[0], 0, n[2], [0, v0, 2 * fp.hz / wallT.wm, v0, fp.hz / wallT.wm, v1]);
+  }
+}
+function minGround(fp, add = 0) {
+  let m = Infinity;
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
+    const p = l2w(fp, a * fp.hx, 0, b * fp.hz);
+    m = Math.min(m, smoothHeightAt(p[0], p[2]));
+  }
+  return m + add;
+}
+
+const PASTEL = [[0.95, 0.93, 0.88], [0.83, 0.88, 0.93], [0.93, 0.85, 0.78], [0.82, 0.9, 0.82], [0.95, 0.9, 0.75], [0.78, 0.78, 0.8], [0.9, 0.8, 0.82], [0.7, 0.76, 0.84]];
+const ROOFC = [[0.45, 0.42, 0.4], [0.55, 0.32, 0.27], [0.32, 0.33, 0.36], [0.5, 0.45, 0.38], [0.3, 0.36, 0.42]];
+const WHITE = [1, 1, 1];
+
+// ---------------------------------------------------------------- マネージャー
+export class ChunkManager {
+  constructor(scene, M, geos, opts = {}) {
+    this.scene = scene; this.M = M; this.P = geos.props; this.T = geos.trees;
+    this.chunks = new Map();
+    this.radius = opts.radius || 620;
+    this.stamp = 1;
+    this.signalChunks = new Set();
+    this.genTime = 0;
+  }
+  key(cx, cz) { return (cx + 50000) * 100000 + (cz + 50000); }
+  get(cx, cz) { return this.chunks.get(this.key(cx, cz)); }
+
+  chunkDist(cx, cz, px, pz) {
+    const dx = Math.max(cx * G - px, 0, px - (cx + 1) * G), dz = Math.max(cz * G - pz, 0, pz - (cz + 1) * G);
+    return Math.sqrt(dx * dx + dz * dz);
+  }
+
+  update(px, pz, budgetMs = 6) {
+    const t0 = performance.now();
+    const r = this.radius;
+    for (const ch of this.chunks.values()) {
+      const d = this.chunkDist(ch.cx, ch.cz, px, pz);
+      ch.dist = d;
+      if (d > r + 60) { this.unload(ch); continue; }
+      if (ch.props && d > DROP_R) this.dropProps(ch);
+      const hi = d < TREE_HI_R;
+      if (ch.treeHi !== hi) { ch.treeHi = hi; for (const m of ch.treeMeshes) m.visible = m.userData.hi === hi; }
+    }
+    const R = Math.ceil(r / G), ccx = Math.floor(px / G), ccz = Math.floor(pz / G);
+    const want = [];
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const cx = ccx + dx, cz = ccz + dz;
+      const d = this.chunkDist(cx, cz, px, pz);
+      if (d > r) continue;
+      const ch = this.get(cx, cz);
+      if (!ch) want.push([d, cx, cz, 0]);
+      else if (!ch.props && d < DETAIL_R) want.push([d + 30, cx, cz, 1]);
+    }
+    want.sort((a, b) => a[0] - b[0]);
+    let n = 0;
+    for (const [d, cx, cz, kind] of want) {
+      if (n > 0 && performance.now() - t0 > budgetMs && d > 60) break;
+      if (kind === 0) this.load(cx, cz, d); else this.buildProps(this.get(cx, cz));
+      n++;
+    }
+    this.genTime = performance.now() - t0;
+    return want.length;
+  }
+
+  load(cx, cz, d) {
+    const ch = { cx, cz, dist: d, base: null, props: null, index: new StaticIndex(cx * G, cz * G), pindex: null, treeMeshes: [], treeHi: null, lamps: [], signals: [], house: [], parkPaths: [] };
+    this.buildBase(ch);
+    this.chunks.set(this.key(cx, cz), ch);
+    const hi = d < TREE_HI_R; ch.treeHi = hi; for (const m of ch.treeMeshes) m.visible = m.userData.hi === hi;
+    if (d < DETAIL_R) this.buildProps(ch);
+    return ch;
+  }
+  unload(ch) {
+    this.dropProps(ch);
+    if (ch.base) {
+      this.scene.remove(ch.base);
+      ch.base.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.userData.own) o.geometry.dispose(); });
+    }
+    this.chunks.delete(this.key(ch.cx, ch.cz));
+  }
+  dropProps(ch) {
+    if (!ch.props) return;
+    this.scene.remove(ch.props);
+    ch.props.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.userData.own) o.geometry.dispose(); });
+    ch.props = null; ch.pindex = null; ch.signals = [];
+    this.signalChunks.delete(ch);
+  }
+
+  queryStatics(minX, minY, minZ, maxX, maxY, maxZ, cb) {
+    const st = ++this.stamp;
+    const x0 = Math.floor((minX - 12) / G), x1 = Math.floor((maxX + 12) / G);
+    const z0 = Math.floor((minZ - 12) / G), z1 = Math.floor((maxZ + 12) / G);
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
+      const ch = this.chunks.get(this.key(cx, cz));
+      if (!ch) continue;
+      ch.index.query(minX, minY, minZ, maxX, maxY, maxZ, st, cb);
+      if (ch.pindex) ch.pindex.query(minX, minY, minZ, maxX, maxY, maxZ, st, cb);
+    }
+  }
+  // 細い線分（カメラ用）が建物に当たる距離 (0..1)
+  segmentHit(ax, ay, az, bx, by, bz) {
+    let best = 1;
+    const minX = Math.min(ax, bx), maxX = Math.max(ax, bx), minZ = Math.min(az, bz), maxZ = Math.max(az, bz);
+    const minY = Math.min(ay, by), maxY = Math.max(ay, by);
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    this.queryStatics(minX, minY, minZ, maxX, maxY, maxZ, (s) => {
+      if (!s.building) return;
+      // 箱のローカル座標で slab テスト
+      let t0 = 0, t1 = best;
+      const ox = ax - s.c.x, oy = ay - s.c.y, oz = az - s.c.z;
+      for (let k = 0; k < 3; k++) {
+        const A = s.ax[k];
+        const o = ox * A.x + oy * A.y + oz * A.z, d = dx * A.x + dy * A.y + dz * A.z, h = s.h[k] + 0.4;
+        if (Math.abs(d) < 1e-9) { if (o < -h || o > h) return; continue; }
+        let ta = (-h - o) / d, tb = (h - o) / d;
+        if (ta > tb) { const t = ta; ta = tb; tb = t; }
+        if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
+        if (t0 > t1) return;
+      }
+      if (t0 < best) best = t0;
+    });
+    return best;
+  }
+
+  addMesh(grp, mb, mat, { cast = false, receive = true, normals = false } = {}) {
+    if (mb.empty) return null;
+    const m = new THREE.Mesh(mb.build(normals), mat);
+    m.castShadow = cast; m.receiveShadow = receive; m.userData.own = true;
+    m.matrixAutoUpdate = false;
+    grp.add(m);
+    return m;
+  }
+  addInstances(grp, geo, mat, list, { cast = true, receive = true, color = false, hi = null } = {}) {
+    if (!list.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      _q.setFromAxisAngle(_up, it.yaw || 0);
+      _m.compose(_p.set(it.x - grp.position.x, it.y, it.z - grp.position.z), _q, _s.set(it.sx || it.s || 1, it.sy || it.s || 1, it.sz || it.s || 1));
+      im.setMatrixAt(i, _m);
+      if (color) im.setColorAt(i, _c.setRGB(it.r ?? 1, it.g ?? 1, it.b ?? 1));
+      if (it.parts) it.parts.push({ mesh: im, index: i });
+    }
+    im.castShadow = cast; im.receiveShadow = receive;
+    im.matrixAutoUpdate = false;
+    im.computeBoundingSphere();
+    if (hi !== null) im.userData.hi = hi;
+    grp.add(im);
+    return im;
+  }
+
+  // ------------------------------------------------------------ 本体
+  buildBase(ch) {
+    const { cx, cz } = ch;
+    const info = cellInfo(cx, cz);
+    const x0 = cx * G, z0 = cz * G;
+    const mk = (o) => { const b = new MeshBuilder(o); b.ox = x0; b.oz = z0; return b; };
+    const B = {
+      road: mk(), mark: mk(), walk: mk({ color: true }), ground: mk({ color: true }),
+      bld: mk({ color: true, extra: 'atile' }),
+      trees: { dec0: [], dec1: [], con0: [], con1: [], bush: [] },
+      statics: [], R: rng(hashi(cx, cz, 1234)),
+    };
+    this.buildRoads(ch, info, B);
+    if (info.block) this.buildBlock(ch, info, B);
+    else this.buildRural(ch, info, B);
+
+    const grp = new THREE.Group();
+    grp.position.set(x0, 0, z0); grp.updateMatrix(); grp.matrixAutoUpdate = false;
+    this.addMesh(grp, B.road, this.M.road, { normals: true });
+    this.addMesh(grp, B.mark, this.M.roadMark, { normals: true });
+    this.addMesh(grp, B.walk, this.M.walk, { cast: false });
+    this.addMesh(grp, B.ground, this.M.ground);
+    this.addMesh(grp, B.bld, this.M.building, { cast: true });
+    const T = this.T, t = B.trees;
+    const push = (m) => { if (m) ch.treeMeshes.push(m); };
+    push(this.addInstances(grp, T.dec[0], this.M.foliage, t.dec0, { color: true, hi: true }));
+    push(this.addInstances(grp, T.dec[1], this.M.foliage, t.dec1, { color: true, hi: true }));
+    push(this.addInstances(grp, T.con[0], this.M.foliage, t.con0, { color: true, hi: true }));
+    push(this.addInstances(grp, T.con[1], this.M.foliage, t.con1, { color: true, hi: true }));
+    push(this.addInstances(grp, T.decLo, this.M.foliage, t.dec0.concat(t.dec1), { color: true, hi: false, cast: false }));
+    push(this.addInstances(grp, T.conLo, this.M.foliage, t.con0.concat(t.con1), { color: true, hi: false, cast: false }));
+    this.addInstances(grp, T.bush, this.M.foliage, t.bush, { color: true, cast: false });
+    for (const s of B.statics) ch.index.add(s);
+    ch.base = grp;
+    this.scene.add(grp);
+  }
+
+  // ------------------------------------------------------------ 道路
+  buildRoads(ch, info, B) {
+    const { cx, cz } = ch;
+    if (segExists(0, cx, cz)) this.roadSegment(B, 0, cx, cz);
+    if (segExists(1, cz, cx)) this.roadSegment(B, 1, cz, cx);
+    if (nodeCrossing(cx, cz)) this.intersection(B, cx, cz);
+  }
+  roadSegment(B, a, i, k) {
+    const cls = lineClass(i), Rd = ROADS[cls], hw = Rd.hw;
+    const s0 = k * G + nodeClear(a, i, k), s1 = (k + 1) * G - nodeClear(a, i, k + 1);
+    if (s1 - s0 < 0.5) return;
+    let wig = false;
+    if (cls <= 1) for (let f = 0.1; f < 1; f += 0.2) if (lineOffset(a, i, k * G + f * G) !== 0) { wig = true; break; }
+    const n = Math.max(2, Math.ceil((s1 - s0) / (wig ? 3.5 : 6)));
+    const cols = cls === 0 ? 5 : 3;
+    const mb = B.road, base = mb.count;
+    const rows = [];
+    for (let t = 0; t <= n; t++) {
+      const s = s0 + (s1 - s0) * t / n;
+      const off = wig ? lineOffset(a, i, s) : 0, sl = wig ? lineSlope(a, i, s) : 0;
+      const inv = 1 / Math.sqrt(1 + sl * sl);
+      const tx = a === 0 ? sl * inv : inv, tz = a === 0 ? inv : sl * inv;
+      const rx = -tz, rz = tx;
+      const cxw = a === 0 ? i * G + off : s, czw = a === 0 ? s : i * G + off;
+      rows.push([cxw, czw, rx, rz]);
+      for (let c = 0; c < cols; c++) {
+        const f = c / (cols - 1), o = -hw + 2 * hw * f;
+        const x = cxw + rx * o, z = czw + rz * o;
+        mb.v(x, baseHeight(x, z, urban(x, z)) + 0.03, z, 0, 1, 0, roadU(cls, f), s / ROAD_V_M);
+      }
+    }
+    for (let t = 0; t < n; t++) for (let c = 0; c < cols - 1; c++) {
+      const A = base + t * cols + c;
+      mb.quad(A, A + 1, A + cols + 1, A + cols);
+    }
+    // 中央分離帯（コンクリート壁）
+    if (cls === 0 && s1 - s0 > 6) {
+      const w = B.walk; w.col = [0.82, 0.8, 0.76];
+      const hb = 0.27, ht = 0.85;
+      let prev = null;
+      for (let t = 0; t <= n; t++) {
+        const [x, z, rx, rz] = rows[t];
+        const y = baseHeight(x, z, urban(x, z));
+        const cur = { L: [x - rx * hb, y, z - rz * hb], R: [x + rx * hb, y, z + rz * hb], LT: [x - rx * hb * 0.5, y + ht, z - rz * hb * 0.5], RT: [x + rx * hb * 0.5, y + ht, z + rz * hb * 0.5], x, z, y };
+        if (prev) {
+          const s = (t - 1) * 2;
+          w.face(prev.L, cur.L, cur.LT, prev.LT, -rx, 0.3, -rz, [s, 0, s + 2, 0, s + 2, 0.3, s, 0.3]);
+          w.face(prev.R, cur.R, cur.RT, prev.RT, rx, 0.3, rz, [s, 0, s + 2, 0, s + 2, 0.3, s, 0.3]);
+          w.face(prev.LT, cur.LT, cur.RT, prev.RT, 0, 1, 0, [s, 0, s + 2, 0, s + 2, 0.1, s, 0.1]);
+          const mx = (prev.x + cur.x) / 2, mz = (prev.z + cur.z) / 2, len = Math.hypot(cur.x - prev.x, cur.z - prev.z);
+          const yaw = Math.atan2(cur.x - prev.x, cur.z - prev.z);
+          B.statics.push(makeStatic(mx, (prev.y + cur.y) / 2 + 0.4, mz, hb, 0.6, len / 2 + 0.05, yaw, { barrier: true, friction: 0.3 }));
+        }
+        prev = cur;
+      }
+      // 端の面
+      for (const e of [rows[0], rows[n]]) {
+        const [x, z, rx, rz] = e; const y = baseHeight(x, z, urban(x, z));
+        const dirS = e === rows[0] ? -1 : 1;
+        w.face([x - rx * hb, y, z - rz * hb], [x + rx * hb, y, z + rz * hb], [x + rx * hb * 0.5, y + ht, z + rz * hb * 0.5], [x - rx * hb * 0.5, y + ht, z - rz * hb * 0.5], rz * dirS * 0 + (a === 0 ? 0 : dirS), 0, a === 0 ? dirS : 0, [0, 0, 1, 0, 1, 0.3, 0, 0.3]);
+      }
+    }
+  }
+  intersection(B, cx, cz) {
+    const hwV = ROADS[lineClass(cx)].hw, hwH = ROADS[lineClass(cz)].hw;
+    const X0 = cx * G - hwV, X1 = cx * G + hwV, Z0 = cz * G - hwH, Z1 = cz * G + hwH;
+    const mb = B.road, n = 4, base = mb.count;
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+      const x = X0 + (X1 - X0) * i / n, z = Z0 + (Z1 - Z0) * j / n;
+      mb.v(x, baseHeight(x, z, urban(x, z)) + 0.03, z, 0, 1, 0, roadU('plain', i / n), z / ROAD_V_M);
+    }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const A = base + j * (n + 1) + i;
+      mb.quad(A, A + n + 1, A + n + 2, A + 1);
+    }
+    const u = urban(cx * G, cz * G);
+    if (u < 0.36) return;
+    const A = nodeArms(cx, cz);
+    const mk = B.mark;
+    const strip = (xa, xb, za, zb, alongX, col, uRep) => {
+      // alongX: 縞（u方向）が x に沿う
+      const nn = 4, b0 = mk.count;
+      for (let j = 0; j <= 1; j++) for (let i = 0; i <= nn; i++) {
+        const f = i / nn;
+        const x = alongX ? xa + (xb - xa) * f : xa + (xb - xa) * j;
+        const z = alongX ? za + (zb - za) * j : za + (zb - za) * f;
+        mk.v(x, baseHeight(x, z, urban(x, z)) + 0.045, z, 0, 1, 0, col === 'stop' ? roadU('stop', 0.5) : roadU(col, f), j * 0.999 + 0.0005);
+      }
+      for (let i = 0; i < nn; i++) {
+        const a0 = b0 + i, b1 = b0 + i + 1, c1 = b0 + nn + 2 + i, d0 = b0 + nn + 1 + i;
+        // 上向きになるよう巻きを判定
+        const P = mk.p; const ox = mk.ox, oz = mk.oz;
+        const ax = P[a0 * 3], az = P[a0 * 3 + 2], bx = P[b1 * 3], bz = P[b1 * 3 + 2], dx = P[d0 * 3], dz = P[d0 * 3 + 2];
+        const cy = (bz - az) * (dx - ax) - (bx - ax) * (dz - az);
+        if (cy > 0) mk.quad(a0, b1, c1, d0); else mk.quad(a0, d0, c1, b1);
+      }
+    };
+    const R = ROADS[lineClass(cx)], H = ROADS[lineClass(cz)];
+    if (A.N) { strip(X0, X1, Z1 + 0.6, Z1 + 3.6, true, 'zebra'); strip(cx * G + R.median, cx * G + hwV - R.edge, Z1 + 3.9, Z1 + 4.35, true, 'stop'); }
+    if (A.S) { strip(X0, X1, Z0 - 3.6, Z0 - 0.6, true, 'zebra'); strip(cx * G - hwV + R.edge, cx * G - R.median, Z0 - 4.35, Z0 - 3.9, true, 'stop'); }
+    if (A.E) { strip(X1 + 0.6, X1 + 3.6, Z0, Z1, false, 'zebra'); strip(X1 + 3.9, X1 + 4.35, cz * G - hwH + H.edge, cz * G - H.median, false, 'stop'); }
+    if (A.W) { strip(X0 - 3.6, X0 - 0.6, Z0, Z1, false, 'zebra'); strip(X0 - 4.35, X0 - 3.9, cz * G + H.median, cz * G + hwH - H.edge, false, 'stop'); }
+  }
+
+  // ------------------------------------------------------------ 街区
+  buildBlock(ch, info, B) {
+    const b = info.block, R = B.R;
+    const grid = (a0, a1, s0, s1) => {
+      const L = [a0]; if (s0) L.push(a0 + s0);
+      const i0 = a0 + s0, i1 = a1 - s1, n = Math.max(1, Math.round((i1 - i0) / 12));
+      for (let k = 1; k < n; k++) L.push(i0 + (i1 - i0) * k / n);
+      if (s1) L.push(a1 - s1); L.push(a1); return L;
+    };
+    const sw = b.sw;
+    const xs = grid(b.x0, b.x1, b.W ? sw : 0, b.E ? sw : 0), zs = grid(b.z0, b.z1, b.S ? sw : 0, b.N ? sw : 0);
+    const hgt = (x, z) => smoothHeightAt(x, z) + CURB;
+    const lawnCol = [0.2, 0.36, 0.12];
+    const plaza = info.type === 3 ? [0.96, 0.95, 0.93] : [0.9, 0.88, 0.85];
+    for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
+      const xa = xs[i], xb = xs[i + 1], za = zs[j], zb = zs[j + 1];
+      const mx = (xa + xb) / 2, mz = (za + zb) / 2;
+      const inWalk = (b.W && mx - b.x0 < sw) || (b.E && b.x1 - mx < sw) || (b.S && mz - b.z0 < sw) || (b.N && b.z1 - mz < sw);
+      let mb, us;
+      if (inWalk || !info.lawn) { mb = B.walk; mb.col = inWalk ? WHITE : plaza; us = 3; }
+      else { mb = B.ground; mb.col = lawnCol; us = 8; }
+      mb.face([xa, hgt(xa, za), za], [xb, hgt(xb, za), za], [xb, hgt(xb, zb), zb], [xa, hgt(xa, zb), zb], 0, 1, 0,
+        [xa / us, za / us, xb / us, za / us, xb / us, zb / us, xa / us, zb / us]);
+    }
+    // 縁石の立ち上がり
+    const w = B.walk; w.col = [0.85, 0.84, 0.82];
+    const curb = (xa, za, xb, zb, nx, nz) => {
+      const len = Math.hypot(xb - xa, zb - za), n = Math.max(1, Math.ceil(len / 10));
+      for (let k = 0; k < n; k++) {
+        const f0 = k / n, f1 = (k + 1) / n;
+        const x0 = xa + (xb - xa) * f0, z0 = za + (zb - za) * f0, x1 = xa + (xb - xa) * f1, z1 = za + (zb - za) * f1;
+        const g0 = smoothHeightAt(x0, z0), g1 = smoothHeightAt(x1, z1);
+        w.face([x0, g0 - 0.08, z0], [x1, g1 - 0.08, z1], [x1, g1 + CURB, z1], [x0, g0 + CURB, z0], nx, 0, nz, [f0 * len / 3, 0, f1 * len / 3, 0, f1 * len / 3, 0.07, f0 * len / 3, 0.07]);
+      }
+    };
+    if (b.cW) curb(b.x0, b.z0, b.x0, b.z1, -1, 0);
+    if (b.cE) curb(b.x1, b.z0, b.x1, b.z1, 1, 0);
+    if (b.cS) curb(b.x0, b.z0, b.x1, b.z0, 0, -1);
+    if (b.cN) curb(b.x0, b.z1, b.x1, b.z1, 0, 1);
+
+    const ir = { x0: b.x0 + (b.W ? sw : 0) + 0.5, x1: b.x1 - (b.E ? sw : 0) - 0.5, z0: b.z0 + (b.S ? sw : 0) + 0.5, z1: b.z1 - (b.N ? sw : 0) - 0.5 };
+    if (info.park) this.park(ch, info, B, ir);
+    else if (info.type === 3) this.downtown(ch, info, B, ir);
+    else if (info.type === 2) this.midrise(ch, info, B, ir);
+    else this.suburb(ch, info, B, ir);
+  }
+
+  addBuildingStatic(B, fp, y0, y1) {
+    B.statics.push(makeStatic(fp.x, (y0 + y1) / 2, fp.z, fp.hx, (y1 - y0) / 2, fp.hz, fp.yaw, { building: true }));
+  }
+
+  downtown(ch, info, B, ir) {
+    const R = B.R;
+    const lots = [];
+    const split = (x0, x1, z0, z1, d) => {
+      const w = x1 - x0, h = z1 - z0;
+      if (d < 3 && (w > 46 || h > 46) && R() < 0.92) {
+        if (w > h) { const m = x0 + w * (0.38 + R() * 0.24); split(x0, m, z0, z1, d + 1); split(m, x1, z0, z1, d + 1); }
+        else { const m = z0 + h * (0.38 + R() * 0.24); split(x0, x1, z0, m, d + 1); split(x0, x1, m, z1, d + 1); }
+      } else lots.push([x0, x1, z0, z1]);
+    };
+    split(ir.x0, ir.x1, ir.z0, ir.z1, 0);
+    const hmax = 45 + 190 * smooth(0.7, 0.97, info.u);
+    for (const [x0, x1, z0, z1] of lots) {
+      const m = 0.6 + R() * 1.4;
+      const fp = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2 - m, hz: (z1 - z0) / 2 - m, yaw: 0 };
+      if (fp.hx < 4 || fp.hz < 4) continue;
+      const H = 20 + Math.pow(R(), 1.6) * hmax;
+      const yb = minGround(fp, CURB) - 0.6;
+      const styles = [TILE.GLASS, TILE.GLASS, TILE.OFFICE, TILE.DARK, TILE.WHITE, TILE.GLASS];
+      const st = styles[Math.floor(R() * styles.length)];
+      const seed = R() * 100;
+      const tint = st === TILE.GLASS ? [0.85 + R() * 0.2, 0.9 + R() * 0.15, 0.95 + R() * 0.1] : [0.92 + R() * 0.1, 0.92 + R() * 0.08, 0.9 + R() * 0.08];
+      let top = fp, topY = yb + H;
+      if (H > 45 && fp.hx > 9 && fp.hz > 9) {
+        const ph = 9 + R() * 6;
+        boxPart(B.bld, fp, yb, yb + 5.1, TILE.SHOP, null, yb + 0.6, seed, WHITE);
+        boxPart(B.bld, fp, yb + 5.1, yb + ph, R() < 0.5 ? TILE.CONCRETE : TILE.OFFICE, TILE.ROOF, yb, seed, [0.9, 0.88, 0.85], WHITE);
+        this.addBuildingStatic(B, fp, yb, yb + ph);
+        const ins = 2.5 + R() * 4;
+        const tw = { x: fp.x + (R() - 0.5) * 3, z: fp.z + (R() - 0.5) * 3, hx: Math.max(6, fp.hx - ins), hz: Math.max(6, fp.hz - ins), yaw: 0 };
+        if (H > 100 && R() < 0.65) {
+          const yc = yb + H * (0.72 + R() * 0.12);
+          boxPart(B.bld, tw, yb + ph, yc, st, TILE.ROOF, yb, seed, tint, WHITE);
+          const cr = { x: tw.x, z: tw.z, hx: Math.max(5, tw.hx - 2 - R() * 3), hz: Math.max(5, tw.hz - 2 - R() * 3), yaw: 0 };
+          boxPart(B.bld, cr, yc, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
+          this.addBuildingStatic(B, tw, yb + ph, yc); this.addBuildingStatic(B, cr, yc, yb + H);
+          top = cr;
+        } else {
+          boxPart(B.bld, tw, yb + ph, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
+          this.addBuildingStatic(B, tw, yb + ph, yb + H);
+          top = tw;
+        }
+      } else {
+        boxPart(B.bld, fp, yb, yb + 5.1, TILE.SHOP, null, yb + 0.6, seed, WHITE);
+        boxPart(B.bld, fp, yb + 5.1, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
+        this.addBuildingStatic(B, fp, yb, yb + H);
+      }
+      // 屋上設備
+      const nm = 1 + Math.floor(R() * 3);
+      for (let k = 0; k < nm; k++) {
+        const s = { x: top.x + (R() - 0.5) * top.hx, z: top.z + (R() - 0.5) * top.hz, hx: 1.5 + R() * 2.5, hz: 1.5 + R() * 2.5, yaw: 0 };
+        s.hx = Math.min(s.hx, top.hx * 0.45); s.hz = Math.min(s.hz, top.hz * 0.45);
+        boxPart(B.bld, s, topY, topY + 2 + R() * 3, TILE.MECH, TILE.ROOF, topY, seed, [0.9, 0.9, 0.92], WHITE);
+      }
+      if (H > 140 && R() < 0.5) {
+        const a = { x: top.x, z: top.z, hx: 0.4, hz: 0.4, yaw: 0 };
+        boxPart(B.bld, a, topY, topY + 12 + R() * 25, TILE.METAL, TILE.METAL, topY, seed, [0.4, 0.4, 0.42]);
+      }
+    }
+  }
+
+  midrise(ch, info, B, ir) {
+    const R = B.R;
+    const D = 13 + R() * 5;
+    const rows = [];
+    const W = ir.x1 - ir.x0, Hh = ir.z1 - ir.z0;
+    if (Hh > 2 * D + 6 && W > 2 * D + 6) {
+      rows.push([ir.x0, ir.x1, ir.z0, ir.z0 + D, 'x']); rows.push([ir.x0, ir.x1, ir.z1 - D, ir.z1, 'x']);
+      rows.push([ir.x0, ir.x0 + D, ir.z0 + D, ir.z1 - D, 'z']); rows.push([ir.x1 - D, ir.x1, ir.z0 + D, ir.z1 - D, 'z']);
+    } else rows.push([ir.x0, ir.x1, ir.z0, ir.z1, W > Hh ? 'x' : 'z']);
+    const hm = 12 + 22 * smooth(0.5, 0.7, info.u);
+    const styles = [TILE.BRICK, TILE.BRICK, TILE.STUCCO, TILE.STUCCO, TILE.OFFICE, TILE.WHITE, TILE.DARK, TILE.PARKING];
+    for (const [x0, x1, z0, z1, ax] of rows) {
+      const len = ax === 'x' ? x1 - x0 : z1 - z0;
+      let p = 0;
+      while (p < len - 6) {
+        let w = 12 + R() * 16; if (len - p - w < 10) w = len - p;
+        if (R() < 0.08) { p += w; continue; }
+        const a0 = p, a1 = p + w - 0.3; p += w;
+        const fp = ax === 'x'
+          ? { x: x0 + (a0 + a1) / 2, z: (z0 + z1) / 2, hx: (a1 - a0) / 2, hz: (z1 - z0) / 2, yaw: 0 }
+          : { x: (x0 + x1) / 2, z: z0 + (a0 + a1) / 2, hx: (x1 - x0) / 2, hz: (a1 - a0) / 2, yaw: 0 };
+        if (fp.hx < 3 || fp.hz < 3) continue;
+        const H = 8 + Math.pow(R(), 1.3) * hm;
+        const yb = minGround(fp, CURB) - 0.6;
+        const st = styles[Math.floor(R() * styles.length)];
+        const seed = R() * 100;
+        const tint = [0.9 + R() * 0.12, 0.88 + R() * 0.12, 0.86 + R() * 0.12];
+        if (R() < 0.7 && st !== TILE.PARKING) {
+          boxPart(B.bld, fp, yb, yb + 5.1, TILE.SHOP, null, yb + 0.6, seed, WHITE);
+          boxPart(B.bld, fp, yb + 5.1, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
+        } else boxPart(B.bld, fp, yb, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
+        this.addBuildingStatic(B, fp, yb, yb + H);
+        if (R() < 0.4) {
+          const s = { x: fp.x + (R() - 0.5) * fp.hx, z: fp.z + (R() - 0.5) * fp.hz, hx: Math.min(2, fp.hx * 0.4), hz: Math.min(2, fp.hz * 0.4), yaw: 0 };
+          boxPart(B.bld, s, yb + H, yb + H + 2.2, TILE.MECH, TILE.ROOF, yb, seed, WHITE, WHITE);
+        }
+      }
+    }
+    // 中庭の木
+    if (rows.length === 4) {
+      for (let k = 0; k < 4; k++) {
+        const x = ir.x0 + D + 4 + R() * (W - 2 * D - 8), z = ir.z0 + D + 4 + R() * (Hh - 2 * D - 8);
+        this.tree(B, x, z, 0.7, false);
+      }
+    }
+  }
+
+  suburb(ch, info, B, ir) {
+    const R = B.R, b = info.block;
+    const sides = [];
+    const depthS = 24;
+    if (b.S) sides.push({ yaw: Math.PI, ax: 'x', a0: ir.x0, a1: ir.x1, fixed: ir.z0, dir: 1 });
+    if (b.N) sides.push({ yaw: 0, ax: 'x', a0: ir.x0, a1: ir.x1, fixed: ir.z1, dir: -1 });
+    const zs0 = b.S ? ir.z0 + depthS : ir.z0, zs1 = b.N ? ir.z1 - depthS : ir.z1;
+    if (b.W) sides.push({ yaw: -Math.PI / 2, ax: 'z', a0: zs0, a1: zs1, fixed: ir.x0, dir: 1 });
+    if (b.E) sides.push({ yaw: Math.PI / 2, ax: 'z', a0: zs0, a1: zs1, fixed: ir.x1, dir: -1 });
+    if (!sides.length) sides.push({ yaw: Math.PI, ax: 'x', a0: ir.x0, a1: ir.x1, fixed: ir.z0, dir: 1 });
+    for (const sd of sides) {
+      const len = sd.a1 - sd.a0;
+      const n = Math.max(1, Math.floor(len / 21));
+      const lot = len / n;
+      for (let k = 0; k < n; k++) {
+        const mid = sd.a0 + lot * (k + 0.5) + (R() - 0.5) * 2;
+        const w = Math.min(lot - 7, 9 + R() * 4), d = 8 + R() * 3;
+        const setback = 5.5 + R() * 2.5;
+        const off = sd.fixed + sd.dir * (setback + d / 2);
+        const fp = sd.ax === 'x' ? { x: mid, z: off, hx: w / 2, hz: d / 2, yaw: sd.yaw } : { x: off, z: mid, hx: w / 2, hz: d / 2, yaw: sd.yaw };
+        if (w < 6) continue;
+        this.house(B, fp, R);
+        // 郵便受けの位置（歩道際）
+        const mb = sd.ax === 'x' ? [mid + w * 0.3, sd.fixed + sd.dir * 0.8] : [sd.fixed + sd.dir * 0.8, mid + w * 0.3];
+        ch.house.push({ x: mb[0], z: mb[1], yaw: sd.yaw });
+        // 私道（コンクリート）
+        const gx = w * 0.5 + 2.2;
+        const dw = B.walk; dw.col = [0.86, 0.85, 0.82];
+        const p0 = sd.ax === 'x' ? [mid + gx - 1.5, sd.fixed] : [sd.fixed, mid + gx - 1.5];
+        const p1 = sd.ax === 'x' ? [mid + gx + 1.5, sd.fixed + sd.dir * (setback + d)] : [sd.fixed + sd.dir * (setback + d), mid + gx + 1.5];
+        const xa = Math.min(p0[0], p1[0]), xb = Math.max(p0[0], p1[0]), za = Math.min(p0[1], p1[1]), zb = Math.max(p0[1], p1[1]);
+        const hh = (x, z) => smoothHeightAt(x, z) + CURB + 0.02;
+        dw.face([xa, hh(xa, za), za], [xb, hh(xb, za), za], [xb, hh(xb, zb), zb], [xa, hh(xa, zb), zb], 0, 1, 0, [xa / 3, za / 3, xb / 3, za / 3, xb / 3, zb / 3, xa / 3, zb / 3]);
+        // 庭木
+        const nt = R() < 0.7 ? 1 + Math.floor(R() * 2) : 0;
+        for (let t = 0; t < nt; t++) {
+          const back = setback + d + 4 + R() * 8;
+          const lat = (R() - 0.5) * lot * 0.8;
+          const p = sd.ax === 'x' ? [mid + lat, sd.fixed + sd.dir * back] : [sd.fixed + sd.dir * back, mid + lat];
+          if (p[0] > ir.x0 + 1 && p[0] < ir.x1 - 1 && p[1] > ir.z0 + 1 && p[1] < ir.z1 - 1) this.tree(B, p[0], p[1], 0.75 + R() * 0.3, R() < 0.25);
+        }
+        if (R() < 0.5) {
+          const lat = (R() < 0.5 ? -1 : 1) * (w / 2 + 1.5);
+          const p = sd.ax === 'x' ? [mid + lat, sd.fixed + sd.dir * 2.5] : [sd.fixed + sd.dir * 2.5, mid + lat];
+          B.trees.bush.push({ x: p[0], y: smoothHeightAt(p[0], p[1]) + CURB, z: p[1], s: 0.8 + R() * 0.5, yaw: R() * 6, r: 0.9, g: 1, b: 0.9 });
+        }
+      }
+    }
+  }
+
+  house(B, fp, R) {
+    const floors = R() < 0.55 ? 2 : 1;
+    const yb = minGround(fp, CURB) - 0.4;
+    const wallH = floors * 3 + 0.5;
+    const brick = R() < 0.3;
+    const wt = brick ? TILE.HBRICK : TILE.SIDING;
+    const tint = brick ? WHITE : PASTEL[Math.floor(R() * PASTEL.length)];
+    const rt = ROOFC[Math.floor(R() * ROOFC.length)];
+    const seed = R() * 100;
+    walls(B.bld, fp, yb, yb + wallH, wt, yb + 0.5 - (floors === 1 ? 0 : 0), seed, tint);
+    gable(B.bld, fp, yb + wallH, fp.hz * (0.55 + R() * 0.25), 0.45, TILE.SHINGLE, wt, seed, rt, tint);
+    this.addBuildingStatic(B, fp, yb, yb + wallH);
+    // 玄関ドア
+    const door = { ...fp, hx: 0.55, hz: 0.08 };
+    const dp = l2w(fp, (R() - 0.5) * fp.hx, 0, fp.hz + 0.06);
+    door.x = dp[0]; door.z = dp[2];
+    boxPart(B.bld, door, yb, yb + 0.5 + 2.15, TILE.CONCRETE, TILE.CONCRETE, yb, seed, [0.3, 0.2, 0.15]);
+    // ガレージ
+    if (R() < 0.45) {
+      const gp = l2w(fp, fp.hx + 3.1, 0, fp.hz * 0.1);
+      const g = { x: gp[0], z: gp[2], hx: 3, hz: fp.hz * 0.92, yaw: fp.yaw };
+      boxPart(B.bld, g, yb, yb + 3.3, wt, TILE.ROOF, yb + 0.5, seed, tint, [0.5, 0.5, 0.5]);
+      this.addBuildingStatic(B, g, yb, yb + 3.3);
+      const gd = l2w(g, 0, 0, g.hz + 0.05);
+      boxPart(B.bld, { x: gd[0], z: gd[2], hx: 2.4, hz: 0.06, yaw: fp.yaw }, yb + 0.4, yb + 2.8, TILE.METAL, null, yb, seed, [0.92, 0.92, 0.9]);
+    }
+    if (R() < 0.35) {
+      const cp = l2w(fp, -fp.hx * 0.6, 0, -fp.hz * 0.3);
+      boxPart(B.bld, { x: cp[0], z: cp[2], hx: 0.45, hz: 0.45, yaw: fp.yaw }, yb + wallH, yb + wallH + fp.hz * 0.8 + 1.2, TILE.HBRICK, TILE.ROOF, yb, seed, WHITE, [0.3, 0.3, 0.3]);
+    }
+  }
+
+  park(ch, info, B, ir) {
+    const R = B.R;
+    const cx = (ir.x0 + ir.x1) / 2, cz = (ir.z0 + ir.z1) / 2;
+    const w = B.walk; w.col = [0.82, 0.78, 0.7];
+    const hh = (x, z) => smoothHeightAt(x, z) + CURB + 0.02;
+    const path = (xa, za, xb, zb) => {
+      w.face([xa, hh(xa, za), za], [xb, hh(xb, za), za], [xb, hh(xb, zb), zb], [xa, hh(xa, zb), zb], 0, 1, 0, [xa / 3, za / 3, xb / 3, za / 3, xb / 3, zb / 3, xa / 3, zb / 3]);
+    };
+    path(ir.x0, cz - 1.6, ir.x1, cz + 1.6); path(cx - 1.6, ir.z0, cx + 1.6, ir.z1);
+    ch.parkPaths.push({ cx, cz, ir });
+    // 噴水
+    const f = { x: cx, z: cz, hx: 4, hz: 4, yaw: 0 };
+    const yb = minGround(f, CURB);
+    boxPart(B.bld, f, yb - 0.3, yb + 0.6, TILE.CONCRETE, TILE.CONCRETE, yb, 1, [0.85, 0.84, 0.8]);
+    const wt = { x: cx, z: cz, hx: 3.6, hz: 3.6, yaw: 0 };
+    roofTop(B.bld, wt, yb + 0.62, TILE.GLASS, 3, [0.4, 0.55, 0.6]);
+    boxPart(B.bld, { x: cx, z: cz, hx: 0.5, hz: 0.5, yaw: 0 }, yb + 0.6, yb + 2.2, TILE.CONCRETE, TILE.CONCRETE, yb, 1, [0.85, 0.84, 0.8]);
+    this.addBuildingStatic(B, f, yb - 0.3, yb + 0.6);
+    const n = 14 + Math.floor(R() * 10);
+    for (let k = 0; k < n; k++) {
+      const x = ir.x0 + 2 + R() * (ir.x1 - ir.x0 - 4), z = ir.z0 + 2 + R() * (ir.z1 - ir.z0 - 4);
+      if (Math.abs(x - cx) < 4 || Math.abs(z - cz) < 4) continue;
+      this.tree(B, x, z, 0.8 + R() * 0.5, R() < 0.3);
+    }
+  }
+
+  tree(B, x, z, s, conifer, unbreakable = true) {
+    const R = B.R;
+    const y = smoothHeightAt(x, z) + (cellInfo(Math.floor(x / G), Math.floor(z / G)).block ? CURB : 0);
+    const v = 0.85 + R() * 0.3;
+    const it = { x, y: y - 0.1, z, s, sy: s * (0.9 + R() * 0.25), yaw: R() * 6.28, r: v * (0.9 + R() * 0.15), g: v, b: v * (0.85 + R() * 0.2) };
+    const list = conifer ? (R() < 0.5 ? B.trees.con0 : B.trees.con1) : (R() < 0.5 ? B.trees.dec0 : B.trees.dec1);
+    list.push(it);
+    const tr = 0.28 * s;
+    B.statics.push(makeStatic(x, y + 2 * s, z, tr, 2 * s, tr, 0, { tree: true, friction: 0.4 }));
+  }
+
+  // ------------------------------------------------------------ 田園
+  buildRural(ch, info, B) {
+    const { cx, cz } = ch, R = B.R;
+    const x0 = cx * G, z0 = cz * G;
+    const N = 40, st = G / N, W = N + 3;
+    const H = new Float32Array(W * W);
+    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) H[j * W + i] = smoothHeightAt(x0 + (i - 1) * st, z0 + (j - 1) * st);
+    const mb = B.ground, base = mb.count;
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const x = x0 + i * st, z = z0 + j * st;
+      const h = H[(j + 1) * W + i + 1];
+      const hx = H[(j + 1) * W + i + 2] - H[(j + 1) * W + i], hz = H[(j + 2) * W + i + 1] - H[j * W + i + 1];
+      const il = 1 / Math.sqrt(hx * hx + 4 * st * st + hz * hz);
+      const nx = -hx * il, ny = 2 * st * il, nz = -hz * il;
+      mb.col = this.groundColor(x, z, ny, h);
+      mb.v(x, h, z, nx, ny, nz, x / 8, z / 8);
+    }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const A = base + j * (N + 1) + i;
+      mb.quad(A, A + N + 1, A + N + 2, A + 1);
+    }
+    // 農家
+    const excl = [];
+    if (info.h < 0.16) {
+      const rq = roadQuery(x0 + 50, z0 + 50, 60);
+      if (rq && rq.perp - rq.hw > 10) {
+        const fx = x0 + 30 + R() * 40, fz = z0 + 30 + R() * 40;
+        const q = roadQuery(fx, fz, 40);
+        if (!q || q.perp - q.hw > 14) {
+          const yaw = Math.floor(R() * 4) * Math.PI / 2;
+          const hfp = { x: fx, z: fz, hx: 5 + R() * 2, hz: 4.5, yaw };
+          this.house(B, hfp, R);
+          const bp = l2w(hfp, 0, 0, -18);
+          const barn = { x: bp[0], z: bp[2], hx: 7, hz: 9, yaw: yaw + Math.PI / 2 };
+          const yb = minGround(barn) - 0.5;
+          const red = R() < 0.6;
+          walls(B.bld, barn, yb, yb + 6.5, TILE.METAL, yb, 5, red ? [0.62, 0.16, 0.12] : [0.6, 0.62, 0.62]);
+          gable(B.bld, barn, yb + 6.5, 3.5, 0.4, TILE.METAL, TILE.METAL, 5, [0.35, 0.35, 0.36], red ? [0.62, 0.16, 0.12] : [0.6, 0.62, 0.62]);
+          this.addBuildingStatic(B, barn, yb, yb + 6.5);
+          excl.push([fx, fz, 26], [bp[0], bp[2], 16]);
+        }
+      }
+    }
+    // 森・木立
+    const gs = 6.5;
+    for (let gz = 0; gz < G / gs; gz++) for (let gx = 0; gx < G / gs; gx++) {
+      const x = x0 + (gx + R()) * gs, z = z0 + (gz + R()) * gs;
+      const dens = forestDensity(x, z);
+      const p = dens * 0.85 + 0.012;
+      if (R() > p) continue;
+      let bad = false;
+      for (const [ex, ez, er] of excl) if ((x - ex) ** 2 + (z - ez) ** 2 < er * er) { bad = true; break; }
+      if (bad) continue;
+      const q = roadQuery(x, z, 12);
+      if (q && q.perp - q.hw < 4.5) continue;
+      if (dens < 0.25 && R() < 0.5) {
+        B.trees.bush.push({ x, y: smoothHeightAt(x, z) - 0.1, z, s: 0.9 + R() * 0.8, yaw: R() * 6, r: 0.9 + R() * 0.2, g: 1, b: 0.9 });
+        continue;
+      }
+      const conifer = simplex2(x * 0.0017 + 2.2, z * 0.0017 - 1.3) > 0.12 || baseHeight(x, z, 0) > 32;
+      this.tree(B, x, z, 0.75 + R() * 0.6, conifer);
+    }
+  }
+  groundColor(x, z, ny, h) {
+    const n = simplex2(x * 0.03, z * 0.03) * 0.5 + 0.5, n2 = simplex2(x * 0.15 + 3, z * 0.15) * 0.5 + 0.5;
+    let r = 0.2 + n * 0.06, g = 0.33 + n * 0.08, b = 0.11 + n2 * 0.04;
+    const q = roadQuery(x, z, 6);
+    if (q && q.perp - q.hw < 2.5) { const v = 0.36 + n2 * 0.06; return [v * 1.08, v, v * 0.85]; }
+    const f = fieldType(x, z);
+    const fd = forestDensity(x, z);
+    if (fd > 0.45) { r *= 0.72; g *= 0.78; b *= 0.7; }
+    else if (f === 1) { const s = 0.85 + 0.15 * Math.sin((x + z) * 2.1); r = 0.16 * s; g = 0.36 * s; b = 0.08 * s; }
+    else if (f === 2) { const s = 0.82 + 0.18 * Math.sin((x * 0.7 - z * 0.7) * 2.6); r = 0.33 * s; g = 0.24 * s; b = 0.15 * s; }
+    else if (f === 3) { const s = 0.9 + 0.1 * n2; r = 0.62 * s; g = 0.5 * s; b = 0.22 * s; }
+    if (ny < 0.9) { const t = smooth(0.9, 0.75, ny); r += (0.34 - r) * t; g += (0.32 - g) * t; b += (0.29 - b) * t; }
+    if (h > 55) { const t = smooth(55, 75, h) * 0.5; r += (0.4 - r) * t; g += (0.4 - g) * t; b += (0.36 - b) * t; }
+    return [r, g, b];
+  }
+
+  // ------------------------------------------------------------ 小物レイヤー（近くのチャンクだけ）
+  buildProps(ch) {
+    if (!ch || ch.props) return;
+    const { cx, cz } = ch;
+    const info = cellInfo(cx, cz);
+    const R = rng(hashi(cx, cz, 999));
+    const x0 = cx * G, z0 = cz * G;
+    const L = { lamp: [], signal: [], hydrant: [], trash: [], bench: [], mailbox: [], pole: [], streetTree: [], pool: [], lensR: [], lensY: [], lensG: [] };
+    const statics = [];
+    const P = this.P;
+    const addProp = (kind, x, z, yaw, extra) => {
+      const y = heightAt(x, z);
+      const def = P[kind];
+      const it = { x, y, z, yaw, parts: [] };
+      L[kind].push(it);
+      const s = makeStatic(x, y + def.cy, z, def.half[0], def.half[1], def.half[2], yaw, { breakable: true, kind, inst: it, baseY: y, yaw, chunk: ch, ...extra });
+      statics.push(s);
+      return { it, s };
+    };
+    const b = info.block;
+    if (b) {
+      const sp = info.type === 1 ? 36 : 28;
+      const sides = [];
+      if (b.W) sides.push({ ax: 'z', fixed: b.x0 + 0.75, a0: b.z0, a1: b.z1, yaw: Math.PI, nx: -1, nz: 0 });
+      if (b.E) sides.push({ ax: 'z', fixed: b.x1 - 0.75, a0: b.z0, a1: b.z1, yaw: 0, nx: 1, nz: 0 });
+      if (b.S) sides.push({ ax: 'x', fixed: b.z0 + 0.75, a0: b.x0, a1: b.x1, yaw: Math.PI / 2, nx: 0, nz: -1 });
+      if (b.N) sides.push({ ax: 'x', fixed: b.z1 - 0.75, a0: b.x0, a1: b.x1, yaw: -Math.PI / 2, nx: 0, nz: 1 });
+      for (const sd of sides) {
+        const len = sd.a1 - sd.a0;
+        const n = Math.max(1, Math.floor((len - 10) / sp));
+        const used = [];
+        const at = (t, off) => sd.ax === 'x' ? [sd.a0 + t, sd.fixed - sd.nz * off] : [sd.fixed - sd.nx * off, sd.a0 + t];
+        for (let k = 0; k <= n; k++) {
+          const t = 5 + (len - 10) * (n ? k / n : 0.5);
+          const [x, z] = at(t, 0);
+          const { it: lampIt } = addProp('lamp', x, z, sd.yaw, {});
+          used.push(t);
+          const px = x + sd.nx * 2.9, pz = z + sd.nz * 2.9;
+          L.pool.push({ x: px, y: heightAt(px, pz) + 0.06, z: pz, s: 1, parts: lampIt.parts });
+          if (info.type >= 2 && k < n && R() < 0.65) {
+            const tt = t + (len - 10) / n / 2;
+            const [tx, tz] = at(tt, 0.4);
+            addProp('streetTree', tx, tz, R() * 6, {});
+            used.push(tt);
+          }
+        }
+        const free = () => { for (let tries = 0; tries < 8; tries++) { const t = 4 + R() * (len - 8); if (used.every((u) => Math.abs(u - t) > 2.5)) { used.push(t); return t; } } return null; };
+        let t = free(); if (t !== null && R() < 0.8) { const [x, z] = at(t, 0.1); addProp('hydrant', x, z, R() * 6, { hydrant: true }); }
+        if (info.type >= 2) for (let k = 0; k < 2; k++) { t = free(); if (t !== null && R() < 0.6) { const [x, z] = at(t, 0.2); addProp('trash', x, z, R() * 6, {}); } }
+        if (R() < 0.3) { t = free(); if (t !== null) { const [x, z] = at(t, -1.4); addProp('bench', x, z, sd.yaw + Math.PI / 2, {}); } }
+      }
+      for (const h of ch.house) addProp('mailbox', h.x, h.z, h.yaw, {});
+      for (const pp of ch.parkPaths) {
+        for (let k = 0; k < 4; k++) {
+          const a = k * Math.PI / 2;
+          const x = pp.cx + Math.cos(a) * 12 + Math.sin(a) * 2.4, z = pp.cz + Math.sin(a) * 12 - Math.cos(a) * 2.4;
+          addProp('bench', x, z, -a, {});
+          const lx = pp.cx + Math.cos(a) * 22 - Math.sin(a) * 2.2, lz = pp.cz + Math.sin(a) * 22 + Math.cos(a) * 2.2;
+          addProp('lamp', lx, lz, -a + Math.PI / 2, {});
+        }
+      }
+    } else {
+      // 田舎道の電柱
+      for (const [a, i, k] of [[0, cx, cz], [1, cz, cx]]) {
+        if (!segExists(a, i, k) || lineClass(i) > 2) continue;
+        const cls = lineClass(i), hw = ROADS[cls].hw;
+        const side = (i & 2) ? 1 : -1;
+        for (let s = k * G + 8; s < (k + 1) * G - 4; s += 42) {
+          const off = lineOffset(a, i, s), sl = lineSlope(a, i, s), inv = 1 / Math.sqrt(1 + sl * sl);
+          const tx = a === 0 ? sl * inv : inv, tz = a === 0 ? inv : sl * inv;
+          const cxw = a === 0 ? i * G + off : s, czw = a === 0 ? s : i * G + off;
+          const o = side * (hw + 2.6);
+          const x = cxw - tz * o, z = czw + tx * o;
+          const q = roadQuery(x, z, 6);
+          if (q && q.perp - q.hw < 1.5) continue;
+          addProp('pole', x, z, Math.atan2(tx, tz) + Math.PI / 2, {});
+        }
+      }
+    }
+    // 信号機
+    if (nodeSignalized(cx, cz)) {
+      const A = nodeArms(cx, cz);
+      const hwV = ROADS[lineClass(cx)].hw, hwH = ROADS[lineClass(cz)].hw;
+      const X = cx * G, Z = cz * G, o = 1.0;
+      const add = (x, z, yaw, axis) => {
+        const { it } = addProp('signal', x, z, yaw, { axis });
+        for (const k of ['lensR', 'lensY', 'lensG']) L[k].push({ x, y: it.y, z, yaw, parts: it.parts, sx: 1, s: 1 });
+        ch.signals.push({ axis, idx: L.lensR.length - 1 });
+      };
+      if (A.S) add(X - hwV - o, Z + hwH + o, 0, 0);
+      if (A.N) add(X + hwV + o, Z - hwH - o, Math.PI, 0);
+      if (A.W) add(X + hwV + o, Z + hwH + o, Math.PI / 2, 1);
+      if (A.E) add(X - hwV - o, Z - hwH - o, -Math.PI / 2, 1);
+    }
+
+    const grp = new THREE.Group();
+    grp.position.set(x0, 0, z0); grp.updateMatrix(); grp.matrixAutoUpdate = false;
+    const M = this.M;
+    this.addInstances(grp, P.lamp.geo, M.prop, L.lamp);
+    this.addInstances(grp, P.lamp.bulb, M.bulb, L.lamp, { cast: false });
+    this.addInstances(grp, P.signal.geo, M.prop, L.signal);
+    ch.lensMeshes = null;
+    if (L.lensR.length) {
+      ch.lensMeshes = [
+        this.addInstances(grp, P.lensR, M.lens, L.lensR, { cast: false, receive: false, color: true }),
+        this.addInstances(grp, P.lensY, M.lens, L.lensY, { cast: false, receive: false, color: true }),
+        this.addInstances(grp, P.lensG, M.lens, L.lensG, { cast: false, receive: false, color: true }),
+      ];
+      this.signalChunks.add(ch);
+    }
+    for (const k of ['hydrant', 'trash', 'bench', 'mailbox', 'pole']) this.addInstances(grp, P[k].geo, M.prop, L[k]);
+    this.addInstances(grp, P.streetTree.geo, M.foliage, L.streetTree);
+    if (L.pool.length) {
+      const pg = this.poolGeo || (this.poolGeo = new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2));
+      this.addInstances(grp, pg, M.pool, L.pool, { cast: false, receive: false });
+    }
+    ch.pindex = new StaticIndex(x0, z0);
+    for (const s of statics) ch.pindex.add(s);
+    ch.props = grp;
+    this.scene.add(grp);
+  }
+
+  // 信号の灯色を更新
+  updateSignals(t, px, pz) {
+    for (const ch of this.signalChunks) {
+      if (!ch.lensMeshes || ch.dist > 260) continue;
+      const [mr, my, mg] = ch.lensMeshes;
+      for (const s of ch.signals) {
+        const st = signalState(ch.cx, ch.cz, t, s.axis);
+        mr.setColorAt(s.idx, _c.setRGB(st === 2 ? 6 : 0.12, st === 2 ? 0.25 : 0.02, st === 2 ? 0.12 : 0.02));
+        my.setColorAt(s.idx, _c.setRGB(st === 1 ? 6 : 0.12, st === 1 ? 3.2 : 0.08, st === 1 ? 0.2 : 0.02));
+        mg.setColorAt(s.idx, _c.setRGB(st === 0 ? 0.2 : 0.02, st === 0 ? 5 : 0.1, st === 0 ? 2.6 : 0.06));
+      }
+      mr.instanceColor.needsUpdate = my.instanceColor.needsUpdate = mg.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // 小物を壊す: インスタンスを隠して情報を返す
+  breakStatic(s) {
+    if (s.dead) return null;
+    s.dead = true;
+    for (const p of s.inst.parts) {
+      p.mesh.getMatrixAt(p.index, _m);
+      p.mesh.setMatrixAt(p.index, _m.makeScale(0, 0, 0));
+      p.mesh.instanceMatrix.needsUpdate = true;
+    }
+    return s;
+  }
+}

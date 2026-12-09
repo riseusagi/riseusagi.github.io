@@ -1,0 +1,260 @@
+// 武器: 素手・ピストル・SMG・ショットガン・ライフル。当たり判定（人・車・建物・地面）、弾道・発砲炎・音
+import * as THREE from 'three';
+import { heightAt } from './world.js';
+import { clamp } from './noise.js';
+
+const V = THREE.Vector3;
+export const WEAPONS = {
+  fist: { name: '素手', melee: true, dmg: 14, rate: 0.42 },
+  pistol: { name: 'ピストル', dmg: 26, rate: 0.24, spread: 0.011, mag: 12, reload: 1.3, range: 95, price: 800, ammo: [24, 80], gun: 1, snd: [3200, 0.16, 1] },
+  smg: { name: 'サブマシンガン', dmg: 15, rate: 0.075, spread: 0.028, mag: 30, reload: 1.7, range: 70, price: 2600, ammo: [60, 160], gun: 2, auto: true, snd: [4200, 0.11, 0.75] },
+  shotgun: { name: 'ショットガン', dmg: 12, pellets: 8, rate: 0.85, spread: 0.075, mag: 6, reload: 2.3, range: 38, price: 3600, ammo: [12, 140], gun: 2, snd: [1800, 0.32, 1.35] },
+  rifle: { name: 'ライフル', dmg: 31, rate: 0.11, spread: 0.012, mag: 30, reload: 1.9, range: 170, price: 7200, ammo: [60, 260], gun: 2, auto: true, snd: [3800, 0.18, 1.1] },
+};
+export const WEAPON_ORDER = ['fist', 'pistol', 'smg', 'shotgun', 'rifle'];
+
+const _o = new V(), _d = new V(), _p = new V(), _q = new V(), _m = new V(), _n = new V();
+const MAXT = 96;
+
+export class Arms {
+  constructor(GM) {
+    this.GM = GM;
+    // 弾道（細い線）
+    const g = new THREE.BufferGeometry();
+    this.tPos = new Float32Array(MAXT * 6); this.tCol = new Float32Array(MAXT * 6); this.tLife = new Float32Array(MAXT);
+    g.setAttribute('position', new THREE.BufferAttribute(this.tPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.tCol, 3).setUsage(THREE.DynamicDrawUsage));
+    this.tracers = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    this.tracers.frustumCulled = false; this.tracers.renderOrder = 4;
+    GM.scene.add(this.tracers);
+    this.ti = 0;
+    // 発砲炎の光
+    this.flash = new THREE.PointLight(0xffb060, 0, 9, 2);
+    GM.scene.add(this.flash);
+    this.flashT = 0;
+    this.hits = [];
+  }
+
+  // ------------------------------------------------------------ 当たり判定
+  // 線分 o + d*t (0..range) で最初に当たるもの
+  ray(o, d, range, ignore = null, tmin = 0) {
+    const GM = this.GM;
+    let best = range, hit = { kind: null, t: range, obj: null, head: false };
+    // 建物
+    const f = GM.chunks.segmentHit(o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range);
+    if (f < 1) { best = f * range; hit = { kind: 'world', t: best, obj: null }; }
+    // 地面
+    if (d.y < -0.002) {
+      let t = (o.y - heightAt(o.x, o.z)) / -d.y;
+      for (let k = 0; k < 2 && t < best; k++) t = (o.y - heightAt(o.x + d.x * t, o.z + d.z * t)) / -d.y;
+      if (t > tmin && t < best) { best = t; hit = { kind: 'ground', t, obj: null }; }
+    }
+    // 人
+    const dxz = d.x * d.x + d.z * d.z;
+    const people = GM.peds.list;
+    for (let i = -1; i < people.length; i++) {
+      const p = i < 0 ? (GM.P.car || GM.P.dead ? null : GM.P) : people[i];
+      if (!p || p === ignore || (i >= 0 && p.state === 'dead' && p.person.lie > 0.9)) continue;
+      const px = p.pos.x, pz = p.pos.z;
+      const lying = i >= 0 && p.person.lie > 0.5;
+      if (dxz < 1e-6) continue;
+      const t0 = ((px - o.x) * d.x + (pz - o.z) * d.z) / dxz;
+      if (t0 < tmin || t0 > best + 1) continue;
+      const cx = o.x + d.x * t0 - px, cz = o.z + d.z * t0 - pz, h2 = cx * cx + cz * cz;
+      const r = lying ? 0.7 : 0.33;
+      if (h2 > r * r) continue;
+      const t = t0 - Math.sqrt(r * r - h2) / Math.sqrt(dxz);
+      const y = o.y + d.y * Math.max(t, t0 * 0.5 + t * 0.5) - p.pos.y;
+      if (lying ? (y < -0.1 || y > 0.6) : (y < 0 || y > 1.85)) continue;
+      if (t < best && t > tmin) { best = t; hit = { kind: i < 0 ? 'player' : 'ped', t, obj: p, head: !lying && y > 1.52 }; }
+    }
+    // 車
+    for (const c of GM.allCars()) {
+      if (c === ignore) continue;
+      const b = c.body;
+      const qx = b.pos.x - o.x, qy = b.pos.y - o.y, qz = b.pos.z - o.z;
+      const along = qx * d.x + qy * d.y + qz * d.z;
+      if (along < -5 || along > best + 5) continue;
+      const perp2 = qx * qx + qy * qy + qz * qz - along * along;
+      if (perp2 > 16) continue;
+      for (const sh of b.shapes) {
+        let t0 = -Infinity, t1 = Infinity;
+        const ox = o.x - sh.wc.x, oy = o.y - sh.wc.y, oz = o.z - sh.wc.z;
+        let ok = true;
+        for (let k = 0; k < 3; k++) {
+          const A = b.ax[k];
+          const oo = ox * A.x + oy * A.y + oz * A.z, dd = d.x * A.x + d.y * A.y + d.z * A.z, h = sh.h[k];
+          if (Math.abs(dd) < 1e-9) { if (oo < -h || oo > h) { ok = false; break; } continue; }
+          let ta = (-h - oo) / dd, tb = (h - oo) / dd;
+          if (ta > tb) { const tt = ta; ta = tb; tb = tt; }
+          if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
+          if (t0 > t1) { ok = false; break; }
+        }
+        if (ok && t0 > tmin && t0 < best) { best = t0; hit = { kind: 'car', t: t0, obj: c }; }
+      }
+    }
+    // ヘリ
+    const H = GM.police.heli;
+    if (H && !H.down) {
+      const qx = H.pos.x - o.x, qy = H.pos.y - o.y, qz = H.pos.z - o.z;
+      const along = qx * d.x + qy * d.y + qz * d.z;
+      if (along > tmin && along < best) {
+        const perp2 = qx * qx + qy * qy + qz * qz - along * along;
+        if (perp2 < 2.6 * 2.6) { best = along - Math.sqrt(2.6 * 2.6 - perp2); hit = { kind: 'heli', t: best, obj: H }; }
+      }
+    }
+    hit.t = best;
+    return hit;
+  }
+
+  // ------------------------------------------------------------ プレイヤーの発砲
+  playerFire(w, muzzle, camPos, camDir, spreadMul) {
+    const GM = this.GM, W = WEAPONS[w];
+    const n = W.pellets || 1;
+    // 照準点: カメラの視線で最初に当たる場所（プレイヤーより手前は無視）
+    const toPlayer = (GM.P.pos.x - camPos.x) * camDir.x + (GM.P.pos.y + 1.4 - camPos.y) * camDir.y + (GM.P.pos.z - camPos.z) * camDir.z;
+    const aim = this.ray(camPos, camDir, W.range + 10, GM.P, Math.max(0.5, toPlayer + 0.4));
+    _q.copy(camPos).addScaledVector(camDir, aim.t);
+    let hitAny = false, killed = false;
+    for (let k = 0; k < n; k++) {
+      _d.subVectors(_q, muzzle).normalize();
+      const s = W.spread * spreadMul;
+      _d.x += (Math.random() - 0.5) * 2 * s; _d.y += (Math.random() - 0.5) * 2 * s; _d.z += (Math.random() - 0.5) * 2 * s;
+      _d.normalize();
+      const h = this.ray(muzzle, _d, W.range, GM.P, 0.05);
+      _p.copy(muzzle).addScaledVector(_d, h.t);
+      this.tracer(muzzle, _p, k === 0 ? 1 : 0.5);
+      const r = this.impact(h, _p, _d, W.dmg, true);
+      if (r) { hitAny = true; if (r === 2) killed = true; }
+    }
+    this.muzzleFx(muzzle, camDir);
+    this.sound(w, muzzle, 1);
+    GM.peds.alarm(muzzle, 48, 1);
+    GM.crime(0, muzzle, 'gun');
+    return { hit: hitAny, killed };
+  }
+
+  // 当たった先の処理。戻り値: 0 なし 1 命中 2 たおした
+  impact(h, point, dir, dmg, byPlayer) {
+    const GM = this.GM, E = GM.effects;
+    if (!h.kind) return 0;
+    if (h.kind === 'ped') {
+      const p = h.obj;
+      const dead = GM.peds.hurt(p, dmg * (0.85 + Math.random() * 0.3), { byPlayer, dir: _n.set(dir.x, 0, dir.z).normalize(), knock: dmg > 25 ? 1.5 : 0, head: h.head });
+      E.smoke.emit(point.x, point.y, point.z, dir.x * 1.5, 0.6, dir.z * 1.5, 0.5, 0.15, 0.6, 0.45, 0.42, 0.4, 0.35, 1.5, 0);
+      if (byPlayer && p.role === 'cop') GM.P.shotCop = true;
+      return dead ? 2 : 1;
+    }
+    if (h.kind === 'player') { GM.damagePlayer(dmg, { from: point.clone().addScaledVector(dir, -5) }); return 1; }
+    if (h.kind === 'car') {
+      const c = h.obj;
+      GM.hurtCar(c, dmg * 1.6, byPlayer);
+      for (let k = 0; k < 6; k++) E.glow.emit(point.x, point.y, point.z, -dir.x * 3 + (Math.random() - 0.5) * 4, Math.random() * 3, -dir.z * 3 + (Math.random() - 0.5) * 4, 0.2 + Math.random() * 0.2, 0.05, 0.02, 6, 3.6, 1.4, 1, 1.5, -9.8);
+      this.ping(point, 1);
+      if (byPlayer && c.cop) GM.crime(0.8, point, 'copcar');
+      return 1;
+    }
+    if (h.kind === 'heli') { GM.police.hurtHeli(dmg, byPlayer); this.ping(point, 0.8); return 1; }
+    // 建物・地面: ほこりと火花
+    for (let k = 0; k < 4; k++) E.glow.emit(point.x, point.y, point.z, -dir.x * 2 + (Math.random() - 0.5) * 3, Math.random() * 2.5, -dir.z * 2 + (Math.random() - 0.5) * 3, 0.15 + Math.random() * 0.15, 0.04, 0.02, 6, 3.4, 1.2, 1, 1.5, -9.8);
+    E.smoke.emit(point.x - dir.x * 0.1, point.y - dir.y * 0.1, point.z - dir.z * 0.1, -dir.x * 0.6, 0.3, -dir.z * 0.6, 0.9, 0.15, 0.9, 0.62, 0.6, 0.56, 0.4, 1.5, 0);
+    return 0;
+  }
+
+  // ------------------------------------------------------------ NPC の発砲
+  npcFire(p, w) {
+    const GM = this.GM, P = GM.P, W = WEAPONS[w] || WEAPONS.pistol;
+    const tgt = P.car ? P.car.body.pos : P.pos;
+    _m.set(p.pos.x + Math.sin(p.yaw) * 0.45 - Math.cos(p.yaw) * 0.18, p.pos.y + 1.38, p.pos.z + Math.cos(p.yaw) * 0.45 + Math.sin(p.yaw) * 0.18);
+    _q.set(tgt.x, tgt.y + (P.car ? 0.7 : 1.1), tgt.z);
+    const d = _m.distanceTo(_q);
+    // 命中率: 距離・動き・しゃがみ
+    const mv = P.car ? P.car.speed : Math.hypot(P.vel.x, P.vel.z);
+    let acc = (p.role === 'cop' ? 0.5 : 0.36) * clamp(1.25 - d / 45, 0.1, 1) * clamp(1.15 - mv / 14, 0.25, 1);
+    if (P.ragT > 0) acc *= 0.6;
+    const n = W.pellets ? 4 : 1;
+    for (let k = 0; k < n; k++) {
+      const miss = Math.random() > acc;
+      _d.subVectors(_q, _m).normalize();
+      const s = miss ? 0.045 + Math.random() * 0.05 : 0.004;
+      _d.x += (Math.random() - 0.5) * 2 * s; _d.y += (Math.random() - 0.5) * s + (miss ? 0.02 : 0); _d.z += (Math.random() - 0.5) * 2 * s;
+      _d.normalize();
+      const h = this.ray(_m, _d, Math.min(W.range, 90), p, 0.1);
+      _p.copy(_m).addScaledVector(_d, h.t);
+      this.tracer(_m, _p, 0.7);
+      if (h.kind === 'player' || (h.kind === 'car' && h.obj === P.car)) {
+        if (h.kind === 'car') { GM.hurtCar(P.car, W.dmg * 1.3, false); if (Math.random() < 0.25) GM.damagePlayer(W.dmg * 0.35, { from: _m }); this.ping(_p, 1); }
+        else GM.damagePlayer(W.dmg * (p.role === 'cop' ? 0.55 : 0.5), { from: _m });
+      } else if (h.kind === 'ped' && h.obj.role === 'civ') this.impact(h, _p, _d, W.dmg * 0.6, false);
+      else if (h.kind === 'world' || h.kind === 'ground') this.impact(h, _p, _d, 0, false);
+      else if (h.kind === 'car') GM.hurtCar(h.obj, W.dmg * 0.8, false);
+    }
+    this.muzzleFx(_m, _d);
+    this.sound(w, _m, 0.8);
+    GM.peds.alarm(_m, 40, 1);
+  }
+
+  // ------------------------------------------------------------ 見た目
+  tracer(a, b, bright) {
+    const i = this.ti; this.ti = (this.ti + 1) % MAXT;
+    const P = this.tPos;
+    // 銃口から少し先から始める
+    P[i * 6] = a.x + (b.x - a.x) * 0.02; P[i * 6 + 1] = a.y + (b.y - a.y) * 0.02; P[i * 6 + 2] = a.z + (b.z - a.z) * 0.02;
+    P[i * 6 + 3] = b.x; P[i * 6 + 4] = b.y; P[i * 6 + 5] = b.z;
+    this.tLife[i] = 0.07 * bright + 0.02;
+  }
+  muzzleFx(p, d) {
+    const E = this.GM.effects;
+    for (let k = 0; k < 5; k++) E.glow.emit(p.x + d.x * 0.15, p.y + d.y * 0.15, p.z + d.z * 0.15, d.x * (3 + Math.random() * 5) + (Math.random() - 0.5), d.y * 4 + (Math.random() - 0.5), d.z * (3 + Math.random() * 5) + (Math.random() - 0.5), 0.035 + Math.random() * 0.03, 0.22, 0.08, 6, 3.2, 1.2, 1, 1, 0);
+    E.smoke.emit(p.x + d.x * 0.3, p.y, p.z + d.z * 0.3, d.x * 0.8, 0.3, d.z * 0.8, 0.7, 0.1, 0.6, 0.7, 0.7, 0.7, 0.18, 1, 0.2);
+    this.flash.position.copy(p).addScaledVector(d, 0.3);
+    this.flash.intensity = 30; this.flashT = 0.05;
+  }
+  ping(p, vol) {
+    const A = this.GM.audio;
+    if (!A.ctx || A.ctx.state !== 'running') return;
+    const t = A.ctx.currentTime, o = A.out(p);
+    A.metal(o, t, 0.12 * vol, 2.2 + Math.random(), 0.25);
+  }
+  sound(w, pos, vol) {
+    const A = this.GM.audio;
+    if (!A.ctx || A.ctx.state !== 'running') return;
+    const W = WEAPONS[w] || WEAPONS.pistol, [f, dur, g] = W.snd;
+    const t = A.ctx.currentTime, o = A.out(pos);
+    A.noiseBurst(o, t, dur, 'lowpass', f * (0.9 + Math.random() * 0.2), 260, 0.9, 1.1 * g * vol);
+    A.tone(o, t, 0.12, 'sine', 130 * g, 40, 0.9 * g * vol);
+    A.noiseBurst(o, t, 0.03, 'highpass', 5000, 3000, 0.7, 0.5 * vol);
+    // 街のこだま
+    A.noiseBurst(o, t + 0.09 + Math.random() * 0.04, dur * 2.2, 'bandpass', 900, 260, 0.7, 0.16 * g * vol);
+    A.noiseBurst(o, t + 0.24 + Math.random() * 0.08, dur * 3, 'lowpass', 700, 160, 0.6, 0.08 * g * vol);
+  }
+  click() {
+    const A = this.GM.audio;
+    if (!A.ctx || A.ctx.state !== 'running') return;
+    const t = A.ctx.currentTime;
+    A.tone(A.sfx, t, 0.03, 'square', 1800, 900, 0.06);
+  }
+  reloadSound() {
+    const A = this.GM.audio;
+    if (!A.ctx || A.ctx.state !== 'running') return;
+    const t = A.ctx.currentTime;
+    A.tone(A.sfx, t, 0.05, 'square', 600, 300, 0.05);
+    A.noiseBurst(A.sfx, t + 0.25, 0.06, 'bandpass', 2500, 1800, 2, 0.12);
+    A.tone(A.sfx, t + 0.5, 0.04, 'square', 900, 500, 0.06);
+  }
+
+  update(dt) {
+    const P = this.tPos, C = this.tCol, L = this.tLife;
+    for (let i = 0; i < MAXT; i++) {
+      if (L[i] > 0) L[i] -= dt;
+      const a = Math.max(0, L[i]) / 0.09;
+      const r = 1 * a, g = 0.82 * a, b = 0.5 * a;
+      C[i * 6] = r * 0.25; C[i * 6 + 1] = g * 0.25; C[i * 6 + 2] = b * 0.25; C[i * 6 + 3] = r; C[i * 6 + 4] = g; C[i * 6 + 5] = b;
+      if (L[i] <= 0) { P[i * 6 + 3] = P[i * 6]; P[i * 6 + 4] = P[i * 6 + 1]; P[i * 6 + 5] = P[i * 6 + 2]; }
+    }
+    this.tracers.geometry.attributes.position.needsUpdate = true;
+    this.tracers.geometry.attributes.color.needsUpdate = true;
+    this.flashT -= dt;
+    if (this.flashT <= 0) this.flash.intensity = 0;
+  }
+}

@@ -1,0 +1,77 @@
+// 共有マテリアル（建物アトラス用シェーダー拡張を含む）
+import * as THREE from 'three';
+import { makeRoadAtlas, makeSidewalkTex, makeGroundTex, makeBuildingAtlas, makeGlowTex, makeSmokeTex, makePlateTex } from './textures.js';
+
+export function makeBuildingMaterial(atlas, night) {
+  const m = new THREE.MeshStandardMaterial({
+    map: atlas.albedo, roughnessMap: atlas.props, metalnessMap: atlas.props,
+    vertexColors: true, roughness: 1, metalness: 1, emissive: 0xffffff, emissiveIntensity: 1,
+  });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = night.uNight;
+    sh.uniforms.uLitFrac = night.uLitFrac;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 atile;\nflat varying vec4 vTile;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvTile = atile;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+flat varying vec4 vTile; uniform float uNight; uniform float uLitFrac;
+vec4 gProps; float gWr; float gAA; vec2 gWin;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`)
+      .replace('#include <map_fragment>', `
+{
+  vec2 tuv = vMapUv;
+  vec2 cell = fract(tuv);
+  float ti = floor(vTile.x + 0.5);
+  vec2 tileOrg = vec2(mod(ti, 4.0), floor(ti / 4.0));
+  vec2 auv = (tileOrg + 0.006 + cell * 0.988) * 0.25;
+  vec2 gx = dFdx(tuv) * 0.247, gy = dFdy(tuv) * 0.247;
+  vec4 sampledDiffuseColor = textureGrad(map, auv, gx, gy);
+  gProps = textureGrad(roughnessMap, auv, gx, gy);
+  vec2 wq = tuv * vec2(4.0, vTile.w);
+  vec2 fw = fwidth(wq);
+  gAA = smoothstep(0.3, 0.85, max(fw.x, fw.y));   // 窓が画素より細かいときは平均へ
+  gWin = floor(wq);
+  gWr = hash12(gWin + vTile.y * 31.7);
+  sampledDiffuseColor.rgb *= 1.0 - gProps.r * 0.35 * mix(gWr, 0.5, gAA);
+  diffuseColor *= sampledDiffuseColor;
+}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * max(gProps.g, 0.04);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * gProps.b;')
+      .replace('#include <emissivemap_fragment>', `{
+  float frac = clamp(uLitFrac * (0.6 + 0.8 * fract(vTile.y * 7.13)), 0.0, 1.0);
+  float lit = mix(step(gWr, frac), frac, gAA);
+  float hue = mix(hash12(gWin * 1.7 + vTile.y), 0.5, gAA);
+  vec3 wc = mix(vec3(1.0, 0.72, 0.42), vec3(0.82, 0.9, 1.0), mix(step(0.62, hue), 0.38, gAA));
+  totalEmissiveRadiance = wc * gProps.r * lit * uNight * (0.35 + 0.5 * hue);
+}`);
+  };
+  m.customProgramCacheKey = () => 'bldg-atlas-v3';
+  return m;
+}
+
+export function createMaterials() {
+  const night = { uNight: { value: 0 }, uLitFrac: { value: 0.35 } };
+  const roadTex = makeRoadAtlas();
+  const walkTex = makeSidewalkTex();
+  const groundTex = makeGroundTex();
+  const atlas = makeBuildingAtlas();
+  const glow = makeGlowTex();
+  const smoke = makeSmokeTex();
+  const plate = makePlateTex();
+  const M = {
+    night, glowTex: glow, smokeTex: smoke, plateTex: plate,
+    road: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.88, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+    roadMark: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.8, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }),
+    walk: new THREE.MeshStandardMaterial({ map: walkTex, roughness: 0.92, metalness: 0, vertexColors: true }),
+    ground: new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.97, metalness: 0, vertexColors: true }),
+    building: makeBuildingMaterial(atlas, night),
+    prop: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),
+    foliage: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }),
+    bulb: new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.3 }),
+    lens: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    pool: new THREE.MeshBasicMaterial({ map: glow, color: 0xffb070, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -6 }),
+    water: new THREE.MeshStandardMaterial({ color: 0x2a4a5a, roughness: 0.08, metalness: 0.6 }),
+  };
+  return M;
+}
