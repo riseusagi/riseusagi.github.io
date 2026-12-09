@@ -2,6 +2,30 @@
 import * as THREE from 'three';
 import { makeRoadAtlas, makeSidewalkTex, makeGroundTex, makeBuildingAtlas, makeGlowTex, makeSmokeTex, makePlateTex } from './textures.js';
 
+// 山（未開拓地）は遠くでもかすむだけで消えないようにする霧。
+// perVertex: 頂点属性 wild（0〜1）で強さを変える。false ならいつも山用の霧
+export const FOGU = { uFarCap: { value: 0.6 } };
+export const WILD_FOG = `#ifdef USE_FOG
+  float fogF = smoothstep(fogNear, fogFar, vFogDepth);
+  float capF = min(1.0, uFarCap + (1.0 - uFarCap) * 0.6 * smoothstep(fogFar, fogFar * 7.0, vFogDepth));
+  fogF = min(fogF, mix(1.0, capF, WILDV));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogF);
+#endif`;
+export function wildFog(m, perVertex, extra) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uFarCap = FOGU.uFarCap;
+    if (perVertex) sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float wild;\nvarying float vWild;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWild = wild;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uFarCap;' + (perVertex ? '\nvarying float vWild;' : ''))
+      .replace('#include <fog_fragment>', WILD_FOG.replace('WILDV', perVertex ? 'vWild' : '1.0'));
+    if (extra) extra(sh);
+  };
+  m.customProgramCacheKey = () => 'wildfog' + (perVertex ? 1 : 0) + (extra ? 'x' : '');
+  return m;
+}
+
 export function makeBuildingMaterial(atlas, night) {
   const m = new THREE.MeshStandardMaterial({
     map: atlas.albedo, roughnessMap: atlas.props, metalnessMap: atlas.props,
@@ -64,10 +88,12 @@ export function createMaterials() {
     road: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.88, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     roadMark: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.8, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }),
     walk: new THREE.MeshStandardMaterial({ map: walkTex, roughness: 0.92, metalness: 0, vertexColors: true }),
-    ground: new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.97, metalness: 0, vertexColors: true }),
+    ground: wildFog(new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.97, metalness: 0, vertexColors: true }), true),
     building: makeBuildingMaterial(atlas, night),
     prop: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),
     foliage: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }),
+    foliageWild: wildFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), false),
+    groundTex,
     bulb: new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.3 }),
     lens: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     pool: new THREE.MeshBasicMaterial({ map: glow, color: 0xffb070, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -6 }),

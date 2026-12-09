@@ -5,7 +5,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { createMaterials } from './materials.js';
+import { createMaterials, FOGU } from './materials.js';
+import { FarLand } from './farland.js';
 import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager } from './chunks.js';
 import { World, boxBox } from './physics.js';
@@ -92,7 +93,7 @@ async function boot() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xa0b4c8, 150, 600);
-  const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 2400);
+  const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 3400);
   const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: Q.msaa });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
@@ -168,6 +169,7 @@ void main(){
   const M = createMaterials();
   const PROPS = createPropGeos();
   const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius });
+  const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
   const world = new World({ ground: (x, z) => groundInfo(x, z, true), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
   const audio = new GameAudio();
   audio.setVolume(CS.opt.volume);
@@ -544,6 +546,7 @@ void main(){
     const R = Q.radius;
     scene.fog.near = lerp(R * 0.22, 12, W.fog) * (1 - W.rain * 0.4);
     scene.fog.far = lerp(R * 0.96, 140, W.fog) * (1 - W.rain * 0.35);
+    FOGU.uFarCap.value = lerp(0.4, 1, clamp(Math.max(W.fog * 1.3, W.rain * 0.75), 0, 1));
     const shade = 1 - smooth(0.4, 1, ov) * 0.75;
     if (e > -0.04) {
       sun.color.copy(skyU.uSunCol.value).multiplyScalar(1 / Math.max(0.001, sunUp)); sun.intensity = 3.1 * smooth(-0.03, 0.14, e) * shade;
@@ -1087,6 +1090,7 @@ void main(){
     // 世界の読み込み
     const fp = GM.focusPos();
     chunks.update(fp.x, fp.z, 4);
+    farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 2);
     sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
 
     // 人
@@ -1157,7 +1161,7 @@ void main(){
     camera.lookAt(P.pos.x, h + 6, P.pos.z);
     sky.position.copy(camera.position);
     updateSky(dt, realT);
-    const fp = P.pos; chunks.update(fp.x, fp.z, 6);
+    const fp = P.pos; chunks.update(fp.x, fp.z, 6); farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 4);
     sun.target.position.set(fp.x, fp.y, fp.z);
     const dir = sun.userData.dir || skyU.uSun.value;
     sun.position.set(fp.x + dir.x * 300, fp.y + dir.y * 300, fp.z + dir.z * 300);

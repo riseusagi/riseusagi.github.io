@@ -17,7 +17,7 @@ export function moveHuman(chunks, h, dt, cars) {
   v.y -= 9.81 * dt;
   p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
   let floor = heightAt(p.x, p.z);
-  const yb = p.y;
+  const tf = floor, yb = p.y;
   chunks.queryStatics(p.x - r - 0.05, yb - 0.4, p.z - r - 0.05, p.x + r + 0.05, yb + 1.75, p.z + r + 0.05, (s) => {
     const a0 = s.ax[0], a2 = s.ax[2];
     const dx = p.x - s.c.x, dz = p.z - s.c.z;
@@ -74,6 +74,16 @@ export function moveHuman(chunks, h, dt, cars) {
   if (v.y <= 0 && p.y <= floor + snap) { p.y = floor; v.y = 0; h.onGround = true; }
   else h.onGround = false;
   if (p.y < floor - 1.5) { p.y = floor; v.y = 0; }
+  // 急な山の斜面: 登れずにずり落ちる
+  if (h.onGround && floor === tf) {
+    const g = groundInfo(p.x, p.z, true);
+    if (g.ny < 0.74) {
+      const k = clamp((0.74 - g.ny) / 0.2, 0, 1), l = Math.hypot(g.nx, g.nz) || 1, dx = g.nx / l, dz = g.nz / l;
+      const up = -(v.x * dx + v.z * dz);
+      if (up > 0) { v.x += up * dx * k; v.z += up * dz * k; p.x += up * dx * k * dt; p.z += up * dz * k * dt; }
+      p.x += dx * k * 3.5 * dt; p.z += dz * k * 3.5 * dt;
+    }
+  }
   return HIT;
 }
 

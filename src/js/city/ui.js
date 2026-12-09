@@ -1,5 +1,23 @@
 // 画面: HUD（お金・体力・手配度・時計・ミニマップ・武器・速度・仕事）、スマホ（地図・仕事・車・設定）、店の画面
-import { G, ROADS, lineClass, segExists, lineCenter } from './world.js';
+import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt } from './world.js';
+
+// 地図の山（未開拓地）の色。マスごとにキャッシュ
+const terrCache = new Map();
+function terrColor(x, z) {
+  const k = x + ',' + z;
+  let v = terrCache.get(k);
+  if (v !== undefined) return v;
+  const w = wildAt(x, z);
+  if (w < 0.06) v = null;
+  else {
+    const h = smoothHeightAt(x, z);
+    const a = Math.min(0.75, w * 1.4);
+    v = h > 165 ? `rgba(225,230,236,${a})` : h > 115 ? `rgba(120,110,80,${a})` : h > 60 ? `rgba(46,84,50,${a})` : `rgba(38,70,44,${a})`;
+  }
+  if (terrCache.size > 60000) terrCache.clear();
+  terrCache.set(k, v);
+  return v;
+}
 import { SHOPS, shopAt, homePlace, PACKAGES } from './places.js';
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
@@ -113,6 +131,14 @@ export class UI {
   }
 
   // ------------------------------------------------------------ 地図
+  terrain(c, cx0, cz0, R) {
+    const st = R > 4000 ? 400 : R > 1500 ? 200 : R > 700 ? 100 : R > 300 ? 50 : 25;
+    const i0 = Math.floor((cx0 - R) / st), i1 = Math.ceil((cx0 + R) / st), j0 = Math.floor((cz0 - R) / st), j1 = Math.ceil((cz0 + R) / st);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const col = terrColor(i * st + st / 2, j * st + st / 2);
+      if (col) { c.fillStyle = col; c.fillRect(i * st, j * st, st + 0.5, st + 0.5); }
+    }
+  }
   roads(c, cx0, cz0, R, s, minCls = 3) {
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (let pass = 0; pass < 2; pass++) for (let a = 0; a < 2; a++) {
@@ -189,6 +215,7 @@ export class UI {
     c.scale(s, s);
     c.translate(-fp.x, -fp.z);
     const R = 170 / s;
+    this.terrain(c, fp.x, fp.z, R);
     this.roads(c, fp.x, fp.z, R, s);
     this.overlays(c, s, GM.places.near);
     c.restore();
@@ -235,7 +262,7 @@ export class UI {
     const n = GM.CS.pk.length;
     body.innerHTML = `<div class="oc-mapwrap"><canvas class="oc-bigmap"></canvas>
       <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-w>目印を消す</button></div>
-      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span>隠しパッケージ ${n} / ${PACKAGES.length}</span></div>
+      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span><i style="background:#2e5432">⛰</i>山（未開拓地）</span><span>隠しパッケージ ${n} / ${PACKAGES.length}</span></div>
       <p class="oc-maphint">地図をクリック（タップ）すると目印を置けます。ドラッグで移動</p></div>`;
     const cv = body.querySelector('canvas');
     this.bigMapCv = cv;
@@ -281,6 +308,7 @@ export class UI {
     c.translate(-B.cx, -B.cz);
     this._rot = Math.PI;
     const R = Math.max(W, H) / s * 0.75;
+    this.terrain(c, B.cx, B.cz, R);
     this.roads(c, B.cx, B.cz, R, s, s < 0.12 ? 1 : s < 0.22 ? 2 : 3);
     // 店（画面内）
     const list = [];

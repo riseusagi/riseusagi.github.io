@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
-  cellInfo, smoothHeightAt, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
+  cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
 } from './world.js';
 import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
 import { MeshBuilder } from './meshbuilder.js';
@@ -262,7 +262,7 @@ export class ChunkManager {
     const x0 = cx * G, z0 = cz * G;
     const mk = (o) => { const b = new MeshBuilder(o); b.ox = x0; b.oz = z0; return b; };
     const B = {
-      road: mk(), mark: mk(), walk: mk({ color: true }), ground: mk({ color: true }),
+      road: mk(), mark: mk(), walk: mk({ color: true }), ground: mk({ color: true, extra: 'wild', extraSize: 1 }),
       bld: mk({ color: true, extra: 'atile' }),
       trees: { dec0: [], dec1: [], con0: [], con1: [], bush: [] },
       statics: [], R: rng(hashi(cx, cz, 1234)),
@@ -278,15 +278,15 @@ export class ChunkManager {
     this.addMesh(grp, B.walk, this.M.walk, { cast: false });
     this.addMesh(grp, B.ground, this.M.ground);
     this.addMesh(grp, B.bld, this.M.building, { cast: true });
-    const T = this.T, t = B.trees;
+    const T = this.T, t = B.trees, FM = B.wild ? this.M.foliageWild : this.M.foliage;
     const push = (m) => { if (m) ch.treeMeshes.push(m); };
-    push(this.addInstances(grp, T.dec[0], this.M.foliage, t.dec0, { color: true, hi: true }));
-    push(this.addInstances(grp, T.dec[1], this.M.foliage, t.dec1, { color: true, hi: true }));
-    push(this.addInstances(grp, T.con[0], this.M.foliage, t.con0, { color: true, hi: true }));
-    push(this.addInstances(grp, T.con[1], this.M.foliage, t.con1, { color: true, hi: true }));
-    push(this.addInstances(grp, T.decLo, this.M.foliage, t.dec0.concat(t.dec1), { color: true, hi: false, cast: false }));
-    push(this.addInstances(grp, T.conLo, this.M.foliage, t.con0.concat(t.con1), { color: true, hi: false, cast: false }));
-    this.addInstances(grp, T.bush, this.M.foliage, t.bush, { color: true, cast: false });
+    push(this.addInstances(grp, T.dec[0], FM, t.dec0, { color: true, hi: true }));
+    push(this.addInstances(grp, T.dec[1], FM, t.dec1, { color: true, hi: true }));
+    push(this.addInstances(grp, T.con[0], FM, t.con0, { color: true, hi: true }));
+    push(this.addInstances(grp, T.con[1], FM, t.con1, { color: true, hi: true }));
+    push(this.addInstances(grp, T.decLo, FM, t.dec0.concat(t.dec1), { color: true, hi: false, cast: false }));
+    push(this.addInstances(grp, T.conLo, FM, t.con0.concat(t.con1), { color: true, hi: false, cast: false }));
+    this.addInstances(grp, T.bush, FM, t.bush, { color: true, cast: false });
     for (const s of B.statics) ch.index.add(s);
     ch.base = grp;
     this.scene.add(grp);
@@ -682,13 +682,17 @@ export class ChunkManager {
     const H = new Float32Array(W * W);
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) H[j * W + i] = smoothHeightAt(x0 + (i - 1) * st, z0 + (j - 1) * st);
     const mb = B.ground, base = mb.count;
+    const wc = Math.max(wildAt(x0 + G / 2, z0 + G / 2), wildAt(x0, z0), wildAt(x0 + G, z0 + G), wildAt(x0 + G, z0), wildAt(x0, z0 + G));
+    B.wild = wc > 0.15;
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const x = x0 + i * st, z = z0 + j * st;
       const h = H[(j + 1) * W + i + 1];
       const hx = H[(j + 1) * W + i + 2] - H[(j + 1) * W + i], hz = H[(j + 2) * W + i + 1] - H[j * W + i + 1];
       const il = 1 / Math.sqrt(hx * hx + 4 * st * st + hz * hz);
       const nx = -hx * il, ny = 2 * st * il, nz = -hz * il;
-      mb.col = this.groundColor(x, z, ny, h);
+      const w = wc > 0 ? wildAt(x, z) : 0;
+      mb.ex[0] = Math.min(1, w * 2.5);
+      mb.col = this.groundColor(x, z, ny, h, w);
       mb.v(x, h, z, nx, ny, nz, x / 8, z / 8);
     }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -697,7 +701,7 @@ export class ChunkManager {
     }
     // 農家
     const excl = [];
-    if (info.h < 0.16) {
+    if (info.h < 0.16 && wc < 0.08) {
       const rq = roadQuery(x0 + 50, z0 + 50, 60);
       if (rq && rq.perp - rq.hw > 10) {
         const fx = x0 + 30 + R() * 40, fz = z0 + 30 + R() * 40;
@@ -717,11 +721,23 @@ export class ChunkManager {
         }
       }
     }
+    // 山の岩
+    if (wc > 0.2) this.rocks(B, x0, z0, wc, excl);
     // 森・木立
     const gs = 6.5;
     for (let gz = 0; gz < G / gs; gz++) for (let gx = 0; gx < G / gs; gx++) {
       const x = x0 + (gx + R()) * gs, z = z0 + (gz + R()) * gs;
-      const dens = forestDensity(x, z);
+      let dens = forestDensity(x, z), mtn = false;
+      if (wc > 0.05) {
+        const w = wildAt(x, z);
+        if (w > 0.05) {
+          const g = groundInfo(x, z, true);
+          const tl = 118 + 22 * simplex2(x * 0.004, z * 0.004);
+          if (g.ny < 0.74 || g.h > tl + 14) continue;          // 崖と森林限界より上は木なし
+          dens = Math.max(dens, (0.62 + 0.3 * simplex2(x * 0.006 + 9, z * 0.006)) * Math.min(1, w * 2)) * (1 - smooth(tl - 25, tl + 14, g.h) * 0.85);
+          mtn = g.h > 55;
+        }
+      }
       const p = dens * 0.85 + 0.012;
       if (R() > p) continue;
       let bad = false;
@@ -733,11 +749,48 @@ export class ChunkManager {
         B.trees.bush.push({ x, y: smoothHeightAt(x, z) - 0.1, z, s: 0.9 + R() * 0.8, yaw: R() * 6, r: 0.9 + R() * 0.2, g: 1, b: 0.9 });
         continue;
       }
-      const conifer = simplex2(x * 0.0017 + 2.2, z * 0.0017 - 1.3) > 0.12 || baseHeight(x, z, 0) > 32;
-      this.tree(B, x, z, 0.75 + R() * 0.6, conifer);
+      const conifer = mtn || simplex2(x * 0.0017 + 2.2, z * 0.0017 - 1.3) > 0.12 || baseHeight(x, z, 0) > 32;
+      this.tree(B, x, z, (mtn ? 0.85 : 0.75) + R() * 0.6, conifer);
     }
   }
-  groundColor(x, z, ny, h) {
+  // 岩（ごつごつした多面体を地面メッシュに足し、当たり判定の箱を置く）
+  rocks(B, x0, z0, wc, excl) {
+    const R = B.R, mb = B.ground;
+    const n = Math.floor(wc * 9 + R() * 3);
+    for (let k = 0; k < n; k++) {
+      const x = x0 + 4 + R() * (G - 8), z = z0 + 4 + R() * (G - 8);
+      const q = roadQuery(x, z, 14);
+      if (q && q.perp - q.hw < 6) continue;
+      let bad = false;
+      for (const [ex, ez, er] of excl) if ((x - ex) ** 2 + (z - ez) ** 2 < er * er) { bad = true; break; }
+      if (bad) continue;
+      const s = R() < 0.15 ? 2 + R() * 2 : 0.6 + R() * 1.4;
+      const y = smoothHeightAt(x, z) - s * 0.35;
+      const sy = s * (0.55 + R() * 0.35), yaw = R() * 6.28;
+      // 正二十面体の頂点をゆがめる
+      const t = (1 + Math.sqrt(5)) / 2;
+      const V = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]]
+        .map(([a, b, c]) => { const l = Math.hypot(a, b, c), j = 0.75 + R() * 0.45; return [a / l * j, b / l * j, c / l * j]; });
+      const F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+      const cy = Math.cos(yaw), sn = Math.sin(yaw);
+      const P = V.map(([a, b, c]) => [x + (a * cy - c * sn) * s, y + (b + 0.35) * sy, z + (a * sn + c * cy) * s]);
+      const g = 0.36 + R() * 0.12;
+      mb.ex[0] = 1;
+      for (const [a, b, c] of F) {
+        const A = P[a], Bp = P[b], C = P[c];
+        const ux = Bp[0] - A[0], uy = Bp[1] - A[1], uz = Bp[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+        const sh = 0.85 + 0.25 * Math.max(0, ny);
+        mb.col = [g * sh * 1.02, g * sh, g * sh * 0.93];
+        mb.triFace(A, Bp, C, nx, ny, nz, [A[0] / 3, A[2] / 3, Bp[0] / 3, Bp[2] / 3, C[0] / 3, C[2] / 3]);
+      }
+      B.statics.push(makeStatic(x, y + 0.35 * sy, z, s * 0.62, sy * 0.75, s * 0.62, yaw, { rock: true, friction: 0.5 }));
+      excl.push([x, z, s + 1.5]);
+    }
+  }
+  groundColor(x, z, ny, h, w = 0) {
+    if (w > 0.08) return this.mountainColor(x, z, ny, h, w);
     const n = simplex2(x * 0.03, z * 0.03) * 0.5 + 0.5, n2 = simplex2(x * 0.15 + 3, z * 0.15) * 0.5 + 0.5;
     let r = 0.2 + n * 0.06, g = 0.33 + n * 0.08, b = 0.11 + n2 * 0.04;
     const q = roadQuery(x, z, 6);
@@ -750,6 +803,29 @@ export class ChunkManager {
     else if (f === 3) { const s = 0.9 + 0.1 * n2; r = 0.62 * s; g = 0.5 * s; b = 0.22 * s; }
     if (ny < 0.9) { const t = smooth(0.9, 0.75, ny); r += (0.34 - r) * t; g += (0.32 - g) * t; b += (0.29 - b) * t; }
     if (h > 55) { const t = smooth(55, 75, h) * 0.5; r += (0.4 - r) * t; g += (0.4 - g) * t; b += (0.36 - b) * t; }
+    return [r, g, b];
+  }
+
+  // 山の地面: 森の下草・高原の草・岩肌・雪
+  mountainColor(x, z, ny, h, w) {
+    const n = simplex2(x * 0.03, z * 0.03) * 0.5 + 0.5, n2 = simplex2(x * 0.15 + 3, z * 0.15) * 0.5 + 0.5;
+    let r = 0.17 + n * 0.05, g = 0.27 + n * 0.07, b = 0.1 + n2 * 0.04;
+    const q = roadQuery(x, z, 6);
+    if (q && q.perp - q.hw < 2.5) { const v = 0.36 + n2 * 0.06; return [v * 1.08, v, v * 0.85]; }
+    const fd = forestDensity(x, z);
+    if (fd > 0.3 || h < 90) { r *= 0.78; g *= 0.82; b *= 0.72; }
+    const tl = 118 + 22 * simplex2(x * 0.004, z * 0.004);
+    // 森林限界より上は枯れ草色
+    const al = smooth(tl - 20, tl + 20, h);
+    r += (0.42 + n2 * 0.06 - r) * al; g += (0.38 + n2 * 0.05 - g) * al; b += (0.24 - b) * al;
+    // 岩肌（急なところ）
+    const rk = smooth(0.86, 0.66, ny) * (0.6 + 0.4 * smooth(20, 60, h));
+    const rv = 0.33 + n2 * 0.08 + n * 0.04;
+    r += (rv * 1.03 - r) * rk; g += (rv - g) * rk; b += (rv * 0.94 - b) * rk;
+    // 雪（高くて平らなところ）
+    const sl = 168 + 18 * simplex2(x * 0.003 + 7, z * 0.003);
+    const sn = smooth(sl - 6, sl + 14, h) * smooth(0.55, 0.75, ny);
+    r += (0.9 - r) * sn; g += (0.92 - g) * sn; b += (0.95 - b) * sn;
     return [r, g, b];
   }
 

@@ -22,10 +22,27 @@ export function lineClass(i) {
   return (((i % 12) + 12) % 12 === 0) ? 0 : 1;
 }
 
+// ---------------------------------------------------------------- 山岳地帯（未開拓地）
+// wildNoise が高いところは街にならず、山と森になる。道は 1200m ごとの幹線だけ
+export function wildNoise(x, z) {
+  return simplex2(x * 0.00019 - 21.7, z * 0.00019 + 14.9) * 0.8 + simplex2(x * 0.0006 + 8.1, z * 0.0006 - 2.6) * 0.2;
+}
+export function wildness(x, z, u = urban(x, z)) {
+  return smooth(0.04, 0.32, wildNoise(x, z)) * (1 - smooth(0.12, 0.3, u));
+}
+// 山の高さ（道からはなれるほど高くなる。道そのものは baseHeight のまま）
+export function mountainHeight(x, z, w) {
+  if (w <= 0) return 0;
+  let r1 = 1 - Math.abs(simplex2(x * 0.0011 + 5.2, z * 0.0011 - 7.4)); r1 *= r1;
+  let r2 = 1 - Math.abs(simplex2(x * 0.0029 - 1.9, z * 0.0029 + 3.7)); r2 *= r2;
+  const big = simplex2(x * 0.00045 + 2.2, z * 0.00045 + 6.1) * 0.5 + 0.5;
+  return w * (80 + 200 * big) * (0.55 * r1 + 0.3 * r2 + 0.15 * (simplex2(x * 0.009, z * 0.009) * 0.5 + 0.5));
+}
+
 // ---------------------------------------------------------------- 都市度・高さ
 export function urban(x, z) {
   const n = simplex2(x * 0.00034 + 11.3, z * 0.00034 - 7.1) * 0.7 + simplex2(x * 0.0009 - 3.3, z * 0.0009 + 5.5) * 0.3;
-  let u = 0.43 + n * 0.95;
+  let u = 0.43 + n * 0.95 - 0.7 * smooth(-0.02, 0.3, wildNoise(x, z));
   const d = Math.sqrt(x * x + z * z);
   const c = 0.95 - d / 2600;
   if (c > u) u = c;
@@ -57,8 +74,8 @@ export function segExists(a, i, k) {
   let v = segCache.get(key);
   if (v !== undefined) return v;
   const s = (k + 0.5) * G, L = i * G;
-  const u = a === 0 ? urban(L, s) : urban(s, L);
-  v = c === 2 ? u > 0.32 : u > 0.55;
+  const x = a === 0 ? L : s, z = a === 0 ? s : L;
+  const u = urban(x, z); v = c === 2 ? u > 0.32 : u > 0.55;
   if (segCache.size > 400000) segCache.clear();
   segCache.set(key, v);
   return v;
@@ -158,7 +175,7 @@ export function lanePoint(a, i, s, dir, lane, out) {
 // ---------------------------------------------------------------- セル（街区）
 const cellCache = new Map();
 function cellType(u) { return u < 0.32 ? 0 : u < 0.5 ? 1 : u < 0.7 ? 2 : 3; } // 0田園 1郊外 2市街 3都心
-export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン'];
+export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン', '山岳地帯（未開拓地）'];
 export function cellInfo(cx, cz) {
   const key = (cx + 1e6) * 2e6 + (cz + 1e6);
   let c = cellCache.get(key);
@@ -200,12 +217,28 @@ export function forestDensity(x, z) {
 }
 
 // ---------------------------------------------------------------- 地面の問い合わせ
-function surfH(x, z, u, mask) {
+function surfH(x, z, u, mask, mm = 0) {
   let h = baseHeight(x, z, u);
   if (mask > 0) h += detailHeight(x, z) * mask;
+  if (mm > 0) h += mountainHeight(x, z, mm);
   return h;
 }
-export const GI = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, onRoad: false, roadM: 99, u: 0 };
+// 山の高さのかかり方（道の近くは平ら、はなれるほど山）
+// 県道・幹線（600m ごと）までの距離。山の中で道があるのはこれだけなので連続な距離になる
+function mainRoadDist(x, z) {
+  let m = 1e9;
+  for (const i of [Math.floor(x / ART) * 6, Math.ceil(x / ART) * 6]) m = Math.min(m, Math.abs(x - i * G - lineOffset(0, i, z)) - ROADS[lineClass(i)].hw);
+  for (const j of [Math.floor(z / ART) * 6, Math.ceil(z / ART) * 6]) m = Math.min(m, Math.abs(z - j * G - lineOffset(1, j, x)) - ROADS[lineClass(j)].hw);
+  return m;
+}
+function mtnMask(x, z, u) {
+  const w = wildness(x, z, u);
+  if (w <= 0) return 0;
+  const m = mainRoadDist(x, z);
+  return w * (0.45 * smooth(8, 110, m) + 0.55 * smooth(40, 260, m));
+}
+export const GI = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, onRoad: false, roadM: 99, u: 0, wild: 0 };
+export function wildAt(x, z) { const u = urban(x, z); return ruralFactor(u) > 0 ? mtnMask(x, z, u) : 0; }
 // 地面の高さ・法線・路面。normal=false なら法線を省く
 export function groundInfo(x, z, normal = true) {
   const u = urban(x, z);
@@ -215,7 +248,8 @@ export function groundInfo(x, z, normal = true) {
   if (rq) roadM = rq.perp - rq.hw;
   const onRoad = roadM < 0;
   const mask = rural > 0 ? (rq ? smooth(2, 18, roadM) : 1) * rural : 0;
-  let h = surfH(x, z, u, mask);
+  const mm = rural > 0 ? mtnMask(x, z, u) : 0;
+  let h = surfH(x, z, u, mask, mm);
   let surf;
   if (onRoad) surf = SURF.ASPHALT;
   else {
@@ -236,11 +270,12 @@ export function groundInfo(x, z, normal = true) {
       if (rural > 0.5 && !c.block) { const f = fieldType(x, z); if (f === 2) surf = SURF.DIRT; }
     }
   }
-  GI.h = h; GI.surf = surf; GI.onRoad = onRoad; GI.roadM = roadM; GI.u = u;
+  if (!onRoad && mm > 0.2 && h > 30) surf = SURF.DIRT; // 山の斜面は土と岩
+  GI.h = h; GI.surf = surf; GI.onRoad = onRoad; GI.roadM = roadM; GI.u = u; GI.wild = mm;
   if (normal) {
     const e = 0.7;
-    const hx = surfH(x + e, z, u, mask) - surfH(x - e, z, u, mask);
-    const hz = surfH(x, z + e, u, mask) - surfH(x, z - e, u, mask);
+    const hx = surfH(x + e, z, u, mask, mm) - surfH(x - e, z, u, mask, mm);
+    const hz = surfH(x, z + e, u, mask, mm) - surfH(x, z - e, u, mask, mm);
     const il = 1 / Math.sqrt(hx * hx + 4 * e * e + hz * hz);
     GI.nx = -hx * il; GI.ny = 2 * e * il; GI.nz = -hz * il;
   }
@@ -251,9 +286,9 @@ export function heightAt(x, z) { return groundInfo(x, z, false).h; }
 export function smoothHeightAt(x, z) {
   const u = urban(x, z);
   const rural = ruralFactor(u);
-  let mask = 0;
-  if (rural > 0) { const rq = roadQuery(x, z, 40); mask = (rq ? smooth(2, 18, rq.perp - rq.hw) : 1) * rural; }
-  return surfH(x, z, u, mask);
+  let mask = 0, mm = 0;
+  if (rural > 0) { const rq = roadQuery(x, z, 40); mask = (rq ? smooth(2, 18, rq.perp - rq.hw) : 1) * rural; mm = mtnMask(x, z, u); }
+  return surfH(x, z, u, mask, mm);
 }
 
 // ---------------------------------------------------------------- 信号
@@ -277,15 +312,17 @@ const PRE = ['ヴァイン', 'ローズ', 'グレン', 'ハーバー', 'ミル',
   'ストーン', 'メイプル', 'リバー', 'サニー', 'ブライト', 'オーク', 'シーダー', 'フォックス', 'ウィロー', 'コーラル', 'アイアン', 'ゴールド',
   'シルバー', 'ベイ', 'ロック', 'ハイ', 'グリーン', 'レッド', 'ブルー', 'ウエスト', 'イースト', 'キングス', 'クイーンズ', 'マーブル'];
 const SUF = ['ウッド', 'フィールド', 'ヒル', 'ゲート', 'ポート', 'ベール', 'ブルック', 'ヘイブン', 'クロス', 'ビュー', 'ショア', 'リッジ', 'パーク', 'ミード'];
+const KIND_WILD = ['マウンテン', 'ピーク', 'フォレスト', 'キャニオン', 'リッジ', 'ウィルダネス'];
 const KIND = [['カントリー', 'ヴァレー', 'ファーム', 'ハイランド'], ['ハイツ', 'タウン', 'ガーデンズ', 'テラス'], ['シティ', 'ディストリクト', 'スクエア', 'センター'], ['ダウンタウン', 'ファイナンシャル', 'セントラル', 'タワーズ']];
 export function placeName(x, z) {
   const rx = Math.floor(x / 500), rz = Math.floor(z / 500);
   const u = urban((rx + 0.5) * 500, (rz + 0.5) * 500);
-  const t = cellType(u);
+  const wild = wildness((rx + 0.5) * 500, (rz + 0.5) * 500, u) > 0.5;
+  const t = wild ? 4 : cellType(u);
   const h = hash01(rx, rz, 999);
   const a = PRE[Math.floor(h * PRE.length)];
   const b = SUF[Math.floor(hash01(rx, rz, 998) * SUF.length)];
-  const k = KIND[t][Math.floor(hash01(rx, rz, 997) * 4)];
+  const k = wild ? KIND_WILD[Math.floor(hash01(rx, rz, 997) * KIND_WILD.length)] : KIND[t][Math.floor(hash01(rx, rz, 997) * 4)];
   return { key: rx + ',' + rz + ',' + t, name: a + b + '・' + k, type: t };
 }
 export function streetName(a, i) {
