@@ -7,10 +7,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createMaterials, FOGU } from './materials.js';
 import { FarLand } from './farland.js';
+import { Sea } from './sea.js';
 import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager } from './chunks.js';
 import { World, boxBox } from './physics.js';
-import { G, groundInfo, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU } from './world.js';
+import { G, groundInfo, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist } from './world.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { Traffic } from './traffic.js';
@@ -170,6 +171,8 @@ void main(){
   const PROPS = createPropGeos();
   const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius });
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
+  const sea = new Sea(scene);
+  let edgeToastT = 0;
   const world = new World({ ground: (x, z) => groundInfo(x, z, true), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
   const audio = new GameAudio();
   audio.setVolume(CS.opt.volume);
@@ -836,19 +839,32 @@ void main(){
     const cy = camS.yaw;
     let dx = Math.sin(cy) * mz + -Math.cos(cy) * mx, dz = Math.cos(cy) * mz + Math.sin(cy) * mx;
     const dl = Math.hypot(dx, dz); if (dl > 0) { dx /= dl; dz /= dl; }
-    let sp = P.crouch ? 1.7 : run ? 6.8 : touch ? 4.2 * clamp(mag / 0.8, 0.35, 1) : 4.0;
+    // 海: 深いところは泳ぐ（遅い・ジャンプなし）。沖へは出られない
+    const pcd = coastDist(P.pos.x, P.pos.z);
+    P.swim = pcd < 0 && SEA_Y - heightAt(P.pos.x, P.pos.z) > 1.25;
+    if (P.swim) P.crouch = false;
+    let sp = P.swim ? (run ? 3.2 : 2.2) : P.crouch ? 1.7 : run ? 6.8 : touch ? 4.2 * clamp(mag / 0.8, 0.35, 1) : 4.0;
     if (P.aim) sp = Math.min(sp, 2.4);
     if (run) P.crouch = false;
     const tvx = dx * sp * mag, tvz = dz * sp * mag;
     const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-1.5 * dt);
     if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
     else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
-    if (can && pressed.has('Space') && P.onGround && !P.crouch) { P.vel.y = 4.8; P.onGround = false; }
+    if (can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = 4.8; P.onGround = false; }
     // 向き
     if (P.aim || P.aimT > 0) P.yaw = angDamp(P.yaw, cy, 18, dt);
     else if (mag > 0 && can) P.yaw = angDamp(P.yaw, Math.atan2(dx, dz), 10, dt);
     const vyBefore = P.vel.y;
     const hit = moveHuman(chunks, P, dt, cars);
+    if (P.swim && P.pos.y < SEA_Y - 1.2) { P.pos.y = SEA_Y - 1.2; if (P.vel.y < 0) P.vel.y = 0; P.onGround = true; }
+    if (pcd < -320) {
+      // 沖の見えない壁: 陸の方へ押し戻す
+      const r = Math.hypot(P.pos.x, P.pos.z) || 1, ox = P.pos.x / r, oz = P.pos.z / r;
+      const out = P.vel.x * ox + P.vel.z * oz;
+      if (out > 0) { P.vel.x -= out * ox; P.vel.z -= out * oz; }
+      P.pos.x -= ox * 2 * dt; P.pos.z -= oz * 2 * dt;
+      const nowS = performance.now() / 1000; if (nowS - edgeToastT > 6) { edgeToastT = nowS; ui.toast('これより先の沖へは行けない', 2.5); }
+    }
     if (hit.car && hit.speed > 4.5 && !P.dead && P.inv <= 0) {
       const sp2 = hit.speed;
       knockPlayer(new V(hit.nx, 0, hit.nz), sp2 * 0.55, 1.6 + sp2 * 0.05);
@@ -1074,6 +1090,16 @@ void main(){
       if (c.ai) traffic.hit(c, h.dv);
       if (c === P.car && h.sp > 2) audio.scrape(clamp((h.scrape - 0.8) / 6, 0, 1));
     }
+    // 水没: エンジンが止まり、水の抵抗で止まる（火は消える）
+    for (const c of all) {
+      if (c.exploded) continue;
+      const b = c.body;
+      if (b.pos.y < SEA_Y - 0.35) {
+        const f = Math.exp(-1.6 * dt); b.v.x *= f; b.v.z *= f; if (b.v.y < -1) b.v.y *= f;
+        if (!c.drowned) { c.drowned = true; c.engineDead = true; if (c === P.car) ui.toast('車が水没した！ 降りて泳げ（F）', 3.5); }
+        c.burnT = 0; if (c.health <= 0) c.health = 1;
+      }
+    }
     // 炎上と爆発
     for (const c of all) {
       if (c.exploded) continue;
@@ -1091,6 +1117,7 @@ void main(){
     const fp = GM.focusPos();
     chunks.update(fp.x, fp.z, 4);
     farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 2);
+    sea.update(dt, camera.position.x, camera.position.z);
     sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
 
     // 人
@@ -1161,7 +1188,7 @@ void main(){
     camera.lookAt(P.pos.x, h + 6, P.pos.z);
     sky.position.copy(camera.position);
     updateSky(dt, realT);
-    const fp = P.pos; chunks.update(fp.x, fp.z, 6); farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 4);
+    const fp = P.pos; chunks.update(fp.x, fp.z, 6); farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 4); sea.update(dt, camera.position.x, camera.position.z);
     sun.target.position.set(fp.x, fp.y, fp.z);
     const dir = sun.userData.dir || skyU.uSun.value;
     sun.position.set(fp.x + dir.x * 300, fp.y + dir.y * 300, fp.z + dir.z * 300);

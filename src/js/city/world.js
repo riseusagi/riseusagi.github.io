@@ -22,13 +22,29 @@ export function lineClass(i) {
   return (((i % 12) + 12) % 12 === 0) ? 0 : 1;
 }
 
+// ---------------------------------------------------------------- 世界の端（半径 40km の島。外は砂浜と海）
+export const WORLD_R = 40000, SEA_Y = 0, BEACH_W = 95;
+const COAST_IN2 = (WORLD_R - 1800) ** 2;
+export function coastR(ang) {
+  return WORLD_R + 260 * Math.sin(7 * ang + 1.3) + 150 * Math.sin(23 * ang + 0.4) + 70 * Math.sin(61 * ang + 2.1);
+}
+// 海岸線までの距離（陸側が正、海側が負）。島の内側は大きな値を返す
+export function coastDist(x, z) {
+  const r2 = x * x + z * z;
+  if (r2 < COAST_IN2) return 1e4;
+  return coastR(Math.atan2(z, x)) - Math.sqrt(r2);
+}
+// 海岸の高さ: 砂浜は海面の少し上、海の中は沖へ向かって深くなる
+function coastProfile(cd) { return cd >= 0 ? 0.9 + cd * 0.012 : Math.max(-26, 0.9 + cd * 0.055); }
+export function coastK(cd) { return smooth(BEACH_W, 650, cd); }
+
 // ---------------------------------------------------------------- 山岳地帯（未開拓地）
 // wildNoise が高いところは街にならず、山と森になる。道は 1200m ごとの幹線だけ
 export function wildNoise(x, z) {
   return simplex2(x * 0.00019 - 21.7, z * 0.00019 + 14.9) * 0.8 + simplex2(x * 0.0006 + 8.1, z * 0.0006 - 2.6) * 0.2;
 }
 export function wildness(x, z, u = urban(x, z)) {
-  return smooth(0.04, 0.32, wildNoise(x, z)) * (1 - smooth(0.12, 0.3, u));
+  return smooth(0.04, 0.32, wildNoise(x, z)) * (1 - smooth(0.12, 0.3, u)) * smooth(350, 1300, coastDist(x, z));
 }
 // 山の高さ（道からはなれるほど高くなる。道そのものは baseHeight のまま）
 export function mountainHeight(x, z, w) {
@@ -46,6 +62,7 @@ export function urban(x, z) {
   const d = Math.sqrt(x * x + z * z);
   const c = 0.95 - d / 2600;
   if (c > u) u = c;
+  if (d > WORLD_R - 1800) u *= smooth(300, 1500, coastDist(x, z)); // 海の近くは田園
   return u < 0 ? 0 : u > 1 ? 1 : u;
 }
 
@@ -56,7 +73,11 @@ export function baseHeight(x, z, u) {
   const f = smooth(0.3, 0.62, u);
   let m = simplex2(x * 0.00025 - 5.5, z * 0.00025 + 3.3);
   m = m > 0 ? 42 * m * Math.sqrt(m) : 0;
-  return h * (1 - 0.82 * f) + m * (1 - f);
+  const hb = h * (1 - 0.82 * f) + m * (1 - f);
+  const cd = coastDist(x, z);
+  if (cd > 650) return hb;
+  const pr = coastProfile(cd);
+  return pr + (Math.max(hb, pr) - pr) * coastK(cd);
 }
 
 export function detailHeight(x, z) {
@@ -69,12 +90,17 @@ export function ruralFactor(u) { return 1 - smooth(0.2, 0.3, u); }
 const segCache = new Map();
 export function segExists(a, i, k) {
   const c = lineClass(i);
+  const s = (k + 0.5) * G, L = i * G;
+  const x = a === 0 ? L : s, z = a === 0 ? s : L;
+  // 海の近くで道は終わる（両端と中央で判定）
+  if (x * x + z * z > COAST_IN2) {
+    const e0x = a === 0 ? L : k * G, e0z = a === 0 ? k * G : L, e1x = a === 0 ? L : (k + 1) * G, e1z = a === 0 ? (k + 1) * G : L;
+    if (Math.min(coastDist(x, z), coastDist(e0x, e0z), coastDist(e1x, e1z)) < 260) return false;
+  }
   if (c <= 1) return true;
   const key = ((i + 1e6) * 2e6 + (k + 1e6)) * 2 + a;
   let v = segCache.get(key);
   if (v !== undefined) return v;
-  const s = (k + 0.5) * G, L = i * G;
-  const x = a === 0 ? L : s, z = a === 0 ? s : L;
   const u = urban(x, z); v = c === 2 ? u > 0.32 : u > 0.55;
   if (segCache.size > 400000) segCache.clear();
   segCache.set(key, v);
@@ -175,7 +201,7 @@ export function lanePoint(a, i, s, dir, lane, out) {
 // ---------------------------------------------------------------- セル（街区）
 const cellCache = new Map();
 function cellType(u) { return u < 0.32 ? 0 : u < 0.5 ? 1 : u < 0.7 ? 2 : 3; } // 0田園 1郊外 2市街 3都心
-export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン', '山岳地帯（未開拓地）'];
+export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン', '山岳地帯（未開拓地）', '海岸（ここが世界の端）'];
 export function cellInfo(cx, cz) {
   const key = (cx + 1e6) * 2e6 + (cz + 1e6);
   let c = cellCache.get(key);
@@ -219,6 +245,7 @@ export function forestDensity(x, z) {
 // ---------------------------------------------------------------- 地面の問い合わせ
 function surfH(x, z, u, mask, mm = 0) {
   let h = baseHeight(x, z, u);
+  if (mask > 0) { const cd = coastDist(x, z); if (cd < 650) mask *= coastK(cd); }
   if (mask > 0) h += detailHeight(x, z) * mask;
   if (mm > 0) h += mountainHeight(x, z, mm);
   return h;
@@ -271,6 +298,7 @@ export function groundInfo(x, z, normal = true) {
     }
   }
   if (!onRoad && mm > 0.2 && h > 30) surf = SURF.DIRT; // 山の斜面は土と岩
+  if (!onRoad && h < 2.4 && coastDist(x, z) < BEACH_W + 30) surf = SURF.DIRT; // 砂浜
   GI.h = h; GI.surf = surf; GI.onRoad = onRoad; GI.roadM = roadM; GI.u = u; GI.wild = mm;
   if (normal) {
     const e = 0.7;
@@ -317,6 +345,10 @@ const KIND = [['カントリー', 'ヴァレー', 'ファーム', 'ハイラン�
 export function placeName(x, z) {
   const rx = Math.floor(x / 500), rz = Math.floor(z / 500);
   const u = urban((rx + 0.5) * 500, (rz + 0.5) * 500);
+  if (coastDist(x, z) < BEACH_W + 40) {
+    const a = PRE[Math.floor(hash01(rx, rz, 996) * PRE.length)];
+    return { key: 'sea,' + a, name: a + '・ビーチ', type: 5 };
+  }
   const wild = wildness((rx + 0.5) * 500, (rz + 0.5) * 500, u) > 0.5;
   const t = wild ? 4 : cellType(u);
   const h = hash01(rx, rz, 999);

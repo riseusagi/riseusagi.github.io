@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
-  cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
+  cellInfo, smoothHeightAt, wildAt, groundInfo, coastDist, BEACH_W, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
 } from './world.js';
 import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
 import { MeshBuilder } from './meshbuilder.js';
@@ -701,7 +701,8 @@ export class ChunkManager {
     }
     // 農家
     const excl = [];
-    if (info.h < 0.16 && wc < 0.08) {
+    const ccd = coastDist(x0 + G / 2, z0 + G / 2);
+    if (info.h < 0.16 && wc < 0.08 && ccd > 400) {
       const rq = roadQuery(x0 + 50, z0 + 50, 60);
       if (rq && rq.perp - rq.hw > 10) {
         const fx = x0 + 30 + R() * 40, fz = z0 + 30 + R() * 40;
@@ -745,6 +746,7 @@ export class ChunkManager {
       if (bad) continue;
       const q = roadQuery(x, z, 12);
       if (q && q.perp - q.hw < 4.5) continue;
+      if (ccd < 400 && coastDist(x, z) < BEACH_W + 45) continue;
       if (dens < 0.25 && R() < 0.5) {
         B.trees.bush.push({ x, y: smoothHeightAt(x, z) - 0.1, z, s: 0.9 + R() * 0.8, yaw: R() * 6, r: 0.9 + R() * 0.2, g: 1, b: 0.9 });
         continue;
@@ -789,7 +791,22 @@ export class ChunkManager {
       excl.push([x, z, s + 1.5]);
     }
   }
+  // 砂浜・波打ちぎわ・海の底
   groundColor(x, z, ny, h, w = 0) {
+    const cd = coastDist(x, z);
+    if (cd > BEACH_W + 70) return this.landColor(x, z, ny, h, w);
+    const n = simplex2(x * 0.05, z * 0.05) * 0.5 + 0.5, n2 = simplex2(x * 0.3 + 3, z * 0.3) * 0.5 + 0.5;
+    let c = [1.08 + n * 0.08, 0.92 + n * 0.06, 0.62 + n2 * 0.06];
+    const wet = smooth(1.35, 0.95, h);
+    c = c.map((v) => v * (1 - 0.3 * wet));
+    if (h < 0) { const d = smooth(0, -8, h); c = [c[0] * (1 - 0.35 * d), c[1] * (1 - 0.3 * d), c[2] * (1 - 0.22 * d)]; }
+    if (cd > BEACH_W) {
+      const t = smooth(BEACH_W, BEACH_W + 70, cd), L = this.landColor(x, z, ny, h, w);
+      c = c.map((v, i) => v + (L[i] - v) * t);
+    }
+    return c;
+  }
+  landColor(x, z, ny, h, w = 0) {
     if (w > 0.08) return this.mountainColor(x, z, ny, h, w);
     const n = simplex2(x * 0.03, z * 0.03) * 0.5 + 0.5, n2 = simplex2(x * 0.15 + 3, z * 0.15) * 0.5 + 0.5;
     let r = 0.2 + n * 0.06, g = 0.33 + n * 0.08, b = 0.11 + n2 * 0.04;
