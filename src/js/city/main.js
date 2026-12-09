@@ -661,6 +661,19 @@ void main(){
   });
   addEventListener('mouseup', (e) => { if (e.button === 0) ms.l = false; if (e.button === 2) ms.r = false; });
   box.addEventListener('contextmenu', (e) => e.preventDefault());
+  // iOS: 連続タップ・ピンチで画面が拡大されないようにする（2 回目のタップは自分で click を出す）
+  let lastTouchEnd = 0;
+  box.addEventListener('touchend', (e) => {
+    const now = performance.now();
+    if (now - lastTouchEnd < 350) {
+      e.preventDefault();
+      const b = e.target.closest && e.target.closest('button, [data-tab], input');
+      if (b && b.closest('.oc-panel, .g3d-ov, .oc-phone-btn, .g3d-fs')) b.click();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+  box.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && !e.target.closest('.oc-touch')) e.preventDefault(); }, { passive: false });
+  for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) box.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
   addEventListener('mousemove', (e) => {
     if (!GM.mouseLocked || GM.paused) return;
     const k = 0.0022 * CS.opt.sens;
@@ -955,7 +968,7 @@ void main(){
     bloom.enabled = Q.bloom;
     chunks.radius = Q.radius;
     peds.maxCiv = Math.round(Q.peds * O.density);
-    traffic.density = O.density * (O[QK] === 'low' ? 0.7 : 1);
+    traffic.density = O.density * (O[QK] === 'low' ? 0.85 : 1);
     audio.setVolume(O.volume);
     setupShadow();
     if (boxW) resize(boxW, boxH);

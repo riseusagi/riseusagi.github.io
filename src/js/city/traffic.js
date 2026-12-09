@@ -26,7 +26,7 @@ export class Traffic {
     this.time = 0;
   }
 
-  targetCount(u) { return Math.round(this.density * (7 + 24 * clamp((u - 0.15) / 0.75, 0, 1))); }
+  targetCount(u) { return Math.round(this.density * (14 + 36 * clamp((u - 0.15) / 0.75, 0, 1))); }
 
   speedLimit(cls, x, z) {
     const u = urban(x, z);
@@ -122,7 +122,7 @@ export class Traffic {
   trySpawn(player, camera) {
     const pp = player.body.pos;
     for (let tries = 0; tries < 10; tries++) {
-      const ang = Math.random() * Math.PI * 2, r = 110 + Math.random() * 220;
+      const ang = Math.random() * Math.PI * 2, r = 65 + Math.random() * 200;
       const x = pp.x + Math.cos(ang) * r, z = pp.z + Math.sin(ang) * r;
       const rq = roadQuery(x, z, 25);
       if (!rq) continue;
@@ -141,7 +141,7 @@ export class Traffic {
       if (dd < 200 && (dxp * cf.x + dzp * cf.z) / dd > 0.25) continue;
       let clear = true;
       for (const c of this.cars) { const b = c.body.pos; if ((b.x - px) ** 2 + (b.z - pz) ** 2 < 18 * 18) { clear = false; break; } }
-      if ((pp.x - px) ** 2 + (pp.z - pz) ** 2 < 40 * 40) clear = false;
+      if ((pp.x - px) ** 2 + (pp.z - pz) ** 2 < 32 * 32) clear = false;
       if (!clear) continue;
       const type = pickType(urban(px, pz));
       const spec = CARS[type];
@@ -191,10 +191,10 @@ export class Traffic {
     for (const c of [...this.cars]) {
       const d = Math.hypot(c.body.pos.x - pp.x, c.body.pos.z - pp.z);
       if (c.keep) continue;
-      if (d > 430 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
+      if (d > 360 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
     }
     this.spawnCool -= dt;
-    if (this.cars.length < want && this.spawnCool <= 0) { this.trySpawn(player, camera); this.spawnCool = 0.12; }
+    if (this.cars.length < want && this.spawnCool <= 0) { this.trySpawn(player, camera); this.spawnCool = 0.06; }
     else if (this.cars.length > want + 4) {
       // 多すぎる分は遠い順に
       let far = null, fd = 0;

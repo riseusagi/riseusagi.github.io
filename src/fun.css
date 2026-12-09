@@ -696,7 +696,7 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 
 /* じゅうゲーマースめっちゃあほ（略して GTA） */
 .oc-box { --oc-glass: rgba(8,11,18,.62); --oc-line: rgba(255,255,255,.14); --oc-gold: #ffd24a; --oc-green: #7ee08a; }
-.oc-hud { position: absolute; inset: 0; z-index: 5; pointer-events: none; color: #fff; font-family: var(--sans); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+.oc-hud { position: absolute; inset: 0; z-index: 9; pointer-events: none; color: #fff; font-family: var(--sans); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
 .oc-tl { position: absolute; left: 16px; top: 14px; display: grid; gap: 6px; }
 .oc-money { font: 700 28px/1 var(--pixel); color: var(--oc-green); letter-spacing: .02em; text-shadow: 0 2px 0 rgba(0,40,10,.8), 0 0 14px rgba(0,0,0,.5); }
 .oc-bars { display: grid; gap: 4px; width: 170px; }
@@ -748,7 +748,7 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .oc-cross.kill i { animation: ochit .4s; box-shadow: 0 0 0 3px #ff4a4a; }
 @keyframes ochit { 0% { transform: scale(.5) rotate(45deg); } 100% { transform: scale(1) rotate(45deg); } }
 .oc-hurt { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 160px rgba(200,10,30,.85); }
-.oc-phone-btn { position: absolute; left: 196px; top: 12px; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--oc-glass); font-size: 18px; pointer-events: auto; cursor: pointer; box-shadow: inset 0 0 0 1px var(--oc-line); }
+.oc-phone-btn { position: absolute; left: 196px; top: 12px; width: 38px; height: 38px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; border: 0; border-radius: 10px; background: var(--oc-glass); font-size: 18px; pointer-events: auto; cursor: pointer; box-shadow: inset 0 0 0 1px var(--oc-line); }
 .oc-big { position: absolute; left: 0; right: 0; top: 30%; z-index: 7; text-align: center; pointer-events: none; opacity: 0; transform: scale(.94); transition: opacity .3s, transform .3s; color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,.5), 0 0 30px rgba(0,0,0,.6); }
 .oc-big.on { opacity: 1; transform: none; }
 .oc-big b { display: block; font: 400 54px/1.1 var(--display, var(--sans)); letter-spacing: .04em; }
@@ -758,7 +758,7 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .oc-big.gold b { color: #8fe0ff; }
 .oc-big.count b { font-size: 96px; }
 /* パネル（スマホ・店） */
-.oc-panel { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: rgba(3,5,10,.55); backdrop-filter: blur(3px); }
+.oc-panel { position: absolute; inset: 0; z-index: 40; touch-action: manipulation; display: grid; place-items: center; padding: 16px; background: rgba(3,5,10,.55); backdrop-filter: blur(3px); }
 .oc-card { position: relative; width: min(560px, 100%); max-height: 100%; overflow: auto; padding: 22px 22px 18px; border-radius: 18px; background: rgba(14,18,28,.94); box-shadow: inset 0 0 0 1px var(--oc-line), 0 30px 60px -20px rgba(0,0,0,.8); color: #fff; text-align: left; }
 .oc-panel.phone .oc-card { width: min(860px, 100%); height: 100%; display: flex; flex-direction: column; }
 .oc-card h3 { margin: 0 0 4px; font: 400 26px var(--display, var(--sans)); }
@@ -847,7 +847,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
   .oc-phone-btn { left: auto; right: 10px; top: 54px; }
   .oc-bl { left: 10px; top: 64px; bottom: auto; }
   .oc-map { width: 104px; height: 104px; }
-  .oc-street { display: none; }
+  .oc-street, .oc-maphint { display: none; }
   .oc-area { left: 10px; right: auto; top: 176px; bottom: auto; text-align: left; }
   .oc-area b { font-size: 16px; }
   .oc-area span { font-size: 11px; }
@@ -876,3 +876,4 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .tw-score { position: absolute; left: 0; right: 0; top: 18px; z-index: 5; text-align: center; pointer-events: none; color: #fff; text-shadow: 0 4px 12px rgba(0,0,0,.5); }
 .tw-score b { font: 700 64px/1 var(--pixel); }
 .tw-banner { top: 22%; font-size: 40px; }
+.game-wrap:has(.oc-box) { touch-action: manipulation; }
