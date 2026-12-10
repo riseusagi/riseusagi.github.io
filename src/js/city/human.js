@@ -103,7 +103,11 @@ export class Crowd {
     P('neck', new THREE.CylinderGeometry(1, 1, 1, 10), skin);
     P('torso', cap(0.5, 1, 14), cloth);
     P('pelvis', cap(0.5, 1, 12), cloth);
-    P('upper', limbGeo(0.053, 0.043, 0.29, 0.009, 0.4), cloth, 4);
+    const upperG = limbGeo(0.053, 0.043, 0.29, 0.009, 0.4);
+    P('upper', upperG, cloth, 2);
+    P('upperS', upperG, skin, 2); // 半そでの腕（肌の質感）
+    // 半そで: 肩の丸い部分まですっぽり覆う（腕の肌色が肩からはみ出さないように）
+    P('sleeve', limbGeo(0.062, 0.057, 0.12, 0.004, 0.4), cloth, 2);
     P('fore', limbGeo(0.043, 0.03, 0.235, 0.009, 0.25), skin, 2);
     P('hand', sph(8, 6), skin, 2);
     P('thigh', limbGeo(0.082, 0.056, 0.44, 0.012, 0.3), cloth, 2);
@@ -245,8 +249,8 @@ export class Crowd {
     const armCol = L.sleeve ? shirt : skin;
     const af = L.fem ? 0.88 : 1;
     for (const [mi] of [[4], [6]]) {
-      this.put(this.upper, M[mi], 0, 0, 0, af, s, af, armCol);
-      if (!L.sleeve) this.put(this.upper, M[mi], 0, 0.005, 0, af * 1.16, s * 0.44, af * 1.16, shirt); // 半そで
+      this.put(L.sleeve ? this.upper : this.upperS, M[mi], 0, 0, 0, af, s, af, armCol);
+      if (!L.sleeve) this.put(this.sleeve, M[mi], 0, 0, 0, af, s, af, shirt); // 半そで
       this.put(this.fore, M[mi + 1], 0, 0, 0, af, s, af, armCol);
       this.put(this.hand, M[mi + 1], 0, -0.29 * s, 0.005, 0.042, 0.07, 0.03, skin);
     }

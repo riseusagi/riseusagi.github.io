@@ -226,6 +226,20 @@ export class Effects {
       const b = car.body;
       const near = b.pos.distanceToSquared(camPos) < 200 * 200;
       const up = b.ax[1];
+      // ボートの航跡（白い泡としぶき）
+      if (car.boat) {
+        if (near && car.wet > 0.3 && car.speed > 2.5) {
+          const g = car.spec.geo, f = b.ax[2], l = b.ax[0];
+          const rate = Math.min(1, car.speed / 14) * 40 * dt;
+          for (let k = 0; k < rate + Math.random() - 0.5; k++) {
+            const r = Math.random(), side = Math.random() < 0.5 ? -1 : 1;
+            const bx = b.pos.x - f.x * g.L * 0.5 + l.x * side * g.W * 0.3, bz = b.pos.z - f.z * g.L * 0.5 + l.z * side * g.W * 0.3;
+            S.emit(bx, b.pos.y - car.cgH + 0.15, bz, -f.x * 1.5 + l.x * side * 1.4 + (Math.random() - 0.5), 0.8 + Math.random() * 1.4, -f.z * 1.5 + l.z * side * 1.4 + (Math.random() - 0.5),
+              1.1 + r * 0.9, 0.5, 2.2 + r * 1.5, 0.93, 0.95, 0.96, 0.32, 1.1, 0.5, 0.04);
+          }
+        }
+        continue;
+      }
       for (const w of car.wheels) {
         if (!w.contact || !near) { this.skids.end(w); continue; }
         const paved = w.surf === SURF.ASPHALT || w.surf === SURF.CONCRETE;

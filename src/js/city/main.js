@@ -7,17 +7,19 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createMaterials, FOGU } from './materials.js';
 import { FarLand } from './farland.js';
+import { Sea, makeWaterMaterial } from './sea.js';
 import { CarLOD } from './carlod.js';
 import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager } from './chunks.js';
 import { World, boxBox } from './physics.js';
-import { G, groundInfo, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU } from './world.js';
+import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt } from './world.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { Traffic } from './traffic.js';
 import { Effects, BREAK_SPEED } from './effects.js';
 import { GameAudio } from './audio.js';
 import { clamp, damp, smooth, lerp } from './noise.js';
+import { Leisure } from './leisure.js';
 import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
@@ -62,13 +64,14 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック · 構える 右クリック · 武器 1〜5 · 店に入る E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック · 構える 右クリック · 武器 1〜5 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
       <li><b>自由に</b>どこまでも続く街を歩いても、どの車に乗ってもいい。止まっている車も、走っている車も F で奪える</li>
       <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
-      <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に</li>
+      <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
+      <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
       <li><b>隠しパッケージ</b>街のあちこちに 50 個。公園や交差点の角をさがそう</li>
       <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
@@ -168,11 +171,14 @@ void main(){
 
   // ---------------------------------------------------------------- 世界
   const M = createMaterials();
+  const sea = new Sea(scene);
+  M.water = makeWaterMaterial(sea.uTime);
+  let edgeToastT = 0;
   const PROPS = createPropGeos();
   const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius });
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
   const carLod = new CarLOD(scene);
-  const world = new World({ ground: (x, z) => groundInfo(x, z, true), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
+  const world = new World({ ground: (x, z, y) => groundAt(x, z, y, true), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
   const audio = new GameAudio();
   audio.setVolume(CS.opt.volume);
   const effects = new Effects({ scene, M, props: PROPS, world, audio });
@@ -204,7 +210,9 @@ void main(){
   const ui = (GM.ui = new UI(GM, box));
 
   GM.focusPos = () => (P.car ? P.car.body.pos : P.pos);
-  GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
+  const boats = (GM.boats = []);
+  GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
+  const leisure = (GM.leisure = new Leisure(GM, world));
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
@@ -337,6 +345,7 @@ void main(){
   };
   GM.registerCar = (c) => {
     if (!c) return;
+    if (c.boat) { ui.toast('ボートは登録できない', 2); return; }
     if (CS.cars.length >= 8) { ui.toast('登録できるのは 8 台まで（スマホで手放せます）', 2.5); return; }
     CS.cars.push({ type: c.type === 'taxi' ? 'sedan' : c.type, color: c.color });
     c.owned = true;
@@ -477,6 +486,7 @@ void main(){
     P.aim = false; P.reloadT = 0;
     camState.init = false;
     if (c.type === 'taxi' && !places.job) ui.toast('タクシーの仕事: スマホ（Tab）→ 仕事 → タクシー', 3);
+    if (c.boat && !CS.boatTip) { CS.boatTip = 1; ui.toast(`${c.spec.name}: ${touch ? 'ペダル' : 'W/S'} で進む・バック、${touch ? 'ハンドル' : 'A/D'} で曲がる`, 3.5); }
     doorSound();
   }
   function exitCar(force) {
@@ -489,7 +499,8 @@ void main(){
     P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
     P.car = null;
     if (c.cop && c.cop.mode === 'stolen') { c.cop.mode = 'stolen'; }
-    traffic.adopt(c);
+    if (!c.boat) traffic.adopt(c);
+    else { c.input.up = 0; c.input.down = 0; c.input.steer = 0; }
     if (fast) { c.input.hand = 0; c.input.down = 0; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); GM.damagePlayer(c.speed * 0.9); }
     camS.yaw = Math.atan2(b.ax[2].x, b.ax[2].z); camS.pitch = 0.18; camS.init = false;
     doorSound();
@@ -838,19 +849,36 @@ void main(){
     const cy = camS.yaw;
     let dx = Math.sin(cy) * mz + -Math.cos(cy) * mx, dz = Math.cos(cy) * mz + Math.sin(cy) * mx;
     const dl = Math.hypot(dx, dz); if (dl > 0) { dx /= dl; dz /= dl; }
-    let sp = P.crouch ? 1.7 : run ? 6.8 : touch ? 4.2 * clamp(mag / 0.8, 0.35, 1) : 4.0;
+    // 水: 地面より 1.25m 以上深い水の中だけ泳ぐ（橋の上・浅瀬・水の外では泳がない）
+    const wq = waterAt(P.pos.x, P.pos.z);
+    const wl = wq ? wq.level : -1e9;
+    P.swim = !!wq && wl - heightAt(P.pos.x, P.pos.z) > 1.25 && P.pos.y < wl - 0.6 && !P.dead;
+    if (P.swim) { P.crouch = false; P.waterY = wl; }
+    let sp = P.swim ? (run ? 3.4 : 2.3) : P.crouch ? 1.7 : run ? 6.8 : touch ? 4.2 * clamp(mag / 0.8, 0.35, 1) : 4.0;
     if (P.aim) sp = Math.min(sp, 2.4);
     if (run) P.crouch = false;
     const tvx = dx * sp * mag, tvz = dz * sp * mag;
     const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-1.5 * dt);
     if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
     else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
-    if (can && pressed.has('Space') && P.onGround && !P.crouch) { P.vel.y = 4.8; P.onGround = false; }
+    if (can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = 4.8; P.onGround = false; }
     // 向き
     if (P.aim || P.aimT > 0) P.yaw = angDamp(P.yaw, cy, 18, dt);
     else if (mag > 0 && can) P.yaw = angDamp(P.yaw, Math.atan2(dx, dz), 10, dt);
     const vyBefore = P.vel.y;
     const hit = moveHuman(chunks, P, dt, cars);
+    if (P.swim && P.pos.y < wl - 1.25) { P.pos.y = wl - 1.25; if (P.vel.y < 0) P.vel.y = 0; P.onGround = true; }
+    if (wq && wq.kind === 1) {
+      const pcd = coastDist(P.pos.x, P.pos.z);
+      if (pcd < -650) {
+        // 沖の見えない壁: 陸の方へ押し戻す
+        const r = Math.hypot(P.pos.x, P.pos.z) || 1, ox = P.pos.x / r, oz = P.pos.z / r;
+        const out = P.vel.x * ox + P.vel.z * oz;
+        if (out > 0) { P.vel.x -= out * ox; P.vel.z -= out * oz; }
+        P.pos.x -= ox * 2 * dt; P.pos.z -= oz * 2 * dt;
+        const nowS = performance.now() / 1000; if (nowS - edgeToastT > 6) { edgeToastT = nowS; ui.toast('これより先の沖へは行けない', 2.5); }
+      }
+    }
     if (hit.car && hit.speed > 4.5 && !P.dead && P.inv <= 0) {
       const sp2 = hit.speed;
       knockPlayer(new V(hit.nx, 0, hit.nz), sp2 * 0.55, 1.6 + sp2 * 0.05);
@@ -867,6 +895,7 @@ void main(){
     if (P.dead && ps.hands > 0) ps.lie = 0;
     // 見た目
     ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw;
+    ps.sit = 0;
     ps.speed = lying ? 0 : Math.hypot(P.vel.x, P.vel.z);
     ps.air = P.onGround || lying ? 0 : 1;
     ps.crouch = damp(ps.crouch, P.crouch && !lying ? 1 : 0, 10, dt);
@@ -933,7 +962,8 @@ void main(){
   function readCar(dt) {
     const car = P.car;
     let up = 0, down = 0, tgt = 0, hand = 0;
-    if (!P.freeze) {
+    if (dbgDrive) { up = dbgDrive.up; down = dbgDrive.down; tgt = dbgDrive.steer; hand = dbgDrive.hand || 0; }
+    else if (!P.freeze) {
       if (touch && stick) { up = stick.y > 0.12 ? clamp(stick.y * 1.3, 0, 1) : 0; down = stick.y < -0.2 ? clamp(-stick.y * 1.3, 0, 1) : 0; tgt = clamp(stick.x * 1.15, -1, 1); hand = tb.hand && tb.hand.on ? 1 : 0; input.horn = !!(tb.horn && tb.horn.on); }
       else { up = k('KeyW', 'ArrowUp') ? 1 : 0; down = k('KeyS', 'ArrowDown') ? 1 : 0; tgt = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); hand = k('Space') ? 1 : 0; input.horn = k('KeyH'); }
     } else { hand = 1; input.horn = false; }
@@ -948,7 +978,12 @@ void main(){
     const I = car.input;
     I.up = input.up > 0.02 ? input.up : 0; I.down = input.down > 0.02 ? input.down : 0; I.steer = input.steer; I.hand = hand;
     if (pressed.has('KeyV')) { camState.mode = (camState.mode + 1) % 4; ui.toast(['視点: 遠め', '視点: 近め', '視点: 上から', '視点: 運転席'][camState.mode], 1.2); }
-    if (pressed.has('KeyR') && car.body.ax[1].y < 0.55 && car.speed < 3) {
+    if (car.boat) {
+      // 陸に乗り上げた: R（スマホは少し待つ）で水に戻す
+      car.beachT = car.wet < 0.05 && car.speed < 1.5 ? (car.beachT || 0) + dt : 0;
+      if (car.beachT > 1.5 && !car.beachTold) { car.beachTold = true; ui.toast(touch ? '陸に乗り上げた（少し待つと水に戻る）' : '陸に乗り上げた。R で水に戻す', 2.5); }
+      if ((pressed.has('KeyR') && car.beachT > 0.3) || car.beachT > 5) { if (car.toWater()) ui.toast('水に戻した', 1.2); car.beachT = 0; car.beachTold = false; }
+    } else if (pressed.has('KeyR') && car.body.ax[1].y < 0.55 && car.speed < 3) {
       const f = car.body.ax[2]; car.spawn(car.body.pos.x, heightAt(car.body.pos.x, car.body.pos.z) + 0.3, car.body.pos.z, Math.atan2(f.x, f.z), 0); ui.toast('車を起こした', 1.2);
     }
     if (input.horn && !car._honked) { car._honked = true; peds.alarm(car.body.pos, 8, 0.5); }
@@ -1017,16 +1052,19 @@ void main(){
     if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
     // 店
-    const here = places.here;
-    const showAct = !!here && !P.dead;
-    ui.prompt(P.dead ? null : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : (!P.car && nearestCar() ? `${touch ? '「乗る」' : 'F'}: 車に乗る` : null));
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
+    const here = P.car ? null : places.here;
+    const fish = !here && !P.dead && (leisure.busy || !!leisure.fishSpot());
+    const showAct = (!!here || fish) && !P.dead;
+    const nc = !P.car && !here && !leisure.busy ? nearestCar() : null;
+    ui.prompt(P.dead ? null : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
     if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
+    else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
 
     // 交通・パトカー
     const focus = P.car || foot;
     obstacles.length = 0;
-    for (const p of peds.list) if (p.onRoad && p.far < 120) obstacles.push(p.obst || (p.obst = { body: { pos: p.pos, v: p.vel }, spec: { geo: { L: 0.6 } }, speed: 0 }));
+    for (const p of peds.list) if (p.onRoad && p.far < 120) obstacles.push(p.obst || (p.obst = { body: { pos: p.pos, v: p.vel }, spec: { geo: { L: 0.6, W: 0.6 } }, speed: 0 }));
     for (const c of police.cars) obstacles.push(c);
     for (const c of places.jobCars) obstacles.push(c);
     traffic.update(dt, focus, camera, simTime, night, obstacles);
@@ -1076,6 +1114,17 @@ void main(){
       if (c.ai) traffic.hit(c, h.dv);
       if (c === P.car && h.sp > 2) audio.scrape(clamp((h.scrape - 0.8) / 6, 0, 1));
     }
+    // 水没: 本当に水の中（水面より下・そこの地面が水面より低い）のときだけ。エンジンが止まり水の抵抗で止まる
+    for (const c of all) {
+      if (c.exploded || c.ghost || c.boat) continue;
+      const b = c.body;
+      const q = waterAt(b.pos.x, b.pos.z);
+      if (!q || b.pos.y > q.level - 0.35) continue;
+      if (q.level - heightAt(b.pos.x, b.pos.z) < 0.6) continue;
+      const f = Math.exp(-1.6 * dt); b.v.x *= f; b.v.z *= f; if (b.v.y < -1) b.v.y *= f;
+      if (!c.drowned) { c.drowned = true; c.engineDead = true; if (c === P.car) ui.toast('車が水没した！ 降りて泳げ（F）', 3.5); }
+      c.burnT = 0; if (c.health <= 0) c.health = 1;
+    }
     // 炎上と爆発
     for (const c of all) {
       if (c.exploded) continue;
@@ -1093,11 +1142,13 @@ void main(){
     const fp = GM.focusPos();
     chunks.update(fp.x, fp.z, 4);
     farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 2);
+    sea.update(dt, camera.position.x, camera.position.z);
     sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
 
     // 人
     peds.update(dt, all);
     places.update(dt);
+    leisure.update(dt);
     arms.update(dt);
 
     // 見た目
@@ -1106,7 +1157,7 @@ void main(){
       c.syncVisual(alpha);
       const d2 = c.body.pos.distanceToSquared(camera.position);
       // 遠くの車はまとめて描く（パトカー・燃えた車・自分の車はいつもふつうのモデル）
-      const imp = c !== P.car && !c.exploded && !c.cop && d2 > (c._imp ? 6400 : 8100) && carLod.add(c);
+      const imp = c !== P.car && !c.exploded && !c.cop && !c.boat && d2 > (c._imp ? 6400 : 8100) && carLod.add(c);
       c.setImpostor(!!imp);
       if (!imp) c.setLod(d2 > 5600);
     }
@@ -1116,6 +1167,17 @@ void main(){
     updateRain(dt);
     crowd.begin();
     if (!P.car) crowd.add(P.person);
+    else if (P.car.boat) {
+      // ボートでは乗っている姿が見える
+      const ps = P.person, b = P.car.body, g = P.car.spec.geo, gp = P.car.model.group.position;
+      const sz = g.jet ? -0.3 : -0.5, sx = g.jet ? 0 : 0.45;
+      ps.x = gp.x + b.ax[2].x * sz + b.ax[0].x * sx; ps.z = gp.z + b.ax[2].z * sz + b.ax[0].z * sx;
+      ps.y = gp.y + b.ax[1].y * (g.hullH + (g.jet ? -0.02 : 0.04)); ps.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
+      ps.sit = 1; ps.steer = P.car.input.steer; ps.speed = 0; ps.air = 0; ps.lie = 0; ps.crouch = 0; ps.gun = 0;
+      ps.aim = leisure.busy ? 1 : 0; ps.aimPitch = 0.12;
+      stepAnim(ps, dt);
+      crowd.add(ps);
+    }
     camera.getWorldDirection(_cd);
     for (const p of peds.list) {
       if (p.far > 150) continue;
@@ -1159,7 +1221,12 @@ void main(){
     pressed.clear();
     render();
   }
-  function render() { if (Q.bloom || Q.msaa) composer.render(); else renderer.render(scene, camera); }
+  let dbgView = null; // 開発用の自由カメラ（localhost の __city.view から）
+  let dbgDrive = null; // 開発用の運転入力
+  function render() {
+    if (dbgView) { camera.position.set(dbgView[0], dbgView[1], dbgView[2]); camera.lookAt(dbgView[3], dbgView[4], dbgView[5]); camera.updateMatrixWorld(); sky.position.copy(camera.position); }
+    if (Q.bloom || Q.msaa) composer.render(); else renderer.render(scene, camera);
+  }
   function titleCam(dt) {
     // タイトル: 街の上をゆっくり回る
     const a = realT * 0.04, h = heightAt(P.pos.x, P.pos.z);
@@ -1172,7 +1239,7 @@ void main(){
     camera.lookAt(P.pos.x, h + 6, P.pos.z);
     sky.position.copy(camera.position);
     updateSky(dt, realT);
-    const fp = P.pos; chunks.update(fp.x, fp.z, 6); farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 4);
+    const fp = P.pos; chunks.update(fp.x, fp.z, 6); farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 4); sea.update(dt, camera.position.x, camera.position.z, 4);
     sun.target.position.set(fp.x, fp.y, fp.z);
     const dir = sun.userData.dir || skyU.uSun.value;
     sun.position.set(fp.x + dir.x * 300, fp.y + dir.y * 300, fp.z + dir.z * 300);
@@ -1220,7 +1287,8 @@ void main(){
     ui.toast(CS.jobs === 0 ? `まずは ${ph} のスマホから「仕事」へ。お金で武器や車が買える` : `おかえり。${ph} でスマホ`, 5);
   });
   // ほかの人に向けたデバッグ用
-  window.__city = { renderer, GM, P, police, peds, places, traffic, ui, arms, cam: camS, setHour: (h) => { GM.hour = h; envTimer = 0; }, tp: (x, z) => placePlayer(x, z), weather: (k) => { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; } } };
+  window.__city = { renderer, GM, P, police, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
+    testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, tp: (x, z) => placePlayer(x, z), weather: (k) => { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; } } };
   last = performance.now();
   requestAnimationFrame(frame);
 }

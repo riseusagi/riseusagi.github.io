@@ -22,13 +22,35 @@ export function lineClass(i) {
   return (((i % 12) + 12) % 12 === 0) ? 0 : 1;
 }
 
+// ---------------------------------------------------------------- 島（平均半径 25km。形は角度ノイズ＋2D ノイズでいびつ）
+export const ISLAND_R = 25000, SEA_Y = -40, BEACH_W = 80;
+function ringNoise(a, f, o) { return simplex2(Math.cos(a) * f + o, Math.sin(a) * f - o * 0.7); }
+export function coastR(a) {
+  return ISLAND_R * (1 + 0.17 * ringNoise(a, 1.1, 3.7) + 0.09 * ringNoise(a, 2.3, 8.1) + 0.045 * ringNoise(a, 4.7, 1.9) + 0.02 * ringNoise(a, 9.5, 5.3));
+}
+const COAST_IN = ISLAND_R * 0.62;
+// 海岸線までのおおよその距離（陸が正・海が負）。島の内側は大きな値
+export function coastDist(x, z) {
+  const r2 = x * x + z * z;
+  if (r2 < COAST_IN * COAST_IN) return 1e4;
+  return coastR(Math.atan2(z, x)) - Math.sqrt(r2)
+    + 520 * simplex2(x * 0.00026 + 4.1, z * 0.00026 - 2.2) + 170 * simplex2(x * 0.0009 - 7.3, z * 0.0009 + 1.4) + 45 * simplex2(x * 0.0031 + 2.6, z * 0.0031 + 9.9);
+}
+// 海岸の高さ（砂浜はゆるやかに、海の中は沖へ深く）
+function coastProfile(cd) { return cd >= 0 ? SEA_Y + 1.0 + cd * 0.018 : Math.max(SEA_Y - 28, SEA_Y + 1.0 + cd * 0.05); }
+function islandH(hb, cd) {
+  if (cd >= 2600) return hb;
+  const T = coastProfile(cd);
+  return T + (hb - T) * smooth(BEACH_W, 2600, cd);
+}
+
 // ---------------------------------------------------------------- 山岳地帯（未開拓地）
 // wildNoise が高いところは街にならず、山と森になる。道は 1200m ごとの幹線だけ
 export function wildNoise(x, z) {
   return simplex2(x * 0.00019 - 21.7, z * 0.00019 + 14.9) * 0.8 + simplex2(x * 0.0006 + 8.1, z * 0.0006 - 2.6) * 0.2;
 }
 export function wildness(x, z, u = urban(x, z)) {
-  return smooth(0.04, 0.32, wildNoise(x, z)) * (1 - smooth(0.12, 0.3, u));
+  return smooth(0.04, 0.32, wildNoise(x, z)) * (1 - smooth(0.12, 0.3, u)) * smooth(400, 1400, coastDist(x, z));
 }
 // 山の高さ（道からはなれるほど高くなる。道そのものは baseHeight のまま）
 export function mountainHeight(x, z, w) {
@@ -40,13 +62,20 @@ export function mountainHeight(x, z, w) {
 }
 
 // ---------------------------------------------------------------- 都市度・高さ
-export function urban(x, z) {
+function urbanRaw(x, z) {
   const n = simplex2(x * 0.00034 + 11.3, z * 0.00034 - 7.1) * 0.7 + simplex2(x * 0.0009 - 3.3, z * 0.0009 + 5.5) * 0.3;
   let u = 0.43 + n * 0.95 - 0.7 * smooth(-0.02, 0.3, wildNoise(x, z));
   const d = Math.sqrt(x * x + z * z);
   const c = 0.95 - d / 2600;
   if (c > u) u = c;
+  if (d > COAST_IN - 2000) u *= smooth(250, 1400, coastDist(x, z)); // 海の近くは田園
   return u < 0 ? 0 : u > 1 ? 1 : u;
+}
+export function urban(x, z) {
+  let u = urbanRaw(x, z);
+  if (u > 0 && RIVERS.length) { const rv = riverQuery(x, z, 200); if (rv) u -= 0.8 * smooth(rv.hw + 200, rv.hw + 95, rv.d); } // 川ぞいは緑地
+  if (u > 0) { const lk = nearestLake(x, z); if (lk) u -= 0.8 * smooth(1.7, 1.15, lk.t); }
+  return u < 0 ? 0 : u;
 }
 
 export function baseHeight(x, z, u) {
@@ -56,7 +85,7 @@ export function baseHeight(x, z, u) {
   const f = smooth(0.3, 0.62, u);
   let m = simplex2(x * 0.00025 - 5.5, z * 0.00025 + 3.3);
   m = m > 0 ? 42 * m * Math.sqrt(m) : 0;
-  return h * (1 - 0.82 * f) + m * (1 - f);
+  return islandH(h * (1 - 0.82 * f) + m * (1 - f), coastDist(x, z));
 }
 
 export function detailHeight(x, z) {
@@ -69,28 +98,93 @@ export function ruralFactor(u) { return 1 - smooth(0.2, 0.3, u); }
 const segCache = new Map();
 export function segExists(a, i, k) {
   const c = lineClass(i);
-  if (c <= 1) return true;
   const key = ((i + 1e6) * 2e6 + (k + 1e6)) * 2 + a;
   let v = segCache.get(key);
   if (v !== undefined) return v;
   const s = (k + 0.5) * G, L = i * G;
   const x = a === 0 ? L : s, z = a === 0 ? s : L;
-  const u = urban(x, z); v = c === 2 ? u > 0.32 : u > 0.55;
+  if (x * x + z * z > (COAST_IN - 600) ** 2) {
+    const e0x = a === 0 ? L : k * G, e0z = a === 0 ? k * G : L, e1x = a === 0 ? L : (k + 1) * G, e1z = a === 0 ? (k + 1) * G : L;
+    if (Math.min(coastDist(x, z), coastDist(e0x, e0z), coastDist(e1x, e1z)) < 230) { segCache.set(key, false); return false; }
+  }
+  if (c <= 1) v = c === 0 || countySpan(a, i, k);
+  else {
+    const u = urban(x, z);
+    v = c === 2 ? u > 0.32 : u > 0.55;
+    // 街の区画をそろえすぎない: ところどころ道を抜いて大きな街区・T 字路にする
+    if (v) {
+      const run = Math.floor(k / 2 + hash01(a, i, 611) * 2);
+      const pr = c === 2 ? 0.05 : u > 0.7 ? 0.16 : 0.28;
+      if (hash01(a * 7 + i, run, 612) < pr && Math.abs(i) > 2 && Math.abs(k) > 2) v = false;
+    }
+  }
   if (segCache.size > 400000) segCache.clear();
   segCache.set(key, v);
   return v;
 }
 
-// 郊外の幹線は曲がりくねる（幹線どうしの交差点では 0・傾き 0）
+// 600m 格子の node が山の中か（山の中は県道がなく、幹線だけが大きく曲がりくねる）
+const nwCache = new Map();
+function nodeWild(ix, iz) {
+  const key = ix * 100003 + iz;
+  let v = nwCache.get(key);
+  if (v === undefined) {
+    const x = ix * G, z = iz * G, u = urbanRaw(x, z);
+    v = u < 0.2 && wildness(x, z, u) > 0.22;
+    if (nwCache.size > 50000) nwCache.clear();
+    nwCache.set(key, v);
+  }
+  return v;
+}
+// 県道（600m ごとの 2 車線）の区間があるか: 山の中と、田園でところどころ（T 字路・行き止まりのある自然な道に）
+function countySpan(a, i, k) {
+  const k6 = Math.floor(k / 6) * 6;
+  const n0 = a === 0 ? nodeWild(i, k6) : nodeWild(k6, i), n1 = a === 0 ? nodeWild(i, k6 + 6) : nodeWild(k6 + 6, i);
+  if (n0 || n1) return false;
+  const x = a === 0 ? i * G : (k6 + 3) * G, z = a === 0 ? (k6 + 3) * G : i * G;
+  if (hash01(a * 3 + i, k6, 613) < 0.24 && urbanRaw(x, z) < 0.16 && Math.abs(i) + Math.abs(k6) > 12) return false;
+  return true;
+}
+// 線 a,i の s の位置の node に、交差する道が来ているか
+function crossAt(a, i, j) {
+  return a === 0 ? (segExists(1, j, i) || segExists(1, j, i - 1)) : (segExists(0, j, i) || segExists(0, j, i - 1));
+}
+// 郊外の幹線は曲がりくねる（交差点では 0・傾き 0）。交差のない山の中は 1200m の区間で大きく曲がる
+// 線にそって 50m ごとに「曲がり具合」と「山の度合い」をキャッシュして補間する（毎回 urban を呼ばない）
+const lpCache = new Map();
+function lineSample(a, i, n) {
+  const key = ((i + 5000) * 2 + a) * 4000000 + (n + 2000000);
+  let v = lpCache.get(key);
+  if (v === undefined) {
+    const s = n * 50, L = i * G, x = a === 0 ? L : s, z = a === 0 ? s : L;
+    const u = urban(x, z);
+    const r = u >= 0.2 ? 0 : Math.min(1, (0.2 - u) / 0.12);
+    v = { r, w: r > 0 && lineClass(i) === 0 ? Math.min(1, wildness(x, z, u) * 1.6) : 0 };
+    if (lpCache.size > 300000) lpCache.clear();
+    lpCache.set(key, v);
+  }
+  return v;
+}
 export function lineOffset(a, i, s) {
-  if (lineClass(i) > 1) return 0;
-  const L = i * G;
-  const u = a === 0 ? urban(L, s) : urban(s, L);
-  if (u >= 0.2) return 0;
-  const r = Math.min(1, (0.2 - u) / 0.12);
-  const f = s / ART;
-  const w = Math.sin(Math.PI * (f - Math.floor(f)));
-  return w * w * r * 48 * simplex2(i * 7.31 + a * 53.7, s * 0.0045);
+  const c = lineClass(i);
+  if (c > 1) return 0;
+  const n = Math.floor(s / 50), f = s / 50 - n;
+  const p0 = lineSample(a, i, n), p1 = lineSample(a, i, n + 1);
+  if (p0.r === 0 && p1.r === 0) return 0;
+  const r = p0.r + (p1.r - p0.r) * f;
+  const n2 = simplex2(i * 7.31 + a * 53.7, s * 0.0045);
+  if (c === 0) {
+    const s0 = Math.floor(s / 1200) * 1200;
+    if (!crossAt(a, i, Math.round((s0 + 600) / G))) {
+      const fl = (s - s0) / 1200, e = Math.sin(Math.PI * fl);
+      const A = 40 + 150 * (p0.w + (p1.w - p0.w) * f);
+      const n1 = simplex2(i * 3.17 + a * 11.3 + 40, s * 0.0008);
+      return e * e * r * (A * n1 + 30 * n2);
+    }
+  }
+  const fa = s / ART;
+  const w = Math.sin(Math.PI * (fa - Math.floor(fa)));
+  return w * w * r * 48 * n2;
 }
 export function lineSlope(a, i, s) {
   if (lineClass(i) > 1) return 0;
@@ -103,7 +197,7 @@ function testLine(a, i, p, s, best) {
   if (!segExists(a, i, k)) return best;
   const off = lineOffset(a, i, s);
   const d = p - (i * G + off);
-  if (d > 120 || d < -120) return best;
+  if (d > 150 || d < -150) return best;
   const slope = off !== 0 ? lineSlope(a, i, s) : 0;
   const inv = 1 / Math.sqrt(1 + slope * slope);
   const perp = Math.abs(d) * inv;
@@ -123,12 +217,10 @@ export function roadQuery(x, z, maxM = 60) {
   let best = maxM;
   const ix = Math.round(x / G);
   for (let i = ix - 1; i <= ix + 1; i++) best = testLine(0, i, x, z, best);
-  const ax = Math.round(x / ART) * 6;
-  if (ax < ix - 1 || ax > ix + 1) best = testLine(0, ax, x, z, best);
+  for (const ax of [Math.floor(x / ART) * 6, Math.floor(x / ART) * 6 + 6]) if (ax < ix - 1 || ax > ix + 1) best = testLine(0, ax, x, z, best);
   const iz = Math.round(z / G);
   for (let j = iz - 1; j <= iz + 1; j++) best = testLine(1, j, z, x, best);
-  const az = Math.round(z / ART) * 6;
-  if (az < iz - 1 || az > iz + 1) best = testLine(1, az, z, x, best);
+  for (const az of [Math.floor(z / ART) * 6, Math.floor(z / ART) * 6 + 6]) if (az < iz - 1 || az > iz + 1) best = testLine(1, az, z, x, best);
   return RQ.found ? RQ : null;
 }
 
@@ -175,7 +267,7 @@ export function lanePoint(a, i, s, dir, lane, out) {
 // ---------------------------------------------------------------- セル（街区）
 const cellCache = new Map();
 function cellType(u) { return u < 0.32 ? 0 : u < 0.5 ? 1 : u < 0.7 ? 2 : 3; } // 0田園 1郊外 2市街 3都心
-export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン', '山岳地帯（未開拓地）'];
+export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン', '山岳地帯（未開拓地）', '海岸', '湖', '川'];
 export function cellInfo(cx, cz) {
   const key = (cx + 1e6) * 2e6 + (cz + 1e6);
   let c = cellCache.get(key);
@@ -217,24 +309,195 @@ export function forestDensity(x, z) {
 }
 
 // ---------------------------------------------------------------- 地面の問い合わせ
-function surfH(x, z, u, mask, mm = 0) {
+function surfH(x, z, u, mask, mm = 0, onRoad = false) {
   let h = baseHeight(x, z, u);
+  if (mask > 0 && x * x + z * z > (COAST_IN - 300) ** 2) { const cd = coastDist(x, z); if (cd < 800) mask *= smooth(BEACH_W + 20, 800, cd); }
   if (mask > 0) h += detailHeight(x, z) * mask;
   if (mm > 0) h += mountainHeight(x, z, mm);
+  if (u < 0.32) h = carve(x, z, h, onRoad);
+  else if (u > 0.3) h = carvePond(x, z, h);
   return h;
 }
+// ---------------------------------------------------------------- 水（海・湖・川・池）
+// 湖: 2300m 四方に 1 つあるかどうか。田園・山だけ
+const LK = 2300, lakeCache = new Map();
+function lakeCell(ix, iz) {
+  const key = ix * 100003 + iz;
+  if (lakeCache.has(key)) return lakeCache.get(key);
+  let lk = null;
+  if (hash01(ix, iz, 701) < 0.45) {
+    const cx = (ix + 0.2 + 0.6 * hash01(ix, iz, 702)) * LK, cz = (iz + 0.2 + 0.6 * hash01(ix, iz, 703)) * LK;
+    const R0 = 55 + 320 * hash01(ix, iz, 704) ** 2;
+    const u = urbanRaw(cx, cz);
+    if (u < 0.28 && coastDist(cx, cz) > 1700 && cx * cx + cz * cz > 2500 ** 2) {
+      const L = baseHeight(cx, cz, u) - 0.8;
+      lk = { kind: 2, x: cx, z: cz, R0, L, depth: Math.max(0.8, Math.min(R0 * 0.035 + 1.6, 9, L - SEA_Y - 0.6)), seed: hash01(ix, iz, 705) * 50 };
+    }
+  }
+  if (lakeCache.size > 5000) lakeCache.clear();
+  lakeCache.set(key, lk);
+  return lk;
+}
+// 湖・池の岸の半径（角度 a）
+export function blobR(lk, a) {
+  return lk.R0 * (1 + 0.3 * simplex2(Math.cos(a) * 1.3 + lk.seed, Math.sin(a) * 1.3) + 0.12 * simplex2(Math.cos(a) * 3.2 + lk.seed * 2, Math.sin(a) * 3.2));
+}
+function lakeT(lk, x, z) {
+  const dx = x - lk.x, dz = z - lk.z, d = Math.hypot(dx, dz);
+  if (d > lk.R0 * 1.5 + 260) return 99;
+  return d / blobR(lk, Math.atan2(dz, dx));
+}
+function nearestLake(x, z) {
+  const ix = Math.floor(x / LK), iz = Math.floor(z / LK);
+  let best = null, bt = 99;
+  for (let j = iz - 1; j <= iz + 1; j++) for (let i = ix - 1; i <= ix + 1; i++) {
+    const lk = lakeCell(i, j); if (!lk) continue;
+    const t = lakeT(lk, x, z); if (t < bt) { bt = t; best = lk; }
+  }
+  return best ? { lk: best, t: bt } : null;
+}
+
+// 川: 島の中ほどから海へ向かって曲がりくねる折れ線（読み込み時に作る）
+export const RIVERS = [];
+const RCELL = 400, rIndex = new Map();
+(function makeRivers() {
+  const N = 8;
+  for (let k = 0; k < N; k++) {
+    const a0 = (k + 0.15 + 0.7 * hash01(k, 3, 811)) / N * Math.PI * 2;
+    const r0 = 4800 + 5500 * hash01(k, 4, 812);
+    let x = Math.cos(a0) * r0, z = Math.sin(a0) * r0;
+    const pts = [];
+    let L = baseHeight(x, z, urbanRaw(x, z)) - 1.5, len = 0;
+    for (let i = 0; i < 900; i++) {
+      const cd = coastDist(x, z);
+      const ra = Math.atan2(z, x);
+      const hb = baseHeight(x, z, urbanRaw(x, z));
+      L = Math.max(SEA_Y, Math.min(L, hb - 2.2));
+      pts.push({ x, z, L, hw: 5 + Math.min(24, len * 0.0013) });
+      if (cd < -60) break;
+      const ph = ra + 0.85 * simplex2(i * 0.018 + k * 13.1, k * 2.7) + 0.4 * simplex2(i * 0.07 + k * 5.3, 9.1 + k);
+      x += Math.cos(ph) * 45; z += Math.sin(ph) * 45; len += 45;
+    }
+    const id = RIVERS.length;
+    RIVERS.push({ id, pts, name: ['セントラル', 'クリスタル', 'ウィロー', 'シルバー', 'ブルー', 'グリーン', 'ストーン', 'エルム'][k] + '川' });
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p = pts[i], q = pts[i + 1], m = Math.max(p.hw, q.hw) + 260;
+      const x0 = Math.floor((Math.min(p.x, q.x) - m) / RCELL), x1 = Math.floor((Math.max(p.x, q.x) + m) / RCELL);
+      const z0 = Math.floor((Math.min(p.z, q.z) - m) / RCELL), z1 = Math.floor((Math.max(p.z, q.z) + m) / RCELL);
+      for (let zz = z0; zz <= z1; zz++) for (let xx = x0; xx <= x1; xx++) {
+        const key = xx * 100003 + zz; let l = rIndex.get(key); if (!l) rIndex.set(key, l = []); l.push(id, i);
+      }
+    }
+  }
+})();
+const RV = { d: 0, L: 0, hw: 0, river: null, tx: 0, tz: 0 };
+// 最寄りの川（中心線からの距離 d、水面 L、半幅 hw）。maxM より遠ければ null
+export function riverQuery(x, z, maxM = 260) {
+  const l = rIndex.get(Math.floor(x / RCELL) * 100003 + Math.floor(z / RCELL));
+  if (!l) return null;
+  let best = 1e9;
+  for (let n = 0; n < l.length; n += 2) {
+    const R = RIVERS[l[n]], p = R.pts[l[n + 1]], q = R.pts[l[n + 1] + 1];
+    const ex = q.x - p.x, ez = q.z - p.z, ll = ex * ex + ez * ez;
+    let t = ((x - p.x) * ex + (z - p.z) * ez) / ll; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = x - p.x - ex * t, dz = z - p.z - ez * t, d = Math.sqrt(dx * dx + dz * dz);
+    const hw = p.hw + (q.hw - p.hw) * t;
+    if (d - hw < best) { best = d - hw; RV.d = d; RV.hw = hw; RV.L = p.L + (q.L - p.L) * t; RV.river = R; const il = 1 / Math.sqrt(ll); RV.tx = ex * il; RV.tz = ez * il; }
+  }
+  return best < maxM ? RV : null;
+}
+// 公園の池（市街地の公園セルの半分ほど）
+export function pondAt(cx, cz) { return pondOf(cx, cz); }
+function pondOf(cx, cz) {
+  const c = cellInfo(cx, cz);
+  if (!c.park || !c.block || hash01(cx, cz, 731) > 0.5) return null;
+  if (c.pond !== undefined) return c.pond;
+  const b = c.block, w = b.x1 - b.x0, h = b.z1 - b.z0;
+  const px = (b.x0 + b.x1) / 2 + (hash01(cx, cz, 732) - 0.5) * w * 0.2, pz = (b.z0 + b.z1) / 2 + (hash01(cx, cz, 733) - 0.5) * h * 0.2;
+  const R0 = Math.min(w, h) * (0.17 + 0.07 * hash01(cx, cz, 734));
+  const hc = baseHeight(px, pz, c.u);
+  c.pond = { kind: 4, x: px, z: pz, R0, L: hc + CURB - 0.3, bed: hc - 1.3, seed: hash01(cx, cz, 735) * 40 };
+  return c.pond;
+}
+// 水: 水面の高さと種類（1 海 2 湖 3 川 4 池）。t は 1 未満が水の中
+export const WQ = { kind: 0, level: -1e9, t: 99, src: null };
+export function waterAt(x, z) {
+  WQ.kind = 0; WQ.level = -1e9; WQ.t = 99; WQ.src = null;
+  const cd = coastDist(x, z);
+  if (cd < 0) { WQ.kind = 1; WQ.level = SEA_Y; WQ.t = 0; return WQ; }
+  const lk = nearestLake(x, z);
+  if (lk && lk.t < 1) { WQ.kind = 2; WQ.level = lk.lk.L; WQ.t = lk.t; WQ.src = lk.lk; return WQ; }
+  const rv = riverQuery(x, z, 0);
+  if (rv && rv.d < rv.hw && rv.L > SEA_Y + 0.05) { WQ.kind = 3; WQ.level = rv.L; WQ.t = rv.d / rv.hw; WQ.src = rv.river; return WQ; }
+  if (rv && rv.d < rv.hw) { WQ.kind = 1; WQ.level = SEA_Y; WQ.t = rv.d / rv.hw; return WQ; }
+  const pd = pondOf(Math.floor(x / G), Math.floor(z / G));
+  if (pd) { const t = lakeT(pd, x, z); if (t < 1) { WQ.kind = 4; WQ.level = pd.L; WQ.t = t; WQ.src = pd; return WQ; } }
+  return null;
+}
+// 岸の近くなら、その水の水面（色分け・木を置かない判定用）
+const SHL = { kind: 0, level: 0 };
+export function shoreLevel(x, z) {
+  const cd = coastDist(x, z);
+  if (cd < BEACH_W + 80) { SHL.kind = 1; SHL.level = SEA_Y; return SHL; }
+  const lk = nearestLake(x, z);
+  if (lk && lk.t < 1 + 14 / lk.lk.R0) { SHL.kind = 2; SHL.level = lk.lk.L; return SHL; }
+  const rv = riverQuery(x, z, 9);
+  if (rv) { SHL.kind = rv.L > SEA_Y + 0.05 ? 3 : 1; SHL.level = rv.L; return SHL; }
+  const pd = pondOf(Math.floor(x / G), Math.floor(z / G));
+  if (pd && lakeT(pd, x, z) < 1.2) { SHL.kind = 4; SHL.level = pd.L; return SHL; }
+  return null;
+}
+// 地形を水の形に削る（道の上＝橋は削らない）
+function carve(x, z, h, onRoad) {
+  if (onRoad) return h;
+  const lk = nearestLake(x, z);
+  if (lk && lk.t < 2.2) {
+    const L = lk.lk.L, t = lk.t;
+    if (t < 1) h = Math.min(h, L + 0.45 - (lk.lk.depth + 0.45) * Math.sqrt(1 - t * t));
+    else { const bk = 0.25 + 0.012 * Math.max(0, h - L); h = (L + 0.45) + (h - (L + 0.45)) * smooth(1, 1 + Math.min(1.2, bk), t); }
+  }
+  const rv = riverQuery(x, z, 240);
+  if (rv) {
+    const L = rv.L, t = rv.d / rv.hw, dep = Math.min(1.6 + rv.hw * 0.12, L - SEA_Y + 3);
+    if (t < 1) h = Math.min(h, L + 0.45 - (dep + 0.45) * (1 - t * t));
+    else { const bw = Math.min(230, 18 + 2.4 * Math.max(0, h - L)); h = (L + 0.45) + (h - (L + 0.45)) * smooth(rv.hw, rv.hw + bw, rv.d); }
+  }
+  return h;
+}
+function carvePond(x, z, h) {
+  const pd = pondOf(Math.floor(x / G), Math.floor(z / G));
+  if (!pd) return h;
+  const t = lakeT(pd, x, z);
+  if (t < 1) return Math.min(h, pd.bed + (pd.L - 0.3 - CURB - pd.bed) * smooth(0.6, 1, t));
+  return h;
+}
+// 山が下がるところ（湖や川の岸までの距離）
+function openDist(x, z) {
+  let m = 1e9;
+  const lk = nearestLake(x, z); if (lk) m = (lk.t - 1) * lk.lk.R0;
+  const rv = riverQuery(x, z, 300); if (rv) m = Math.min(m, rv.d - rv.hw);
+  return m;
+}
+
 // 山の高さのかかり方（道の近くは平ら、はなれるほど山）
 // 県道・幹線（600m ごと）までの距離。山の中で道があるのはこれだけなので連続な距離になる
 function mainRoadDist(x, z) {
   let m = 1e9;
-  for (const i of [Math.floor(x / ART) * 6, Math.ceil(x / ART) * 6]) m = Math.min(m, Math.abs(x - i * G - lineOffset(0, i, z)) - ROADS[lineClass(i)].hw);
-  for (const j of [Math.floor(z / ART) * 6, Math.ceil(z / ART) * 6]) m = Math.min(m, Math.abs(z - j * G - lineOffset(1, j, x)) - ROADS[lineClass(j)].hw);
+  const i0 = Math.floor(x / ART) * 6, j0 = Math.floor(z / ART) * 6;
+  for (const i of [i0 - 6, i0, i0 + 6, i0 + 12]) {
+    if (Math.abs(x - i * G) > 900 || !segExists(0, i, Math.floor(z / G))) continue;
+    m = Math.min(m, Math.abs(x - i * G - lineOffset(0, i, z)) - ROADS[lineClass(i)].hw);
+  }
+  for (const j of [j0 - 6, j0, j0 + 6, j0 + 12]) {
+    if (Math.abs(z - j * G) > 900 || !segExists(1, j, Math.floor(x / G))) continue;
+    m = Math.min(m, Math.abs(z - j * G - lineOffset(1, j, x)) - ROADS[lineClass(j)].hw);
+  }
   return m;
 }
 function mtnMask(x, z, u) {
   const w = wildness(x, z, u);
   if (w <= 0) return 0;
-  const m = mainRoadDist(x, z);
+  const m = Math.min(mainRoadDist(x, z), openDist(x, z) + 10);
   return w * (0.45 * smooth(8, 110, m) + 0.55 * smooth(40, 260, m));
 }
 export const GI = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, onRoad: false, roadM: 99, u: 0, wild: 0 };
@@ -249,7 +512,7 @@ export function groundInfo(x, z, normal = true) {
   const onRoad = roadM < 0;
   const mask = rural > 0 ? (rq ? smooth(2, 18, roadM) : 1) * rural : 0;
   const mm = rural > 0 ? mtnMask(x, z, u) : 0;
-  let h = surfH(x, z, u, mask, mm);
+  let h = surfH(x, z, u, mask, mm, onRoad);
   let surf;
   if (onRoad) surf = SURF.ASPHALT;
   else {
@@ -271,24 +534,48 @@ export function groundInfo(x, z, normal = true) {
     }
   }
   if (!onRoad && mm > 0.2 && h > 30) surf = SURF.DIRT; // 山の斜面は土と岩
+  if (!onRoad && h < SEA_Y + 2.6 && coastDist(x, z) < BEACH_W + 40) surf = SURF.DIRT; // 砂浜
   GI.h = h; GI.surf = surf; GI.onRoad = onRoad; GI.roadM = roadM; GI.u = u; GI.wild = mm;
   if (normal) {
     const e = 0.7;
-    const hx = surfH(x + e, z, u, mask, mm) - surfH(x - e, z, u, mask, mm);
-    const hz = surfH(x, z + e, u, mask, mm) - surfH(x, z - e, u, mask, mm);
+    const hx = surfH(x + e, z, u, mask, mm, onRoad) - surfH(x - e, z, u, mask, mm, onRoad);
+    const hz = surfH(x, z + e, u, mask, mm, onRoad) - surfH(x, z - e, u, mask, mm, onRoad);
     const il = 1 / Math.sqrt(hx * hx + 4 * e * e + hz * hz);
     GI.nx = -hx * il; GI.ny = 2 * e * il; GI.nz = -hz * il;
   }
   return GI;
 }
 export function heightAt(x, z) { return groundInfo(x, z, false).h; }
-// 縁石を含まない高さ（メッシュ生成用）
-export function smoothHeightAt(x, z) {
+// 物理用: y が道（橋）より 1.2m 以上低いなら橋の下の地面（川に落ちた車・橋をくぐるボート）
+const UG = { h: 0, surf: SURF.DIRT, onRoad: false, roadM: 99, u: 0, wild: 0, nx: 0, ny: 1, nz: 0 };
+export function groundAt(x, z, y, normal = true) {
+  const g = groundInfo(x, z, normal);
+  if (y === undefined || !g.onRoad || y > g.h - 1.2) return g;
+  const h = smoothHeightAt(x, z, true);
+  if (h > g.h - 1.4) return g;
+  UG.h = h; UG.u = g.u; UG.surf = SURF.DIRT;
+  if (normal) {
+    const e = 0.8, hx = smoothHeightAt(x + e, z, true) - smoothHeightAt(x - e, z, true), hz = smoothHeightAt(x, z + e, true) - smoothHeightAt(x, z - e, true);
+    const il = 1 / Math.sqrt(hx * hx + 4 * e * e + hz * hz);
+    UG.nx = -hx * il; UG.ny = 2 * e * il; UG.nz = -hz * il;
+  } else { UG.nx = 0; UG.ny = 1; UG.nz = 0; }
+  return UG;
+}
+// 人の足もとの高さ。橋の下（道より 1.2m 以上低いところ）にいるなら橋の下の地面
+export function floorAt(x, z, y) {
+  const g = groundInfo(x, z, false);
+  if (y < g.h - 1.2 && g.onRoad) { const u = smoothHeightAt(x, z, true); if (u < g.h - 1.4) return u; }
+  return g.h;
+}
+// 縁石を含まない高さ（メッシュ生成用）。under=true なら橋の下の地面（道の下も削る）
+export function smoothHeightAt(x, z, under = false) {
   const u = urban(x, z);
   const rural = ruralFactor(u);
-  let mask = 0, mm = 0;
-  if (rural > 0) { const rq = roadQuery(x, z, 40); mask = (rq ? smooth(2, 18, rq.perp - rq.hw) : 1) * rural; mm = mtnMask(x, z, u); }
-  return surfH(x, z, u, mask, mm);
+  let mask = 0, mm = 0, onRoad = false;
+  const rq = roadQuery(x, z, 40);
+  if (rq) onRoad = rq.perp - rq.hw < 0 && !under;
+  if (rural > 0) { mask = (rq ? smooth(2, 18, rq.perp - rq.hw) : 1) * rural; mm = mtnMask(x, z, u); }
+  return surfH(x, z, u, mask, mm, onRoad);
 }
 
 // ---------------------------------------------------------------- 信号
@@ -311,12 +598,17 @@ export function signalState(cx, cz, t, axis) {
 const PRE = ['ヴァイン', 'ローズ', 'グレン', 'ハーバー', 'ミル', 'アッシュ', 'クレスト', 'エルム', 'サウス', 'ノース', 'レイク', 'パイン',
   'ストーン', 'メイプル', 'リバー', 'サニー', 'ブライト', 'オーク', 'シーダー', 'フォックス', 'ウィロー', 'コーラル', 'アイアン', 'ゴールド',
   'シルバー', 'ベイ', 'ロック', 'ハイ', 'グリーン', 'レッド', 'ブルー', 'ウエスト', 'イースト', 'キングス', 'クイーンズ', 'マーブル'];
+const LAKE_PRE = ['ミラー', 'クリスタル', 'ウィロー', 'パイン', 'シルバー', 'ムーン', 'エメラルド', 'ローン', 'ブルー', 'ストーン', 'シーダー', 'スワン'];
 const SUF = ['ウッド', 'フィールド', 'ヒル', 'ゲート', 'ポート', 'ベール', 'ブルック', 'ヘイブン', 'クロス', 'ビュー', 'ショア', 'リッジ', 'パーク', 'ミード'];
 const KIND_WILD = ['マウンテン', 'ピーク', 'フォレスト', 'キャニオン', 'リッジ', 'ウィルダネス'];
 const KIND = [['カントリー', 'ヴァレー', 'ファーム', 'ハイランド'], ['ハイツ', 'タウン', 'ガーデンズ', 'テラス'], ['シティ', 'ディストリクト', 'スクエア', 'センター'], ['ダウンタウン', 'ファイナンシャル', 'セントラル', 'タワーズ']];
 export function placeName(x, z) {
   const rx = Math.floor(x / 500), rz = Math.floor(z / 500);
   const u = urban((rx + 0.5) * 500, (rz + 0.5) * 500);
+  if (coastDist(x, z) < BEACH_W + 60) { const a = PRE[Math.floor(hash01(rx, rz, 996) * PRE.length)]; return { key: 'sea,' + rx + ',' + rz, name: a + '・ビーチ', type: 5 }; }
+  const wq = waterAt(x, z);
+  if (wq && wq.kind === 2) { const a = LAKE_PRE[Math.floor(hash01(Math.round(wq.src.x), Math.round(wq.src.z), 995) * LAKE_PRE.length)]; return { key: 'lake,' + wq.src.x, name: a + '・レイク', type: 6 }; }
+  if (wq && wq.kind === 3) return { key: 'river,' + wq.src.id, name: wq.src.name, type: 7 };
   const wild = wildness((rx + 0.5) * 500, (rz + 0.5) * 500, u) > 0.5;
   const t = wild ? 4 : cellType(u);
   const h = hash01(rx, rz, 999);

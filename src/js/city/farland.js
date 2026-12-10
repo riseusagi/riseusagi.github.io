@@ -1,6 +1,6 @@
 // 遠くの山（未開拓地）を見せる低解像度の地形。チャンクが読み込まれていない外側だけに描く
 import * as THREE from 'three';
-import { smoothHeightAt, wildAt } from './world.js';
+import { smoothHeightAt, wildAt, waterAt, coastDist } from './world.js';
 import { wildFog } from './materials.js';
 
 const N = 100, HALF = 3000, ST = (HALF * 2) / N;
@@ -18,7 +18,7 @@ export class FarLand {
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvFarW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vFarW; uniform float uHole;')
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vWild < 0.03 || length(vFarW.xz - cameraPosition.xz) < uHole) discard;');
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (length(vFarW.xz - cameraPosition.xz) < uHole) discard;');
     });
     this.mat = mat;
     // 2 枚を交互に作り直す（作っている途中のものは見せない）
@@ -71,12 +71,17 @@ export class FarLand {
           const il = 1 / Math.sqrt(hx * hx + 4 * ST * ST + hz * hz);
           const nx = -hx * il, ny = 2 * ST * il, nz = -hz * il;
           const w = wildAt(x, z);
+          // 湖・川は水面の高さで水の色に（海は Sea が描く）
+          const q = waterAt(x, z);
+          const wet = q && q.kind !== 1 && h < q.level;
+          const hh = wet ? q.level : h;
           // 内側（チャンクと重なるところ）は少し沈めてはみ出さないようにする
-          P[k * 3] = x - J.cx; P[k * 3 + 1] = h - 2.5; P[k * 3 + 2] = z - J.cz;
-          Nn[k * 3] = nx; Nn[k * 3 + 1] = ny; Nn[k * 3 + 2] = nz;
-          const c = this.colorFn(x, z, ny, h, Math.max(w, 0.09));
+          P[k * 3] = x - J.cx; P[k * 3 + 1] = hh - 2.5; P[k * 3 + 2] = z - J.cz;
+          Nn[k * 3] = wet ? 0 : nx; Nn[k * 3 + 1] = wet ? 1 : ny; Nn[k * 3 + 2] = wet ? 0 : nz;
+          const c = wet ? [0.1, 0.22, 0.25] : this.colorFn(x, z, ny, h, Math.max(w, 0.09));
           Cc[k * 3] = c[0]; Cc[k * 3 + 1] = c[1]; Cc[k * 3 + 2] = c[2];
-          Ww[k] = Math.min(1, w * 2.5);
+          // 海岸の近くも描く（海との間にすき間ができないように）
+          Ww[k] = Math.max(Math.min(1, w * 2.5), coastDist(x, z) < 1600 ? 0.5 : 0);
         }
         if (++J.row > N) {
           for (const n of ['position', 'normal', 'color', 'wild']) b.g.attributes[n].needsUpdate = true;

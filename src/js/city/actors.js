@@ -1,6 +1,6 @@
 // 人: 当たり判定つきの移動、歩道を歩く人・逃げる人・警官・ギャング、落ちたお金
 import * as THREE from 'three';
-import { G, cellInfo, heightAt, groundInfo } from './world.js';
+import { G, cellInfo, heightAt, floorAt, groundInfo } from './world.js';
 import { clamp, damp } from './noise.js';
 import { makePerson, randomLook, copLook, stepAnim } from './human.js';
 
@@ -16,7 +16,7 @@ export function moveHuman(chunks, h, dt, cars) {
   const p = h.pos, v = h.vel, r = h.r || 0.3;
   v.y -= 9.81 * dt;
   p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
-  let floor = heightAt(p.x, p.z);
+  let floor = floorAt(p.x, p.z, p.y);
   const tf = floor, yb = p.y;
   chunks.queryStatics(p.x - r - 0.05, yb - 0.4, p.z - r - 0.05, p.x + r + 0.05, yb + 1.75, p.z + r + 0.05, (s) => {
     const a0 = s.ax[0], a2 = s.ax[2];

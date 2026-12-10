@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
   cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
+  waterAt, shoreLevel, coastDist, pondAt, blobR, SEA_Y, BEACH_W,
 } from './world.js';
 import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
 import { MeshBuilder } from './meshbuilder.js';
@@ -127,6 +128,7 @@ export class ChunkManager {
     this.stamp = 1;
     this.signalChunks = new Set();
     this.genTime = 0;
+    this.foreign = new Map(); // 自分のチャンクの外にはみ出した当たり判定（曲がった道の壁・橋の欄干）
   }
   key(cx, cz) { return (cx + 50000) * 100000 + (cz + 50000); }
   get(cx, cz) { return this.chunks.get(this.key(cx, cz)); }
@@ -178,6 +180,11 @@ export class ChunkManager {
   }
   unload(ch) {
     this.dropProps(ch);
+    if (ch.foreignKeys) for (const k of ch.foreignKeys) {
+      const l = this.foreign.get(k); if (!l) continue;
+      const r = l.filter((s) => s.owner !== ch);
+      if (r.length) this.foreign.set(k, r); else this.foreign.delete(k);
+    }
     if (ch.base) {
       this.scene.remove(ch.base);
       ch.base.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.userData.own) o.geometry.dispose(); });
@@ -197,6 +204,13 @@ export class ChunkManager {
     const x0 = Math.floor((minX - 12) / G), x1 = Math.floor((maxX + 12) / G);
     const z0 = Math.floor((minZ - 12) / G), z1 = Math.floor((maxZ + 12) / G);
     for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
+      const fl = this.foreign.get(this.key(cx, cz));
+      if (fl) for (const s of fl) {
+        if (s.stamp === st || s.dead) continue;
+        s.stamp = st;
+        if (s.maxX < minX || s.minX > maxX || s.maxZ < minZ || s.minZ > maxZ || s.maxY < minY || s.minY > maxY) continue;
+        cb(s);
+      }
       const ch = this.chunks.get(this.key(cx, cz));
       if (!ch) continue;
       ch.index.query(minX, minY, minZ, maxX, maxY, maxZ, st, cb);
@@ -263,7 +277,7 @@ export class ChunkManager {
     const mk = (o) => { const b = new MeshBuilder(o); b.ox = x0; b.oz = z0; return b; };
     const B = {
       road: mk(), mark: mk(), walk: mk({ color: true }), ground: mk({ color: true, extra: 'wild', extraSize: 1 }),
-      bld: mk({ color: true, extra: 'atile' }),
+      bld: mk({ color: true, extra: 'atile' }), water: mk({ extra: 'wd', extraSize: 1 }),
       trees: { dec0: [], dec1: [], con0: [], con1: [], bush: [] },
       statics: [], R: rng(hashi(cx, cz, 1234)),
     };
@@ -278,6 +292,7 @@ export class ChunkManager {
     this.addMesh(grp, B.walk, this.M.walk, { cast: false });
     this.addMesh(grp, B.ground, this.M.ground);
     this.addMesh(grp, B.bld, this.M.building, { cast: true });
+    if (this.M.water) { const wm = this.addMesh(grp, B.water, this.M.water, { receive: false }); if (wm) wm.renderOrder = 2; }
     const T = this.T, t = B.trees, FM = B.wild ? this.M.foliageWild : this.M.foliage;
     const push = (m) => { if (m) ch.treeMeshes.push(m); };
     push(this.addInstances(grp, T.dec[0], FM, t.dec0, { color: true, hi: true }));
@@ -287,7 +302,14 @@ export class ChunkManager {
     push(this.addInstances(grp, T.decLo, FM, t.dec0.concat(t.dec1), { color: true, hi: false, cast: false }));
     push(this.addInstances(grp, T.conLo, FM, t.con0.concat(t.con1), { color: true, hi: false, cast: false }));
     this.addInstances(grp, T.bush, FM, t.bush, { color: true, cast: false });
-    for (const s of B.statics) ch.index.add(s);
+    for (const s of B.statics) {
+      const mx = (s.minX + s.maxX) / 2, mz = (s.minZ + s.maxZ) / 2;
+      if (mx < x0 - 10 || mx > x0 + G + 10 || mz < z0 - 10 || mz > z0 + G + 10) {
+        const k = this.key(Math.floor(mx / G), Math.floor(mz / G));
+        s.owner = ch; let l = this.foreign.get(k); if (!l) this.foreign.set(k, l = []); l.push(s);
+        (ch.foreignKeys || (ch.foreignKeys = new Set())).add(k);
+      } else ch.index.add(s);
+    }
     ch.base = grp;
     this.scene.add(grp);
   }
@@ -327,6 +349,7 @@ export class ChunkManager {
       const A = base + t * cols + c;
       mb.quad(A, A + 1, A + cols + 1, A + cols);
     }
+    this.bridge(B, rows, hw, cls);
     // 中央分離帯（コンクリート壁）
     if (cls === 0 && s1 - s0 > 6) {
       const w = B.walk; w.col = [0.82, 0.8, 0.76];
@@ -352,6 +375,54 @@ export class ChunkManager {
         const [x, z, rx, rz] = e; const y = baseHeight(x, z, urban(x, z));
         const dirS = e === rows[0] ? -1 : 1;
         w.face([x - rx * hb, y, z - rz * hb], [x + rx * hb, y, z + rz * hb], [x + rx * hb * 0.5, y + ht, z + rz * hb * 0.5], [x - rx * hb * 0.5, y + ht, z - rz * hb * 0.5], rz * dirS * 0 + (a === 0 ? 0 : dirS), 0, a === 0 ? dirS : 0, [0, 0, 1, 0, 1, 0.3, 0, 0.3]);
+      }
+    }
+  }
+  // 橋: 道の下の地面が低い（川・湖・谷）ところに、桁の側面・裏・欄干・橋脚をつける
+  bridge(B, rows, hw, cls) {
+    const n = rows.length;
+    const deck = [], under = [];
+    let any = false;
+    for (let t = 0; t < n; t++) {
+      const [x, z] = rows[t];
+      const y = baseHeight(x, z, urban(x, z)) + 0.03;
+      let lo = smoothHeightAt(x, z, true);
+      const w = waterAt(x, z); if (w) lo = Math.min(lo, w.level);
+      deck.push(y); under.push(lo);
+      if (lo < y - 1.4) any = true;
+    }
+    if (!any) return;
+    const w = B.walk, T = 1.25, PH = 0.95, PW = 0.32;
+    const isB = (t) => t >= 0 && t < n && under[t] < deck[t] - 1.4;
+    let lastPier = -99, sAcc = 0;
+    for (let t = 0; t < n - 1; t++) {
+      const [x0, z0, rx0, rz0] = rows[t], [x1, z1, rx1, rz1] = rows[t + 1];
+      const seg = Math.hypot(x1 - x0, z1 - z0);
+      sAcc += seg;
+      if (!(isB(t) || isB(t + 1)) || !(isB(t - 1) || isB(t) || isB(t + 2))) continue;
+      const y0 = deck[t], y1 = deck[t + 1];
+      w.col = [0.74, 0.73, 0.7];
+      for (const sd of [-1, 1]) {
+        const e0 = [x0 + rx0 * hw * sd, z0 + rz0 * hw * sd], e1 = [x1 + rx1 * hw * sd, z1 + rz1 * hw * sd];
+        const i0 = [x0 + rx0 * (hw - PW) * sd, z0 + rz0 * (hw - PW) * sd], i1 = [x1 + rx1 * (hw - PW) * sd, z1 + rz1 * (hw - PW) * sd];
+        const nx = rx0 * sd, nz = rz0 * sd;
+        // 桁の側面（外側）と欄干
+        w.face([e0[0], y0 - T, e0[1]], [e1[0], y1 - T, e1[1]], [e1[0], y1 + PH, e1[1]], [e0[0], y0 + PH, e0[1]], nx, 0, nz, [0, 0, seg / 3, 0, seg / 3, 0.4, 0, 0.4]);
+        w.face([i0[0], y0, i0[1]], [i1[0], y1, i1[1]], [i1[0], y1 + PH, i1[1]], [i0[0], y0 + PH, i0[1]], -nx, 0, -nz, [0, 0, seg / 3, 0, seg / 3, 0.2, 0, 0.2]);
+        w.face([i0[0], y0 + PH, i0[1]], [i1[0], y1 + PH, i1[1]], [e1[0], y1 + PH, e1[1]], [e0[0], y0 + PH, e0[1]], 0, 1, 0, [0, 0, seg / 3, 0, seg / 3, 0.05, 0, 0.05]);
+        const mx = (e0[0] + e1[0] + i0[0] + i1[0]) / 4, mz = (e0[1] + e1[1] + i0[1] + i1[1]) / 4;
+        B.statics.push(makeStatic(mx, (y0 + y1) / 2 + 0.5, mz, PW / 2, 0.6, seg / 2 + 0.05, Math.atan2(x1 - x0, z1 - z0), { barrier: true, friction: 0.3 }));
+      }
+      // 裏
+      w.col = [0.55, 0.55, 0.53];
+      w.face([x0 - rx0 * hw, y0 - T, z0 - rz0 * hw], [x1 - rx1 * hw, y1 - T, z1 - rz1 * hw], [x1 + rx1 * hw, y1 - T, z1 + rz1 * hw], [x0 + rx0 * hw, y0 - T, z0 + rz0 * hw], 0, -1, 0, [0, 0, 1, 0, 1, 1, 0, 1]);
+      // 橋脚
+      if (isB(t) && sAcc - lastPier > 26 && under[t] < deck[t] - 3) {
+        lastPier = sAcc;
+        const yaw = Math.atan2(rx0, rz0);
+        const fp = { x: x0, z: z0, hx: Math.min(hw * 0.75, 5), hz: 0.8, yaw };
+        boxPart(B.bld, fp, under[t] - 2.5, y0 - T, TILE.CONCRETE, null, under[t], 3, [0.72, 0.71, 0.68]);
+        this.addBuildingStatic(B, fp, under[t] - 2.5, y0 - T);
       }
     }
   }
@@ -399,9 +470,11 @@ export class ChunkManager {
   // ------------------------------------------------------------ 街区
   buildBlock(ch, info, B) {
     const b = info.block, R = B.R;
+    const pond = info.park ? pondAt(ch.cx, ch.cz) : null;
+    const gs = pond ? 2.5 : 12;
     const grid = (a0, a1, s0, s1) => {
       const L = [a0]; if (s0) L.push(a0 + s0);
-      const i0 = a0 + s0, i1 = a1 - s1, n = Math.max(1, Math.round((i1 - i0) / 12));
+      const i0 = a0 + s0, i1 = a1 - s1, n = Math.max(1, Math.round((i1 - i0) / gs));
       for (let k = 1; k < n; k++) L.push(i0 + (i1 - i0) * k / n);
       if (s1) L.push(a1 - s1); L.push(a1); return L;
     };
@@ -416,7 +489,10 @@ export class ChunkManager {
       const inWalk = (b.W && mx - b.x0 < sw) || (b.E && b.x1 - mx < sw) || (b.S && mz - b.z0 < sw) || (b.N && b.z1 - mz < sw);
       let mb, us;
       if (inWalk || !info.lawn) { mb = B.walk; mb.col = inWalk ? WHITE : plaza; us = 3; }
-      else { mb = B.ground; mb.col = lawnCol; us = 8; }
+      else {
+        mb = B.ground; mb.col = lawnCol; us = 8;
+        if (pond) { const g = hgt(mx, mz); if (g < pond.L + 0.25) mb.col = g < pond.L - 0.1 ? [0.24, 0.23, 0.18] : [0.42, 0.4, 0.32]; }
+      }
       mb.face([xa, hgt(xa, za), za], [xb, hgt(xb, za), za], [xb, hgt(xb, zb), zb], [xa, hgt(xa, zb), zb], 0, 1, 0,
         [xa / us, za / us, xb / us, za / us, xb / us, zb / us, xa / us, zb / us]);
     }
@@ -645,6 +721,33 @@ export class ChunkManager {
     const path = (xa, za, xb, zb) => {
       w.face([xa, hh(xa, za), za], [xb, hh(xb, za), za], [xb, hh(xb, zb), zb], [xa, hh(xa, zb), zb], 0, 1, 0, [xa / 3, za / 3, xb / 3, za / 3, xb / 3, zb / 3, xa / 3, zb / 3]);
     };
+    const pond = pondAt(ch.cx, ch.cz);
+    if (pond) {
+      // 池: 水面（扇形）と、池をよける遊歩道
+      const pr = pond.R0 * 1.45 + 3;
+      path(ir.x0, cz - 1.6, pond.x - pr, cz + 1.6); path(pond.x + pr, cz - 1.6, ir.x1, cz + 1.6);
+      path(cx - 1.6, ir.z0, cx + 1.6, pond.z - pr); path(cx - 1.6, pond.z + pr, cx + 1.6, ir.z1);
+      ch.parkPaths.push({ cx: pond.x, cz: pond.z, ir, r: pr });
+      const wm = B.water, n = 40, c0 = wm.v(pond.x, pond.L, pond.z, 0, 1, 0, 0, 0);
+      wm.ex[0] = 1.2; wm.e[wm.e.length - 1] = 1.3;
+      const ring = [];
+      for (let k = 0; k < n; k++) {
+        const a = k / n * Math.PI * 2, r = blobR(pond, a) * 1.06;
+        const x = pond.x + Math.cos(a) * r, z = pond.z + Math.sin(a) * r;
+        wm.ex[0] = pond.L - (smoothHeightAt(x, z) + CURB);
+        ring.push(wm.v(x, pond.L, z, 0, 1, 0, 0, 0));
+      }
+      for (let k = 0; k < n; k++) wm.tri(c0, ring[(k + 1) % n], ring[k]);
+      const m = 18 + Math.floor(R() * 8);
+      for (let k = 0; k < m; k++) {
+        const x = ir.x0 + 2 + R() * (ir.x1 - ir.x0 - 4), z = ir.z0 + 2 + R() * (ir.z1 - ir.z0 - 4);
+        if (Math.abs(x - cx) < 3 || Math.abs(z - cz) < 3) continue;
+        const a = Math.atan2(z - pond.z, x - pond.x);
+        if (Math.hypot(x - pond.x, z - pond.z) < blobR(pond, a) * 1.25 + 1.5) continue;
+        this.tree(B, x, z, 0.8 + R() * 0.5, R() < 0.25);
+      }
+      return;
+    }
     path(ir.x0, cz - 1.6, ir.x1, cz + 1.6); path(cx - 1.6, ir.z0, cx + 1.6, ir.z1);
     ch.parkPaths.push({ cx, cz, ir });
     // 噴水
@@ -680,7 +783,7 @@ export class ChunkManager {
     const x0 = cx * G, z0 = cz * G;
     const N = 40, st = G / N, W = N + 3;
     const H = new Float32Array(W * W);
-    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) H[j * W + i] = smoothHeightAt(x0 + (i - 1) * st, z0 + (j - 1) * st);
+    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) H[j * W + i] = smoothHeightAt(x0 + (i - 1) * st, z0 + (j - 1) * st, true);
     const mb = B.ground, base = mb.count;
     const wc = Math.max(wildAt(x0 + G / 2, z0 + G / 2), wildAt(x0, z0), wildAt(x0 + G, z0 + G), wildAt(x0 + G, z0), wildAt(x0, z0 + G));
     B.wild = wc > 0.15;
@@ -699,9 +802,11 @@ export class ChunkManager {
       const A = base + j * (N + 1) + i;
       mb.quad(A, A + N + 1, A + N + 2, A + 1);
     }
+    this.waterSurface(B, x0, z0, N, st, H, W);
     // 農家
     const excl = [];
-    if (info.h < 0.16 && wc < 0.08) {
+    const dry = (x, z, m = 0.4) => { const sl = shoreLevel(x, z); return !sl || smoothHeightAt(x, z) > sl.level + (sl.kind === 1 ? 2.6 : m); };
+    if (info.h < 0.16 && wc < 0.08 && dry(x0 + 50, z0 + 50) && !shoreLevel(x0 + 50, z0 + 50)) {
       const rq = roadQuery(x0 + 50, z0 + 50, 60);
       if (rq && rq.perp - rq.hw > 10) {
         const fx = x0 + 30 + R() * 40, fz = z0 + 30 + R() * 40;
@@ -745,6 +850,7 @@ export class ChunkManager {
       if (bad) continue;
       const q = roadQuery(x, z, 12);
       if (q && q.perp - q.hw < 4.5) continue;
+      if (!dry(x, z)) continue;
       if (dens < 0.25 && R() < 0.5) {
         B.trees.bush.push({ x, y: smoothHeightAt(x, z) - 0.1, z, s: 0.9 + R() * 0.8, yaw: R() * 6, r: 0.9 + R() * 0.2, g: 1, b: 0.9 });
         continue;
@@ -761,6 +867,7 @@ export class ChunkManager {
       const x = x0 + 4 + R() * (G - 8), z = z0 + 4 + R() * (G - 8);
       const q = roadQuery(x, z, 14);
       if (q && q.perp - q.hw < 6) continue;
+      const wq = waterAt(x, z); if (wq && wq.level - smoothHeightAt(x, z) > 0.8) continue;
       let bad = false;
       for (const [ex, ez, er] of excl) if ((x - ex) ** 2 + (z - ez) ** 2 < er * er) { bad = true; break; }
       if (bad) continue;
@@ -789,8 +896,73 @@ export class ChunkManager {
       excl.push([x, z, s + 1.5]);
     }
   }
+  // 湖・川の水面（地形の格子に合わせる。海は Sea が描く）
+  waterSurface(B, x0, z0, N, st, H, W) {
+    const NV = N + 1, L = new Float32Array(NV * NV).fill(NaN);
+    let any = false;
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const x = x0 + i * st, z = z0 + j * st;
+      const q = waterAt(x, z);
+      if (!q || (q.kind === 1 && coastDist(x, z) < 10)) continue;
+      L[j * NV + i] = q.level; any = true;
+    }
+    if (!any) return;
+    // 岸の外側の頂点にも、となりの水面の高さを入れる（地形の下にもぐって岸がなめらかになる）
+    const E = L.slice();
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      if (!isNaN(L[j * NV + i])) continue;
+      let s = 0, c = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii > N || jj > N) continue;
+        const v = L[jj * NV + ii]; if (!isNaN(v)) { s += v; c++; }
+      }
+      if (c) E[j * NV + i] = s / c;
+    }
+    const mb = B.water, idx = new Int32Array(NV * NV).fill(-1);
+    const vtx = (i, j) => {
+      const k = j * NV + i;
+      if (idx[k] < 0) {
+        const x = x0 + i * st, z = z0 + j * st;
+        mb.ex[0] = E[k] - H[(j + 1) * W + i + 1];
+        idx[k] = mb.v(x, E[k], z, 0, 1, 0, x / 8, z / 8);
+      }
+      return idx[k];
+    };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const a = j * NV + i;
+      if (isNaN(E[a]) || isNaN(E[a + 1]) || isNaN(E[a + NV]) || isNaN(E[a + NV + 1])) continue;
+      if (isNaN(L[a]) && isNaN(L[a + 1]) && isNaN(L[a + NV]) && isNaN(L[a + NV + 1])) continue;
+      mb.quad(vtx(i, j), vtx(i, j + 1), vtx(i + 1, j + 1), vtx(i + 1, j));
+    }
+  }
   groundColor(x, z, ny, h, w = 0) {
+    const sl = shoreLevel(x, z);
+    if (sl) {
+      const n2 = simplex2(x * 0.15 + 3, z * 0.15) * 0.5 + 0.5;
+      if (sl.kind === 1 && h < SEA_Y + 3.4) {
+        // 砂浜（波打ちぎわは濡れて暗い）
+        const wet = smooth(SEA_Y + 0.7, SEA_Y + 0.1, h), v = 0.9 + n2 * 0.1;
+        const dry = smooth(SEA_Y + 3.4, SEA_Y + 2.2, h);
+        const s = [0.8 * v, 0.72 * v, 0.53 * v];
+        const c = [s[0] * (1 - 0.35 * wet), s[1] * (1 - 0.33 * wet), s[2] * (1 - 0.3 * wet)];
+        if (dry >= 1) return c;
+        const g = w > 0.08 ? this.mountainColor(x, z, ny, h, w) : this.landColor(x, z, ny, h);
+        return [g[0] + (c[0] - g[0]) * dry, g[1] + (c[1] - g[1]) * dry, g[2] + (c[2] - g[2]) * dry];
+      }
+      if (sl.kind !== 1 && h < sl.level + 0.75) {
+        // 岸の砂利と水底の泥
+        const v = 0.9 + n2 * 0.15;
+        if (h < sl.level - 0.15) return [0.27 * v, 0.25 * v, 0.19 * v];
+        const t = smooth(sl.level + 0.75, sl.level + 0.2, h);
+        const g = w > 0.08 ? this.mountainColor(x, z, ny, h, w) : this.landColor(x, z, ny, h);
+        return [g[0] + (0.47 * v - g[0]) * t, g[1] + (0.43 * v - g[1]) * t, g[2] + (0.34 * v - g[2]) * t];
+      }
+      if (sl.kind === 1 && h < SEA_Y) return [0.5, 0.46, 0.34];
+    }
     if (w > 0.08) return this.mountainColor(x, z, ny, h, w);
+    return this.landColor(x, z, ny, h);
+  }
+  landColor(x, z, ny, h) {
     const n = simplex2(x * 0.03, z * 0.03) * 0.5 + 0.5, n2 = simplex2(x * 0.15 + 3, z * 0.15) * 0.5 + 0.5;
     let r = 0.2 + n * 0.06, g = 0.33 + n * 0.08, b = 0.11 + n2 * 0.04;
     const q = roadQuery(x, z, 6);
@@ -882,11 +1054,12 @@ export class ChunkManager {
       }
       for (const h of ch.house) addProp('mailbox', h.x, h.z, h.yaw, {});
       for (const pp of ch.parkPaths) {
+        const r0 = pp.r ? pp.r + 1 : 12, r1 = pp.r ? pp.r + 7 : 22;
         for (let k = 0; k < 4; k++) {
-          const a = k * Math.PI / 2;
-          const x = pp.cx + Math.cos(a) * 12 + Math.sin(a) * 2.4, z = pp.cz + Math.sin(a) * 12 - Math.cos(a) * 2.4;
-          addProp('bench', x, z, -a, {});
-          const lx = pp.cx + Math.cos(a) * 22 - Math.sin(a) * 2.2, lz = pp.cz + Math.sin(a) * 22 + Math.cos(a) * 2.2;
+          const a = k * Math.PI / 2 + (pp.r ? Math.PI / 4 : 0);
+          const x = pp.cx + Math.cos(a) * r0 + Math.sin(a) * 2.4, z = pp.cz + Math.sin(a) * r0 - Math.cos(a) * 2.4;
+          addProp('bench', x, z, -a + (pp.r ? Math.PI : 0), {});
+          const lx = pp.cx + Math.cos(a) * r1 - Math.sin(a) * 2.2, lz = pp.cz + Math.sin(a) * r1 + Math.cos(a) * 2.2;
           addProp('lamp', lx, lz, -a + Math.PI / 2, {});
         }
       }

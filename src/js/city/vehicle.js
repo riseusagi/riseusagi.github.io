@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Body } from './physics.js';
 import { buildCarModel, dentModel, repairModel } from './carmodel.js';
-import { groundInfo, SURF_MU, SURF_RR } from './world.js';
+import { groundInfo, groundAt, SURF_MU, SURF_RR } from './world.js';
 import { clamp, damp } from './noise.js';
 
 const V = THREE.Vector3;
@@ -21,12 +21,18 @@ function tireCurve(s) {
   if (s < 1) return Math.sin(s * Math.PI / 2);
   return 1 - 0.24 * (1 - Math.exp(-(s - 1) * 1.4));
 }
+// 横方向は縦より強く、すべり出してからも落ちにくい
+const LAT_GRIP = 1.32;
+function tireCurveLat(s) {
+  if (s < 1) return Math.sin(s * Math.PI / 2);
+  return 1 - 0.13 * (1 - Math.exp(-(s - 1) * 1.2));
+}
 
 export class Vehicle {
   constructor(type, spec, { color, scene, plateTex = null, darkRims = false }) {
     this.type = type; this.spec = spec;
     const g = spec.geo;
-    this.model = buildCarModel(spec, color, { plateTex, darkRims });
+    this.model = spec.buildModel ? spec.buildModel(color) : buildCarModel(spec, color, { plateTex, darkRims });
     this.color = color;
     scene.add(this.model.group);
     this.scene = scene;
@@ -246,10 +252,10 @@ export class Vehicle {
       w.mx = _M.x; w.my = _M.y; w.mz = _M.z;
       const len = w.rest + w.R;
       if (up.y < 0.2) { w.contact = false; w.newComp = 0; continue; }
-      let gi = groundInfo(_M.x, _M.z, false);
+      let gi = groundAt(_M.x, _M.z, _M.y, false);
       let t = (_M.y - gi.h) / up.y;
       const px = _M.x - up.x * t, pz = _M.z - up.z * t;
-      gi = groundInfo(px, pz, true);
+      gi = groundAt(px, pz, _M.y, true);
       const den = up.x * gi.nx + up.y * gi.ny + up.z * gi.nz;
       t = ((_M.x - px) * gi.nx + (_M.y - gi.h) * gi.ny + (_M.z - pz) * gi.nz) / den;
       if (t > len || t < -0.5) { w.contact = false; w.newComp = 0; w.len = w.rest; continue; }
@@ -320,7 +326,7 @@ export class Vehicle {
       const stop = (Tb + SURF_RR[w.surf] * Fz * w.R * (1 + Math.abs(vx) * 0.01)) * dt / I;
       const vd = Math.max(Math.abs(vx), 1.5);
       const tanA = vy / Math.max(Math.abs(vx), 3);
-      const kp = 0.11, ap = sp.geo.sporty ? 0.12 : 0.14;
+      const kp = 0.11, ap = sp.geo.sporty ? 0.1 : 0.115;
       const sy = tanA / ap, sy2 = sy * sy;
       const RdtI = w.R * dt / I;
       const omAt = (F) => { const o = omD - F * RdtI; return o > 0 ? Math.max(0, o - stop) : Math.min(0, o + stop); };
@@ -334,7 +340,7 @@ export class Vehicle {
       const om = omAt(Fx);
       const kappa = (om * w.R - vx) / vd;
       const sx = kappa / kp, s = Math.sqrt(sx * sx + sy2);
-      let Fy = s > 1e-6 ? -Fmax * tireCurve(s) * sy / s : 0;
+      let Fy = s > 1e-6 ? -Fmax * LAT_GRIP * tireCurveLat(s) * sy / s : 0;
       const mEff = b.mass * 0.25;
       const lim = Math.abs(vy) * mEff / dt;
       if (Math.abs(Fy) > lim) Fy = Math.sign(Fy) * lim;

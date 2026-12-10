@@ -537,7 +537,7 @@ export class Police {
     if (this.heli) { this.updateHeli(dt); }
     if (this.level > 0) {
       if (!this.seenFlag) this.unseenT += dt;
-      const need = 11 + this.level * 4;
+      const need = 28 + this.level * 11; // 見つからずに逃げる時間（★1 で 39 秒、★5 で 83 秒）
       GM.ui.starsBlink(this.unseenT > 1.5);
       if (this.unseenT > need) this.clear();
     }

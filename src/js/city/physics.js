@@ -368,7 +368,7 @@ export class World {
   }
 
   groundContacts(b) {
-    const g0 = this.ground(b.pos.x, b.pos.z);
+    const g0 = this.ground(b.pos.x, b.pos.z, b.pos.y);
     const h0 = g0.h, nx = g0.nx, ny = g0.ny, nz = g0.nz;
     b.groundH = h0;
     if (b.min.y > h0 + 4) return;
@@ -384,7 +384,7 @@ export class World {
         // 平面近似で遠い角は省く
         const approx = h0 - (nx * (px - b.pos.x) + nz * (pz - b.pos.z)) / ny;
         if (py > approx + 0.4) continue;
-        const g = this.ground(px, pz);
+        const g = this.ground(px, pz, py);
         const d = (g.h - py) * g.ny;
         if (d <= 0) continue;
         const c = this.contact();

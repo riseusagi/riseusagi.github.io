@@ -1,5 +1,6 @@
 // 画面: HUD（お金・体力・手配度・時計・ミニマップ・武器・速度・仕事）、スマホ（地図・仕事・車・設定）、店の画面
-import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt } from './world.js';
+import { FISH_KINDS } from './leisure.js';
+import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS } from './world.js';
 
 // 地図の山（未開拓地）の色。マスごとにキャッシュ
 const terrCache = new Map();
@@ -7,8 +8,13 @@ function terrColor(x, z) {
   const k = x + ',' + z;
   let v = terrCache.get(k);
   if (v !== undefined) return v;
-  const w = wildAt(x, z);
-  if (w < 0.06) v = null;
+  const cd = coastDist(x, z);
+  const q = waterAt(x, z);
+  const w = cd < 1300 ? 0 : wildAt(x, z);
+  if (cd < -15) v = 'rgba(28,78,110,0.95)';
+  else if (q && q.kind !== 3) v = 'rgba(40,96,124,0.95)';
+  else if (cd < BEACH_W) v = 'rgba(206,186,132,0.85)';
+  else if (w < 0.06) v = null;
   else {
     const h = smoothHeightAt(x, z);
     const a = Math.min(0.75, w * 1.4);
@@ -132,11 +138,25 @@ export class UI {
 
   // ------------------------------------------------------------ 地図
   terrain(c, cx0, cz0, R) {
-    const st = R > 4000 ? 400 : R > 1500 ? 200 : R > 700 ? 100 : R > 300 ? 50 : 25;
+    let st = R > 4000 ? 400 : R > 1500 ? 200 : R > 700 ? 100 : R > 300 ? 50 : 25;
+    st = Math.max(st, Math.ceil(R / 70 / 25) * 25);
     const i0 = Math.floor((cx0 - R) / st), i1 = Math.ceil((cx0 + R) / st), j0 = Math.floor((cz0 - R) / st), j1 = Math.ceil((cz0 + R) / st);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const col = terrColor(i * st + st / 2, j * st + st / 2);
       if (col) { c.fillStyle = col; c.fillRect(i * st, j * st, st + 0.5, st + 0.5); }
+    }
+  }
+  // 川（折れ線）
+  rivers(c, cx0, cz0, R, s) {
+    c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(40,96,124,0.95)';
+    for (const rv of RIVERS) {
+      const P = rv.pts;
+      for (let i = 0; i < P.length - 1; i += 2) {
+        const p = P[i], q = P[Math.min(i + 2, P.length - 1)];
+        if (Math.abs(p.x - cx0) > R + 200 || Math.abs(p.z - cz0) > R + 200) continue;
+        c.lineWidth = Math.max(p.hw * 2, 2 / s);
+        c.beginPath(); c.moveTo(p.x, p.z); c.lineTo(q.x, q.z); c.stroke();
+      }
     }
   }
   roads(c, cx0, cz0, R, s, minCls = 3) {
@@ -149,13 +169,15 @@ export class UI {
         const cls = lineClass(i);
         if (cls > minCls) continue;
         if ((pass === 0) !== (cls <= 1)) continue;
-        c.strokeStyle = ROAD_COL[cls];
-        c.lineWidth = Math.max(ROADS[cls].hw * 2, (cls <= 1 ? 3.2 : 2.2) / s);
+        // 引いて見るときは細く薄く（地形が見えるように）
+        const far = s < 0.035;
+        c.strokeStyle = far ? 'rgba(215,219,226,0.55)' : ROAD_COL[cls];
+        c.lineWidth = Math.max(ROADS[cls].hw * 2, (cls <= 1 ? (far ? 1.6 : 3.2) : 2.2) / s);
         c.beginPath();
         let open = false;
         for (let k = k0; k <= k1; k++) {
           if (!segExists(a, i, k)) { open = false; continue; }
-          const n = cls === 1 ? 6 : 1;
+          const n = cls <= 1 ? 6 : 1;
           for (let j = open ? 1 : 0; j <= n; j++) {
             lineCenter(a, i, k * G + G * j / n, _p);
             if (j === 0) c.moveTo(_p.x, _p.z); else c.lineTo(_p.x, _p.z);
@@ -216,6 +238,7 @@ export class UI {
     c.translate(-fp.x, -fp.z);
     const R = 170 / s;
     this.terrain(c, fp.x, fp.z, R);
+    this.rivers(c, fp.x, fp.z, R, s);
     this.roads(c, fp.x, fp.z, R, s);
     this.overlays(c, s, GM.places.near);
     c.restore();
@@ -262,17 +285,17 @@ export class UI {
     const n = GM.CS.pk.length;
     body.innerHTML = `<div class="oc-mapwrap"><canvas class="oc-bigmap"></canvas>
       <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-w>目印を消す</button></div>
-      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span><i style="background:#2e5432">⛰</i>山（未開拓地）</span><span>隠しパッケージ ${n} / ${PACKAGES.length}</span></div>
+      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span><i style="background:#2e5432">⛰</i>山（未開拓地）</span><span><i style="background:#1c4e6e">🌊</i>海・湖・川</span><span>隠しパッケージ ${n} / ${PACKAGES.length}</span></div>
       <p class="oc-maphint">地図をクリック（タップ）すると目印を置けます。ドラッグで移動</p></div>`;
     const cv = body.querySelector('canvas');
     this.bigMapCv = cv;
     const fit = () => { const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * Math.min(2, devicePixelRatio || 1)); cv.height = Math.round(r.height * Math.min(2, devicePixelRatio || 1)); this.drawBig(); };
     requestAnimationFrame(fit);
     body.querySelector('[data-z="1"]').onclick = () => { B.scale = Math.min(2.4, B.scale * 1.5); this.drawBig(); };
-    body.querySelector('[data-z="-1"]').onclick = () => { B.scale = Math.max(0.06, B.scale / 1.5); this.drawBig(); };
+    body.querySelector('[data-z="-1"]').onclick = () => { B.scale = Math.max(0.014, B.scale / 1.5); this.drawBig(); };
     body.querySelector('[data-c]').onclick = () => { const f = GM.focusPos(); B.cx = f.x; B.cz = f.z; this.drawBig(); };
     body.querySelector('[data-w]').onclick = () => { GM.places.waypoint = null; this.drawBig(); };
-    cv.addEventListener('wheel', (ev) => { ev.preventDefault(); B.scale = Math.max(0.06, Math.min(2.4, B.scale * (ev.deltaY > 0 ? 1 / 1.2 : 1.2))); this.drawBig(); }, { passive: false });
+    cv.addEventListener('wheel', (ev) => { ev.preventDefault(); B.scale = Math.max(0.014, Math.min(2.4, B.scale * (ev.deltaY > 0 ? 1 / 1.2 : 1.2))); this.drawBig(); }, { passive: false });
     let down = null, moved = false;
     cv.addEventListener('pointerdown', (ev) => { down = { x: ev.clientX, y: ev.clientY, cx: B.cx, cz: B.cz }; moved = false; cv.setPointerCapture(ev.pointerId); });
     cv.addEventListener('pointermove', (ev) => {
@@ -309,7 +332,8 @@ export class UI {
     this._rot = Math.PI;
     const R = Math.max(W, H) / s * 0.75;
     this.terrain(c, B.cx, B.cz, R);
-    this.roads(c, B.cx, B.cz, R, s, s < 0.12 ? 1 : s < 0.22 ? 2 : 3);
+    this.rivers(c, B.cx, B.cz, R, s);
+    this.roads(c, B.cx, B.cz, R, s, s < 0.035 ? 0 : s < 0.12 ? 1 : s < 0.22 ? 2 : 3);
     // 店（画面内）
     const list = [];
     const ccx = Math.floor(B.cx / G), ccz = Math.floor(B.cz / G), rr = Math.min(24, Math.ceil(R / G));
@@ -334,7 +358,8 @@ export class UI {
     ];
     body.innerHTML = `${J ? `<div class="oc-cur">いまの仕事: <b>${J.name}</b> <button type="button" data-cancel>やめる</button></div>` : ''}
       <div class="oc-list">${jobs.map(([k, n, d]) => `<button type="button" class="oc-item" data-job="${k}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
-      <p class="oc-note">終わった仕事 ${GM.CS.jobs} 件。報酬の一部はサイトのコインにもなります</p>`;
+      <p class="oc-note">終わった仕事 ${GM.CS.jobs} 件。報酬の一部はサイトのコインにもなります</p>
+      <p class="oc-note">釣った魚 ${GM.CS.fish ? GM.CS.fish.n : 0} 匹（${GM.CS.fish ? Object.keys(GM.CS.fish.best).length : 0}/${FISH_KINDS.length} 種類）。水の前で E（スマホは「釣り」）</p>`;
     body.querySelectorAll('[data-job]').forEach((b) => { b.onclick = () => { this.close(); GM.places.startJob(b.dataset.job); }; });
     const cb = body.querySelector('[data-cancel]'); if (cb) cb.onclick = () => { GM.places.endJob(false, 'やめた'); this.openPhone('jobs'); };
   }
@@ -377,6 +402,27 @@ export class UI {
     else if (s.kind === 'garage') this.garage();
     else if (s.kind === 'dealer') this.dealer(s);
     else if (s.kind === 'home') this.home();
+    if (s.kind === 'food' || s.kind === 'cloth') this.robButton(s);
+  }
+  // 銃を持っていれば、お店のレジのお金を奪える（★★ がつく。しばらくそのお店は警戒している）
+  robButton(s) {
+    const GM = this.GM, P = GM.P, W = WEAPONS[P.weapon], e = this.el.panel;
+    if (!W || !W.gun || !(P.weapon in GM.CS.guns)) return;
+    const key = `${s.cx},${s.cz}`, robbed = GM.robbed || (GM.robbed = new Map());
+    const left = (robbed.get(key) || 0) - GM.time;
+    const card = e.querySelector('.oc-card'); if (!card) return;
+    card.insertAdjacentHTML('beforeend', `<div class="oc-rob" style="margin-top:12px"><button type="button" class="oc-item" style="width:100%;background:rgba(255,70,70,.16);cursor:pointer" data-rob ${left > 0 ? 'disabled' : ''}><b>強盗する</b><span>${left > 0 ? `店員が警戒している（あと ${Math.ceil(left / 60)} 分）` : 'レジのお金を奪う。★★ がつく'}</span></button></div>`);
+    const b = card.querySelector('[data-rob]');
+    if (left <= 0) b.onclick = () => {
+      const pay = Math.round((250 + Math.random() * 650 + GM.CS.jobs * 4) / 10) * 10;
+      robbed.set(key, GM.time + 240);
+      this.close();
+      GM.police.setLevel(Math.max(GM.police.level, 2));
+      GM.police.lastPos.copy(GM.focusPos());
+      GM.peds.alarm(GM.focusPos(), 25, 1);
+      GM.CS.money += pay; GM.save();
+      GM.banner('強盗', `レジから ¥${pay.toLocaleString()} 奪った。逃げろ！`, 'fail');
+    };
   }
   simpleShop(title, lead, items) {
     const GM = this.GM;
