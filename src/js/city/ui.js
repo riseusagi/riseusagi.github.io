@@ -1,5 +1,5 @@
 // 画面: HUD（お金・体力・手配度・時計・ミニマップ・武器・速度・仕事）、スマホ（地図・仕事・車・設定）、店の画面
-import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt, coastDist, BEACH_W } from './world.js';
+import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt } from './world.js';
 
 // 地図の山（未開拓地）の色。マスごとにキャッシュ
 const terrCache = new Map();
@@ -7,11 +7,8 @@ function terrColor(x, z) {
   const k = x + ',' + z;
   let v = terrCache.get(k);
   if (v !== undefined) return v;
-  const cd = coastDist(x, z);
-  const w = cd < 1300 ? 0 : wildAt(x, z);
-  if (cd < -20) v = 'rgba(28,78,110,0.95)';
-  else if (cd < BEACH_W) v = 'rgba(206,186,132,0.85)';
-  else if (w < 0.06) v = null;
+  const w = wildAt(x, z);
+  if (w < 0.06) v = null;
   else {
     const h = smoothHeightAt(x, z);
     const a = Math.min(0.75, w * 1.4);
@@ -135,8 +132,7 @@ export class UI {
 
   // ------------------------------------------------------------ 地図
   terrain(c, cx0, cz0, R) {
-    let st = R > 4000 ? 400 : R > 1500 ? 200 : R > 700 ? 100 : R > 300 ? 50 : 25;
-    st = Math.max(st, Math.ceil(R / 70 / 25) * 25);
+    const st = R > 4000 ? 400 : R > 1500 ? 200 : R > 700 ? 100 : R > 300 ? 50 : 25;
     const i0 = Math.floor((cx0 - R) / st), i1 = Math.ceil((cx0 + R) / st), j0 = Math.floor((cz0 - R) / st), j1 = Math.ceil((cz0 + R) / st);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const col = terrColor(i * st + st / 2, j * st + st / 2);
@@ -266,17 +262,17 @@ export class UI {
     const n = GM.CS.pk.length;
     body.innerHTML = `<div class="oc-mapwrap"><canvas class="oc-bigmap"></canvas>
       <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-w>目印を消す</button></div>
-      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span><i style="background:#2e5432">⛰</i>山（未開拓地）</span><span><i style="background:#1c4e6e">🌊</i>海（ここが世界の端）</span><span>隠しパッケージ ${n} / ${PACKAGES.length}</span></div>
+      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span><i style="background:#2e5432">⛰</i>山（未開拓地）</span><span>隠しパッケージ ${n} / ${PACKAGES.length}</span></div>
       <p class="oc-maphint">地図をクリック（タップ）すると目印を置けます。ドラッグで移動</p></div>`;
     const cv = body.querySelector('canvas');
     this.bigMapCv = cv;
     const fit = () => { const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * Math.min(2, devicePixelRatio || 1)); cv.height = Math.round(r.height * Math.min(2, devicePixelRatio || 1)); this.drawBig(); };
     requestAnimationFrame(fit);
     body.querySelector('[data-z="1"]').onclick = () => { B.scale = Math.min(2.4, B.scale * 1.5); this.drawBig(); };
-    body.querySelector('[data-z="-1"]').onclick = () => { B.scale = Math.max(0.008, B.scale / 1.5); this.drawBig(); };
+    body.querySelector('[data-z="-1"]').onclick = () => { B.scale = Math.max(0.06, B.scale / 1.5); this.drawBig(); };
     body.querySelector('[data-c]').onclick = () => { const f = GM.focusPos(); B.cx = f.x; B.cz = f.z; this.drawBig(); };
     body.querySelector('[data-w]').onclick = () => { GM.places.waypoint = null; this.drawBig(); };
-    cv.addEventListener('wheel', (ev) => { ev.preventDefault(); B.scale = Math.max(0.008, Math.min(2.4, B.scale * (ev.deltaY > 0 ? 1 / 1.2 : 1.2))); this.drawBig(); }, { passive: false });
+    cv.addEventListener('wheel', (ev) => { ev.preventDefault(); B.scale = Math.max(0.06, Math.min(2.4, B.scale * (ev.deltaY > 0 ? 1 / 1.2 : 1.2))); this.drawBig(); }, { passive: false });
     let down = null, moved = false;
     cv.addEventListener('pointerdown', (ev) => { down = { x: ev.clientX, y: ev.clientY, cx: B.cx, cz: B.cz }; moved = false; cv.setPointerCapture(ev.pointerId); });
     cv.addEventListener('pointermove', (ev) => {
@@ -313,7 +309,7 @@ export class UI {
     this._rot = Math.PI;
     const R = Math.max(W, H) / s * 0.75;
     this.terrain(c, B.cx, B.cz, R);
-    if (s >= 0.02) this.roads(c, B.cx, B.cz, R, s, s < 0.04 ? 0 : s < 0.12 ? 1 : s < 0.22 ? 2 : 3);
+    this.roads(c, B.cx, B.cz, R, s, s < 0.12 ? 1 : s < 0.22 ? 2 : 3);
     // 店（画面内）
     const list = [];
     const ccx = Math.floor(B.cx / G), ccz = Math.floor(B.cz / G), rr = Math.min(24, Math.ceil(R / G));

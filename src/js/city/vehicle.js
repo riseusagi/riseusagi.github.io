@@ -90,7 +90,7 @@ export class Vehicle {
   }
 
   dispose() {
-    this.scene.remove(this.model.group);
+    this.scene.remove(this.model.group); this._imp = false;
     this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1])) o.geometry.dispose(); });
     this.model.paint.dispose(); this.model.headMat.dispose(); this.model.tailMat.dispose(); this.model.revMat.dispose();
   }
@@ -163,8 +163,25 @@ export class Vehicle {
     return s / this.nDriven;
   }
 
+  // さらに遠くではモデルをシーンから外す（carlod.js がまとめて描く）
+  setImpostor(on) {
+    if (!!this._imp === on) return;
+    this._imp = on;
+    if (on) this.scene.remove(this.model.group); else this.scene.add(this.model.group);
+  }
+  // 遠くでは細かい部品を描かない
+  setLod(far) {
+    if (this._far === far) return;
+    this._far = far;
+    // 見えないだけでなく親から外す（行列の更新もしない）
+    for (const o of this.model.detail) {
+      if (far) { if (o.parent) { o.userData.par = o.parent; o.parent.remove(o); } }
+      else if (o.userData.par && !o.parent) o.userData.par.add(o);
+    }
+  }
   step(dt) {
     this.time += dt;
+    if (this.ghost) return; // 遠くの交通: 物理なしで道に沿って動かす（traffic.js）
     const b = this.body, sp = this.spec, g = sp.geo;
     const left = b.ax[0], up = b.ax[1], fwd = b.ax[2];
     this.vf = b.v.dot(fwd);

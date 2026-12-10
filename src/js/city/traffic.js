@@ -8,6 +8,7 @@ import { Vehicle } from './vehicle.js';
 import { CARS, CAR_COLORS, SPORT_COLORS, TRAFFIC_MIX } from './cars.js';
 
 const _lp = { x: 0, z: 0, dx: 0, dz: 0 };
+const _e = new THREE.Euler();
 
 function pickType(u) {
   let tot = 0;
@@ -26,7 +27,7 @@ export class Traffic {
     this.time = 0;
   }
 
-  targetCount(u) { return Math.round(this.density * (14 + 36 * clamp((u - 0.15) / 0.75, 0, 1))); }
+  targetCount(u) { return Math.round(this.density * 3 * (14 + 36 * clamp((u - 0.15) / 0.75, 0, 1))); }
 
   speedLimit(cls, x, z) {
     const u = urban(x, z);
@@ -161,6 +162,51 @@ export class Traffic {
     }
     return null;
   }
+  ghostify(car) {
+    const b = car.body;
+    car.ghost = true; car.gv = Math.max(0, car.vf || 0); car.gyaw = Math.atan2(b.ax[2].x, b.ax[2].z);
+    b.sleeping = true; b.sleepT = 0; b.w.set(0, 0, 0);
+  }
+  unghost(car) {
+    const b = car.body;
+    car.ghost = false;
+    if (b.sleeping) {
+      b.wake();
+      b.v.copy(b.ax[2]).multiplyScalar(car.gv || 0); b.w.set(0, 0, 0);
+      for (const w of car.wheels) { w.omega = (car.gv || 0) / w.R; w.comp = w.rest * 0.5; }
+    }
+  }
+  // ゴースト: 目標速度 vt で道すじ（ai.path）の上をすべらせる
+  ghostMove(car, vt, dt) {
+    const ai = car.ai, b = car.body, P = ai.path;
+    const gv = car.gv;
+    car.gv = gv < vt ? Math.min(vt, gv + 2.4 * dt) : Math.max(vt, gv - 6 * dt);
+    if (car.gv < 0) car.gv = 0;
+    car.brake = vt < gv - 0.3 || vt < 0.3 ? 1 : 0;
+    let s = car.gv * dt, x = b.pos.x, z = b.pos.z, k = ai.pi;
+    const x0 = x, z0 = z;
+    while (s > 1e-4 && k < P.length) {
+      const dx = P[k].x - x, dz = P[k].z - z, l = Math.hypot(dx, dz);
+      if (l <= s) { x = P[k].x; z = P[k].z; s -= l; k++; } else { x += dx / l * s; z += dz / l * s; s = 0; }
+    }
+    ai.pi = Math.min(k, P.length - 1);
+    const mx = x - x0, mz = z - z0;
+    if (mx * mx + mz * mz > 1e-6) {
+      const ty = Math.atan2(mx, mz);
+      let d = ty - car.gyaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      car.gyaw += d * Math.min(1, 9 * dt);
+    }
+    const fx = Math.sin(car.gyaw), fz = Math.cos(car.gyaw), hl = car.spec.geo.wb / 2;
+    const hf = heightAt(x + fx * hl, z + fz * hl), hb = heightAt(x - fx * hl, z - fz * hl);
+    const pitch = Math.atan2(hf - hb, hl * 2);
+    _e.set(-pitch, car.gyaw, 0, 'YXZ');
+    b.q.setFromEuler(_e);
+    b.pos.set(x, (hf + hb) / 2 + car.cgH + 0.02, z);
+    b.updateDerived();
+    b.v.copy(b.ax[2]).multiplyScalar(car.gv);
+    car.speed = car.gv; car.vf = car.gv;
+    for (const w of car.wheels) { w.omega = car.gv / w.R; w.angle += w.omega * dt; w.steer = 0; w.contact = true; w.comp = w.rest * 0.5; }
+  }
   remove(car) {
     this.world.remove(car.body);
     car.dispose();
@@ -190,11 +236,15 @@ export class Traffic {
     const want = this.targetCount(u);
     for (const c of [...this.cars]) {
       const d = Math.hypot(c.body.pos.x - pp.x, c.body.pos.z - pp.z);
+      // 遠くの車は物理を止めて道に沿って動かす（ぶつかられたら・近づいたら元に戻す）
+      const ok = !c.keep && c.ai && c.ai.state === 'drive' && !c.exploded && c.health > 300 && c.body.ax[1].y > 0.9;
+      if (c.ghost) { if (d < 100 || !ok || !c.body.sleeping) this.unghost(c); }
+      else if (ok && d > 120) this.ghostify(c);
       if (c.keep) continue;
       if (d > 360 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
     }
     this.spawnCool -= dt;
-    if (this.cars.length < want && this.spawnCool <= 0) { this.trySpawn(player, camera); this.spawnCool = 0.06; }
+    if (this.cars.length < want && this.spawnCool <= 0) { this.trySpawn(player, camera); this.spawnCool = 0.025; }
     else if (this.cars.length > want + 4) {
       // 多すぎる分は遠い順に
       let far = null, fd = 0;
@@ -306,6 +356,7 @@ export class Traffic {
       const v = Math.max(0, Math.min(ov + (gap - 6) * 0.5, Math.sqrt(2 * 4 * Math.max(0, gap - 3.5))));
       if (v < vt) { vt = v; blockedByPlayer = o === player && gap < 12; }
     }
+    if (car.ghost) { this.ghostMove(car, vt, dt); return; }
     const err = vt - car.vf;
     if (vt < 0.4 && car.vf < 1.2) { I.up = 0; I.down = 0.8; }
     else { I.up = clamp(err * 0.35 + 0.08, 0, 1); I.down = err < -0.8 ? clamp(-err * 0.25, 0, 1) : 0; }

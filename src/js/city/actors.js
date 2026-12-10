@@ -261,13 +261,13 @@ export class Peds {
     const u = groundInfo(pp.x, pp.z, false).u;
     const want = Math.round(this.maxCiv * clamp((u - 0.25) / 0.55, 0.08, 1) * (GM.night > 0.6 ? 0.55 : 1) * (GM.weather.rain > 0.5 ? 0.6 : 1));
     this.spawnT -= dt;
-    if (this.spawnT <= 0 && this.count('civ') < want) { this.trySpawn(pp.x, pp.z, GM.camera); this.spawnT = 0.15; }
+    if (this.spawnT <= 0 && this.count('civ') < want) { this.trySpawn(pp.x, pp.z, GM.camera); this.spawnT = 0.05; }
     for (const p of [...this.list]) {
       p.far = Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z);
       if (p.tag) { if (p.far > 900) this.remove(p); continue; }
       if ((p.state === 'dead' && (p.deadT > 40 || p.far > 120)) || p.far > (p.role === 'civ' ? 190 : 320)) this.remove(p);
     }
-    if (this.count('civ') > want + 8) {
+    if (this.count('civ') > want + 12) {
       let far = null; for (const p of this.list) if (p.role === 'civ' && p.far > 90 && (!far || p.far > far.far)) far = p;
       if (far) this.remove(far);
     }

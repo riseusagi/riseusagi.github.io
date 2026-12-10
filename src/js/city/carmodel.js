@@ -209,23 +209,29 @@ export function buildCarModel(spec, color, opts = {}) {
   gh.castShadow = true; gh.receiveShadow = true;
   group.add(gh);
   const deform = [body, gh];
+  const detail = []; // 遠くでは描かない細かい部品
+  let keep = false;  // true のあいだに足した部品は遠くでも描く（ライト・荷台など）
 
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, cast = false) => {
-    const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = cast; group.add(o); return o;
+    const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = cast; group.add(o);
+    if (!keep) detail.push(o);
+    return o;
   };
   const zF = S.zF, zR = S.zR;
   // ヘッドライト
   const hz = zF - Math.min(0.16, g.rf * 0.4);
+  keep = true;
   for (const s of [1, -1]) {
     const x = s * S.hw(hz) * 0.66, y = S.yt(hz) - 0.075;
     const hl = add(new THREE.SphereGeometry(1, 16, 10), headMat, x, y, hz + 0.02, 0, s * 0.35, 0);
     hl.scale.set(g.W * 0.095, 0.055, 0.12);
   }
+  keep = false;
   // テールランプ
   const tz = zR - 0.015;
   for (const s of [1, -1]) {
     const x = s * S.hw(tz + 0.05) * 0.68, y = S.yt(tz + 0.05) - (g.truck ? 0.5 : 0.11);
-    add(new THREE.BoxGeometry(g.W * 0.17, 0.085, 0.07), tailMat, x, y, tz, 0, -s * 0.12, 0);
+    keep = true; add(new THREE.BoxGeometry(g.W * 0.17, 0.085, 0.07), tailMat, x, y, tz, 0, -s * 0.12, 0); keep = false;
     add(new THREE.BoxGeometry(0.09, 0.06, 0.05), revMat, s * S.hw(tz + 0.05) * 0.4, y, tz + 0.005);
   }
   // グリル・開口部
@@ -255,17 +261,21 @@ export function buildCarModel(spec, color, opts = {}) {
   if (g.rack) for (const s of [1, -1]) add(new THREE.BoxGeometry(0.04, 0.04, (g.zB - g.zC) * 0.9), m.trim, s * S.hw(0) * g.tumble * 0.8, g.roofH + 0.06, (g.zB + g.zC) / 2);
   if (g.taxi) {
     const signMat = new THREE.MeshStandardMaterial({ color: 0xffe14a, emissive: 0xffc400, emissiveIntensity: 0.4, roughness: 0.4 });
+    keep = true;
     add(new THREE.BoxGeometry(0.62, 0.18, 0.26), signMat, 0, g.roofH + 0.12, (g.zB + g.zC) / 2 + 0.1);
   }
+  keep = false;
   if (g.pickup) {
     const z0 = g.zD - 0.12, len = z0 - (zR + 0.08);
     add(new THREE.BoxGeometry(S.hw(z0 - len / 2) * 1.78, 0.05, len), m.bed, 0, g.yDeck + 0.01, z0 - len / 2);
   }
   if (g.truck) {
     const z0 = g.boxZ, len = z0 - zR;
+    keep = true;
     const bx = add(new THREE.BoxGeometry(g.W + 0.05, g.boxH - g.yBelt + 0.35, len), m.boxWhite, 0, (g.boxH + g.yBelt - 0.35) / 2, z0 - len / 2, 0, 0, 0, true);
     bx.receiveShadow = true;
     deform.push(bx);
+    keep = false;
   }
 
   // ホイール
@@ -279,16 +289,17 @@ export function buildCarModel(spec, color, opts = {}) {
     if (left < 0) spin.scale.x = -1;
     const tire = new THREE.Mesh(W.tire, m.rubber); tire.castShadow = true;
     spin.add(tire);
-    spin.add(new THREE.Mesh(W.barrel, m.barrel));
-    spin.add(new THREE.Mesh(W.face, m.rimDark));
-    for (const sp of W.spokes) spin.add(new THREE.Mesh(sp, rimMat));
-    spin.add(new THREE.Mesh(W.hub, rimMat));
-    spin.add(new THREE.Mesh(W.lip, m.chrome));
-    spin.add(new THREE.Mesh(W.disc, m.disc));
+    const sm = (geo, mat) => { const o = new THREE.Mesh(geo, mat); spin.add(o); detail.push(o); };
+    sm(W.barrel, m.barrel);
+    sm(W.face, m.rimDark);
+    for (const sp of W.spokes) sm(sp, rimMat);
+    sm(W.hub, rimMat);
+    sm(W.lip, m.chrome);
+    sm(W.disc, m.disc);
     pivot.add(spin);
     const cal = new THREE.Mesh(W.caliper, g.sporty ? m.caliper : m.disc);
     if (left < 0) cal.scale.x = -1;
-    pivot.add(cal);
+    pivot.add(cal); detail.push(cal);
     group.add(pivot);
     wheels.push({ pivot, spin });
   }
@@ -297,7 +308,7 @@ export function buildCarModel(spec, color, opts = {}) {
     const p = d.geometry.attributes.position;
     d.userData.orig = Float32Array.from(p.array);
   }
-  return { group, wheels, paint, headMat, tailMat, revMat, deform, shape: S };
+  return { group, wheels, paint, headMat, tailMat, revMat, deform, detail, shape: S };
 }
 
 // 凹み: モデル座標の点 p、凹む方向 dir（モデル座標・単位）、量 amount(m)
