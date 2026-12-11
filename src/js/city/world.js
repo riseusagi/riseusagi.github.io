@@ -38,9 +38,12 @@ export function coastDist(x, z) {
 }
 // 海岸の高さ（砂浜はゆるやかに、海の中は沖へ深く）
 function coastProfile(cd) { return cd >= 0 ? SEA_Y + 1.0 + cd * 0.018 : Math.max(SEA_Y - 28, SEA_Y + 1.0 + cd * 0.05); }
-function islandH(hb, cd) {
+// 海岸の一部は崖（砂浜の代わりに岩の崖が海に落ちる）
+export function cliffK(x, z) { return smooth(0.12, 0.42, simplex2(x * 0.00045 + 9.1, z * 0.00045 - 3.7)); }
+function islandH(hb, cd, x, z) {
   if (cd >= 2600) return hb;
-  const T = coastProfile(cd);
+  let T = coastProfile(cd);
+  if (cd > 0 && cd < 900) { const k = cliffK(x, z); if (k > 0) T += k * (22 + 10 * simplex2(x * 0.004, z * 0.004)) * smooth(4, 30, cd); }
   return T + (hb - T) * smooth(BEACH_W, 2600, cd);
 }
 
@@ -53,12 +56,19 @@ export function wildness(x, z, u = urban(x, z)) {
   return smooth(0.04, 0.32, wildNoise(x, z)) * (1 - smooth(0.12, 0.3, u)) * smooth(400, 1400, coastDist(x, z));
 }
 // 山の高さ（道からはなれるほど高くなる。道そのものは baseHeight のまま）
+// ゆがめた座標で尾根（リッジ）ノイズを重ねる: 枝分かれした尾根と谷ができる
 export function mountainHeight(x, z, w) {
   if (w <= 0) return 0;
-  let r1 = 1 - Math.abs(simplex2(x * 0.0011 + 5.2, z * 0.0011 - 7.4)); r1 *= r1;
-  let r2 = 1 - Math.abs(simplex2(x * 0.0029 - 1.9, z * 0.0029 + 3.7)); r2 *= r2;
-  const big = simplex2(x * 0.00045 + 2.2, z * 0.00045 + 6.1) * 0.5 + 0.5;
-  return w * (80 + 200 * big) * (0.55 * r1 + 0.3 * r2 + 0.15 * (simplex2(x * 0.009, z * 0.009) * 0.5 + 0.5));
+  const wx = x + 420 * simplex2(x * 0.00052 + 3.1, z * 0.00052 - 1.3), wz = z + 420 * simplex2(x * 0.00052 - 6.2, z * 0.00052 + 2.4);
+  let sum = 0, amp = 1, f = 0.00085, wt = 1, norm = 0;
+  for (let o = 0; o < 4; o++) {
+    let n = 1 - Math.abs(simplex2(wx * f + o * 5.3, wz * f - o * 3.1)); n *= n; n *= wt;
+    wt = n * 1.7; if (wt > 1) wt = 1;
+    sum += n * amp; norm += amp; amp *= 0.48; f *= 2.05;
+  }
+  const ridge = sum / norm;
+  let big = simplex2(x * 0.00038 + 2.2, z * 0.00038 + 6.1) * 0.5 + 0.5; big *= big;
+  return w * (70 + 360 * big) * (0.84 * ridge + 0.16 * (simplex2(x * 0.009, z * 0.009) * 0.5 + 0.5));
 }
 
 // ---------------------------------------------------------------- 都市度・高さ
@@ -85,7 +95,7 @@ export function baseHeight(x, z, u) {
   const f = smooth(0.3, 0.62, u);
   let m = simplex2(x * 0.00025 - 5.5, z * 0.00025 + 3.3);
   m = m > 0 ? 42 * m * Math.sqrt(m) : 0;
-  return islandH(h * (1 - 0.82 * f) + m * (1 - f), coastDist(x, z));
+  return islandH(h * (1 - 0.82 * f) + m * (1 - f), coastDist(x, z), x, z);
 }
 
 export function detailHeight(x, z) {
@@ -267,7 +277,66 @@ export function lanePoint(a, i, s, dir, lane, out) {
 // ---------------------------------------------------------------- セル（街区）
 const cellCache = new Map();
 function cellType(u) { return u < 0.32 ? 0 : u < 0.5 ? 1 : u < 0.7 ? 2 : 3; } // 0田園 1郊外 2市街 3都心
-export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン', '山岳地帯（未開拓地）', '海岸', '湖', '川'];
+export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン', '山岳地帯（未開拓地）', '海岸', '湖', '川',
+  'オフィス街', '旧市街', '繁華街', '工業地帯', '港湾地区', '団地', '高級住宅街', '下町', 'リゾート', '住宅街', '商店街'];
+// ---------------------------------------------------------------- 地区（街の性格）: 700m ごとのボロノイ。地区ごとに建物の作り・豊かさが変わる
+export const DISTRICT_TYPE = { cbd: 8, old: 9, ent: 10, ind: 11, port: 12, danchi: 13, rich: 14, dense: 15, resort: 16, sub: 17, mixed: 18 };
+const DS = 700, dsCache = new Map();
+function distSite(ix, iz) {
+  const key = ix * 100003 + iz;
+  let s = dsCache.get(key);
+  if (s) return s;
+  const x = (ix + 0.15 + 0.7 * hash01(ix, iz, 801)) * DS, z = (iz + 0.15 + 0.7 * hash01(ix, iz, 802)) * DS;
+  const d = Math.sqrt(x * x + z * z);
+  s = { ix, iz, x, z, h: hash01(ix, iz, 803), w: hash01(ix, iz, 804), coast: d > COAST_IN - 1500 && coastDist(x, z) < 1300, core: d < 1400 };
+  if (dsCache.size > 50000) dsCache.clear();
+  dsCache.set(key, s);
+  return s;
+}
+export function districtSite(x, z) {
+  const ix = Math.floor(x / DS), iz = Math.floor(z / DS);
+  let best = null, bd = Infinity;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const s = distSite(ix + i, iz + j), d = (s.x - x) ** 2 + (s.z - z) ** 2;
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+function districtKind(type, s) {
+  const h = s.h;
+  if (type >= 3) return s.core ? (h < 0.78 ? 'cbd' : 'ent') : h < 0.42 ? 'cbd' : h < 0.72 ? 'old' : 'ent';
+  if (type === 2) return s.coast && h < 0.55 ? 'port' : h < 0.2 ? 'old' : h < 0.38 ? 'ind' : h < 0.56 ? 'danchi' : h < 0.66 ? 'ent' : 'mixed';
+  if (type === 1) return s.coast && h < 0.5 ? 'resort' : h < 0.22 ? 'rich' : h < 0.34 ? 'ind' : h < 0.5 ? 'dense' : 'sub';
+  return null;
+}
+// 豊かさ 0..1（高級住宅街は高く、下町・工業は低い）
+function districtWealth(kind, s) {
+  const w = s.w;
+  return kind === 'rich' || kind === 'resort' ? 0.75 + w * 0.25 : kind === 'dense' || kind === 'ind' || kind === 'port' ? w * 0.35 : kind === 'cbd' ? 0.55 + w * 0.45 : 0.25 + w * 0.55;
+}
+// 施設（街区まるごと）
+export const FAC_NAME = { gas: 'ガソリンスタンド', school: '学校', church: '教会', super: 'スーパー', parking: '駐車場', police: '警察署', fire: '消防署', mall: 'ショッピングモール', stadium: 'スタジアム', hospital: '病院' };
+function facilityOf(cx, cz, type, kind, b) {
+  const hs = hash01(cx, cz, 555);
+  // places.js の店（病院）と合わせる
+  if ((type === 3 && hs >= 0.16 && hs < 0.175) || (type === 2 && hs >= 0.155 && hs < 0.17)) return 'hospital';
+  if (hs < 0.18 && type >= 1) return null; // ほかの店がある街区
+  const art = (b.W && lineClass(cx) <= 1) || (b.E && lineClass(cx + 1) <= 1) || (b.S && lineClass(cz) <= 1) || (b.N && lineClass(cz + 1) <= 1);
+  const f = hash01(cx, cz, 93);
+  if (art && f < 0.07 && kind !== 'old' && kind !== 'cbd') return 'gas';
+  if (f < 0.07) return null;
+  if (type <= 2 && f < 0.095 && kind !== 'ind' && kind !== 'port') return 'school';
+  if (type <= 2 && f < 0.11 && kind !== 'ind' && kind !== 'port') return 'church';
+  if (type <= 2 && f < 0.13 && (kind === 'sub' || kind === 'dense' || kind === 'mixed' || kind === 'danchi')) return 'super';
+  if (type >= 2 && f >= 0.13 && f < 0.155) return 'parking';
+  if (type >= 1 && f >= 0.155 && f < 0.162) return 'police';
+  if (type >= 1 && f >= 0.162 && f < 0.169) return 'fire';
+  if (type === 2 && f >= 0.169 && f < 0.18 && kind !== 'old') return 'mall';
+  if (type === 2 && f >= 0.18 && f < 0.185) return 'stadium';
+  return null;
+}
+// 足もとの高さを上書きするもの（地下鉄の駅など）: f(x, z, y) が数値を返せばそれが床
+export const floorHooks = [];
 export function cellInfo(cx, cz) {
   const key = (cx + 1e6) * 2e6 + (cz + 1e6);
   let c = cellCache.get(key);
@@ -276,21 +345,26 @@ export function cellInfo(cx, cz) {
   const u = urban(x0 + G / 2, z0 + G / 2);
   const type = cellType(u);
   const h = hash01(cx, cz, 77);
-  c = { cx, cz, u, type, h, park: false, lawn: false, block: null };
+  c = { cx, cz, u, type, h, park: false, lawn: false, block: null, dist: null, wealth: 0.5, fac: null };
   if (type > 0) {
-    c.park = h < (type === 1 ? 0.05 : 0.075) && Math.abs(cx) + Math.abs(cz) > 1;
+    const site = districtSite(x0 + G / 2, z0 + G / 2);
+    c.dist = districtKind(type, site); c.wealth = districtWealth(c.dist, site); c.site = site;
+    c.park = h < (type === 1 ? 0.05 : c.dist === 'danchi' || c.dist === 'resort' ? 0.11 : 0.075) && Math.abs(cx) + Math.abs(cz) > 1;
     c.lawn = type === 1 || c.park;
     const W = segExists(0, cx, cz), E = segExists(0, cx + 1, cz), S = segExists(1, cz, cx), N = segExists(1, cz + 1, cx);
     const nb = (dx, dz) => cellType(urban(x0 + G / 2 + dx * G, z0 + G / 2 + dz * G)) > 0;
     const b = {
       x0: x0 + (W ? ROADS[lineClass(cx)].hw : 0), x1: x0 + G - (E ? ROADS[lineClass(cx + 1)].hw : 0),
       z0: z0 + (S ? ROADS[lineClass(cz)].hw : 0), z1: z0 + G - (N ? ROADS[lineClass(cz + 1)].hw : 0),
-      W, E, S, N,
+      W, E, S, N, cl: { W: lineClass(cx), E: lineClass(cx + 1), S: lineClass(cz), N: lineClass(cz + 1) },
       sw: type === 1 ? 2.6 : type === 2 ? 3.8 : 4.6,
     };
     // 段差（縁石）がある辺: 道路側、または隣が田園
     b.cW = W || !nb(-1, 0); b.cE = E || !nb(1, 0); b.cS = S || !nb(0, -1); b.cN = N || !nb(0, 1);
     c.block = b;
+    if (!c.park) c.fac = facilityOf(cx, cz, type, c.dist, b);
+    if (c.fac === 'school' || c.fac === 'church' || c.dist === 'danchi' || c.dist === 'rich' || c.dist === 'resort') c.lawn = true;
+    if (c.dist === 'ind' || c.dist === 'port' || c.fac === 'gas' || c.fac === 'parking' || c.fac === 'super' || c.fac === 'mall') c.lawn = false;
   }
   if (cellCache.size > 120000) cellCache.clear();
   cellCache.set(key, c);
@@ -563,6 +637,7 @@ export function groundAt(x, z, y, normal = true) {
 }
 // 人の足もとの高さ。橋の下（道より 1.2m 以上低いところ）にいるなら橋の下の地面
 export function floorAt(x, z, y) {
+  for (let i = 0; i < floorHooks.length; i++) { const v = floorHooks[i](x, z, y); if (v !== null) return v; }
   const g = groundInfo(x, z, false);
   if (y < g.h - 1.2 && g.onRoad) { const u = smoothHeightAt(x, z, true); if (u < g.h - 1.4) return u; }
   return g.h;
@@ -614,6 +689,11 @@ export function placeName(x, z) {
   const h = hash01(rx, rz, 999);
   const a = PRE[Math.floor(h * PRE.length)];
   const b = SUF[Math.floor(hash01(rx, rz, 998) * SUF.length)];
+  if (!wild && t > 0) {
+    const s = districtSite(x, z), dk = districtKind(t, s);
+    const da = PRE[Math.floor(s.h * 997 % 1 * PRE.length)], db = SUF[Math.floor(hash01(s.ix, s.iz, 998) * SUF.length)];
+    return { key: 'd' + s.ix + ',' + s.iz + ',' + dk, name: da + db, type: DISTRICT_TYPE[dk] };
+  }
   const k = wild ? KIND_WILD[Math.floor(hash01(rx, rz, 997) * KIND_WILD.length)] : KIND[t][Math.floor(hash01(rx, rz, 997) * 4)];
   return { key: rx + ',' + rz + ',' + t, name: a + b + '・' + k, type: t };
 }

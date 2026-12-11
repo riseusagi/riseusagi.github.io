@@ -116,6 +116,10 @@ export class Crowd {
     P('capT', capTop, cloth);
     P('capB', brim, cloth);
     P('gun', gunG, gunM, 2, false);
+    // 小物（スマホ・紙袋・傘の柄）と傘
+    P('item', gunG, mat(0.7), 3, false);
+    const umbG = new THREE.ConeGeometry(1, 0.34, 14, 1, false); umbG.translate(0, 0.17, 0);
+    P('umb', umbG, cloth, 1, true);
     this.n = {};
     this.handR = new THREE.Matrix4();
   }
@@ -158,6 +162,13 @@ export class Crowd {
       shL = shR = -0.95; abL = 0.12; abR = -0.12; elL = elR = -0.55;
       if (p.steer) { shL -= p.steer * 0.25; shR += p.steer * 0.25; }
     }
+    if (p.lookY) headY += p.lookY * 0.9;
+    // スマホを見る
+    if (p.phone > 0 && !p.aim && !p.sit) { const k = p.phone; shR = lerp(shR, -0.5, k); abR = lerp(abR, 0.32, k); elR = lerp(elR, -1.8, k); headP += 0.38 * k; }
+    // 立ち話の身ぶり
+    if (p.talk > 0 && !p.phone) { const k = p.talk, tt = performance.now() * 0.001 + p.ph; shR = lerp(shR, -0.45 + Math.sin(tt * 2.6) * 0.22, k); elR = lerp(elR, -1.25 + Math.sin(tt * 3.7) * 0.3, k); headY += Math.sin(tt * 0.9) * 0.15 * k; }
+    // 傘をさす（左手）
+    if (p.umb > 0) { const k = p.umb; shL = lerp(shL, -1.2, k); abL = lerp(abL, 0.12, k); elL = lerp(elL, -1.5, k); }
     // 両手を上げる（降参）
     if (p.hands > 0) { shL = shR = lerp(shL, -3.0, p.hands); abL = lerp(abL, 0.35, p.hands); abR = lerp(abR, -0.35, p.hands); elL = elR = lerp(elL, -0.4, p.hands); }
     // 構える
@@ -264,6 +275,13 @@ export class Crowd {
       const long = p.gun === 2;
       this.put(this.gun, M[7], 0, -0.29 * s, long ? 0.26 : 0.09, 0.04, 0.075, long ? 0.75 : 0.19, 0x1c1c1e);
       this.put(this.gun, M[7], 0, -0.34 * s, 0.0, 0.035, 0.11, 0.05, 0x1c1c1e);
+    }
+    // 小物
+    if (p.phone > 0.5 && !p.aim && !p.sit) this.put(this.item, M[7], 0, -0.31 * s, 0.035, 0.075, 0.15, 0.022, 0x111116);
+    if (p.bag && !p.umb) this.put(this.item, M[5], 0, -0.46 * s, 0, 0.11, 0.26, 0.3, p.bag);
+    if (p.umb > 0.5) {
+      this.put(this.item, ch, 0.13 * w, 0.62 * s + 0.1, 0.16, 0.02, 1.05, 0.02, 0x222226);
+      this.put(this.umb, ch, 0.12 * w, 0.62 * s + 0.32, 0.12, 0.6, 1, 0.6, p.umbC || 0x222a44);
     }
     this.handR.copy(M[7]);
     (p.handM || (p.handM = new THREE.Matrix4())).copy(M[7]);

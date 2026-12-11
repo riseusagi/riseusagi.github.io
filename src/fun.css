@@ -832,6 +832,19 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb.driving [data-m="foot"] { display: none; }
 .oc-box:has(.oc-touch:not([hidden])) .oc-br { bottom: 200px; }
 .oc-box:has(.oc-touch:not([hidden])) .oc-prompt { bottom: 46%; }
+.oc-steer, .oc-pedal { position: absolute; bottom: 14px; display: none; gap: 12px; pointer-events: auto; }
+.oc-touch.driving .oc-steer, .oc-touch.driving .oc-pedal { display: flex; }
+.oc-touch.driving .g3d-zone { display: none; }
+.oc-touch.driving .oc-tb { right: 104px; }
+.oc-steer { left: 14px; flex-direction: row; }
+.oc-pedal { right: 14px; flex-direction: column; align-items: center; }
+.oc-steer button { width: 84px; height: 84px; border: 0; border-radius: 50%; background: rgba(14,18,30,.6); box-shadow: inset 0 0 0 2px rgba(255,255,255,.3); color: #fff; font: 700 28px var(--sans); touch-action: none; }
+.oc-pedal button { width: 74px; border: 0; border-radius: 18px; color: #fff; font: 700 13px var(--sans); touch-action: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,.3); }
+.oc-pedal .gas { height: 104px; background: rgba(40,170,90,.55); }
+.oc-pedal .brake { height: 78px; background: rgba(210,60,60,.55); }
+.oc-steer button.on, .oc-pedal button.on { filter: brightness(1.6); box-shadow: inset 0 0 0 3px #fff; }
+.oc-box:has(.oc-touch.driving:not([hidden])) .oc-bl { bottom: 112px; }
+.oc-box:has(.oc-touch.driving:not([hidden])) .oc-br { bottom: 236px; }
 .ct-info { margin-top: 40px; }
 @media (max-width: 900px) {
   .oc-job { max-width: calc(100% - 32px); top: 60px; }
@@ -866,6 +879,16 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
   .oc-tb { gap: 6px; right: 8px; bottom: 8px; }
   .oc-tb button { width: 50px; height: 50px; font-size: 11px; }
   .oc-tb button.big { width: 60px; height: 60px; font-size: 13px; }
+  .oc-steer { left: 10px; bottom: 10px; gap: 10px; }
+  .oc-steer button { width: 70px; height: 70px; font-size: 24px; }
+  .oc-pedal { right: 10px; bottom: 10px; gap: 10px; }
+  .oc-pedal button { width: 64px; font-size: 12px; }
+  .oc-pedal .gas { height: 88px; }
+  .oc-pedal .brake { height: 66px; }
+  .oc-touch.driving .oc-tb { right: 84px; bottom: 92px; }
+  .oc-box:has(.oc-touch.driving:not([hidden])) .oc-bl { bottom: auto; }
+  .oc-box:has(.oc-touch.driving:not([hidden])) .oc-br { bottom: 226px; }
+  .oc-box:has(.oc-touch.driving:not([hidden])) .oc-prompt { bottom: 236px; }
   .oc-panel { padding: 8px; }
   .oc-card { padding: 14px 12px 12px; }
   .oc-item.row { grid-template-columns: auto 1fr; }

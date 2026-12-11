@@ -8,6 +8,7 @@ import {
 import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
+import { DistrictMethods } from './districts.js';
 
 export const DETAIL_R = 270, DROP_R = 340, TREE_HI_R = 230;
 
@@ -48,18 +49,18 @@ class StaticIndex {
 }
 
 // ---------------------------------------------------------------- 建物の部品
-function l2w(fp, lx, ly, lz) {
+export function l2w(fp, lx, ly, lz) {
   const c = Math.cos(fp.yaw), s = Math.sin(fp.yaw);
   return [fp.x + lx * c + lz * s, ly, fp.z - lx * s + lz * c];
 }
-function n2w(fp, nx, ny, nz) {
+export function n2w(fp, nx, ny, nz) {
   const c = Math.cos(fp.yaw), s = Math.sin(fp.yaw);
   return [nx * c + nz * s, ny, -nx * s + nz * c];
 }
-function setTile(mb, tile, seed, tint) { mb.ex = [tile.i, seed, 0, tile.fl]; mb.col = tint; }
+export function setTile(mb, tile, seed, tint) { mb.ex = [tile.i, seed, 0, tile.fl]; mb.col = tint; }
 
 // 箱の 4 面（fp: x,z,hx,hz,yaw）。vBase は窓の段の基準高さ
-function walls(mb, fp, y0, y1, tile, vBase, seed, tint) {
+export function walls(mb, fp, y0, y1, tile, vBase, seed, tint) {
   setTile(mb, tile, seed, tint);
   const sides = [[1, 0, fp.hx, fp.hz], [-1, 0, fp.hx, fp.hz], [0, 1, fp.hz, fp.hx], [0, -1, fp.hz, fp.hx]];
   const v0 = (y0 - vBase) / tile.hm, v1 = (y1 - vBase) / tile.hm;
@@ -74,18 +75,18 @@ function walls(mb, fp, y0, y1, tile, vBase, seed, tint) {
     mb.face(LB, RB, RT, LT, n[0], 0, n[2], [0, v0, u1, v0, u1, v1, 0, v1]);
   }
 }
-function roofTop(mb, fp, y, tile, seed, tint) {
+export function roofTop(mb, fp, y, tile, seed, tint) {
   setTile(mb, tile, seed, tint);
   const P = [l2w(fp, -fp.hx, y, -fp.hz), l2w(fp, fp.hx, y, -fp.hz), l2w(fp, fp.hx, y, fp.hz), l2w(fp, -fp.hx, y, fp.hz)];
   const U = [-fp.hx / tile.wm, -fp.hz / tile.hm, fp.hx / tile.wm, -fp.hz / tile.hm, fp.hx / tile.wm, fp.hz / tile.hm, -fp.hx / tile.wm, fp.hz / tile.hm];
   mb.face(P[0], P[1], P[2], P[3], 0, 1, 0, U);
 }
-function boxPart(mb, fp, y0, y1, wallTile, roof, vBase, seed, tint, roofTint) {
+export function boxPart(mb, fp, y0, y1, wallTile, roof, vBase, seed, tint, roofTint) {
   walls(mb, fp, y0, y1, wallTile, vBase, seed, tint);
   if (roof) roofTop(mb, fp, y1, roof, seed, roofTint || tint);
 }
 // 切妻屋根（棟はローカル x 方向）
-function gable(mb, fp, y1, rise, oh, roofT, wallT, seed, roofTint, wallTint) {
+export function gable(mb, fp, y1, rise, oh, roofT, wallT, seed, roofTint, wallTint) {
   const hx = fp.hx + oh, hz = fp.hz + oh;
   const slope = rise / fp.hz;
   const ye = y1 - oh * slope;
@@ -106,7 +107,7 @@ function gable(mb, fp, y1, rise, oh, roofT, wallT, seed, roofTint, wallTint) {
     mb.triFace(A, B, C, n[0], 0, n[2], [0, v0, 2 * fp.hz / wallT.wm, v0, fp.hz / wallT.wm, v1]);
   }
 }
-function minGround(fp, add = 0) {
+export function minGround(fp, add = 0) {
   let m = Infinity;
   for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
     const p = l2w(fp, a * fp.hx, 0, b * fp.hz);
@@ -277,7 +278,7 @@ export class ChunkManager {
     const mk = (o) => { const b = new MeshBuilder(o); b.ox = x0; b.oz = z0; return b; };
     const B = {
       road: mk(), mark: mk(), walk: mk({ color: true }), ground: mk({ color: true, extra: 'wild', extraSize: 1 }),
-      bld: mk({ color: true, extra: 'atile' }), water: mk({ extra: 'wd', extraSize: 1 }),
+      bld: mk({ color: true, extra: 'atile' }), water: mk({ extra: 'wd', extraSize: 1 }), neon: mk({ color: true }),
       trees: { dec0: [], dec1: [], con0: [], con1: [], bush: [] },
       statics: [], R: rng(hashi(cx, cz, 1234)),
     };
@@ -292,6 +293,7 @@ export class ChunkManager {
     this.addMesh(grp, B.walk, this.M.walk, { cast: false });
     this.addMesh(grp, B.ground, this.M.ground);
     this.addMesh(grp, B.bld, this.M.building, { cast: true });
+    this.addMesh(grp, B.neon, this.M.neon, { cast: false });
     if (this.M.water) { const wm = this.addMesh(grp, B.water, this.M.water, { receive: false }); if (wm) wm.renderOrder = 2; }
     const T = this.T, t = B.trees, FM = B.wild ? this.M.foliageWild : this.M.foliage;
     const push = (m) => { if (m) ch.treeMeshes.push(m); };
@@ -482,7 +484,9 @@ export class ChunkManager {
     const xs = grid(b.x0, b.x1, b.W ? sw : 0, b.E ? sw : 0), zs = grid(b.z0, b.z1, b.S ? sw : 0, b.N ? sw : 0);
     const hgt = (x, z) => smoothHeightAt(x, z) + CURB;
     const lawnCol = [0.2, 0.36, 0.12];
-    const plaza = info.type === 3 ? [0.96, 0.95, 0.93] : [0.9, 0.88, 0.85];
+    const ds = info.dist, fc = info.fac;
+    const plaza = ds === 'ind' || ds === 'port' || fc === 'gas' || fc === 'parking' || fc === 'super' || fc === 'mall' ? [0.62, 0.62, 0.6]
+      : ds === 'old' ? [0.93, 0.85, 0.74] : ds === 'ent' ? [0.8, 0.78, 0.8] : info.type === 3 ? [0.96, 0.95, 0.93] : [0.9, 0.88, 0.85];
     for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
       const xa = xs[i], xb = xs[i + 1], za = zs[j], zb = zs[j + 1];
       const mx = (xa + xb) / 2, mz = (za + zb) / 2;
@@ -514,9 +518,22 @@ export class ChunkManager {
 
     const ir = { x0: b.x0 + (b.W ? sw : 0) + 0.5, x1: b.x1 - (b.E ? sw : 0) - 0.5, z0: b.z0 + (b.S ? sw : 0) + 0.5, z1: b.z1 - (b.N ? sw : 0) - 0.5 };
     if (info.park) this.park(ch, info, B, ir);
-    else if (info.type === 3) this.downtown(ch, info, B, ir);
-    else if (info.type === 2) this.midrise(ch, info, B, ir);
-    else this.suburb(ch, info, B, ir);
+    else if (info.fac && this.facility(ch, info, B, ir)) { /* 施設 */ }
+    else switch (info.dist) {
+      case 'cbd': this.downtown(ch, info, B, ir); break;
+      case 'old': this.oldtown(ch, info, B, ir); break;
+      case 'ent': this.entertain(ch, info, B, ir); break;
+      case 'ind': this.industrial(ch, info, B, ir); break;
+      case 'port': this.port(ch, info, B, ir); break;
+      case 'danchi': this.danchi(ch, info, B, ir); break;
+      case 'rich': this.richHomes(ch, info, B, ir); break;
+      case 'dense': this.denseHomes(ch, info, B, ir); break;
+      case 'resort': this.resort(ch, info, B, ir); break;
+      default:
+        if (info.type === 3) this.downtown(ch, info, B, ir);
+        else if (info.type === 2) this.midrise(ch, info, B, ir);
+        else this.suburb(ch, info, B, ir);
+    }
   }
 
   addBuildingStatic(B, fp, y0, y1) {
@@ -1151,3 +1168,5 @@ export class ChunkManager {
     return s;
   }
 }
+
+Object.assign(ChunkManager.prototype, DistrictMethods);

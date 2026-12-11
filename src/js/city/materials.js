@@ -74,6 +74,19 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   return m;
 }
 
+// 看板・ネオン（頂点カラーがそのまま光る。夜に強く）
+function makeNeon(night) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = night.uNight;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor.rgb * (0.16 + uNight * 1.5);');
+  };
+  m.customProgramCacheKey = () => 'neon1';
+  return m;
+}
+export { makeNeon };
+
 export function createMaterials() {
   const night = { uNight: { value: 0 }, uLitFrac: { value: 0.35 } };
   const roadTex = makeRoadAtlas();
@@ -90,6 +103,7 @@ export function createMaterials() {
     walk: new THREE.MeshStandardMaterial({ map: walkTex, roughness: 0.92, metalness: 0, vertexColors: true }),
     ground: wildFog(new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.97, metalness: 0, vertexColors: true }), true),
     building: makeBuildingMaterial(atlas, night),
+    neon: makeNeon(night),
     prop: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),
     foliage: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }),
     foliageWild: wildFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), false),

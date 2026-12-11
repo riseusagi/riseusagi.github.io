@@ -20,6 +20,7 @@ import { Effects, BREAK_SPEED } from './effects.js';
 import { GameAudio } from './audio.js';
 import { clamp, damp, smooth, lerp } from './noise.js';
 import { Leisure } from './leisure.js';
+import { Rail } from './rail.js';
 import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
@@ -61,6 +62,8 @@ async function boot() {
         <button type="button" data-b="cam" data-m="car">視点</button>
         <button type="button" data-b="enter" class="big">乗る</button><button type="button" data-b="act" class="act" hidden>入る</button>
       </div>
+      <div class="oc-steer"><button type="button" data-b="dl" aria-label="左">◀</button><button type="button" data-b="dr" aria-label="右">▶</button></div>
+      <div class="oc-pedal"><button type="button" data-b="gas" class="gas">アクセル</button><button type="button" data-b="brake" class="brake">ブレーキ</button></div>
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
@@ -70,6 +73,7 @@ async function boot() {
     <ul class="howto">
       <li><b>自由に</b>どこまでも続く街を歩いても、どの車に乗ってもいい。止まっている車も、走っている車も F で奪える</li>
       <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
+      <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。ドアが開いたらホーム側へ歩いて降りる。地下鉄は歩道の入口で E</li>
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
@@ -213,11 +217,14 @@ void main(){
   const boats = (GM.boats = []);
   GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
   const leisure = (GM.leisure = new Leisure(GM, world));
+  const rail = (GM.rail = new Rail(GM));
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
   GM.save = save;
   GM.camYaw = () => camS.yaw;
+  GM.camYawSet = (y) => { camS.yaw = y; };
+  GM.knockPlayer = (d, sp, t) => knockPlayer(d, sp, t);
   GM.envDirty = () => { envTimer = 0; };
   GM.beep = (f) => { if (!audio.ctx || audio.ctx.state !== 'running') return; audio.tone(audio.sfx, audio.ctx.currentTime, 0.18, 'square', f, f, 0.08); };
   GM.thud = (pos, sp) => { if (!audio.ctx || audio.ctx.state !== 'running') return; const t = audio.ctx.currentTime, o = audio.out(pos); audio.tone(o, t, 0.18, 'sine', 120, 50, clamp(sp / 15, 0.2, 1)); audio.noiseBurst(o, t, 0.12, 'lowpass', 900, 200, 0.8, clamp(sp / 18, 0.15, 0.8)); };
@@ -730,7 +737,7 @@ void main(){
         else if (k === 'aim') P.touchAim = !P.touchAim;
       });
     }
-    tb.btns = T;
+    tb.btns = T.querySelector('.oc-tb'); tb.root = T;
   }
   $('#fs', box).addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -773,8 +780,10 @@ void main(){
     _p.copy(pivot).addScaledVector(_d, -dist);
     const t = chunks.segmentHit(head.x, head.y, head.z, _p.x, _p.y, _p.z);
     if (t < 1) _p.lerpVectors(head, _p, Math.max(0.05, t - 0.25 / dist));
-    const gh = heightAt(_p.x, _p.z) + 0.3;
-    if (_p.y < gh) _p.y = gh;
+    if (!rail.clampCam(_p, head)) {
+      const gh = heightAt(_p.x, _p.z) + 0.3;
+      if (_p.y < gh) _p.y = gh;
+    }
     camera.position.copy(_p);
     camera.lookAt(pivot.x + _d.x * 20, pivot.y + _d.y * 20, pivot.z + _d.z * 20);
     return 62 - aimK * 16;
@@ -802,9 +811,9 @@ void main(){
       const nearM = camState.mode === 1, highM = camState.mode === 2;
       const dist = (g.L * 0.62 + (highM ? 10.5 : nearM ? 2.4 : 4.3)) * camState.zoom;
       const h = g.truck ? g.boxH : g.roofH;
-      const pitch = clamp((highM ? 0.62 : nearM ? 0.13 : 0.15) + camState.op, -0.2, 1.25);
+      const pitch = clamp((highM ? 0.62 : nearM ? 0.2 : 0.23) + camState.op, -0.2, 1.25);
       camState.y = damp(camState.y, grp.position.y, 9, dt);
-      _l.set(grp.position.x, camState.y + h * 0.75 + 0.2, grp.position.z);
+      _l.set(grp.position.x, camState.y + h * 0.75 + 0.75, grp.position.z);
       _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       _p.copy(_l).addScaledVector(_d, -dist);
       const t = chunks.segmentHit(_l.x, _l.y, _l.z, _p.x, _p.y, _p.z);
@@ -849,6 +858,20 @@ void main(){
     const cy = camS.yaw;
     let dx = Math.sin(cy) * mz + -Math.cos(cy) * mx, dz = Math.cos(cy) * mz + Math.sin(cy) * mx;
     const dl = Math.hypot(dx, dz); if (dl > 0) { dx /= dl; dz /= dl; }
+    // 電車の中
+    if (rail.ride && rail.rideStep(dt, dx, dz, can ? mag : 0, run, can && pressed.has('KeyE'))) {
+      P.swim = false; P.crouch = false;
+      const r = rail.ride;
+      ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw;
+      ps.sit = r.sit ? 1 : 0; ps.lie = 0; ps.air = 0; ps.crouch = 0;
+      ps.speed = r.sit ? 0 : (run ? 3.4 : 1.9) * mag;
+      const W = WEAPONS[P.weapon]; ps.gun = W.gun || 0;
+      ps.aim = damp(ps.aim, (P.aim || P.aimT > 0) && !W.melee && !r.sit ? 1 : 0, 14, dt);
+      ps.aimPitch = clamp(camS.pitch * 0.9, -1, 1);
+      stepAnim(ps, dt);
+      foot.speed = 0;
+      return;
+    }
     // 水: 地面より 1.25m 以上深い水の中だけ泳ぐ（橋の上・浅瀬・水の外では泳がない）
     const wq = waterAt(P.pos.x, P.pos.z);
     const wl = wq ? wq.level : -1e9;
@@ -964,12 +987,12 @@ void main(){
     let up = 0, down = 0, tgt = 0, hand = 0;
     if (dbgDrive) { up = dbgDrive.up; down = dbgDrive.down; tgt = dbgDrive.steer; hand = dbgDrive.hand || 0; }
     else if (!P.freeze) {
-      if (touch && stick) { up = stick.y > 0.12 ? clamp(stick.y * 1.3, 0, 1) : 0; down = stick.y < -0.2 ? clamp(-stick.y * 1.3, 0, 1) : 0; tgt = clamp(stick.x * 1.15, -1, 1); hand = tb.hand && tb.hand.on ? 1 : 0; input.horn = !!(tb.horn && tb.horn.on); }
+      if (touch) { up = tb.gas && tb.gas.on ? 1 : 0; down = tb.brake && tb.brake.on ? 1 : 0; tgt = (tb.dr && tb.dr.on ? 1 : 0) - (tb.dl && tb.dl.on ? 1 : 0); hand = tb.hand && tb.hand.on ? 1 : 0; input.horn = !!(tb.horn && tb.horn.on); }
       else { up = k('KeyW', 'ArrowUp') ? 1 : 0; down = k('KeyS', 'ArrowDown') ? 1 : 0; tgt = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); hand = k('Space') ? 1 : 0; input.horn = k('KeyH'); }
     } else { hand = 1; input.horn = false; }
     const spd = car.speed;
-    if (touch) input.steer = damp(input.steer, tgt, 8, dt);
-    else {
+    {
+      // キーボードとタッチのボタンは同じ: 切り返しは速く、速いほどゆっくり切る
       const rate = tgt === 0 ? 6 : Math.sign(tgt) !== Math.sign(input.steer) && input.steer !== 0 ? 8 : 3.2 - Math.min(1.7, spd / 25);
       input.steer += clamp(tgt - input.steer, -rate * dt, rate * dt);
     }
@@ -1048,17 +1071,20 @@ void main(){
     if (P.car) {
       readCar(dt); P.car.lights = !P.car.exploded && night;
       if (pressed.has('KeyF') && !P.freeze) { if (P.car.speed < 25) exitCar(false); else ui.toast('速すぎて降りられない', 1.2); }
-    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0) { const c = nearestCar(); if (c) enterCar(c); }
+    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under) { const c = nearestCar(); if (c) enterCar(c); }
     if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
     // 店
-    const here = P.car ? null : places.here;
-    const fish = !here && !P.dead && (leisure.busy || !!leisure.fishSpot());
-    const showAct = (!!here || fish) && !P.dead;
-    const nc = !P.car && !here && !leisure.busy ? nearestCar() : null;
-    ui.prompt(P.dead ? null : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
-    if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
+    const inRail = !P.car && (!!rail.ride || !!rail.under);
+    const rp = !P.car && !P.dead ? rail.prompt : null;
+    const here = P.car || inRail ? null : places.here;
+    const fish = !here && !P.dead && !inRail && (leisure.busy || !!leisure.fishSpot());
+    const showAct = (!!here || fish || (rp && (rp.go || rp.ride))) && !P.dead;
+    const nc = !P.car && !here && !leisure.busy && !inRail ? nearestCar() : null;
+    ui.prompt(P.dead ? null : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
+    if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
+    else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
 
     // 交通・パトカー
@@ -1149,6 +1175,7 @@ void main(){
     peds.update(dt, all);
     places.update(dt);
     leisure.update(dt);
+    rail.update(dt, camera.position, GM.night);
     arms.update(dt);
 
     // 見た目
@@ -1185,6 +1212,7 @@ void main(){
       if (dx * _cd.x + dz * _cd.z < -6 && p.far > 12) continue;
       crowd.add(p.person);
     }
+    rail.drawPassengers(crowd, camera.position);
     crowd.end();
     // 影
     {
@@ -1287,7 +1315,7 @@ void main(){
     ui.toast(CS.jobs === 0 ? `まずは ${ph} のスマホから「仕事」へ。お金で武器や車が買える` : `おかえり。${ph} でスマホ`, 5);
   });
   // ほかの人に向けたデバッグ用
-  window.__city = { renderer, GM, P, police, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
+  window.__city = { renderer, GM, P, rail, police, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
     testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, tp: (x, z) => placePlayer(x, z), weather: (k) => { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; } } };
   last = performance.now();
   requestAnimationFrame(frame);

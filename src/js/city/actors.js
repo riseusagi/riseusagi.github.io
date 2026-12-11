@@ -1,6 +1,6 @@
 // 人: 当たり判定つきの移動、歩道を歩く人・逃げる人・警官・ギャング、落ちたお金
 import * as THREE from 'three';
-import { G, cellInfo, heightAt, floorAt, groundInfo } from './world.js';
+import { G, cellInfo, heightAt, floorAt, groundInfo, nodeSignalized, signalState } from './world.js';
 import { clamp, damp } from './noise.js';
 import { makePerson, randomLook, copLook, stepAnim } from './human.js';
 
@@ -120,6 +120,29 @@ function nearestRoute(x, z) {
   return best;
 }
 
+// 角から道路の向こうの歩道へ（dx,dz: 進む向き）。渡れなければ null
+const _cx = { x: 0, z: 0 };
+function crossTarget(R, cxp, czp, dx, dz) {
+  const b = R.b;
+  for (let st = 2; st <= 30; st += 1) {
+    const x = cxp + dx * st, z = czp + dz * st;
+    const c = cellInfo(Math.floor(x / G), Math.floor(z / G));
+    if (!c.block) { if (c.park) return null; continue; }
+    const nb = c.block;
+    if (nb.x0 === b.x0 && nb.z0 === b.z0) continue;
+    if (c.park || x < nb.x0 || x > nb.x1 || z < nb.z0 || z > nb.z1) continue;
+    const nr = nearestRoute(x, z);
+    if (!nr) return null;
+    routePoint(nr.R, nr.k, nr.t, 0, _cx);
+    const d = Math.hypot(_cx.x - cxp, _cx.z - czp);
+    if (d < 4 || d > 32) return null;
+    // ほぼまっすぐ渡れるときだけ
+    if (Math.abs((_cx.x - cxp) * dz - (_cx.z - czp) * dx) > 4) return null;
+    return { nr, x: _cx.x, z: _cx.z, d };
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- 人たち
 export class Peds {
   constructor(GM) {
@@ -149,6 +172,17 @@ export class Peds {
     };
     pd.person.yaw = pd.yaw;
     if (pd.weapon) pd.person.gun = pd.weapon === 'pistol' ? 1 : 2;
+    if (pd.role === 'civ' && !o.tag) {
+      const r = Math.random();
+      pd.jog = r < 0.07 && !o.speed;
+      if (pd.jog) pd.speed = 2.7 + Math.random() * 0.7;
+      pd.phoneHabit = !pd.jog && Math.random() < 0.38;
+      pd.hasUmb = !pd.jog && Math.random() < 0.72;
+      pd.phoneT = Math.random() * 10;
+      pd.baseSpeed = pd.speed;
+      if (!pd.jog && Math.random() < 0.3) pd.person.bag = [0xc9a271, 0x2a2a2e, 0xe8e2d4, 0x7a2a2a, 0x2a4a7a][Math.floor(Math.random() * 5)];
+      pd.person.umbC = [0x1e2638, 0x2a2a2e, 0x8a1e22, 0x2a5a8a, 0xd8c04a, 0xe6e6ea, 0x3a6a3a][Math.floor(Math.random() * 7)];
+    }
     if (o.route) { pd.route = o.route.R; pd.k = o.route.k; pd.t = o.route.t; pd.d = Math.random() < 0.5 ? 1 : -1; pd.off = (Math.random() - 0.5) * pd.route.sw * 0.5; }
     this.list.push(pd);
     return pd;
@@ -177,6 +211,19 @@ export class Peds {
     }
     void GM;
     return null;
+  }
+
+  // 立ち止まる（近くに歩いている人がいれば立ち話）
+  toIdle(p) {
+    p.state = 'idle'; p.timer = 3 + Math.random() * 7; p.mate = null;
+    if (p.role !== 'civ' || p.jog) return;
+    for (const q of this.list) {
+      if (q === p || q.role !== 'civ' || q.state !== 'walk' || q.jog || q.tag) continue;
+      if (Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) > 3.5) continue;
+      p.timer = 10 + Math.random() * 14;
+      q.state = 'idle'; q.timer = p.timer + Math.random() * 2; q.mate = p; p.mate = q;
+      break;
+    }
   }
 
   // 銃声・爆発など: 近くの人が逃げる
@@ -300,13 +347,26 @@ export class Peds {
         if (!p.route) { const nr = nearestRoute(p.pos.x, p.pos.z); if (nr) { p.route = nr.R; p.k = nr.k; p.t = nr.t; p.off = (Math.random() - 0.5) * nr.R.sw * 0.5; } else { p.state = 'idle'; p.timer = 30; break; } }
         const R = p.route, L = sideLen(R, p.k);
         p.t += p.d * p.speed * dt / L;
-        if (p.t > 1) {
-          const nk = (p.k + 1) & 3;
-          if (R.has[nk]) { p.k = nk; p.t = 0; } else { p.d = -1; p.t = 1; }
-          if (Math.random() < 0.12) { p.state = 'idle'; p.timer = 2 + Math.random() * 6; }
-        } else if (p.t < 0) {
-          const pk = (p.k + 3) & 3;
-          if (R.has[pk]) { p.k = pk; p.t = 1; } else { p.d = 1; p.t = 0; }
+        if (p.t > 1 || p.t < 0) {
+          // 角に着いた: ときどき道路を渡って向かいの街区へ
+          const end = p.t > 1, A = R.C[p.k], B = R.C[(p.k + 1) & 3];
+          let dx = B[0] - A[0], dz = B[1] - A[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+          if (!end) { dx = -dx; dz = -dz; }
+          const cp = end ? B : A;
+          const ct = p.role === 'civ' && near && Math.random() < 0.45 ? crossTarget(R, cp[0], cp[1], dx, dz) : null;
+          if (ct) {
+            p.t = end ? 1 : 0;
+            p.cross = { x: ct.x, z: ct.z, sx: cp[0], sz: cp[1], dx, dz, nr: ct.nr, cx: Math.round(cp[0] / G + dx * 0.3), cz: Math.round(cp[1] / G + dz * 0.3) };
+            p.cross.sig = nodeSignalized(p.cross.cx, p.cross.cz);
+            p.state = 'wait'; p.timer = 40;
+          } else if (end) {
+            const nk = (p.k + 1) & 3;
+            if (R.has[nk]) { p.k = nk; p.t = 0; } else { p.d = -1; p.t = 1; }
+            if (Math.random() < 0.1) this.toIdle(p);
+          } else {
+            const pk = (p.k + 3) & 3;
+            if (R.has[pk]) { p.k = pk; p.t = 1; } else { p.d = 1; p.t = 0; }
+          }
         }
         routePoint(R, p.k, clamp(p.t + p.d * 1.2 / L, 0, 1), p.off, _b);
         want = _b; spd = p.speed;
@@ -323,9 +383,57 @@ export class Peds {
         if (aimRay && p.role === 'civ' && p.far < 22 && this.aimedAt(p, aimRay)) { p.state = 'hands'; p.timer = 1; }
         break;
       }
+      case 'wait': { // 横断歩道の前で待つ
+        const c = p.cross; if (!c) { p.state = 'walk'; break; }
+        want = _b.set(c.sx + c.dx * 0.6, 0, c.sz + c.dz * 0.6); spd = 1.0;
+        if (Math.hypot(want.x - p.pos.x, want.z - p.pos.z) < 0.5) { want = null; p.yaw = angTo(p.yaw, Math.atan2(c.dx, c.dz), 1 - Math.exp(-6 * dt)); }
+        p.timer -= dt;
+        let go;
+        if (c.sig) {
+          // 進む向きと同じ向きの車が青なら渡る（横切る車は赤）
+          const ax = Math.abs(c.dz) > Math.abs(c.dx) ? 0 : 1;
+          const tt = GM.time, st = signalState(c.cx, c.cz, tt, ax), st2 = signalState(c.cx, c.cz, tt + 5, ax);
+          go = st === 0 && st2 === 0;
+        } else {
+          // 信号がない: 近づく車がいなければ
+          go = true;
+          for (const car of cars) {
+            const b = car.body, rx = c.sx + c.dx * 6 - b.pos.x, rz = c.sz + c.dz * 6 - b.pos.z, dd = Math.hypot(rx, rz);
+            if (dd < 9 || (dd < 45 && car.speed > 2 && (rx * b.v.x + rz * b.v.z) > 0)) { go = false; break; }
+          }
+        }
+        if ((go && Math.random() < dt * 3) || p.timer <= 0) { p.state = 'cross'; p.timer = 25; }
+        if (aimRay && p.far < 22 && this.aimedAt(p, aimRay)) { p.state = 'hands'; p.timer = 1; p.cross = null; }
+        break;
+      }
+      case 'cross': {
+        const c = p.cross; if (!c) { p.state = 'walk'; break; }
+        want = _b.set(c.x, 0, c.z); spd = Math.max(p.speed, 1.35) * 1.1;
+        p.timer -= dt;
+        if (Math.hypot(c.x - p.pos.x, c.z - p.pos.z) < 0.9 || p.timer <= 0) {
+          const nr = c.nr, A = nr.R.C[nr.k], B = nr.R.C[(nr.k + 1) & 3];
+          const dot = (B[0] - A[0]) * c.dx + (B[1] - A[1]) * c.dz;
+          p.route = nr.R; p.k = nr.k; p.t = nr.t; p.d = Math.abs(dot) > 1 ? Math.sign(dot) : (Math.random() < 0.5 ? 1 : -1);
+          p.off = (Math.random() - 0.5) * nr.R.sw * 0.5;
+          p.cross = null; p.state = 'walk';
+        }
+        // 車が突っこんでくる: 走って逃げる
+        for (const car of cars) {
+          if (car.speed < 6) continue;
+          const b = car.body, rx = p.pos.x - b.pos.x, rz = p.pos.z - b.pos.z;
+          const along = (rx * b.v.x + rz * b.v.z) / car.speed;
+          if (along > 0 && along < car.speed * 0.9 + 3 && Math.abs((rx * b.v.z - rz * b.v.x) / car.speed) < 2) { spd = 5; break; }
+        }
+        break;
+      }
       case 'idle':
         p.timer -= dt;
-        if (p.timer <= 0) p.state = 'walk';
+        if (p.timer <= 0) { p.state = 'walk'; p.mate = null; }
+        else if (p.mate) {
+          const m = p.mate;
+          if (m.state !== 'idle' || m.mate !== p) p.mate = null;
+          else p.yaw = angTo(p.yaw, Math.atan2(m.pos.x - p.pos.x, m.pos.z - p.pos.z), 1 - Math.exp(-5 * dt));
+        }
         if (aimRay && p.role === 'civ' && p.far < 22 && this.aimedAt(p, aimRay)) { p.state = 'hands'; p.timer = 1; }
         break;
       case 'hands':
@@ -377,6 +485,28 @@ export class Peds {
         break;
       default: break;
     }
+    // 日常の動き（スマホ・傘・立ち話・プレイヤーを見る）
+    if (p.role === 'civ' && near) {
+      const calm = p.state === 'walk' || p.state === 'idle' || p.state === 'wait' || p.state === 'cross';
+      const rain = GM.weather.rain > 0.25;
+      let ph = 0;
+      if (p.phoneHabit && calm && p.state !== 'cross') {
+        p.phoneT -= dt; if (p.phoneT <= 0) { p.phoneOn = !p.phoneOn; p.phoneT = p.phoneOn ? 6 + Math.random() * 14 : 8 + Math.random() * 18; }
+        ph = (p.phoneOn || p.state === 'wait' || (p.state === 'idle' && !p.mate)) ? 1 : 0;
+      }
+      ps.phone = damp(ps.phone || 0, ph, 6, dt);
+      ps.umb = damp(ps.umb || 0, rain && p.hasUmb && calm ? 1 : 0, 3, dt);
+      ps.talk = damp(ps.talk || 0, p.state === 'idle' && p.mate ? 1 : 0, 3, dt);
+      if (p.state === 'walk' && !p.jog) p.speed = p.baseSpeed * (ps.phone > 0.5 ? 0.8 : 1) * (rain && !p.hasUmb ? 1.7 : 1);
+      // 近くを通るプレイヤーをちらっと見る
+      let ly = 0;
+      if (calm && !P.car && p.far < 5 && !ps.phone) {
+        const a = Math.atan2(P.pos.x - p.pos.x, P.pos.z - p.pos.z) - p.yaw, da = Math.atan2(Math.sin(a), Math.cos(a));
+        if (Math.abs(da) < 1.6) ly = clamp(da, -1, 1);
+      }
+      ps.lookY = damp(ps.lookY || 0, ly, 4, dt);
+    } else if (p.role === 'civ') { ps.phone = 0; ps.umb = 0; ps.talk = 0; }
+    if (p.state !== 'wait' && p.state !== 'cross' && p.cross && p.state !== 'walk') p.cross = null;
     // 降参のポーズを戻す
     if (p.state !== 'hands' && p.state !== 'cower' && p.state !== 'hail') ps.hands = Math.max(0, ps.hands - dt * 3);
     if (p.state !== 'cower') ps.crouch = Math.max(0, ps.crouch - dt * 3);

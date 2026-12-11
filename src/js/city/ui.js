@@ -1,5 +1,6 @@
 // 画面: HUD（お金・体力・手配度・時計・ミニマップ・武器・速度・仕事）、スマホ（地図・仕事・車・設定）、店の画面
 import { FISH_KINDS } from './leisure.js';
+import { frame as railFrame } from './rail.js';
 import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS } from './world.js';
 
 // 地図の山（未開拓地）の色。マスごとにキャッシュ
@@ -188,6 +189,36 @@ export class UI {
       }
     }
   }
+  // 鉄道（高架は実線、地下鉄は点線）と駅
+  railMap(c, cx0, cz0, R, s) {
+    const rail = this.GM.rail; if (!rail) return;
+    const f = {};
+    for (const L of rail.mapLines()) {
+      c.save();
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      c.strokeStyle = L.hex; c.lineWidth = Math.max(4, 3.5 / s);
+      if (!L.elev) c.setLineDash([12 / s, 8 / s]);
+      c.beginPath();
+      let first = true;
+      for (let q = L.s0; q <= L.s1 + 1; q += 50) {
+        railFrame(L, q, f);
+        if (first) { c.moveTo(f.x, f.z); first = false; } else c.lineTo(f.x, f.z);
+      }
+      c.stroke();
+      c.restore();
+      for (const S of L.st) {
+        railFrame(L, S.s, f);
+        if (Math.abs(f.x - cx0) > R + 100 || Math.abs(f.z - cz0) > R + 100) continue;
+        this.blip(c, f.x, f.z, L.hex, s > 0.2 ? 8 : 6, s, '駅');
+        if (s > 0.08 && s < 0.6) {
+          c.save(); c.translate(f.x, f.z); c.rotate(-this._rot || 0); c.scale(1 / s, 1 / s);
+          c.font = '700 12px "Noto Sans JP", sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+          c.strokeStyle = 'rgba(0,0,0,0.8)'; c.lineWidth = 3; c.strokeText(S.name, 11, 0); c.fillStyle = '#fff'; c.fillText(S.name, 11, 0);
+          c.restore();
+        }
+      }
+    }
+  }
   blip(c, x, z, col, r, s, text) {
     c.save(); c.translate(x, z); c.rotate(-this._rot || 0); c.scale(1 / s, 1 / s);
     c.fillStyle = col; c.strokeStyle = 'rgba(0,0,0,0.75)'; c.lineWidth = 2;
@@ -240,6 +271,7 @@ export class UI {
     this.terrain(c, fp.x, fp.z, R);
     this.rivers(c, fp.x, fp.z, R, s);
     this.roads(c, fp.x, fp.z, R, s);
+    this.railMap(c, fp.x, fp.z, R, s);
     this.overlays(c, s, GM.places.near);
     c.restore();
     // 自分
@@ -334,6 +366,7 @@ export class UI {
     this.terrain(c, B.cx, B.cz, R);
     this.rivers(c, B.cx, B.cz, R, s);
     this.roads(c, B.cx, B.cz, R, s, s < 0.035 ? 0 : s < 0.12 ? 1 : s < 0.22 ? 2 : 3);
+    this.railMap(c, B.cx, B.cz, R, s);
     // 店（画面内）
     const list = [];
     const ccx = Math.floor(B.cx / G), ccz = Math.floor(B.cz / G), rr = Math.min(24, Math.ceil(R / G));
