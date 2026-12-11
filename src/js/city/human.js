@@ -97,7 +97,7 @@ export class Crowd {
   constructor(scene, max = 110) {
     this.max = max;
     const mat = (rough, metal = 0) => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: rough, metalness: metal });
-    const skin = mat(0.62), cloth = mat(0.88), hairM = mat(0.7), shoe = mat(0.55), eyeM = mat(0.3), gunM = mat(0.45, 0.6);
+    const skin = mat(0.62), cloth = mat(0.88), hairM = mat(0.7), shoe = mat(0.55), gunM = mat(0.45, 0.6);
     const cap = (r, h, rs = 12) => new THREE.CapsuleGeometry(r, h, 4, rs);
     const sph = (ws, hs) => new THREE.SphereGeometry(1, ws, hs);
     const hairCap = new THREE.SphereGeometry(1, 16, 10, 0, TAU, 0, Math.PI * 0.56);
@@ -122,7 +122,6 @@ export class Crowd {
     P('head', sph(16, 12), skin);
     P('hair', hairCap, hairM);
     P('hairLong', cap(0.5, 1, 10), hairM);
-    P('eye', sph(6, 4), eyeM, 2, false);
     P('neck', new THREE.CylinderGeometry(1, 1, 1, 10), skin);
     P('torso', cap(0.5, 1, 14), cloth);
     P('pelvis', cap(0.5, 1, 12), cloth);
@@ -327,8 +326,6 @@ export class Crowd {
     this.put(this.torso, ch, 0, 0.22 * s, 0, (L.fem ? 0.33 : 0.37) * w, 0.2 * s, (L.fem ? 0.2 : 0.22) * w, shirt);
     this.put(this.neck, ch, 0, 0.44 * s, 0.005, 0.048, 0.09 * s, 0.05, skin);
     this.put(this.head, hd, 0, 0.1 * s, 0, 0.093, 0.118 * s, 0.105, skin);
-    this.put(this.eye, hd, 0.036, 0.115 * s, 0.093, 0.012, 0.012, 0.008, 0x1a1a1a);
-    this.put(this.eye, hd, -0.036, 0.115 * s, 0.093, 0.012, 0.012, 0.008, 0x1a1a1a);
     if (L.hair === 3) {
       this.put(this.capT, hd, 0, 0.13 * s, -0.004, 0.105, 0.085, 0.112, L.capC);
       this.put(this.capB, hd, 0, 0.135 * s, 0.07, 0.105, 0.012, 0.09, L.capC);

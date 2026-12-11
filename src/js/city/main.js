@@ -331,6 +331,7 @@ void main(){
   }
   // 初期位置（はじめて遊んだときに立つ場所）へ戻る
   GM.goStart = () => {
+    if (police.level > 0) { ui.toast('手配中は初期位置に戻れない', 2); return false; }
     if (P.car) exitCar(false);
     const h = homePlace();
     let x = h ? h.x + (h.fx || 0) * 1.3 : 0, z = h ? h.z + (h.fz || 0) * 1.3 : 0;

@@ -417,12 +417,12 @@ export class UI {
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
       <tr><td>1〜5 / ホイール</td><td>武器を変える</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
       <tr><td>V</td><td>車の視点</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
-      <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start>初期位置に戻る</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
+      <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
     body.querySelectorAll('.oc-seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
     body.querySelector('[data-vol]').oninput = (ev) => { O.volume = Number(ev.target.value) / 100; GM.applyOpt(); GM.save(); };
     body.querySelector('[data-sens]').oninput = (ev) => { O.sens = Number(ev.target.value) / 100; GM.save(); };
     body.querySelector('[data-unstuck]').onclick = () => { this.close(); GM.unstuck(); };
-    body.querySelector('[data-start]').onclick = () => { this.close(); GM.goStart(); };
+    body.querySelector('[data-start]').onclick = () => { if (GM.police.level > 0) { GM.toast('手配中は初期位置に戻れない', 2); return; } this.close(); GM.goStart(); };
     body.querySelector('[data-time]').onclick = () => { GM.hour = (GM.hour + 3) % 24; GM.envDirty(); this.close(); };
   }
 
