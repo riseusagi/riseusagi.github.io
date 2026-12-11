@@ -201,7 +201,7 @@ export class Police {
     this.shellMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, toneMapped: false });
     this.beamGeo = new THREE.CylinderGeometry(0.28, 0.28, 7, 8); this.beamGeo.rotateX(Math.PI / 2);
     this.beamMat = new THREE.MeshBasicMaterial({ color: 0xff7ae0, toneMapped: false });
-    this.mech = null; this.mechT = 0;
+    this.mechs = []; this.mechT = 0; this.mechMode = false; this.mechAge = 0; this.mechNext = 0;
     this.mOn = [this.mat(0xff2030), this.mat(0x2050ff)];
     this.mOff = [this.mat(0x551010), this.mat(0x101a55)];
     this.barGeo = new THREE.BoxGeometry(0.5, 0.12, 0.24);
@@ -241,6 +241,7 @@ export class Police {
     if (this.level === 0 && was > 0) this.clear();
   }
   clear(msg = '手配が解除された') {
+    this.mechMode = false;
     const GM = this.GM;
     this.level = 0; this.heat = 0; this.unseenT = 0; GM.P.shotCop = false;
     GM.ui.stars(0);
@@ -347,7 +348,7 @@ export class Police {
   stoleTank() {
     if (this.level < 5) this.setLevel(5);
     this.heat = Math.max(this.heat, LEVEL_HEAT[5]);
-    if (!this.mech && this.mechT < 9) this.mechT = 9;
+    if (!this.mechMode && this.mechT < 9) this.mechT = 9;
   }
   spawnMech() {
     const GM = this.GM, fp = GM.focusPos(), cam = GM.camera;
@@ -360,9 +361,40 @@ export class Police {
       const rq = roadQuery(x, z, 30);
       if (!rq) continue;
       lanePoint(rq.a, rq.i, rq.s, 1, 0, _lp);
-      this.mech = new Mech(GM, _lp.x, _lp.z);
-      GM.ui.big('ジム出撃', '警察がモビルスーツを出してきた！', '', 3.5);
+      this.mechs.push(new Mech(GM, _lp.x, _lp.z));
+      const n = this.mechs.filter((m) => !m.dead && !m.leave).length;
+      if (n === 1) GM.ui.big('ジム出撃', '警察がモビルスーツを出してきた！', '', 3.5);
+      else GM.ui.big('ジム増援', `${n} 機目が来た！`, '', 2.5);
       return;
+    }
+  }
+  // ジムの追撃を始める（ここからは死ぬか捕まるまで★が下がらない）
+  startMechs() {
+    if (this.mechMode) return false;
+    this.mechMode = true; this.mechAge = 0; this.mechNext = 0;
+    if (this.level < 5) this.setLevel(5);
+    this.spawnMech();
+    return true;
+  }
+  updateMechs(dt) {
+    if (this.mechMode) {
+      // 35 秒ごとに 1 機ずつ増えて最大 5 機
+      this.mechAge += dt; this.mechNext -= dt;
+      const want = Math.min(5, 1 + Math.floor(this.mechAge / 35));
+      let alive = 0; for (const m of this.mechs) if (!m.dead && !m.leave) alive++;
+      if (alive < want && this.mechNext <= 0) { this.mechNext = 6; this.spawnMech(); }
+    }
+    for (const m of [...this.mechs]) {
+      if (!this.mechMode && !m.dead) m.leave = true;
+      if (m.dead && !m.counted) { m.counted = true; this.mechNext = Math.max(this.mechNext, 15); }
+      // ジムどうしは重ならない
+      for (const o of this.mechs) {
+        if (o === m || o.dead || m.dead) continue;
+        const dx = m.pos.x - o.pos.x, dz = m.pos.z - o.pos.z, dd = dx * dx + dz * dz;
+        if (dd < 144 && dd > 1e-4) { const k = (12 - Math.sqrt(dd)) * 0.5 * Math.min(1, dt * 4) / Math.sqrt(dd); m.pos.x += dx * k; m.pos.z += dz * k; }
+      }
+      m.update(dt);
+      if (m.gone) { m.dispose(); this.mechs.splice(this.mechs.indexOf(m), 1); }
     }
   }
   boarded(p) {
@@ -590,7 +622,7 @@ export class Police {
     this.shells.push({ pos: pos.clone(), vel, t: 0, mesh, ...o });
   }
   updateShells(dt) {
-    const GM = this.GM, P = GM.P, fx = GM.effects, mech = this.mech;
+    const GM = this.GM, P = GM.P, fx = GM.effects, mechs = this.mechs;
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i]; s.t += dt;
       s.vel.y -= (s.g || 0) * dt;
@@ -604,11 +636,13 @@ export class Police {
         if (segDist2(a, n, c.body.pos, _sd) < (c.spec.tank ? 2.6 : 1.9) ** 2) { hit = _h.lerpVectors(a, n, _sd.t); break; }
       }
       if (!hit && !s.byPlayer && !P.car && !P.dead && segDist2(a, n, _v.set(P.pos.x, P.pos.y + 1, P.pos.z), _sd) < 1.1 * 1.1) hit = _h.lerpVectors(a, n, _sd.t);
-      if (!hit && mech && s.from !== mech && mech.near(n, 0.4)) { hit = _h.copy(n); hitMech = true; }
+      // ジムの弾はジムに当たらない
+      const fromMech = !!(s.from && s.from.isMech);
+      if (!hit && !fromMech) for (const m of mechs) if (m.near(n, 0.4)) { hit = _h.copy(n); hitMech = m; break; }
       if (hit || s.t > 2.8) {
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer);
-          if (mech && s.from !== mech && (hitMech || mech.near(hit, 2))) mech.hurt(s.dmg || 700, !!s.byPlayer, hit);
+          if (!fromMech) for (const m of mechs) if (m === hitMech || m.near(hit, 2)) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);
         continue;
@@ -700,7 +734,7 @@ export class Police {
       if (this.level >= 5 && !this.tankC && this.tankT <= 0 && !(P.car && P.car.spec.tank)) { this.tankT = 4; this.spawnTank(); }
       // 隠し要素: 戦車に乗っているとジムが来る
       this.mechT -= dt;
-      if (P.car && P.car.spec.tank && !P.car.exploded && !this.mech && this.mechT <= 0) { this.mechT = 1e9; this.spawnMech(); }
+      if (P.car && P.car.spec.tank && !P.car.exploded && !this.mechMode && this.mechT <= 0) { this.mechT = 60; this.startMechs(); }
     }
     // 見つかっているか
     this.seenFlag = false;
@@ -745,17 +779,14 @@ export class Police {
     }
     // 手配の解除: しばらく見つからなければ
     if (this.heli) { this.updateHeli(dt); }
-    if (this.mech) {
-      if (this.level === 0 && !this.mech.dead) this.mech.leave = true;
-      this.mech.update(dt);
-      if (this.mech.gone) { this.mech.dispose(); this.mech = null; this.mechT = 60; }
-    }
+    if (this.mechs.length || this.mechMode) this.updateMechs(dt);
     if (this.shells.length) this.updateShells(dt);
     if (this.level > 0) {
       if (!this.seenFlag) this.unseenT += dt;
       const need = 28 + this.level * 11; // 見つからずに逃げる時間（★1 で 39 秒、★5 で 83 秒）
-      GM.ui.starsBlink(this.unseenT > 1.5);
-      if (this.unseenT > need) this.clear();
+      // ジムが出ているあいだは逃げきれない（死ぬか捕まるまで）
+      GM.ui.starsBlink(this.unseenT > 1.5 && !this.mechMode);
+      if (this.unseenT > need && !this.mechMode) this.clear();
     }
     this.updateAudio(dt);
   }

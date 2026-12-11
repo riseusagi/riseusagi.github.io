@@ -246,6 +246,7 @@ export class UI {
       else if (p.role === 'gang') this.blip(c, p.pos.x, p.pos.z, p.boss ? '#ff2020' : '#ff7a7a', p.boss ? 5 : 3.2, s);
       else if (p.tag === 'fare') this.blip(c, p.pos.x, p.pos.z, '#ffd24a', 4.5, s);
     }
+    for (const m of GM.police.mechs) if (!m.dead) this.blip(c, m.pos.x, m.pos.z, '#ff5ad2', 7, s);
     if (GM.police.heli) this.blip(c, GM.police.heli.pos.x, GM.police.heli.pos.z, '#ffffff', 5, s);
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
     // 目的地
@@ -503,7 +504,7 @@ export class UI {
       <p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
     e.querySelector('[data-fix]').onclick = () => { if (GM.spend(fix)) { GM.repairCar(car); this.garage(); } };
     const sp = e.querySelector('[data-spray]');
-    if (sp) sp.onclick = () => { if (GM.police.unseenT < 1.5) { GM.toast('警察に見られている！', 2); return; } if (GM.spend(600 + GM.police.level * 400)) { GM.police.clear('塗り直した。手配が消えた'); GM.repairCar(car); this.close(); } };
+    if (sp) sp.onclick = () => { if (GM.police.mechMode) { GM.toast('ジムに追われているあいだは消せない', 2); return; } if (GM.police.unseenT < 1.5) { GM.toast('警察に見られている！', 2); return; } if (GM.spend(600 + GM.police.level * 400)) { GM.police.clear('塗り直した。手配が消えた'); GM.repairCar(car); this.close(); } };
     e.querySelector('[data-reg]').onclick = () => { GM.registerCar(car); this.garage(); };
     e.querySelectorAll('.oc-pal button').forEach((b) => { b.onclick = () => { if (GM.spend(500)) { const c = Number(b.dataset.c); car.color = c; car.model.paint.color.setHex(c); car.paintOrig = { color: c }; GM.toast('塗装した', 1.5); this.garage(); } }; });
   }

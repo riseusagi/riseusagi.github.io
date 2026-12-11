@@ -57,7 +57,7 @@ export function buildMech([data, map, emit]) {
 
 export class Mech {
   constructor(GM, x, z) {
-    this.GM = GM; this.ready = false; this.dead = false; this.gone = false;
+    this.GM = GM; this.ready = false; this.dead = false; this.gone = false; this.isMech = true;
     this.pos = new V(x, groundInfo(x, z, false).h + 110, z); this.yaw = 0;
     this.hp = 4200; this.state = 'drop'; this.t = 0; this.ph = 0; this.speed = 0;
     this.fireT = 4; this.seeT = 0; this.sees = false; this.path = null; this.pathT = 0; this.pi = 0;
@@ -207,7 +207,7 @@ export class Mech {
       this.seeT -= dt;
       if (this.seeT <= 0) { this.seeT = 0.4; this.sees = d < 170 && GM.lineClear(this.pos.x, this.pos.y + 15, this.pos.z, fp.x, fp.y + 1.5, fp.z); if (this.sees) GM.police.spotted(); }
       const stand = this.sees && d < 80;
-      if (stand) { faceYaw = toYaw; Q.aim = 1; }
+      if (stand) { faceYaw = toYaw; Q.aim = 1; this.boosting = false; }
       else {
         this.pathT -= dt;
         if (this.pathT <= 0 || !this.path) { this.pathT = 3; this.path = findPath(this.pos.x, this.pos.z, fp.x, fp.z, 2500); this.pi = 0; }
@@ -219,12 +219,21 @@ export class Mech {
         faceYaw = Math.atan2(tx - this.pos.x, tz - this.pos.z);
         mv = d > 20 ? 1 : 0;
         Q.aim = this.sees ? 0.45 : 0;
+        // 離れているときはブーストで地面すれすれを飛んで追う
+        this.boosting = mv && d > 90;
       }
-      this.speed += ((mv ? 7.5 : 0) - this.speed) * (1 - Math.exp(-1.6 * dt));
+      if (this.boosting) {
+        Q.thrust = 1.3; Q.crouch = 0.3; Q.lean = -0.25; Q.aim = 0;
+        this.bsT = (this.bsT || 0) - dt;
+        if (this.bsT <= 0) { this.bsT = 1.1; GM.audio.boost(this.pos, 1.2); }
+        if (Math.random() < 0.5) this.dust(this.pos.x - Math.sin(this.yaw) * 4, this.pos.z - Math.cos(this.yaw) * 4, 2, 5);
+      }
+      this.speed += ((mv ? (this.boosting ? 34 : 7.5) : 0) - this.speed) * (1 - Math.exp(-(this.boosting ? 1.3 : 1.6) * dt));
       const turn = wrapA(faceYaw - this.yaw);
       const fwd = Math.max(0, Math.cos(turn));
       this.pos.x += Math.sin(this.yaw) * this.speed * fwd * dt; this.pos.z += Math.cos(this.yaw) * this.speed * fwd * dt;
-      this.pos.y += (gh - this.pos.y) * (1 - Math.exp(-6 * dt));
+      const hov = this.boosting ? 1.4 * clamp((this.speed - 8) / 20, 0, 1) : 0;
+      this.pos.y += (gh + hov - this.pos.y) * (1 - Math.exp(-6 * dt));
       // 近い → サーベル、撃ちあい中 → ときどき横にブースト
       this.dashT -= dt;
       if (this.sees && d < 24 && !P.dead) {
@@ -255,7 +264,7 @@ export class Mech {
     this.yaw = wrapA(ny); this.sp.yaw = this.yaw;
     this.aimK += (Q.aim - this.aimK) * (1 - Math.exp(-2.5 * dt));
     // 足どり（歩幅 7m）と着地
-    const vs = this.state === 'walk' && !this.leave ? this.speed * Math.max(0, Math.cos(wrapA(faceYaw - this.yaw))) : 0;
+    const vs = this.state === 'walk' && !this.leave && !this.boosting ? Math.min(9, this.speed) * Math.max(0, Math.cos(wrapA(faceYaw - this.yaw))) : 0;
     const ph0 = this.ph;
     this.ph += vs / 7 * Math.PI * dt;
     this.walkK = (this.walkK || 0) + (clamp(vs / 4, 0, 1) - (this.walkK || 0)) * (1 - Math.exp(-3 * dt));

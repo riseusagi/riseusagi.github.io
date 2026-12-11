@@ -104,8 +104,7 @@ export class Arms {
       }
     }
     // ジム
-    const MK = GM.police.mech;
-    if (MK) { const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
+    for (const MK of GM.police.mechs) { const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
     hit.t = best;
     return hit;
   }
