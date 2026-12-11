@@ -788,8 +788,8 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .oc-tabs button:hover, .oc-seg button:hover, .oc-mapbar button:hover, .oc-row button:hover, .oc-item button:hover { background: rgba(255,255,255,.18); }
 .oc-body { flex: 1; min-height: 0; overflow: auto; }
 .oc-list { display: grid; gap: 8px; }
-.oc-cheat { display: flex; gap: 8px; margin-top: 14px; }
-.oc-cheat input { flex: 1; min-width: 0; padding: 10px 12px; border: 0; border-radius: 10px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--oc-line); color: #fff; font: 700 15px 'Chakra Petch', var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.oc-cheat { display: flex; gap: 8px; margin-top: 8px; }
+.oc-cheat input { flex: 1; min-width: 0; padding: 10px 12px; border: 0; border-radius: 10px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--oc-line); color: #fff; font: 700 16px 'Chakra Petch', var(--sans); letter-spacing: .08em; text-transform: uppercase; }
 .oc-cheat input:focus { outline: 2px solid #7ae8ff; outline-offset: 1px; }
 .oc-cheat button { border: 0; border-radius: 10px; padding: 0 16px; background: #7ae8ff; color: #06202a; font: 700 14px var(--sans); cursor: pointer; }
 .oc-cheat-msg { min-height: 1.2em; margin: 8px 2px 0; font-size: 13px; color: #7ae8ff; }

@@ -35,6 +35,8 @@ const _p = { x: 0, z: 0 };
 const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
 export const CAR_PRICE = { coupe: 42000, muscle: 36000, suv: 18000, sedan: 9000, hatch: 7000, pickup: 12000, van: 8000, truck: 15000 };
 
+const CHEAT_FORM = '<form class="oc-cheat"><input type="text" name="c" placeholder="チートコード" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" aria-label="チートコード"><button type="submit">入力</button></form><p class="oc-cheat-msg" aria-live="polite"></p>';
+
 export class UI {
   constructor(GM, box) {
     this.GM = GM; this.box = box;
@@ -412,6 +414,7 @@ export class UI {
       <h4>人と車の数</h4>${seg('density', [['0.5', '少ない'], ['1', 'ふつう'], ['1.4', '多い']])}
       <h4>音量</h4><input type="range" min="0" max="100" value="${Math.round(O.volume * 100)}" data-vol>
       <h4>視点の感度</h4><input type="range" min="20" max="250" value="${Math.round(O.sens * 100)}" data-sens>
+      <h4>チートコード</h4>${CHEAT_FORM}
       <h4>操作</h4>
       <table class="oc-keys"><tr><td>WASD</td><td>移動（車: アクセル・ブレーキ・ハンドル）</td></tr><tr><td>Shift</td><td>走る</td></tr><tr><td>Space</td><td>ジャンプ（車: サイドブレーキ）</td></tr>
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
@@ -421,6 +424,7 @@ export class UI {
     body.querySelectorAll('.oc-seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
     body.querySelector('[data-vol]').oninput = (ev) => { O.volume = Number(ev.target.value) / 100; GM.applyOpt(); GM.save(); };
     body.querySelector('[data-sens]').oninput = (ev) => { O.sens = Number(ev.target.value) / 100; GM.save(); };
+    this.bindCheat(body);
     body.querySelector('[data-unstuck]').onclick = () => { this.close(); GM.unstuck(); };
     body.querySelector('[data-start]').onclick = () => { if (GM.police.level > 0) { GM.toast('手配中は初期位置に戻れない', 2); return; } this.close(); GM.goStart(); };
     body.querySelector('[data-time]').onclick = () => { GM.hour = (GM.hour + 3) % 24; GM.envDirty(); this.close(); };
@@ -527,16 +531,21 @@ export class UI {
   pause() {
     const GM = this.GM;
     const e = this.open(`<h3>一時停止</h3><div class="oc-list"><button type="button" class="oc-item" data-go><b>つづける</b></button><button type="button" class="oc-item" data-ph><b>スマホを開く</b><span>地図・仕事・車・設定</span></button></div>
-      <form class="oc-cheat"><input type="text" name="c" placeholder="チートコード" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" aria-label="チートコード"><button type="submit">入力</button></form><p class="oc-cheat-msg" aria-live="polite"></p>`, 'pause');
+      ${CHEAT_FORM}`, 'pause');
     e.querySelector('[data-go]').onclick = () => { this.close(); GM.lockPointer(); };
     e.querySelector('[data-ph]').onclick = () => this.openPhone('map');
-    const f = e.querySelector('.oc-cheat'), msg = e.querySelector('.oc-cheat-msg');
+    this.bindCheat(e);
+  }
+  // チートコード欄（一時停止とスマホの設定の両方）
+  bindCheat(e) {
+    const GM = this.GM, f = e.querySelector('.oc-cheat'), msg = e.querySelector('.oc-cheat-msg');
     f.onsubmit = (ev) => {
       ev.preventDefault();
       const r = GM.cheat(f.c.value);
       msg.textContent = r ? `チート: ${r}` : 'そのコードはない';
       msg.classList.toggle('ng', !r);
       if (r) { f.c.value = ''; GM.audio.shift && GM.audio.shift(1); }
+      f.c.blur(); // スマホのキーボードを閉じる
     };
   }
 }
