@@ -545,6 +545,22 @@ void main(){
   // ---------------------------------------------------------------- 時刻・空・天気
   const _c1 = new THREE.Color();
   const mixC = (out, a, b, t) => out.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
+  // 目の慣れ（自動露出）: 日なたから日かげ・屋根の下・地下へ入ると少しずつ明るく見える
+  const eye = { v: 1, t: 0, tgt: 1 };
+  function eyeAdapt(dt, sd, dayF) {
+    eye.t -= dt;
+    if (eye.t <= 0) {
+      eye.t = 0.2;
+      const fp = GM.focusPos(), y = fp.y + 1.5;
+      const sunHid = sd.y > 0.02 && !GM.lineClear(fp.x, y, fp.z, fp.x + sd.x * 90, y + sd.y * 90, fp.z + sd.z * 90);
+      const roof = !GM.lineClear(fp.x, y, fp.z, fp.x, y + 45, fp.z);
+      const under = !!(GM.rail && GM.rail.under);
+      eye.tgt = under ? 1.4 : 1 + dayF * ((sunHid ? 0.35 : 0) + (roof ? 0.45 : 0)) + (1 - dayF) * (roof ? 0.3 : 0.08);
+    }
+    // 暗いところへは ゆっくり、明るいところへは すばやく慣れる
+    eye.v = damp(eye.v, eye.tgt, eye.tgt > eye.v ? 1.2 : 2.5, dt);
+    return eye.v;
+  }
   function updateSky(dt, realT) {
     const W = GM.weather;
     const th = (GM.hour - 6) / 24 * TAU;
@@ -576,11 +592,11 @@ void main(){
       sun.color.setRGB(0.55, 0.65, 0.95); sun.intensity = 0.22 * nightF * smooth(0, 0.2, skyU.uMoon.value.y) * shade;
       sun.userData.dir = skyU.uMoon.value;
     }
-    mixC(hemi.color, [0.06, 0.07, 0.1], [0.62, 0.67, 0.74], dayF);
-    mixC(hemi.groundColor, [0.025, 0.024, 0.03], [0.32, 0.29, 0.24], dayF);
-    hemi.intensity = (0.42 + 0.5 * dayF) * (1 + (1 - shade) * 0.5);
+    mixC(hemi.color, [0.14, 0.16, 0.22], [0.62, 0.67, 0.74], dayF);
+    mixC(hemi.groundColor, [0.06, 0.055, 0.065], [0.42, 0.39, 0.33], dayF);
+    hemi.intensity = (0.48 + 0.62 * dayF) * (1 + (1 - shade) * 0.5);
     scene.environmentIntensity = 0.15 + 0.55 * dayF;
-    renderer.toneMappingExposure = 1.0 + nightF * 0.4;
+    renderer.toneMappingExposure = (1.0 + nightF * 0.4) * eyeAdapt(dt, sd, dayF);
     bloom.strength = 0.26 + nightF * 0.16;
     M.night.uNight.value = Math.max(nightF, smooth(0.6, 1, ov) * 0.35 * dayF);
     M.night.uLitFrac.value = 0.24 + 0.14 * nightF;
