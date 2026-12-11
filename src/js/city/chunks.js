@@ -352,13 +352,24 @@ export class ChunkManager {
       mb.quad(A, A + 1, A + cols + 1, A + cols);
     }
     this.bridge(B, rows, hw, cls);
-    // 中央分離帯（コンクリート壁）
-    if (cls === 0 && s1 - s0 > 6) {
+    // 中央分離帯（コンクリート壁）。横断歩道のある交差点の手前では切る
+    const zebraAt = (kk) => { const ncx = a === 0 ? i : kk, ncz = a === 0 ? kk : i; return nodeCrossing(ncx, ncz) && urban(ncx * G, ncz * G) >= 0.36; };
+    const m0 = s0 + (zebraAt(k) ? 4.6 : 0), m1 = s1 - (zebraAt(k + 1) ? 4.6 : 0);
+    if (cls === 0 && m1 - m0 > 6) {
       const w = B.walk; w.col = [0.82, 0.8, 0.76];
       const hb = 0.27, ht = 0.85;
       let prev = null;
-      for (let t = 0; t <= n; t++) {
-        const [x, z, rx, rz] = rows[t];
+      const nm = Math.max(2, Math.ceil((m1 - m0) / (wig ? 3.5 : 6)));
+      const mrows = [];
+      for (let t = 0; t <= nm; t++) {
+        const sm = m0 + (m1 - m0) * t / nm;
+        const off = wig ? lineOffset(a, i, sm) : 0, sl = wig ? lineSlope(a, i, sm) : 0;
+        const inv = 1 / Math.sqrt(1 + sl * sl);
+        const tx = a === 0 ? sl * inv : inv, tz = a === 0 ? inv : sl * inv;
+        mrows.push([a === 0 ? i * G + off : sm, a === 0 ? sm : i * G + off, -tz, tx]);
+      }
+      for (let t = 0; t <= nm; t++) {
+        const [x, z, rx, rz] = mrows[t];
         const y = baseHeight(x, z, urban(x, z));
         const cur = { L: [x - rx * hb, y, z - rz * hb], R: [x + rx * hb, y, z + rz * hb], LT: [x - rx * hb * 0.5, y + ht, z - rz * hb * 0.5], RT: [x + rx * hb * 0.5, y + ht, z + rz * hb * 0.5], x, z, y };
         if (prev) {
@@ -373,9 +384,9 @@ export class ChunkManager {
         prev = cur;
       }
       // 端の面
-      for (const e of [rows[0], rows[n]]) {
+      for (const e of [mrows[0], mrows[nm]]) {
         const [x, z, rx, rz] = e; const y = baseHeight(x, z, urban(x, z));
-        const dirS = e === rows[0] ? -1 : 1;
+        const dirS = e === mrows[0] ? -1 : 1;
         w.face([x - rx * hb, y, z - rz * hb], [x + rx * hb, y, z + rz * hb], [x + rx * hb * 0.5, y + ht, z + rz * hb * 0.5], [x - rx * hb * 0.5, y + ht, z - rz * hb * 0.5], rz * dirS * 0 + (a === 0 ? 0 : dirS), 0, a === 0 ? dirS : 0, [0, 0, 1, 0, 1, 0.3, 0, 0.3]);
       }
     }
