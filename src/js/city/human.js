@@ -255,12 +255,14 @@ export class Crowd {
       else { shL = lerp(shL, -Math.PI / 2 - pitch + 0.15, k); abL = lerp(abL, -0.45, k); elL = lerp(elL, -0.35, k); }
       headP = -pitch * 0.6 * k;
     }
-    // パンチ
+    // パンチ: 両こぶしをあごの前に構え、右をまっすぐ突き出して戻す（肩を入れて体ごと前へ）
     if (p.punch > 0) {
-      const k = Math.sin(Math.min(1, p.punch) * Math.PI);
-      shR = lerp(shR, -1.55, k); abR = lerp(abR, 0.25, k); elR = lerp(elR, -0.05, k); twist = -0.45 * k;
-      const gd = Math.min(1, p.punch * 4) * 0.6; // 左手の構え（終わりぎわに下ろす）
-      shL = lerp(shL, -1.2, gd); elL = lerp(elL, -1.9, gd);
+      const t = 1 - Math.min(1, p.punch);
+      const gw = Math.min(1, p.punch * 5); // 構え（最後に下ろす）
+      const ext = t < 0.3 ? smooth(0, 0.3, t) : t < 0.5 ? 1 : 1 - smooth(0.5, 1, t);
+      shL = lerp(shL, -0.75, gw); abL = lerp(abL, 0.2, gw); elL = lerp(elL, -2.15, gw);
+      shR = lerp(shR, lerp(-0.6, -1.52, ext), gw); abR = lerp(abR, lerp(-0.2, 0.1, ext), gw); elR = lerp(elR, lerp(-2.1, -0.08, ext), gw);
+      twist = 0.42 * ext * gw; lean += 0.1 * ext * gw; headP += 0.08 * gw;
     }
     // 倒れる（lie: 0 立つ → 1 寝る）
     const lie = p.lie;
