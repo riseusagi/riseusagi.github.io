@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
-  cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
+  groundHoles, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
   waterAt, shoreLevel, coastDist, pondAt, blobR, SEA_Y, BEACH_W,
 } from './world.js';
 import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
@@ -492,7 +492,14 @@ export class ChunkManager {
       if (s1) L.push(a1 - s1); L.push(a1); return L;
     };
     const sw = b.sw;
-    const xs = grid(b.x0, b.x1, b.W ? sw : 0, b.E ? sw : 0), zs = grid(b.z0, b.z1, b.S ? sw : 0, b.N ? sw : 0);
+    let xs = grid(b.x0, b.x1, b.W ? sw : 0, b.E ? sw : 0), zs = grid(b.z0, b.z1, b.S ? sw : 0, b.N ? sw : 0);
+    // 地下鉄の入口などの穴: 格子にその辺を足して、中のマスを描かない
+    const holes = groundHoles.filter((h) => h.x1 > b.x0 && h.x0 < b.x1 && h.z1 > b.z0 && h.z0 < b.z1);
+    if (holes.length) {
+      const addL = (L, vs, a0, a1) => { for (const v of vs) if (v > a0 + 0.05 && v < a1 - 0.05) L.push(v); return [...new Set(L)].sort((p, q) => p - q); };
+      xs = addL(xs, holes.flatMap((h) => [h.x0, h.x1]), b.x0, b.x1);
+      zs = addL(zs, holes.flatMap((h) => [h.z0, h.z1]), b.z0, b.z1);
+    }
     const hgt = (x, z) => smoothHeightAt(x, z) + CURB;
     const lawnCol = [0.2, 0.36, 0.12];
     const ds = info.dist, fc = info.fac;
@@ -501,6 +508,7 @@ export class ChunkManager {
     for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
       const xa = xs[i], xb = xs[i + 1], za = zs[j], zb = zs[j + 1];
       const mx = (xa + xb) / 2, mz = (za + zb) / 2;
+      if (holes.length && holes.some((h) => mx > h.x0 && mx < h.x1 && mz > h.z0 && mz < h.z1)) continue;
       const inWalk = (b.W && mx - b.x0 < sw) || (b.E && b.x1 - mx < sw) || (b.S && mz - b.z0 < sw) || (b.N && b.z1 - mz < sw);
       let mb, us;
       if (inWalk || !info.lawn) { mb = B.walk; mb.col = inWalk ? WHITE : plaza; us = 3; }

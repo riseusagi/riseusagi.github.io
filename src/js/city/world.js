@@ -337,6 +337,8 @@ function facilityOf(cx, cz, type, kind, b) {
 }
 // 足もとの高さを上書きするもの（地下鉄の駅など）: f(x, z, y) が数値を返せばそれが床
 export const floorHooks = [];
+// 地面（街区の歩道・広場）をあける四角（地下鉄の入口など）。{ x0, x1, z0, z1 }
+export const groundHoles = [];
 export function cellInfo(cx, cz) {
   const key = (cx + 1e6) * 2e6 + (cz + 1e6);
   let c = cellCache.get(key);

@@ -1,7 +1,7 @@
 // 鉄道: 高架の「セントラル線」と地下鉄「メトロ1号線」。駅（ホーム・階段・地下の駅）と、中を歩ける電車
 // 線路は幹線道路（a,i）の真上・真下を通る。s は道路に沿った座標
 import * as THREE from 'three';
-import { G, lineCenter, lineSlope, baseHeight, urban, coastDist, cellInfo, ROADS, lineClass, CURB, smoothHeightAt, floorHooks, placeName, streetName } from './world.js';
+import { G, lineCenter, lineSlope, baseHeight, urban, coastDist, cellInfo, ROADS, lineClass, CURB, smoothHeightAt, heightAt, floorHooks, groundHoles, placeName, streetName } from './world.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { makeStatic } from './chunks.js';
 import { hash01, clamp, smooth } from './noise.js';
@@ -131,6 +131,28 @@ function ostatic(f, o, ds, ho, hs, y0, y1, extra) {
   return makeStatic(cx, (y0 + y1) / 2, cz, ho, (y1 - y0) / 2, hs, Math.atan2(f.tx, f.tz), extra);
 }
 
+// 地下鉄の入口（歩道から階段でホームの横の通路へ）。片側に 1 つずつ
+const STEP_RUN = 0.3;
+function entrances(L, S) {
+  if (S.ent) return S.ent;
+  const hw = ROADS[lineClass(L.i)].hw;
+  S.ent = [-1, 1].map((sd) => {
+    const oc = sd * (hw + 1.7), yp = railY(L, S.s + 17.5) + FLOOR, sBot = S.s + 19.5;
+    const at = (q) => { const f = frame(L, q, {}); let h = -1e9; for (const d of [-0.8, 0, 0.8]) h = Math.max(h, heightAt(f.x + f.rx * (oc + d), f.z + f.rz * (oc + d))); return h; };
+    let gy = at(sBot + 14.4);
+    const n = Math.max(4, Math.round((gy - yp) / 0.25));
+    const sTop = sBot + n * STEP_RUN;
+    gy = at(sTop);
+    return { sd, oc, hw: 1.2, yp, gy, n, rise: (gy - yp) / n, run: STEP_RUN, sBot, sTop, sOpen: sTop - 3.6, sEnd: S.s + 15.3, d0: S.s + 16, d1: S.s + 19 };
+  });
+  return S.ent;
+}
+function stairFloor(e, s) {
+  if (s >= e.sTop) return e.gy;
+  if (s <= e.sBot) return e.yp;
+  return e.gy - Math.ceil((e.sTop - s) / e.run - 1e-6) * e.rise;
+}
+
 // 自分で光る（地下・車内が夜でも見える）材質
 function selfLit(mat, u) {
   mat.onBeforeCompile = (sh) => {
@@ -230,6 +252,8 @@ export class Rail {
     this.lampMat = new THREE.MeshBasicMaterial({ color: 0xfff4dc });
     this.doorMat = new THREE.MeshStandardMaterial({ color: 0xc4c9ce, roughness: 0.35, metalness: 0.55 });
     this.doorGeo = new THREE.BoxGeometry(0.05, 1.95, DOOR_HW);
+    GM.P.isPlayer = true;
+    this.shaftMat = selfLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.02 }), { value: 0.1 });
     this.sections = new Map();
     this.signs = [];
     this.trains = [];
@@ -250,6 +274,16 @@ export class Rail {
         tr.state = 'dwell'; tr.t = Math.random() * 10;
         this.trains.push(tr);
       }
+    }
+    // 地下鉄の入口の穴（歩道を描かない）。街を作る前に登録する
+    const L1 = LINES[1];
+    if (L1.ok) for (const S of L1.st) for (const e of entrances(L1, S)) {
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (const q of [e.sOpen, e.sTop]) for (const o of [e.oc - e.hw - 0.01, e.oc + e.hw + 0.01]) {
+        const f = frame(L1, q, {}), x = f.x + f.rx * o, z = f.z + f.rz * o;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      }
+      groundHoles.push({ x0, x1, z0, z1 });
     }
     // 地下の床
     floorHooks.push((x, z, y) => this.underFloor(x, z, y));
@@ -297,6 +331,9 @@ export class Rail {
     this.uUnder.value = 0.32;
     // 電車の運行
     for (const tr of this.trains) this.runTrain(tr, dt);
+    // 地下にいるか（位置で決める。死んだり捕まったりして地上へ移っても自然に戻る）
+    if (P.car || this.ride) this.under = null;
+    else { const zn = this.zone(P.pos.x, P.pos.z, P.pos.y + 0.05); this.under = zn && zn.deep ? zn : null; }
     // 電車の位置と見た目
     const underView = !!this.under || (this.ride && !this.ride.tr.L.elev);
     for (const tr of this.trains) {
@@ -401,8 +438,8 @@ export class Rail {
   buildSection(L, k) {
     const sec = { L, k, keys: new Set(), meshes: [], under: null };
     const s0 = Math.max(L.s0, k * SEC), s1 = Math.min(L.s1, (k + 1) * SEC);
-    const mb = new MeshBuilder({ color: true }), ub = new MeshBuilder({ color: true });
-    if (s1 > s0) { if (L.elev) this.buildElev(L, sec, s0, s1, mb); else this.buildSub(L, sec, s0, s1, mb, ub); }
+    const mb = new MeshBuilder({ color: true }), ub = new MeshBuilder({ color: true }), sb = new MeshBuilder({ color: true });
+    if (s1 > s0) { if (L.elev) this.buildElev(L, sec, s0, s1, mb); else this.buildSub(L, sec, s0, s1, mb, ub, sb); }
     const add = (b, mat, under) => {
       if (b.empty) return null;
       const m = new THREE.Mesh(b.build(), mat); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false;
@@ -410,6 +447,7 @@ export class Rail {
     };
     add(mb, this.concrete);
     sec.under = add(ub, this.underMat, true);
+    add(sb, this.shaftMat);
     return sec;
   }
   stationAt(L, s, r = 46) { for (const S of L.st) if (Math.abs(s - S.s) < r) return S; return null; }
@@ -531,7 +569,7 @@ export class Rail {
   }
 
   // 地下鉄: トンネル・地下の駅（見えるのは地下にいるときだけ）と地上の入口
-  buildSub(L, sec, s0, s1, mb, ub) {
+  buildSub(L, sec, s0, s1, mb, ub, sb) {
     const WALL = [0.82, 0.83, 0.85], TILEC = [0.9, 0.88, 0.82], BED = [0.3, 0.29, 0.28], RAIL = [0.5, 0.48, 0.45], CEIL = [0.75, 0.76, 0.78], PLAT = [0.7, 0.68, 0.64], EDGE = [0.95, 0.82, 0.2], DARKW = [0.35, 0.36, 0.38];
     const step = 5;
     for (let s = s0; s < s1 - 0.01; s += step) {
@@ -544,8 +582,16 @@ export class Rail {
       for (const tk of [-TRACK, TRACK]) for (const g of [-0.75, 0.75]) slab(ub, f0, f1, tk + g - 0.04, tk + g + 0.04, y0 - 0.2, y0, y1 - 0.2, y1, RAIL, 'tlr');
       // 壁と天井
       for (const sd of [-1, 1]) {
-        slab(ub, f0, f1, sd > 0 ? W : -W - 0.3, sd > 0 ? W + 0.3 : -W, y0 - 0.2, y0 + H, y1 - 0.2, y1 + H, S ? TILEC : DARKW, sd > 0 ? 'l' : 'r');
-        this.addStatic(sec, ostatic(fm, sd * (W + 0.25), 0, 0.25, seg / 2 + 0.05, ym - 0.5, ym + H, { building: true }));
+        const dr = S ? entrances(L, S).find((e) => e.sd === sd) : null;
+        const piece = (a, b, lo) => {
+          if (b - a < 0.05) return;
+          const fa = frame(L, a, {}), fb = frame(L, b, {}), ya = railY(L, a), yb = railY(L, b), fc = frame(L, (a + b) / 2, {}), yc = (ya + yb) / 2;
+          slab(ub, fa, fb, sd > 0 ? W : -W - 0.3, sd > 0 ? W + 0.3 : -W, lo === null ? ya - 0.2 : ya + lo, ya + H, lo === null ? yb - 0.2 : yb + lo, yb + H, S ? TILEC : DARKW, sd > 0 ? 'l' : 'r');
+          this.addStatic(sec, ostatic(fc, sd * (W + 0.25), 0, 0.25, (b - a) / 2 + 0.05, lo === null ? yc - 0.5 : yc + lo, yc + H, { building: true }));
+        };
+        // 入口の通路への出入り口
+        if (dr && dr.d0 < sb && dr.d1 > s) { piece(s, dr.d0, null); piece(dr.d1, sb, null); piece(dr.d0, dr.d1, FLOOR + 2.3); }
+        else piece(s, sb, null);
       }
       slab(ub, f0, f1, -W, W, y0 + H, y0 + H + 0.3, y1 + H, y1 + H + 0.3, S ? CEIL : DARKW, 'b');
       this.addStatic(sec, ostatic(fm, 0, 0, W + 0.5, seg / 2 + 0.05, ym + H, ym + H + 0.6, { building: true }));
@@ -585,40 +631,65 @@ export class Rail {
         }
       }
     }
-    // 出口の階段（ホームの端、外側の壁ぞい）と地上の入口
+    // 入口: 歩道の小屋から階段を下りて、ホームの横の通路へ
     for (const S of L.st) {
       if (S.s < s0 || S.s >= s1) continue;
       this.signAt(L, S, 1);
-      S.exits = [];
-      for (const sd of [-1, 1]) {
-        const yp = railY(L, S.s + 30) + FLOOR;
-        const n = 8, rise = 0.25, run = 0.3; // 天井（ホーム +3.9m）に頭が当たらない高さで地上へ切りかえる
-        for (let q = 0; q < n; q++) {
-          const sq = S.s + 26 + q * run, fq = frame(L, sq, {});
-          obox(ub, fq, sd * 7.1, 0, 0.9, run / 2, yp - 0.2, yp + (q + 1) * rise, [0.8, 0.79, 0.76], 'tlk');
-          this.addStatic(sec, ostatic(fq, sd * 7.1, 0, 0.9, run / 2 + 0.01, yp - 0.2, yp + (q + 1) * rise, {}));
-        }
-        const fe = frame(L, S.s + 26 + n * run + 0.6, {});
-        obox(ub, fe, sd * 7.1, 0, 0.9, 0.6, yp + n * rise - 0.2, yp + n * rise, [0.8, 0.79, 0.76], 'tlrfk');
-        obox(ub, fe, sd * 7.1, 0, 0.9, 0.1, yp + n * rise, yp + 3.9, [0.1, 0.1, 0.12], 'k');
-        obox(ub, fe, sd * 7.1, -0.6, 0.9, 0.05, yp + 3.0, yp + 3.6, [0.15, 0.55, 0.3], 'k');
-        this.addStatic(sec, ostatic(fe, sd * 7.1, 0, 0.9, 0.6, yp + n * rise - 0.4, yp + n * rise, {}));
-        // 地上の入口（歩道の上の小屋）
-        const hw = ROADS[lineClass(L.i)].hw;
-        const fk = frame(L, S.s + 30, {});
-        const ok = sd * (hw + 1.5), gx = fk.x + fk.rx * ok, gz = fk.z + fk.rz * ok, gyv = smoothHeightAt(gx, gz) + CURB;
-        obox(mb, fk, ok, 0, 0.85, 2.2, gyv - 0.2, gyv + 2.7, [0.3, 0.33, 0.36], 'lrf');
-        obox(mb, fk, ok, 0, 1.0, 2.4, gyv + 2.7, gyv + 2.95, [0.25, 0.27, 0.3], 'tblrfk');
-        obox(mb, fk, ok, -2.2, 0.85, 0.05, gyv + 2.2, gyv + 2.7, L.col, 'k');
-        obox(mb, fk, ok, -2.0, 0.75, 0.05, gyv - 0.1, gyv + 0.02, [0.12, 0.12, 0.13], 't');
-        obox(mb, fk, ok, 2.6, 0.08, 0.08, gyv, gyv + 3.9, [0.4, 0.4, 0.42]);
-        obox(mb, fk, ok, 2.6, 0.5, 0.12, gyv + 3.4, gyv + 4.4, L.col, 'tlrfk');
-        for (const sx of [-1, 1]) this.addStatic(sec, ostatic(fk, ok + sx * 0.8, 0.3, 0.06, 1.9, gyv - 0.2, gyv + 2.95, { building: true }));
-        this.addStatic(sec, ostatic(fk, ok, 2.15, 0.85, 0.06, gyv - 0.2, gyv + 2.95, { building: true }));
-        const fo = frame(L, S.s + 30 - 3.2, {});
-        S.exits.push({ sd, x: fo.x + fo.rx * ok, z: fo.z + fo.rz * ok, kx: gx, kz: gz, yaw: Math.atan2(-fk.tx, -fk.tz), down: { s: S.s + 26 + n * run - 0.5, o: sd * 7.1, y: yp + n * rise, base: S.s + 23.5, yp } });
-      }
+      for (const e of entrances(L, S)) this.buildEntrance(L, S, e, sec, sb, mb);
     }
+  }
+  buildEntrance(L, S, e, sec, sb, mb) {
+    const STEP = [0.52, 0.51, 0.49], RISER = [0.32, 0.31, 0.3], NOSE = [0.85, 0.7, 0.15], WALLC = [0.66, 0.66, 0.63], CEILC = [0.42, 0.43, 0.45], LAMP = [2.2, 2.1, 1.9], KIOSK = [0.3, 0.33, 0.36], ROOF = [0.25, 0.27, 0.3], GLASSY = [0.55, 0.6, 0.62];
+    const F = (q) => frame(L, q, {});
+    const { oc, sd, yp, gy } = e, hwS = e.hw;
+    // 段
+    for (let q = 0; q < e.n; q++) {
+      const sa = e.sTop - (q + 1) * e.run, sz = e.sTop - q * e.run;
+      const fq = F((sa + sz) / 2), top = gy - (q + 1) * e.rise;
+      obox(sb, fq, oc, 0, hwS, e.run / 2, yp - 0.2, top, STEP, 't');
+      obox(sb, fq, oc, 0, hwS, e.run / 2, top - e.rise, top, RISER, 'k');
+      obox(sb, F(sa + 0.05), oc, 0, hwS, 0.04, top, top + 0.004, NOSE, 't');
+    }
+    // 下の踊り場と通路の床
+    slab(sb, F(e.sEnd), F(e.sBot), oc - hwS, oc + hwS, 0, yp, 0, yp, STEP, 't');
+    const pa = Math.min(sd * 7.9, oc - sd * hwS), pb = Math.max(sd * 7.9, oc - sd * hwS);
+    slab(sb, F(e.d0), F(e.d1), pa, pb, 0, yp, 0, yp, STEP, 't');
+    slab(sb, F(e.d0), F(e.d1), pa, pb, yp + 2.3, yp + 2.45, yp + 2.3, yp + 2.45, CEILC, 'b');
+    obox(sb, F(e.d0 - 0.05), (pa + pb) / 2, 0, (pb - pa) / 2, 0.05, yp, yp + 2.3, WALLC, 'f');
+    obox(sb, F(e.d1 + 0.05), (pa + pb) / 2, 0, (pb - pa) / 2, 0.05, yp, yp + 2.3, WALLC, 'k');
+    for (const d of [e.d0 - 0.1, e.d1 + 0.1]) this.addStatic(sec, ostatic(F(d), (pa + pb) / 2, 0, (pb - pa) / 2, 0.1, yp - 0.3, yp + 2.4, { building: true }));
+    // 地下の壁（外側はずっと、ホーム側は通路のところをあける）と天井
+    const wall = (o, nrm, a, b, top) => {
+      if (b - a < 0.05) return;
+      slab(sb, F(a), F(b), nrm > 0 ? o - 0.2 : o, nrm > 0 ? o : o + 0.2, yp - 0.2, top, yp - 0.2, top, WALLC, nrm > 0 ? 'r' : 'l');
+      this.addStatic(sec, ostatic(F((a + b) / 2), o + (nrm > 0 ? -0.1 : 0.1), 0, 0.1, (b - a) / 2 + 0.05, yp - 0.5, Math.min(top, gy - 0.35), { building: true }));
+    };
+    const outer = oc + sd * hwS, inner = oc - sd * hwS;
+    wall(outer, -sd, e.sEnd, e.sOpen, gy - 0.3);
+    wall(inner, sd, e.sEnd, e.d0, gy - 0.3);
+    wall(inner, sd, e.d1, e.sOpen, gy - 0.3);
+    slab(sb, F(e.sEnd), F(e.sOpen), oc - hwS, oc + hwS, gy - 0.5, gy - 0.3, gy - 0.5, gy - 0.3, CEILC, 'b');
+    for (let q = e.sEnd + 1.5; q < e.sOpen - 0.5; q += 3) obox(sb, F(q), oc, 0, 0.12, 0.5, gy - 0.53, gy - 0.5, LAMP, 'b');
+    obox(sb, F(e.sEnd), oc, 0, hwS, 0.1, yp - 0.2, gy - 0.3, WALLC, 'f');
+    this.addStatic(sec, ostatic(F(e.sEnd - 0.05), oc, 0, hwS + 0.1, 0.12, yp - 0.5, gy - 0.35, { building: true }));
+    // 線の色の帯と案内
+    slab(sb, F(e.sEnd), F(e.sOpen), outer + (sd > 0 ? -0.21 : 0.2), outer + (sd > 0 ? -0.2 : 0.21), yp + 1.4, yp + 1.6, gy - 1.6, gy - 1.4, L.col, sd > 0 ? 'l' : 'r');
+    // 地上の小屋（屋根・横の壁・奥の壁）。手前（+s）が入口
+    const len = e.sTop - e.sOpen, fmid = F((e.sOpen + e.sTop) / 2);
+    for (const ws of [-1, 1]) {
+      obox(sb, fmid, oc + ws * (hwS + 0.06), 0, 0.06, len / 2, yp - 0.2, gy, WALLC, ws > 0 ? 'l' : 'r');
+      obox(mb, fmid, oc + ws * (hwS + 0.06), 0, 0.06, len / 2, gy, gy + 2.7, ws * sd > 0 ? KIOSK : GLASSY, 'lrtfk');
+      this.addStatic(sec, ostatic(fmid, oc + ws * (hwS + 0.06), 0, 0.07, len / 2 + 0.05, yp - 0.5, gy + 2.95, { building: true }));
+    }
+    obox(sb, F(e.sOpen - 0.08), oc, 0, hwS + 0.12, 0.08, gy - 0.3, gy, WALLC, 'f');
+    obox(mb, F(e.sOpen - 0.08), oc, 0, hwS + 0.12, 0.08, gy, gy + 2.7, KIOSK, 'lrtfk');
+    this.addStatic(sec, ostatic(F(e.sOpen - 0.08), oc, 0, hwS + 0.12, 0.1, gy - 0.4, gy + 2.95, { building: true }));
+    obox(mb, F((e.sOpen + e.sTop) / 2 + 0.2), oc, 0, hwS + 0.25, len / 2 + 0.45, gy + 2.7, gy + 2.95, ROOF, 'tblrfk');
+    obox(mb, F(e.sTop + 0.6), oc, 0, hwS + 0.2, 0.05, gy + 2.2, gy + 2.7, L.col, 'f');
+    obox(mb, F(e.sTop + 1.6), oc + sd * 0.7, 0, 0.08, 0.08, gy, gy + 3.9, [0.4, 0.4, 0.42], 'lrfk');
+    obox(mb, F(e.sTop + 1.6), oc + sd * 0.7, 0, 0.5, 0.12, gy + 3.4, gy + 4.4, L.col, 'tlrfk');
+    // 人（市民）は入らない（プレイヤーと警官だけ通れる）
+    this.addStatic(sec, ostatic(F(e.sTop + 0.15), oc, 0, hwS + 0.1, 0.12, gy - 0.3, gy + 2.0, { pedOnly: true }));
   }
 
   // 駅名の看板（キャンバスの文字）
@@ -658,16 +729,32 @@ export class Rail {
   }
 
   // ------------------------------------------------------------ 地下
-  underFloor(x, z, y) {
-    if (!this.under && !(this.ride && !this.ride.tr.L.elev)) return null;
+  // 地下のどこにいるか（位置だけで決まる）。{ L, S, e（入口の階段にいる）, kind } か null
+  zone(x, z, y) {
+    if (y === undefined) return null;
     const L = LINES[1];
     if (!L.ok) return null;
-    const s = L.a === 0 ? z : x, f = frame(L, s, {});
-    const off = (x - f.x) * f.rx + (z - f.z) * f.rz;
-    if (Math.abs(off) > 9 || s < L.s0 - 100 || s > L.s1 + 100) return null;
+    const s = L.a === 0 ? z : x, cr = (L.a === 0 ? x : z) - L.i * G;
+    if (Math.abs(cr) > 60 || s < L.s0 - 100 || s > L.s1 + 100) return null;
+    const f = frame(L, s, {}), off = (x - f.x) * f.rx + (z - f.z) * f.rz;
+    if (Math.abs(off) > 11.5) return null;
+    const S = this.stationAt(L, s, 60);
+    if (S) for (const e of entrances(L, S)) {
+      if (Math.abs(off - e.oc) < e.hw + 0.1 && s > e.sEnd - 0.3 && s < e.sTop + 0.2) {
+        if (s >= e.sOpen ? y < e.gy + 0.6 : y < e.gy - 0.6) return { L, S, e, kind: 'stair', floor: stairFloor(e, s), deep: y < e.gy - 1.0 };
+        return null;
+      }
+      const lo = Math.min(e.sd * 7.9, e.oc - e.sd * e.hw), hi = Math.max(e.sd * 7.9, e.oc - e.sd * e.hw);
+      if (off > lo && off < hi && s > e.d0 && s < e.d1 && y < e.yp + 3) return { L, S, e: null, kind: 'door', floor: e.yp, deep: true };
+    }
+    if (Math.abs(off) > 9) return null;
     const ry = railY(L, s);
     if (y > ry + 8) return null;
-    return ry - 0.2;
+    return { L, S, e: null, kind: 'hall', floor: ry - 0.2, deep: true };
+  }
+  underFloor(x, z, y) {
+    const zn = this.zone(x, z, y);
+    return zn ? zn.floor : null;
   }
   // カメラを箱の中に（地下・車内）
   clampCam(p, head) {
@@ -678,6 +765,16 @@ export class Rail {
       lx = clamp(lx, -CAR_HW + 0.25, CAR_HW - 0.25); lz = clamp(lz, -CAR_L / 2 + 0.3, CAR_L / 2 - 0.3);
       p.x = c.x + lx * cs + lz * sn; p.z = c.z - lx * sn + lz * cs;
       p.y = clamp(p.y, c.y + FLOOR + 0.4, c.y + FLOOR + 2.15);
+      return true;
+    }
+    if (this.under && this.under.e) {
+      const e = this.under.e, L = this.under.L;
+      const s = L.a === 0 ? p.z : p.x, f = frame(L, s, {});
+      const off = (p.x - f.x) * f.rx + (p.z - f.z) * f.rz;
+      const o2 = clamp(off, e.oc - e.hw + 0.4, e.oc + e.hw - 0.4), s2 = clamp(s, e.sEnd + 0.35, e.sTop + 6);
+      p.x += f.rx * (o2 - off) + f.tx * (s2 - s); p.z += f.rz * (o2 - off) + f.tz * (s2 - s);
+      p.y = Math.max(p.y, stairFloor(e, s2) + 0.4);
+      if (s2 < e.sOpen - 0.2) p.y = Math.min(p.y, e.gy - 0.55);
       return true;
     }
     if (this.under) {
@@ -726,48 +823,7 @@ export class Rail {
         }
       }
     }
-    // 地下鉄の入口・出口
-    const L = LINES[1];
-    if (!L.ok) return;
-    if (!this.under) {
-      for (const S of L.st) for (const e of S.exits || []) {
-        if (Math.hypot(P.pos.x - e.kx, P.pos.z - e.kz) < 4.2 && Math.abs(P.pos.y - smoothHeightAt(e.kx, e.kz)) < 2) {
-          this.prompt = { text: `${GM.touch ? '「入る」' : 'E'}: 地下鉄 ${S.name}駅へ`, go: () => this.goUnder(L, S, e) };
-          return;
-        }
-      }
-      this.prompt = null;
-    } else {
-      this.prompt = null;
-      const S = this.under.S;
-      // 出口の階段を上りきったら地上へ
-      for (const S2 of L.st) for (const e of S2.exits || []) {
-        const f = frame(L, e.down.s, {});
-        const px = f.x + f.rx * e.down.o, pz = f.z + f.rz * e.down.o;
-        if (Math.hypot(P.pos.x - px, P.pos.z - pz) < 1.6 && P.pos.y > e.down.y - 0.6) { this.goUp(S2, e); return; }
-      }
-      void S;
-    }
-  }
-  goUnder(L, S, e) {
-    const P = this.GM.P;
-    const f = frame(L, e.down.base, {});
-    this.under = { L, S };
-    const o = e.down.o - Math.sign(e.down.o) * 1.6;
-    P.pos.set(f.x + f.rx * o, e.down.yp + 0.05, f.z + f.rz * o);
-    P.vel.set(0, 0, 0);
-    P.yaw = Math.atan2(-f.tx, -f.tz);
-    this.GM.camYawSet && this.GM.camYawSet(P.yaw);
-    this.GM.toast(`地下鉄 ${S.name}駅（${L.name}）`, 2.5);
-  }
-  goUp(S, e) {
-    const P = this.GM.P;
-    this.under = null;
-    const y = smoothHeightAt(e.x, e.z) + CURB;
-    P.pos.set(e.x, y + 0.05, e.z);
-    P.vel.set(0, 0, 0); P.yaw = e.yaw;
-    this.GM.camYawSet && this.GM.camYawSet(P.yaw);
-    this.GM.toast(`${S.name}駅 から地上へ出た`, 2);
+    this.prompt = null;
   }
 
   // ------------------------------------------------------------ 車内
@@ -797,7 +853,6 @@ export class Rail {
     if (inDoor !== undefined && tr.door > 0.85 && r.lx < -1.42) {
       const lx = -CAR_HW - 0.45, wx = c.x + lx * cs + r.lz * sn, wz = c.z - lx * sn + r.lz * cs;
       P.pos.set(wx, c.y + FLOOR + 0.05, wz); P.vel.set(0, 0, 0); P.yaw = r.lyaw + c.yaw; P.onGround = true;
-      if (!tr.L.elev) this.under = { L: tr.L, S: tr.L.st[tr.j] };
       this.ride = null;
       GM.toast(`${tr.L.st[tr.j].name}駅で降りた`, 2);
       return false;

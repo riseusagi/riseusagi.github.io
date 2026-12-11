@@ -19,6 +19,7 @@ export function moveHuman(chunks, h, dt, cars) {
   let floor = floorAt(p.x, p.z, p.y);
   const tf = floor, yb = p.y;
   chunks.queryStatics(p.x - r - 0.05, yb - 0.4, p.z - r - 0.05, p.x + r + 0.05, yb + 1.75, p.z + r + 0.05, (s) => {
+    if (s.pedOnly && (h.isPlayer || h.role === 'cop')) return; // 地下鉄の入口: 市民だけ止める
     const a0 = s.ax[0], a2 = s.ax[2];
     const dx = p.x - s.c.x, dz = p.z - s.c.z;
     const lx = dx * a0.x + dz * a0.z, lz = dx * a2.x + dz * a2.z;
