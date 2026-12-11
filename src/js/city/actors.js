@@ -168,7 +168,7 @@ export class Peds {
       role: o.role || 'civ', state: o.state || 'walk', route: null, k: 0, t: 0, d: 1, off: 0,
       speed: o.speed ?? 1.15 + Math.random() * 0.45, timer: 0, threat: new V(), weapon: o.weapon || null, fireCool: 1 + Math.random(), clip: 0,
       car: o.car || null, boss: !!o.boss, home: o.home ? new V(o.home.x, 0, o.home.z) : null, far: 0, onRoad: false, roadT: 0,
-      hitT: 0, deadT: 0, arrestT: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, react: 0.2 + Math.random() * 0.3, seeT: 0, sees: false, aggro: false, tag: o.tag || null,
+      hitT: 0, deadT: 0, arrestT: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, react: Math.random() * 0.3, blind: Math.random() < 0.4, seeT: 0, sees: false, aggro: false, tag: o.tag || null,
       yaw: o.yaw ?? Math.random() * TAU,
     };
     pd.person.yaw = pd.yaw;
@@ -371,15 +371,15 @@ export class Peds {
         }
         routePoint(R, p.k, clamp(p.t + p.d * 1.2 / L, 0, 1), p.off, _b);
         want = _b; spd = p.speed;
-        // 車がこちらに来たらよける: ぶつかる 0.7〜1 秒前まで気にしない。よけるのは横へ数歩
-        for (const c of cars) {
+        // 車がこちらに来たらよける: ぶつかる 0.25〜0.55 秒前まで気にしない（4 割の人とスマホを見ている人は気づかない）。よけるのは横へ数歩
+        if (!p.blind && !p.phoneOn) for (const c of cars) {
           if (c.speed < 4) continue;
           const b = c.body; const rx = p.pos.x - b.pos.x, rz = p.pos.z - b.pos.z;
           if (rx * rx + rz * rz > 900) continue;
           const along = (rx * b.v.x + rz * b.v.z) / c.speed;
-          if (along < 1 || along > c.speed * (0.5 + (p.react || 0.35)) + 2) continue;
+          if (along < 1 || along > c.speed * (0.25 + (p.react || 0.15)) + 0.6) continue;
           const sd = (rx * b.v.z - rz * b.v.x) / c.speed;
-          if (Math.abs(sd) > 1.7) continue;
+          if (Math.abs(sd) > 1.3) continue;
           // 車の進む向きに対して横（自分がいる側）へ
           const sg = sd >= 0 ? 1 : -1;
           p.dodge = { x: (b.v.z / c.speed) * sg, z: (-b.v.x / c.speed) * sg };
@@ -459,7 +459,7 @@ export class Peds {
       case 'dodge': { // 車をよけて横へ（終わったら元の道に戻る）
         p.timer -= dt;
         const d = p.dodge || { x: 0, z: 0 };
-        want = _b.set(p.pos.x + d.x * 3, 0, p.pos.z + d.z * 3); spd = 4.2;
+        want = _b.set(p.pos.x + d.x * 3, 0, p.pos.z + d.z * 3); spd = 3.2;
         if (p.timer <= 0) p.state = 'walk';
         break;
       }
