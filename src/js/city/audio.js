@@ -253,6 +253,13 @@ export class GameAudio {
     this.noiseBurst(d, t, 0.5, 'highpass', 3000, 800, 0.7, 0.5);
     this.metal(d, t + 0.05, 0.3, 0.7, 1.5);
   }
+  cannon(pos) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.noiseBurst(d, t, 1.6, 'lowpass', 2600, 70, 0.7, 1.5);
+    this.tone(d, t, 0.7, 'sine', 95, 28, 1.6);
+    this.noiseBurst(d, t, 0.18, 'highpass', 2500, 900, 0.7, 0.6);
+  }
   shift(dir) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;

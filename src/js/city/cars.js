@@ -1,4 +1,5 @@
 // 車種データ（形状＋物理）。モデル座標: 原点=地面・ホイールベース中央、+Z 前、+X 左、+Y 上
+import { TANK } from './tank.js';
 const T = (pts) => pts;
 
 export const CARS = {
@@ -85,6 +86,7 @@ export const CARS = {
 };
 CARS.taxi = { ...CARS.sedan, name: 'タクシー', desc: 'FF・V6・セダン（タクシー）', geo: { ...CARS.sedan.geo, taxi: true } };
 
+CARS.tank = TANK;
 export const PLAYER_CARS = ['coupe', 'muscle', 'sedan', 'hatch', 'suv', 'pickup', 'van', 'truck'];
 export const CAR_COLORS = [0xe9e9e6, 0xf2f2ef, 0x15171a, 0x0b0c0e, 0x9da2a8, 0x6b7076, 0x7d8288, 0x1c2f55, 0x7b1414, 0x9a1b1b, 0x1d3b2a, 0xb8ab8c, 0x4d3424, 0x2d5c8a, 0x3a3f46, 0xd8d4c8];
 export const SPORT_COLORS = [0xc4161c, 0xf2b705, 0x1b4fd1, 0x101214, 0xf4f4f2, 0xe0560f, 0x0f7a3e, 0x6a6f75];

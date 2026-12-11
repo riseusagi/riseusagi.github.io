@@ -417,7 +417,7 @@ void main(){
       o.v.addScaledVector(dir, f * 10 * Math.min(1, 1800 / o.mass));
       if (o.sleeping) o.wake();
       const ov = o.userData;
-      if (ov instanceof Vehicle) { ov.health = Math.max(0, ov.health - f * 700); if (ov.health <= 0) { ov.engineDead = true; ov.lastHitBy = byPlayer; } traffic.hit(ov, 12); }
+      if (ov instanceof Vehicle) { ov.health = Math.max(0, ov.health - f * 700 * (ov.spec.armor || 1)); if (ov.health <= 0) { ov.engineDead = true; ov.lastHitBy = byPlayer; } traffic.hit(ov, 12); }
     }
     chunks.queryStatics(p.x - 7, p.y - 3, p.z - 7, p.x + 7, p.y + 6, p.z + 7, (s) => {
       if (!s.breakable || s.dead) return;
@@ -442,8 +442,33 @@ void main(){
       if (d < r) { const f = 1 - d / r; knockPlayer(new V(P.pos.x - p.x, 0, P.pos.z - p.z).normalize(), 3 + f * 6, 1.5 + f); GM.damagePlayer(f * 95); }
     }
   };
+  // 砲弾などの爆発（車は燃えない）。近くの車・人・壊れる物に効く
+  const _zv = new V();
+  GM.boom = (p, r, byPlayer) => {
+    effects.explode(p, _zv); audio.explosion(p);
+    for (const o of world.bodies) {
+      const d = o.pos.distanceTo(p);
+      if (d > r * 1.3) continue;
+      const f = 1 - d / (r * 1.3);
+      const dir = o.pos.clone().sub(p); dir.y = 0; dir.normalize(); dir.y = 0.7;
+      o.v.addScaledVector(dir, f * 9 * Math.min(1, 1800 / o.mass));
+      if (o.sleeping) o.wake();
+      const ov = o.userData;
+      if (ov instanceof Vehicle && !ov.exploded) { ov.health = Math.max(0, ov.health - f * 950 * (ov.spec.armor || 1)); if (ov.health <= 0) { ov.engineDead = true; if (byPlayer) ov.lastHitBy = true; } traffic.hit(ov, 12); }
+    }
+    const q = r * 0.6;
+    chunks.queryStatics(p.x - q, p.y - 3, p.z - q, p.x + q, p.y + 5, p.z + q, (s) => {
+      if (!s.breakable || s.dead) return;
+      chunks.breakStatic(s);
+      effects.spawnDebris(s, null, new V(s.c.x - p.x, 0, s.c.z - p.z).normalize().multiplyScalar(8), s.c);
+    });
+    GM.blast(p, r, byPlayer);
+    camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
+  };
+  GM.segHit = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz);
   GM.hurtCar = (c, dmg, byPlayer) => {
     if (c.exploded) return;
+    dmg *= c.spec.armor || 1;
     c.health = Math.max(0, c.health - dmg);
     if (byPlayer) c.lastHitBy = true;
     if (c.health <= 0) c.engineDead = true;
@@ -464,7 +489,7 @@ void main(){
   function nearestCar() {
     let best = null, bd = 1e9;
     for (const c of GM.allCars()) {
-      if (c.rival || c.exploded) continue;
+      if (c.rival || c.exploded || c.spec.tank) continue;
       const b = c.body, dx = b.pos.x - P.pos.x, dz = b.pos.z - P.pos.z;
       // 車の箱からの距離
       const lx = Math.abs(dx * b.ax[0].x + dz * b.ax[0].z) - c.spec.geo.W / 2, lz = Math.abs(dx * b.ax[2].x + dz * b.ax[2].z) - c.spec.geo.L / 2;

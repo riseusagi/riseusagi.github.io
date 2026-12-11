@@ -64,7 +64,7 @@ export class Vehicle {
       this.wheels.push({
         i, front, left, driven,
         x: (left ? 1 : -1) * g.track / 2, y: g.wheelR + spec.rest - st - this.cgH, z: (front ? g.wb / 2 : -g.wb / 2) - this.comZ,
-        k, c: front ? spec.c[0] : spec.c[1], rest: spec.rest, R: g.wheelR, I: 1.1 * (g.wheelR / 0.33) ** 2 * (g.truck ? 4 : 1),
+        k, c: front ? spec.c[0] : spec.c[1], rest: spec.rest, R: g.wheelR, I: 1.1 * (g.wheelR / 0.33) ** 2 * (g.truck ? 4 : 1) * (g.wheelI || 1),
         Fz0: m * 9.81 * share,
         omega: 0, angle: 0, steer: 0, comp: st, contact: false, Fz: 0, kappa: 0, alpha: 0, slipV: 0, surf: 0, absF: 1,
         cp: new V(), cn: new V(0, 1, 0), Fx: 0, Fy: 0, len: spec.rest,
@@ -383,7 +383,7 @@ export class Vehicle {
     if (dv < 2.2) return dv;
     if (this.time - this.lastDent < 0.06) return dv;
     this.lastDent = this.time;
-    const dmg = (dv - 2.2) * 28;
+    const dmg = (dv - 2.2) * 28 * (this.spec.armor || 1);
     this.health = Math.max(0, this.health - dmg);
     if (this.health <= 0) this.engineDead = true;
     // 凹み（モデル座標へ）
