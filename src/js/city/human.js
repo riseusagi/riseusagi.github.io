@@ -47,7 +47,8 @@ export function makePerson(look) {
 
 // 歩調（1 秒に何歩）: 実際の人の目安。歩き 1.3m/s → 1.8 歩/s（歩幅 0.73m）、走り 5m/s → 3.2 歩/s（1.6m）、全力 8m/s → 3.6 歩/s
 const RUN0 = 2.4, RUN1 = 4.6;
-function cadence(sp) { return lerp(1.0 + 0.6 * Math.min(sp, 2.6), 2.55 + 0.13 * sp, smooth(RUN0, RUN1, sp)); }
+// ほぼ止まっているときは足の運びも止める（0.3m/s 未満は歩幅 一定で歩調を落とす）
+function cadence(sp) { return lerp(1.0 + 0.6 * Math.min(sp, 2.6), 2.55 + 0.13 * sp, smooth(RUN0, RUN1, sp)) * clamp(sp / 0.3, 0, 1); }
 // 歩く・走るの位相を進める（1 歩 = π、左右で 2π）
 export function stepAnim(p, dt) {
   p.ph = (p.ph + cadence(p.speed) * dt * Math.PI) % (TAU * 100);
@@ -174,7 +175,7 @@ export class Crowd {
     p._land = Math.max(0, (p._land || 0) - dtA * 3.2);
     // ---- 足の運び（足首の目標 → 2 本の骨の IK でひざを曲げる。接地中の足は地面に止まる） ----
     const l1 = 0.44 * s, l2 = 0.42 * s, LEG = l1 + l2, a0 = 0.045 * s;
-    const stepL = sp / cadence(sp), fk = clamp(sp / 1.1, 0, 1);
+    const cd = cadence(sp), stepL = cd > 1e-4 ? sp / cd : 0, fk = clamp(sp / 1.1, 0, 1);
     const duty = lerp(0.62, 0.36, run);
     const travel = Math.max(0, stepL * 2 * duty * lerp(1, 0.75, run) - 0.2 * s * fk);
     const Gt = {
@@ -186,8 +187,11 @@ export class Crowd {
     // 立ち止まり: 片足に体重をのせ、もう片方は少し前でゆるめる（ゆっくり入れかわる）
     const idle = 1 - smooth(0.05, 0.5, sp);
     if (idle > 0 && !p.sit) {
-      const side = Math.sin(now * 0.13 + p.ph * 7) > 0 ? 1 : -1, free = side > 0 ? fR : fL, hold = side > 0 ? fL : fR;
-      free.z += 0.09 * s * idle; free.y += 0.012 * idle; free.pitch -= 0.06 * idle; hold.z -= 0.02 * idle;
+      // 体重をのせる足は 20 秒くらいでゆっくり入れかわる（-1 左 … +1 右）
+      if (p._seed === undefined) p._seed = Math.random() * 100;
+      const side = clamp(Math.sin(now * 0.3 + p._seed) * 3, -1, 1);
+      for (const [f, k] of [[fR, Math.max(0, side)], [fL, Math.max(0, -side)]]) { f.z += 0.09 * s * idle * k; f.y += 0.012 * idle * k; f.pitch -= 0.06 * idle * k; }
+      fL.z -= 0.02 * idle * Math.max(0, side); fR.z -= 0.02 * idle * Math.max(0, -side);
       p._idleSide = side;
     }
     // 腰の高さ: 歩きは接地した脚の真ん中で一番高く、走りは空中で一番高い
@@ -202,7 +206,7 @@ export class Crowd {
     const land = p._land > 0 ? Math.sin(Math.PI * (1 - p._land)) : 0;
     hipH -= land * 0.11 * s; lean += land * 0.15;
     // 横ゆれ（体重がのった足の上へ）と骨盤のひねり
-    const sway = walk * 0.022 * s * Math.cos((g0 - duty * 0.5) * TAU) * fk + (idle > 0 ? 0.018 * s * idle * (p._idleSide || 1) : 0);
+    const sway = walk * 0.022 * s * Math.cos((g0 - duty * 0.5) * TAU) * fk + (idle > 0 ? 0.018 * s * idle * (p._idleSide ?? 0) : 0);
     const pyaw = -lerp(0.1, 0.16, run) * Math.cos(g0 * TAU) * fk;
     // 2 本の骨の IK（前後の面）。戻り値 [股, ひざ]
     const ik = (f) => {
@@ -225,7 +229,7 @@ export class Crowd {
     if (idle > 0) { abL += 0.02 * idle; abR -= 0.02 * idle; }
     let headP = 0, headY = 0, twist = 0;
     // 息づかい
-    const breath = Math.sin(now * 2.1 + p.ph * 3) * 0.006;
+    const breath = Math.sin(now * 2.1 + (p._seed || 0)) * 0.006;
     // 空中（ジャンプ）
     if (p.air > 0) { kneeL = 0.9; kneeR = 0.4; hipL = -0.5; hipR = 0.2; shL = -0.8; shR = -0.6; abL = 0.4; abR = -0.4; footFlat = 0; footL = footR = 0.35; hipH = a0 + LEG * 0.993 + 0.05; }
     // 座る（車）
