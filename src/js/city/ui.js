@@ -524,8 +524,17 @@ export class UI {
   // ------------------------------------------------------------ 一時停止・タイトル
   pause() {
     const GM = this.GM;
-    const e = this.open(`<h3>一時停止</h3><div class="oc-list"><button type="button" class="oc-item" data-go><b>つづける</b></button><button type="button" class="oc-item" data-ph><b>スマホを開く</b><span>地図・仕事・車・設定</span></button></div>`, 'pause');
+    const e = this.open(`<h3>一時停止</h3><div class="oc-list"><button type="button" class="oc-item" data-go><b>つづける</b></button><button type="button" class="oc-item" data-ph><b>スマホを開く</b><span>地図・仕事・車・設定</span></button></div>
+      <form class="oc-cheat"><input type="text" name="c" placeholder="チートコード" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" aria-label="チートコード"><button type="submit">入力</button></form><p class="oc-cheat-msg" aria-live="polite"></p>`, 'pause');
     e.querySelector('[data-go]').onclick = () => { this.close(); GM.lockPointer(); };
     e.querySelector('[data-ph]').onclick = () => this.openPhone('map');
+    const f = e.querySelector('.oc-cheat'), msg = e.querySelector('.oc-cheat-msg');
+    f.onsubmit = (ev) => {
+      ev.preventDefault();
+      const r = GM.cheat(f.c.value);
+      msg.textContent = r ? `チート: ${r}` : 'そのコードはない';
+      msg.classList.toggle('ng', !r);
+      if (r) { f.c.value = ''; GM.audio.shift && GM.audio.shift(1); }
+    };
   }
 }

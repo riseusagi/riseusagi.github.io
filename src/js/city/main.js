@@ -14,7 +14,7 @@ import { ChunkManager } from './chunks.js';
 import { World, boxBox } from './physics.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt } from './world.js';
 import { Vehicle } from './vehicle.js';
-import { CARS } from './cars.js';
+import { CARS, SPORT_COLORS } from './cars.js';
 import { Traffic } from './traffic.js';
 import { Effects, BREAK_SPEED } from './effects.js';
 import { GameAudio } from './audio.js';
@@ -276,7 +276,7 @@ void main(){
 
   // ---------------------------------------------------------------- 体力
   GM.damagePlayer = (dmg, o = {}) => {
-    if (P.dead || P.inv > 0 || dmg <= 0) return;
+    if (P.dead || P.inv > 0 || dmg <= 0 || GM.cheats.god) return;
     if (P.armor > 0) { const a = Math.min(P.armor, dmg * 0.7); P.armor -= a; dmg -= a; }
     P.hp -= dmg; P.lastHurt = 0;
     ui.hurt(clamp(dmg / 35, 0.15, 0.6));
@@ -465,6 +465,49 @@ void main(){
     GM.blast(p, r, byPlayer);
     camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
   };
+  // ---------------------------------------------------------------- チートコード（一時停止メニューから入力）
+  GM.cheats = { god: false, ammo: false, jump: false, slow: false };
+  const beside = (d) => {
+    const yaw = P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw;
+    return { x: P.pos.x + Math.sin(yaw) * d, z: P.pos.z + Math.cos(yaw) * d, yaw };
+  };
+  const giveCar = (type, color) => {
+    const s = beside(P.car ? 9 : 7);
+    const c = makeCar(type, color, s.x, s.z, s.yaw, 0); c.owned = true; traffic.adopt(c);
+    return c;
+  };
+  const toggle = (k, on, off) => { GM.cheats[k] = !GM.cheats[k]; return GM.cheats[k] ? on : off; };
+  const CHEATS = {
+    HESOKURI: () => { CS.money += 250000; save(); return 'お金 +¥250,000'; },
+    GENKI: () => { P.hp = P.maxHp; P.armor = 100; if (P.car && !P.car.exploded) P.car.repair(); return '体力と防弾ベストが満タン・車も修理'; },
+    MUTEKI: () => toggle('god', '無敵 ON', '無敵 OFF'),
+    BUKIZENBU: () => {
+      for (const w of WEAPON_ORDER) if (w !== 'fist') { CS.guns[w] = (CS.guns[w] || 0) + WEAPONS[w].mag * 10; P.clip[w] = WEAPONS[w].mag; }
+      save(); return '銃ぜんぶ＋弾たっぷり';
+    },
+    MUGENDAN: () => toggle('ammo', '弾が減らない ON', '弾が減らない OFF'),
+    NIGEKIRI: () => { if (police.level === 0) return '手配されていない'; police.clear('手配が消えた'); return '手配を消した'; },
+    OIKAKETE: () => { police.setLevel(Math.min(5, police.level + 1)); return `手配 ★${police.level}`; },
+    SENSHA: () => {
+      const c = giveCar('tank', 0x4d5636);
+      c.tank = { fireT: 0, seeT: 0, sees: false, path: null, pathT: 0, recoil: 0, deadT: 0, paid: false };
+      return '戦車が出てきた（F で乗る）';
+    },
+    JIMUKITA: () => { if (police.mech) return 'ジムはもう来ている'; police.setLevel(Math.max(police.level, 3)); police.spawnMech(); return 'ジムを呼んだ'; },
+    SUPERCAR: () => { giveCar('coupe', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'スポーツカーが出てきた'; },
+    YORU: () => { GM.hour = 22; envTimer = 0; return '夜になった'; },
+    HIRU: () => { GM.hour = 12; envTimer = 0; return '昼になった'; },
+    AME: () => { setWeather('storm'); return '嵐になった'; },
+    HARE: () => { setWeather('clear'); return '晴れた'; },
+    OOJUMP: () => toggle('jump', '大ジャンプ ON', '大ジャンプ OFF'),
+    SLOWMO: () => toggle('slow', 'スローモーション ON', 'スローモーション OFF'),
+  };
+  GM.cheat = (raw) => {
+    const code = String(raw || '').toUpperCase().replace(/[\s　_-]/g, '');
+    const f = CHEATS[code];
+    if (!f) return null;
+    return f();
+  };
   GM.camShake = (s) => { camS.shake = Math.max(camS.shake, s); };
   GM.segHit = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz);
   GM.hurtCar = (c, dmg, byPlayer) => {
@@ -513,7 +556,7 @@ void main(){
       traffic.detach(c);
     }
     if (c.cop) { police.detach(c); police.crime(2, c.body.pos, 'jack'); }
-    if (c.spec.tank) { police.stoleTank(); ui.toast(touch ? '戦車を奪った！ 「砲撃」ボタンで撃つ' : '戦車を奪った！ 左クリックで砲撃（マウスで砲塔を回す）', 4); }
+    if (c.spec.tank && !c.owned) { police.stoleTank(); ui.toast(touch ? '戦車を奪った！ 「砲撃」ボタンで撃つ' : '戦車を奪った！ 左クリックで砲撃（マウスで砲塔を回す）', 4); }
     const ji = places.jobCars.indexOf(c); if (ji >= 0) places.jobCars.splice(ji, 1);
     P.car = c; c.keep = false;
     applyCarAssist(c);
@@ -644,6 +687,7 @@ void main(){
       if (old) old.dispose();
     }
   }
+  function setWeather(k) { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; GM.weather.kind = k; GM.weather.changed = true; } }
   const KINDS = [['clear', 45, 0, 0, 0.3], ['cloudy', 22, 0, 0, 0.75], ['rain', 20, 1, 0.12, 0.95], ['storm', 5, 1, 0.25, 1], ['fog', 8, 0, 1, 0.6]];
   function updateWeather(dt) {
     const W = GM.weather;
@@ -928,7 +972,7 @@ void main(){
     const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-1.5 * dt);
     if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
     else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
-    if (can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = 4.8; P.onGround = false; }
+    if (can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = GM.cheats.jump ? 15 : 4.8; P.onGround = false; }
     // 向き
     if (P.aim || P.aimT > 0) P.yaw = angDamp(P.yaw, cy, 18, dt);
     else if (mag > 0 && can) P.yaw = angDamp(P.yaw, Math.atan2(dx, dz), 10, dt);
@@ -1014,7 +1058,7 @@ void main(){
       if ((CS.guns[P.weapon] || 0) > 0) { P.reloadT = W.reload; arms.reloadSound(); } else { arms.click(); P.fireCool = 0.3; ui.toast('弾がない（ガンショップで買える）', 1.5); }
       return;
     }
-    P.clip[P.weapon] = clip - 1; CS.guns[P.weapon] = Math.max(0, (CS.guns[P.weapon] || 0) - 1);
+    if (!GM.cheats.ammo) { P.clip[P.weapon] = clip - 1; CS.guns[P.weapon] = Math.max(0, (CS.guns[P.weapon] || 0) - 1); }
     P.fireCool = W.rate; P.aimT = 0.8;
     // 体の向きが合うまでは少しずれる
     const muzzle = muzzleOf(P.person, W.gun === 2, _m);
@@ -1104,6 +1148,7 @@ void main(){
     let dt = (now - last) / 1000; last = now;
     if (!(dt > 0)) dt = 1 / 60;
     dt = Math.min(dt, 0.1);
+    if (GM.cheats.slow && started) dt *= 0.4;
     if (GM.paused) { if (!started) { realT += dt; titleCam(dt); render(); } return; }
     realT += dt;
     GM.hour = (GM.hour + dt / 60) % 24;
@@ -1230,7 +1275,7 @@ void main(){
       c.syncVisual(alpha);
       const d2 = c.body.pos.distanceToSquared(camera.position);
       // 遠くの車はまとめて描く（パトカー・燃えた車・自分の車はいつもふつうのモデル）
-      const imp = c !== P.car && !c.exploded && !c.cop && !c.boat && d2 > (c._imp ? 6400 : 8100) && carLod.add(c);
+      const imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.spec.tank && d2 > (c._imp ? 6400 : 8100) && carLod.add(c);
       c.setImpostor(!!imp);
       if (!imp) c.setLod(d2 > 5600);
     }
@@ -1362,7 +1407,7 @@ void main(){
   });
   // ほかの人に向けたデバッグ用
   window.__city = { renderer, GM, P, rail, police, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
-    testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, enter: (c) => { if (P.car) exitCar(false); enterCar(c); }, tp: (x, z) => placePlayer(x, z), weather: (k) => { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; } } };
+    testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, enter: (c) => { if (P.car) exitCar(false); enterCar(c); }, tp: (x, z) => placePlayer(x, z), weather: (k) => setWeather(k) };
   last = performance.now();
   requestAnimationFrame(frame);
 }
