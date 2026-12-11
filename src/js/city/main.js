@@ -934,6 +934,7 @@ void main(){
   function updateCombat(dt) {
     const W = WEAPONS[P.weapon];
     P.fireCool -= dt; P.aimT = Math.max(0, P.aimT - dt);
+    P.person.punch = Math.max(0, P.person.punch - dt * 3); // 殴る動き（約 0.33 秒）
     const can = !P.dead && P.ragT <= 0 && !P.car && !P.freeze;
     P.aim = can && (ms.r || (touch && P.touchAim)) && !W.melee;
     const fire = can && (ms.l || (tb.fire && tb.fire.on));

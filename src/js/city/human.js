@@ -255,7 +255,8 @@ export class Crowd {
     if (p.punch > 0) {
       const k = Math.sin(Math.min(1, p.punch) * Math.PI);
       shR = lerp(shR, -1.55, k); abR = lerp(abR, 0.25, k); elR = lerp(elR, -0.05, k); twist = -0.45 * k;
-      shL = lerp(shL, -1.2, 0.6); elL = lerp(elL, -1.9, 0.6);
+      const gd = Math.min(1, p.punch * 4) * 0.6; // 左手の構え（終わりぎわに下ろす）
+      shL = lerp(shL, -1.2, gd); elL = lerp(elL, -1.9, gd);
     }
     // 倒れる（lie: 0 立つ → 1 寝る）
     const lie = p.lie;
