@@ -352,8 +352,9 @@ export class Crowd {
     // 手の銃
     if (p.gun) {
       const long = p.gun === 2;
-      this.put(this.gun, M[7], 0, -0.29 * s, long ? 0.26 : 0.09, 0.04, 0.075, long ? 0.75 : 0.19, 0x1c1c1e);
-      this.put(this.gun, M[7], 0, -0.34 * s, 0.0, 0.035, 0.11, 0.05, 0x1c1c1e);
+      // 銃身は腕の向き（手の -Y）にそって前へ。握りは手から -Z（構えたとき下）
+      this.put(this.gun, M[7], 0, -0.29 * s - (long ? 0.12 : 0.07), 0.03, 0.04, long ? 0.75 : 0.19, 0.075, 0x1c1c1e);
+      this.put(this.gun, M[7], 0, -0.31 * s, -0.04, 0.035, 0.05, 0.11, 0x1c1c1e);
     }
     // 小物
     if (p.phone > 0.5 && !p.aim && !p.sit) this.put(this.item, M[7], 0, -0.31 * s, 0.035, 0.075, 0.15, 0.022, 0x111116);
@@ -371,5 +372,5 @@ export class Crowd {
 // 銃口の位置（右手の先）
 export function muzzleOf(person, long, out) {
   if (!person.handM) return out.set(person.x, person.y + 1.35, person.z);
-  return out.set(0, -0.3, long ? 0.62 : 0.2).applyMatrix4(person.handM);
+  return out.set(0, long ? -0.78 : -0.46, 0.03).applyMatrix4(person.handM);
 }
