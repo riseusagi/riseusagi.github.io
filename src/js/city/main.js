@@ -329,6 +329,16 @@ void main(){
     while (chunks.update(x, z, 30) > 0 && performance.now() - t0 < 800) { /* 生成 */ }
     camS.init = false;
   }
+  // 初期位置（はじめて遊んだときに立つ場所）へ戻る
+  GM.goStart = () => {
+    if (P.car) exitCar(false);
+    const h = homePlace();
+    let x = h ? h.x + (h.fx || 0) * 1.3 : 0, z = h ? h.z + (h.fz || 0) * 1.3 : 0;
+    placePlayer(x, z);
+    if (groundInfo(x, z, false).onRoad) { const s = places.sidewalkSpot(3, 20, { x, z }); placePlayer(s.x, s.z); }
+    if (h) { P.yaw = Math.atan2(h.fx || 0, h.fz || 1); camS.yaw = P.yaw; }
+    save(); ui.toast('初期位置に戻った', 2);
+  };
   GM.unstuck = () => { if (P.car) exitCar(false); const s = places.sidewalkSpot(10, 40); placePlayer(s.x, s.z); };
   GM.sleep = () => {
     const was = GM.hour;
