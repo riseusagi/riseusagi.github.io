@@ -1,4 +1,4 @@
-// 鉄道: 高架の「セントラル線」と地下鉄「メトロ1号線」。駅（ホーム・階段・地下の駅）と、中を歩ける電車
+// 鉄道: 高架 3 本（セントラル線・ノース線・サウス線）と地下鉄 3 本（メトロ1〜3号線）。島の端（海岸の手前）まで走り、町ごとに駅がある。駅（ホーム・階段・地下の駅）と、中を歩ける電車
 // 線路は幹線道路（a,i）の真上・真下を通る。s は道路に沿った座標
 import * as THREE from 'three';
 import { G, lineCenter, lineSlope, baseHeight, urban, coastDist, cellInfo, ROADS, lineClass, CURB, smoothHeightAt, heightAt, floorHooks, groundHoles, placeName, streetName } from './world.js';
@@ -16,9 +16,14 @@ const SEC = 400; // 見た目と当たり判定を作る区間の長さ
 const CENTRAL = 'セントラル';
 
 export const LINES = [
-  { id: 0, name: 'セントラル線', a: 1, i: 0, elev: true, col: [0.12, 0.62, 0.32], seat: [0.18, 0.45, 0.3], hex: '#2fb565' },
-  { id: 1, name: 'メトロ1号線', a: 0, i: 0, elev: false, col: [0.95, 0.5, 0.1], seat: [0.75, 0.25, 0.18], hex: '#ff8a1e' },
+  { id: 0, name: 'セントラル線', a: 1, i: 0, elev: true, hub: true, col: [0.12, 0.62, 0.32], seat: [0.18, 0.45, 0.3], hex: '#2fb565' },
+  { id: 1, name: 'メトロ1号線', a: 0, i: 0, elev: false, hub: true, col: [0.95, 0.5, 0.1], seat: [0.75, 0.25, 0.18], hex: '#ff8a1e' },
+  { id: 2, name: 'ノース線', a: 1, i: -108, elev: true, col: [0.15, 0.45, 0.9], seat: [0.2, 0.3, 0.6], hex: '#2f7bff' },
+  { id: 3, name: 'サウス線', a: 1, i: 120, elev: true, col: [0.85, 0.2, 0.3], seat: [0.55, 0.18, 0.22], hex: '#e8344f' },
+  { id: 4, name: 'メトロ2号線', a: 0, i: -72, elev: false, col: [0.6, 0.3, 0.85], seat: [0.4, 0.22, 0.55], hex: '#a356f0' },
+  { id: 5, name: 'メトロ3号線', a: 0, i: 108, elev: false, col: [0.1, 0.7, 0.8], seat: [0.12, 0.42, 0.5], hex: '#19b8cf' },
 ];
+const SUBWAYS = () => LINES.filter((L) => !L.elev && L.ok);
 
 // ---------------------------------------------------------------- 線の形
 const _f = { x: 0, z: 0, tx: 0, tz: 1, rx: 1, rz: 0 };
@@ -53,14 +58,22 @@ function sideCells(L, k) { return L.a === 1 ? [cellInfo(k, L.i - 1), cellInfo(k,
 const USED_NAMES = new Set();
 function setupLine(L) {
   L.yc = new Map();
-  const ok = (s) => { const f = frame(L, s, {}); return urban(f.x, f.z) > 0.27 && coastDist(f.x, f.z) > 650; };
-  const scan = (sg) => { let last = 0, bad = 0; for (let s = 0; Math.abs(s) < 12000; s += sg * 100) { if (ok(s)) { bad = 0; last = s; } else if (++bad > 9) break; } return last; };
+  // 海岸の手前まで進んで、そこまでで最後に町だったところが終点（町と町のあいだは駅なしで走る）
+  const scan = (sg) => {
+    let last = 0;
+    for (let s = 0; Math.abs(s) < 24000; s += sg * 100) {
+      const f = frame(L, s, {});
+      if (coastDist(f.x, f.z) < 650) break;
+      if (urban(f.x, f.z) > 0.27) last = s;
+    }
+    return last;
+  };
   const sA = scan(-1), sB = scan(1);
   // 駅: 中央（2 つの線の乗りかえ駅）から外へ約 900m ごと。両側に歩道のある街区があるところ
   const k0 = Math.ceil(sA / G) + 1, k1 = Math.floor(sB / G) - 2;
   const valid = (k) => { if (k < k0 || k > k1) return false; const [c0, c1] = sideCells(L, k); return c0.block && c1.block && !c0.park && !c1.park && c0.type >= 1 && c1.type >= 1; };
   let kc = null;
-  for (const k of [0, -1, 1, -2, 2, -3]) if (valid(k)) { kc = k; break; }
+  for (let d = 0; d < 260 && kc === null; d++) for (const k of d ? [d, -d] : [0]) if (valid(k)) { kc = k; break; }
   const ks = [];
   if (kc !== null) {
     ks.push(kc);
@@ -80,7 +93,7 @@ function setupLine(L) {
   const used = USED_NAMES;
   st.forEach((S, j) => {
     S.j = j;
-    if (S.k === kc) { S.name = CENTRAL; return; }
+    if (S.k === kc && L.hub) { S.name = CENTRAL; return; }
     // その地区の名前。もう使われていたら交差する通りの名前
     const f = frame(L, S.s, {});
     const pn = placeName(f.x, f.z).name.split('・')[0];
@@ -266,7 +279,7 @@ export class Rail {
       const g = buildCarGeo(L);
       L.geo = g;
       // 電車の本数: 駅 2 つに 1 編成くらい（片道の待ち時間を短く）
-      const n = Math.max(2, Math.round(L.st.length * 0.75));
+      const n = Math.max(2, Math.round(L.st.length * (L.hub ? 0.75 : 0.6)));
       for (let t = 0; t < n; t++) {
         const dir = t % 2 ? -1 : 1;
         const j = Math.floor((t / n) * L.st.length) % L.st.length;
@@ -276,8 +289,7 @@ export class Rail {
       }
     }
     // 地下鉄の入口の穴（歩道を描かない）。街を作る前に登録する
-    const L1 = LINES[1];
-    if (L1.ok) for (const S of L1.st) for (const e of entrances(L1, S)) {
+    for (const L1 of SUBWAYS()) for (const S of L1.st) for (const e of entrances(L1, S)) {
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
       for (const q of [e.sOpen, e.sTop]) for (const o of [e.oc - e.hw - 0.01, e.oc + e.hw + 0.01]) {
         const f = frame(L1, q, {}), x = f.x + f.rx * o, z = f.z + f.rz * o;
@@ -337,7 +349,7 @@ export class Rail {
     // 電車の位置と見た目
     const underView = !!this.under || (this.ride && !this.ride.tr.L.elev);
     for (const tr of this.trains) {
-      const near = Math.abs(this.carCenterS(tr, 1) - (tr.L.a === 1 ? camPos.x : camPos.z)) < 1400;
+      const near = Math.abs(this.carCenterS(tr, 1) - (tr.L.a === 1 ? camPos.x : camPos.z)) < 1400 && Math.abs((tr.L.a === 1 ? camPos.z : camPos.x) - tr.L.i * G) < 1400;
       const show = near && (tr.L.elev || underView);
       for (const c of tr.cars) {
         const s = this.carCenterS(tr, c.k);
@@ -724,7 +736,8 @@ export class Rail {
   updateSigns(cam, underView) {
     for (const g of this.signs) {
       const sc = g.L.a === 1 ? cam.x : cam.z;
-      g.grp.visible = Math.abs(sc - g.S.s) < 500 && (!g.under || underView);
+      const oc = g.L.a === 1 ? cam.z : cam.x;
+      g.grp.visible = Math.abs(sc - g.S.s) < 500 && Math.abs(oc - g.L.i * G) < 500 && (!g.under || underView);
     }
   }
 
@@ -732,8 +745,10 @@ export class Rail {
   // 地下のどこにいるか（位置だけで決まる）。{ L, S, e（入口の階段にいる）, kind } か null
   zone(x, z, y) {
     if (y === undefined) return null;
-    const L = LINES[1];
-    if (!L.ok) return null;
+    for (const L of SUBWAYS()) { const r = this.zoneL(L, x, z, y); if (r) return r; }
+    return null;
+  }
+  zoneL(L, x, z, y) {
     const s = L.a === 0 ? z : x, cr = (L.a === 0 ? x : z) - L.i * G;
     if (Math.abs(cr) > 60 || s < L.s0 - 100 || s > L.s1 + 100) return null;
     const f = frame(L, s, {}), off = (x - f.x) * f.rx + (z - f.z) * f.rz;
