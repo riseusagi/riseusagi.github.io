@@ -17,6 +17,24 @@
   // ---------- セーブ（永続強化） ----------
   const AR = (S.arena = Object.assign({ souls: 0, perks: {}, bestWave: 0, kills: 0, bosses: 0, runs: 0, bossLog: {} }, S.arena || {}));
   const pl = (id) => AR.perks[id] || 0;
+  // キーの割り当て（1 つの操作に 3 つまで）とスマホのボタン配置
+  const ACTS = [["up", "上へ"], ["down", "下へ"], ["left", "左へ"], ["right", "右へ"], ["atk", "攻撃"], ["dash", "回避"], ["sp", "必殺"], ["pause", "一時停止"]];
+  const DEF_KEYS = { up: ["KeyW", "ArrowUp", ""], down: ["KeyS", "ArrowDown", ""], left: ["KeyA", "ArrowLeft", ""], right: ["KeyD", "ArrowRight", ""], atk: ["KeyJ", "Enter", ""], dash: ["KeyK", "Space", "ShiftLeft"], sp: ["KeyL", "KeyE", ""], pause: ["Escape", "KeyP", ""] };
+  const keyCopy = (k) => JSON.parse(JSON.stringify(k));
+  if (!AR.keys) AR.keys = keyCopy(DEF_KEYS);
+  for (const [a] of ACTS) if (!Array.isArray(AR.keys[a])) AR.keys[a] = DEF_KEYS[a].slice();
+  let codeAct = {};
+  const remap = () => { codeAct = {}; for (const [a] of ACTS) for (const c of AR.keys[a]) if (c && !codeAct[c]) codeAct[c] = a; };
+  remap();
+  const keyName = (c) => {
+    if (!c) return "—";
+    const N = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Space: "スペース", Enter: "Enter", Escape: "Esc", ShiftLeft: "左 Shift", ShiftRight: "右 Shift", ControlLeft: "左 Ctrl", ControlRight: "右 Ctrl", AltLeft: "左 Alt", AltRight: "右 Alt", Tab: "Tab", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", Backslash: "\\" };
+    if (N[c]) return N[c];
+    if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+    if (/^Digit\d$/.test(c)) return c.slice(5);
+    if (/^Numpad/.test(c)) return "テンキー " + c.slice(6);
+    return c;
+  };
   // 永続強化に上限はない。防御だけは 8 段目までは 4% ずつ、そのあとは 100% に近づくだけ（無敵にならない）
   const perkDef = (l) => (l <= 8 ? l * 0.04 : 1 - 0.68 * Math.pow(0.96, l - 8));
   const PERKS = [
@@ -47,7 +65,7 @@
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML("afterend", `<p class="g3d-hint">移動 WASD / 矢印 · 攻撃 J / クリック · 回避 K / スペース · 必殺 L / 右クリック · 一時停止 Esc</p>
+  card.insertAdjacentHTML("afterend", `<p class="g3d-hint">移動 WASD / 矢印 · 攻撃 J / クリック · 回避 K / スペース · 必殺 L / 右クリック · 一時停止 Esc（キーとスマホのボタン配置は「操作設定」で変えられる。途中でやめても、つぎはそのウェーブから再開）</p>
   <section class="ar-shop-sec">
     <div class="sec-head"><div><h2>強化</h2><p class="sec-sub">集めたソウルで、ずっと強くなる。いまのソウル <b id="ar-souls">0</b></p></div></div>
     <div class="ar-shop" id="ar-shop"></div>
@@ -58,6 +76,19 @@
   const box = $("#box"), cv = $("#cv"), hud = $("#hud"), nums = $("#nums"), bannerEl = $("#banner"), bossbar = $("#bossbar");
   const hpI = $(".ar-hp i", hud), hpT = $(".ar-hp span", hud), spEl = $(".ar-sp", hud), spI = $(".ar-sp i", hud);
   const waveT = $(".ar-wave", hud), leftT = $(".ar-left", hud), soulT = $(".ar-soul", hud);
+  const touchEl = $("#touch"), btnsEl = $(".ar-btns", box);
+  // 保存したボタンの配置（x, y は枠の中の割合、s は大きさ px）
+  function applyLayout() {
+    const L = AR.touch;
+    btnsEl.classList.toggle("custom", !!L);
+    for (const b of btnsEl.querySelectorAll("[data-b]")) {
+      const o = L && L[b.dataset.b];
+      if (!o) { b.style.cssText = ""; continue; }
+      b.style.left = o.x * 100 + "%"; b.style.top = o.y * 100 + "%";
+      b.style.width = b.style.height = o.s + "px"; b.style.fontSize = Math.round(10 + o.s * 0.08) + "px";
+    }
+  }
+  applyLayout();
 
   // ---------- 状態 ----------
   let THREE, R, scene, cam, sun, hero, trail, partMesh, V, D, C;
@@ -638,7 +669,9 @@
   function dropTele(t) { if (!t || t.done) return; scene.remove(t.g); t.g.traverse((m) => m.material && m.material.dispose()); if (t.geo) t.geo.dispose(); t.done = true; }
 
   // ---------- 挑戦のはじめ ----------
-  function newRun() {
+  function newRun(resume) {
+    const sus = resume && AR.sus;
+    if (!sus) delete AR.sus;
     clearWorld();
     P = {
       x: 0, z: 0, face: Math.PI, kx: 0, kz: 0, mvx: 0, mvz: 0, walk: 0,
@@ -654,6 +687,18 @@
     G.clear(box);
     hud.hidden = false;
     $("#touch").hidden = !G.touch;
+    if (sus) {
+      // 中断したところから: 強化・HP・ソウルを戻して、そのウェーブの最初から
+      for (const k of SUS_KEYS) if (sus.P[k] !== undefined) P[k] = sus.P[k];
+      kills = sus.kills || 0; bossKills = sus.bossKills || 0; rerolls = sus.rerolls || 0;
+      wave = sus.wave - 1;
+      renderShop();
+      if (sus.choose) choose(sus.choose, () => nextWave());
+      else { state = "play"; nextWave(); }
+      sfx("good");
+      box.focus({ preventScroll: true });
+      return;
+    }
     AR.runs++;
     J.save();
     renderShop();
@@ -662,6 +707,15 @@
     else { state = "play"; nextWave(); }
     sfx("good");
     box.focus({ preventScroll: true });
+  }
+  // 中断データ（ウェーブの始まりとクリア直後に保存。死ぬかあきらめると消える）
+  const SUS_KEYS = ["maxHp", "hp", "atk", "def", "spd", "crit", "aspd", "range", "dashCd", "spGain", "steal", "wave", "fire", "thorns", "dashDmg", "magnet", "revive", "ups", "sp", "souls"];
+  function saveRun(chooseN) {
+    if (!P || P.hp <= 0) return;
+    const sp = {};
+    for (const k of SUS_KEYS) sp[k] = k === "ups" ? { ...P.ups } : P[k];
+    AR.sus = { wave, choose: chooseN || 0, kills, bossKills, rerolls, P: sp, at: Date.now() };
+    J.save();
   }
   function clearWorld() {
     for (const e of foes) removeFoe(e);
@@ -675,6 +729,7 @@
   }
   function nextWave() {
     wave++;
+    saveRun(0);
     hpMul = 1 + (wave - 1) * 0.14 + Math.max(0, wave - 10) * 0.06;
     dmgMul = 1 + (wave - 1) * 0.06;
     spdMul = 1 + Math.min(0.35, wave * 0.012);
@@ -2036,7 +2091,9 @@
       num(P.x, 2.2, P.z, "+" + Math.round(heal), "heal");
       for (const g of gems) { if (!g.heart) P.souls += g.val; scene.remove(g.m); }
       gems = [];
-      choose(wave % 5 === 0 ? 2 : 1, () => nextWave());
+      const cn = wave % 5 === 0 ? 2 : 1;
+      wave++; saveRun(cn); wave--;
+      choose(cn, () => nextWave());
     }
   }
 
@@ -2069,6 +2126,7 @@
   // ---------- 終わり ----------
   function gameOver() {
     state = "over";
+    delete AR.sus;
     P.hp = 0;
     $("#touch").hidden = true;
     hero.g.visible = true;
@@ -2103,19 +2161,109 @@
     G.overlay(box, `<div><h2>ブロックアリーナ</h2><p>押し寄せるモンスターを剣でたおせ。ウェーブをこえるたびに強化を選び、5 ウェーブごとにボスが出ます（全 11 体）。</p>
       <div class="rules"><span>・攻撃は 3 段コンボ。3 段目は回転斬り</span><span>・回避中は無敵。赤い予告から逃げよう</span><span>・攻撃を当てると必殺ゲージがたまる</span><span>・ソウルを集めて、下の「強化」でずっと強くなる</span></div>
       <p class="ar-rec">${AR.bestWave ? `ベスト WAVE ${AR.bestWave} · ` : ""}ソウル ${G.fmt(AR.souls)}</p>
-      <div class="hero-cta"><button class="btn btn-primary" type="button" data-start>スタート</button></div></div>`, "game-start ar-ov");
+      <div class="hero-cta">${AR.sus ? `<button class="btn btn-primary" type="button" data-cont>つづきから（WAVE ${AR.sus.wave}）</button><button class="btn btn-ghost" type="button" data-start>はじめから</button>` : `<button class="btn btn-primary" type="button" data-start>スタート</button>`}<button class="btn btn-ghost" type="button" data-set>操作設定</button></div>
+      ${AR.sus ? `<p class="ar-sus">前回の挑戦が WAVE ${AR.sus.wave} で中断されています。「はじめから」を選ぶと消えます</p>` : ""}</div>`, "game-start ar-ov");
   }
   function pause(on) {
     if (on && state === "play") {
       state = "pause";
       $("#touch").hidden = true;
-      G.overlay(box, `<div><h2>一時停止</h2><div class="hero-cta"><button class="btn btn-primary" type="button" data-resume>つづける</button><button class="btn btn-ghost" type="button" data-quit>あきらめる</button></div></div>`, "game-start ar-ov");
+      pauseOv();
     } else if (!on && state === "pause") {
       G.clear(box);
       state = "play";
       $("#touch").hidden = !G.touch;
       box.focus({ preventScroll: true });
     }
+  }
+
+  function pauseOv() {
+    G.overlay(box, `<div><h2>一時停止</h2><p>ブラウザを閉じても、つぎに開いたときにこのウェーブの最初から再開できます</p><div class="hero-cta"><button class="btn btn-primary" type="button" data-resume>つづける</button><button class="btn btn-ghost" type="button" data-set>操作設定</button><button class="btn btn-ghost" type="button" data-quit>あきらめる</button></div></div>`, "game-start ar-ov");
+  }
+  const backFromSet = () => (state === "pause" ? pauseOv() : title());
+
+  // ---------- 操作設定（キーの割り当て・ボタンの配置） ----------
+  let bindWait = null, editing = false;
+  function settings() {
+    bindWait = null;
+    const row = ([a, name]) => `<tr><th>${name}</th>${[0, 1, 2].map((i) => `<td><button type="button" class="ar-key${AR.keys[a][i] ? "" : " none"}" data-key="${a}:${i}">${keyName(AR.keys[a][i])}</button></td>`).join("")}</tr>`;
+    G.overlay(box, `<div class="ar-set"><h2>操作設定</h2>
+      <p>枠を押してから、割り当てたいキーを押す（Delete で消す、Esc でやめる）。マウスは 左クリック 攻撃・右クリック 必殺</p>
+      <table class="ar-keys">${ACTS.map(row).join("")}</table>
+      <div class="hero-cta"><button class="btn btn-ghost btn-sm" type="button" data-keyreset>キーを初期設定に戻す</button><button class="btn btn-ghost btn-sm" type="button" data-layout>スマホのボタン配置・大きさ</button></div>
+      <div class="hero-cta"><button class="btn btn-primary" type="button" data-setback>もどる</button></div></div>`, "game-start ar-ov");
+  }
+  addEventListener("keydown", (e) => {
+    if (!bindWait) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const [a, i] = bindWait;
+    if (e.code !== "Escape") {
+      const c = e.code === "Delete" || e.code === "Backspace" ? "" : e.code;
+      // 同じキーがほかの操作にあれば外す
+      if (c) for (const [b] of ACTS) AR.keys[b] = AR.keys[b].map((x) => (x === c ? "" : x));
+      AR.keys[a][i] = c;
+      remap(); J.save(); sfx("flip");
+    }
+    settings();
+  }, true);
+  function layoutEdit() {
+    editing = true;
+    const r = box.getBoundingClientRect();
+    if (!AR.touch) {
+      // いまの見た目の位置から始める
+      const L = {};
+      for (const b of btnsEl.querySelectorAll("[data-b]")) {
+        touchEl.hidden = false;
+        const q = b.getBoundingClientRect();
+        L[b.dataset.b] = { x: (q.left + q.width / 2 - r.left) / r.width, y: (q.top + q.height / 2 - r.top) / r.height, s: Math.round(q.width) || 64 };
+      }
+      AR.touch = L;
+    }
+    applyLayout();
+    touchEl.hidden = false;
+    touchEl.classList.add("edit");
+    let sel = "atk";
+    const ov = G.overlay(box, `<div class="ar-lay"><b>ボタンをドラッグして動かす</b>
+      <label>大きさ <input type="range" min="40" max="170" data-size></label><span data-selname></span>
+      <button type="button" class="btn btn-ghost btn-sm" data-layreset>初期配置</button><button type="button" class="btn btn-primary btn-sm" data-laydone>完了</button></div>`, "ar-layov");
+    const size = ov.querySelector("[data-size]"), selName = ov.querySelector("[data-selname]");
+    const NAMES = { atk: "攻撃", dash: "回避", sp: "必殺" };
+    const pickB = (k) => {
+      sel = k; size.value = AR.touch[k].s; selName.textContent = `（${NAMES[k]}）`;
+      for (const b of btnsEl.querySelectorAll("[data-b]")) b.classList.toggle("sel", b.dataset.b === k);
+    };
+    pickB(sel);
+    size.oninput = () => { AR.touch[sel].s = +size.value; applyLayout(); };
+    size.onchange = () => J.save();
+    ov.querySelector("[data-layreset]").onclick = () => { delete AR.touch; applyLayout(); J.save(); endEdit(); settings(); };
+    ov.querySelector("[data-laydone]").onclick = () => { J.save(); endEdit(); settings(); };
+    layoutEdit.pick = pickB;
+  }
+  function endEdit() {
+    editing = false;
+    touchEl.classList.remove("edit");
+    for (const b of btnsEl.querySelectorAll("[data-b]")) b.classList.remove("sel");
+    touchEl.hidden = !(G.touch && state === "play");
+  }
+  // 編集中のドラッグ
+  for (const b of btnsEl.querySelectorAll("[data-b]")) {
+    let drag = null;
+    b.addEventListener("pointerdown", (e) => {
+      if (!editing) return;
+      layoutEdit.pick(b.dataset.b);
+      const o = AR.touch[b.dataset.b];
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y };
+    });
+    b.addEventListener("pointermove", (e) => {
+      if (!editing || !drag || e.pointerId !== drag.id) return;
+      const r = box.getBoundingClientRect(), o = AR.touch[b.dataset.b];
+      o.x = clamp(drag.ox + (e.clientX - drag.sx) / r.width, 0.03, 0.97);
+      o.y = clamp(drag.oy + (e.clientY - drag.sy) / r.height, 0.05, 0.97);
+      applyLayout();
+    });
+    const up = () => { if (drag) { drag = null; J.save(); } };
+    b.addEventListener("pointerup", up);
+    b.addEventListener("pointercancel", up);
   }
 
   // ---------- 外の表示・強化ショップ ----------
@@ -2233,23 +2381,28 @@
   }
 
   // ---------- 操作 ----------
-  const KEYMAP = { KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right" };
+  const MOVE = { up: 1, down: 1, left: 1, right: 1 };
   addEventListener("keydown", (e) => {
     if (e.target.closest && e.target.closest("input, textarea, select")) return;
     if (state === "choose" && /^Digit[1-3]$/.test(e.code)) { choose.keys(+e.code.slice(5)); return; }
+    if (editing) return;
+    const act = codeAct[e.code];
+    if ((state === "play" || state === "pause") && box.querySelector(".ar-set")) return;
     if (state === "play" || state === "pause") {
-      if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); return; }
-      if (e.repeat) { if (["Space", "KeyJ", "KeyK", "KeyL"].includes(e.code)) e.preventDefault(); return; }
-      if (e.code === "KeyJ" || e.code === "Enter") { attackPress(); e.preventDefault(); }
-      else if (e.code === "KeyK" || e.code === "Space" || e.code === "ShiftLeft" || e.code === "ShiftRight") { dashPress(); e.preventDefault(); }
-      else if (e.code === "KeyL" || e.code === "KeyE") { specialPress(); e.preventDefault(); }
-      else if (e.code === "Escape" || e.code === "KeyP") { pause(state === "play"); e.preventDefault(); }
-    } else if ((state === "title" || state === "over") && (e.code === "Enter" || e.code === "Space") && !e.target.closest("button, a")) {
+      if (MOVE[act]) { keys[act] = true; e.preventDefault(); return; }
+      if (!act) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (act === "atk") attackPress();
+      else if (act === "dash") dashPress();
+      else if (act === "sp") specialPress();
+      else if (act === "pause") pause(state === "play");
+    } else if ((state === "title" || state === "over") && (e.code === "Enter" || e.code === "Space") && !e.target.closest("button, a") && !box.querySelector(".ar-set")) {
       const r = box.getBoundingClientRect();
-      if (r.bottom > 0 && r.top < innerHeight) { e.preventDefault(); newRun(); }
+      if (r.bottom > 0 && r.top < innerHeight) { e.preventDefault(); newRun(state === "title"); }
     }
   });
-  addEventListener("keyup", (e) => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
+  addEventListener("keyup", (e) => { const a = codeAct[e.code]; if (MOVE[a]) keys[a] = false; });
   addEventListener("blur", () => { for (const k in keys) keys[k] = false; pause(true); });
   cv.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "mouse" || state !== "play") return;
@@ -2259,7 +2412,13 @@
   });
   box.addEventListener("contextmenu", (e) => e.preventDefault());
   box.addEventListener("click", (e) => {
-    if (e.target.closest("[data-start]")) newRun();
+    if (e.target.closest("[data-start]")) newRun(false);
+    else if (e.target.closest("[data-cont]")) newRun(true);
+    else if (e.target.closest("[data-set]")) settings();
+    else if (e.target.closest("[data-setback]")) backFromSet();
+    else if (e.target.closest("[data-keyreset]")) { AR.keys = keyCopy(DEF_KEYS); remap(); J.save(); settings(); }
+    else if (e.target.closest("[data-layout]")) layoutEdit();
+    else if (e.target.closest("[data-key]")) { const [a, i] = e.target.closest("[data-key]").dataset.key.split(":"); bindWait = [a, +i]; const b = e.target.closest("[data-key]"); b.textContent = "キーを押す…"; b.classList.add("wait"); }
     else if (e.target.closest("[data-resume]")) pause(false);
     else if (e.target.closest("[data-quit]")) { G.clear(box); state = "play"; P.revive = 0; P.inv = 0; P.dashT = 0; P.spinT = 0; hurt(99999, P.x, P.z); }
     else if (e.target.closest("[data-shop]")) $(".ar-shop-sec").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2267,7 +2426,7 @@
   // スマホ
   stick = G.stick($("#zone"), box);
   for (const b of box.querySelectorAll("[data-b]")) {
-    G.hold(b, () => ({ atk: attackPress, dash: dashPress, sp: specialPress })[b.dataset.b]());
+    G.hold(b, () => { if (!editing) ({ atk: attackPress, dash: dashPress, sp: specialPress })[b.dataset.b](); });
   }
   const fsBtn = $("#fs");
   fsBtn.addEventListener("click", () => {
@@ -2276,6 +2435,7 @@
     else box.classList.toggle("g3d-max");
   });
   G.watchVisible(box, (v) => { running = v; if (!v) pause(true); });
+  addEventListener("pagehide", () => { if (state === "play" || state === "pause" || state === "choose") J.save(true); });
 
   // ---------- 開始 ----------
   G.overlay(box, `<div><h2>読み込み中…</h2></div>`, "game-start ar-ov");

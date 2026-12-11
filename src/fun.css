@@ -642,6 +642,25 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .ar-btns .b-atk { grid-area: atk; width: 88px; height: 88px; font-size: 17px; }
 .ar-btns .b-dash { grid-area: dash; width: 64px; height: 64px; }
 .ar-btns .b-sp { grid-area: sp; width: 64px; height: 64px; justify-self: center; }
+.ar-btns.custom { inset: 0; display: block; pointer-events: none; }
+.ar-btns.custom button { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; }
+.g3d-touch.edit { z-index: 31; }
+.g3d-touch.edit .g3d-zone { display: none; }
+.g3d-touch.edit button { outline: 2px dashed rgba(255,255,255,.45); outline-offset: 3px; cursor: grab; }
+.g3d-touch.edit button.sel { outline: 3px solid #7ae8ff; background: rgba(51,71,255,.6); }
+.g3d-ov.ar-layov { display: block; padding: 0; background: rgba(5,6,13,.35); backdrop-filter: none; pointer-events: none; }
+.ar-lay { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; width: max-content; max-width: calc(100% - 24px); padding: 10px 14px; border-radius: 14px; background: rgba(14,18,40,.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); pointer-events: auto; font-size: 14px; }
+.ar-lay label { display: inline-flex; align-items: center; gap: 6px; }
+.ar-lay input[type=range] { width: 130px; }
+.ar-set { max-width: 560px; }
+.ar-set p { font-size: 13.5px; }
+.ar-keys { margin: 10px auto 12px; border-collapse: separate; border-spacing: 6px 5px; }
+.ar-keys th { padding-right: 8px; text-align: right; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.ar-key { min-width: 92px; padding: 7px 10px; border: 0; border-radius: 9px; background: rgba(255,255,255,.09); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); color: #fff; font: 700 14px 'Chakra Petch', var(--sans); cursor: pointer; }
+.ar-key:hover { background: rgba(255,255,255,.17); }
+.ar-key.none { color: rgba(255,255,255,.35); }
+.ar-key.wait { background: #7ae8ff; color: #06202a; }
+.ar-sus { font-size: 13px; color: #ffd27a !important; margin-top: 10px !important; }
 .ar-ov h2 { margin: 0 0 8px; font: 700 34px var(--pixel); }
 .ar-ov p { color: var(--muted); max-width: 36em; margin: 0 auto 6px; }
 .ar-ov .ar-rec { color: #7ae8ff; font-family: var(--pixel); }
