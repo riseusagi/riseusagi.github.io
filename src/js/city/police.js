@@ -227,12 +227,14 @@ export class Police {
     void GM;
   }
   addHeat(n) {
+    if (this.GM.cheats && this.GM.cheats.peace) return;
     this.heat += n;
     let L = 0; for (let k = 1; k < LEVEL_HEAT.length; k++) if (this.heat >= LEVEL_HEAT[k]) L = k;
     if (L > this.level) this.setLevel(L);
     this.unseenT = 0;
   }
   setLevel(L) {
+    if (L > 0 && this.GM.cheats && this.GM.cheats.peace) return;
     const GM = this.GM;
     const was = this.level;
     this.level = clamp(L, 0, 5);

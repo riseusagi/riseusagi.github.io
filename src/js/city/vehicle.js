@@ -226,7 +226,7 @@ export class Vehicle {
     const launch = sp.idle * 1.25 + thr * (sp.redline * 0.42 - sp.idle * 1.25);
     const tmax = interp(sp.torque, sp.redline * 0.7);
     const eb = tmax * 0.13 * (0.3 + 0.7 * this.rpm / sp.redline);
-    const healthF = this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300;
+    const healthF = (this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300) * (this.boostK || 1); // boostK: チートの NITRO
     if (this.gear === 0 || shifting) {
       const free = sp.idle + thr * (sp.redline * 1.02 - sp.idle);
       this.rpm = damp(this.rpm, shifting ? Math.max(sp.idle, shaftRpm * 0.85 + thr * 600) : free, shifting ? 14 : 6, dt);

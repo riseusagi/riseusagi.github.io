@@ -477,7 +477,7 @@ void main(){
     camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
   };
   // ---------------------------------------------------------------- チートコード（一時停止メニューから入力）
-  GM.cheats = { god: false, ammo: false, jump: false, slow: false };
+  GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: false, peace: false, fast: false, punch: false, rainbow: false };
   const beside = (d) => {
     const yaw = P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw;
     return { x: P.pos.x + Math.sin(yaw) * d, z: P.pos.z + Math.cos(yaw) * d, yaw };
@@ -512,6 +512,30 @@ void main(){
     HARE: () => { setWeather('clear'); return '晴れた'; },
     OOJUMP: () => toggle('jump', '大ジャンプ ON', '大ジャンプ OFF'),
     SLOWMO: () => toggle('slow', 'スローモーション ON', 'スローモーション OFF'),
+    HAYAASHI: () => toggle('feet', '足が速くなった ON', '足が速くなった OFF'),
+    TSUKI: () => toggle('moon', '月の重力 ON', '月の重力 OFF'),
+    NITRO: () => toggle('nitro', '車の加速 3 倍 ON', '車の加速 3 倍 OFF'),
+    HEIWA: () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
+    HAYAOKURI: () => toggle('fast', '時間が 10 倍で進む ON', '時間が 10 倍で進む OFF'),
+    IPPATSU: () => toggle('punch', 'パンチ一撃 ON', 'パンチ一撃 OFF'),
+    NIJIIRO: () => { const r = toggle('rainbow', '車が虹色 ON', '車が虹色 OFF'); if (!GM.cheats.rainbow && P.car && !P.car.exploded) P.car.model.paint.color.setHex(P.car.color); return r; },
+    DOKAN: () => {
+      let n = 0;
+      for (const c of GM.allCars()) {
+        if (c === P.car || c.exploded || c.boat) continue;
+        if (Math.hypot(c.body.pos.x - P.pos.x, c.body.pos.z - P.pos.z) < 70) { explodeCar(c, true); n++; }
+      }
+      return n ? `まわりの車 ${n} 台が爆発した` : '近くに車がない';
+    },
+    WAAPU: () => {
+      const w = places.waypoint;
+      if (!w) return '先に地図（スマホ）で目印をつけて';
+      if (P.car) exitCar(false);
+      placePlayer(w.x, w.z);
+      return '目印へワープした';
+    },
+    KIRI: () => { setWeather('fog'); return '霧が出た'; },
+    KUMORI: () => { setWeather('cloudy'); return 'くもった'; },
   };
   GM.cheat = (raw) => {
     const code = String(raw || '').toUpperCase().replace(/[\s　_-]/g, '');
@@ -991,6 +1015,7 @@ void main(){
     P.swim = !!wq && wl - heightAt(P.pos.x, P.pos.z) > 1.25 && P.pos.y < wl - 0.6 && !P.dead;
     if (P.swim) { P.crouch = false; P.waterY = wl; }
     let sp = P.swim ? (run ? 3.4 : 2.3) : P.crouch ? 1.7 : run ? 6.8 : touch ? 4.2 * clamp(mag / 0.8, 0.35, 1) : 4.0;
+    if (GM.cheats.feet && !P.swim) sp *= 2.2;
     if (P.aim) sp = Math.min(sp, 2.4);
     if (run) P.crouch = false;
     const tvx = dx * sp * mag, tvz = dz * sp * mag;
@@ -1001,6 +1026,7 @@ void main(){
     // 向き
     if (P.aim || P.aimT > 0) P.yaw = angDamp(P.yaw, cy, 18, dt);
     else if (mag > 0 && can) P.yaw = angDamp(P.yaw, Math.atan2(dx, dz), 10, dt);
+    if (GM.cheats.moon && !P.onGround && !P.swim) P.vel.y += 9.81 * 0.75 * dt; // 月の重力（地球の 1/4）
     const vyBefore = P.vel.y;
     const hit = moveHuman(chunks, P, dt, cars);
     if (P.swim && P.pos.y < wl - 1.25) { P.pos.y = wl - 1.25; if (P.vel.y < 0) P.vel.y = 0; P.onGround = true; }
@@ -1069,7 +1095,8 @@ void main(){
           if (p.state === 'dead') continue;
           const dx = p.pos.x - P.pos.x, dz = p.pos.z - P.pos.z, d = Math.hypot(dx, dz);
           if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4) continue;
-          peds.hurt(p, W.dmg + Math.random() * 6, { byPlayer: true, dir: _cd.set(fx, 0, fz), knock: p.hp < 30 ? 1.5 : 0 });
+          const pk = GM.cheats.punch;
+          peds.hurt(p, pk ? 999 : W.dmg + Math.random() * 6, { byPlayer: true, dir: _cd.set(fx, 0, fz), knock: pk ? 4 : p.hp < 30 ? 1.5 : 0 });
           GM.thud(p.pos, 6);
           break;
         }
@@ -1176,7 +1203,11 @@ void main(){
     if (GM.cheats.slow && started) dt *= 0.4;
     if (GM.paused) { if (!started) { realT += dt; titleCam(dt); render(); } return; }
     realT += dt;
-    GM.hour = (GM.hour + dt / 60) % 24;
+    GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1)) % 24;
+    if (P.car) {
+      P.car.boostK = GM.cheats.nitro ? 3 : 1;
+      if (GM.cheats.rainbow && !P.car.exploded && P.car.model.paint) P.car.model.paint.color.setHSL((realT * 0.25) % 1, 0.85, 0.5);
+    }
     GM.time = simTime;
     updateWeather(dt);
     const night = GM.night > 0.45;
