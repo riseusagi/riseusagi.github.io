@@ -327,8 +327,8 @@ export class Rail {
   // ------------------------------------------------------------ 毎フレーム
   update(dt, camPos, night) {
     const GM = this.GM, P = GM.P;
-    this.uSelf.value = 0.12 + night * 0.45;
-    this.uUnder.value = 0.32;
+    this.uSelf.value = 0.04 + night * 0.1;
+    this.uUnder.value = 0.1;
     // 電車の運行
     for (const tr of this.trains) this.runTrain(tr, dt);
     // 地下にいるか（位置で決める。死んだり捕まったりして地上へ移っても自然に戻る）

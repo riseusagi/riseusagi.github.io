@@ -628,15 +628,17 @@ void main(){
   const mixC = (out, a, b, t) => out.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
   // 目の慣れ（自動露出）: 日なたから日かげ・屋根の下・地下へ入ると少しずつ明るく見える
   const eye = { v: 1, t: 0, tgt: 1 };
-  function eyeAdapt(dt, sd, dayF) {
+  let indoorK = 0;
+  function eyeAdapt(dt, sd, dayF, nightF) {
     eye.t -= dt;
     if (eye.t <= 0) {
       eye.t = 0.2;
       const fp = GM.focusPos(), y = fp.y + 1.5;
       const sunHid = sd.y > 0.02 && !GM.lineClear(fp.x, y, fp.z, fp.x + sd.x * 90, y + sd.y * 90, fp.z + sd.z * 90);
       const roof = !GM.lineClear(fp.x, y, fp.z, fp.x, y + 45, fp.z);
-      const under = !!(GM.rail && GM.rail.under);
-      eye.tgt = under ? 1.4 : 1 + dayF * ((sunHid ? 0.35 : 0) + (roof ? 0.45 : 0)) + (1 - dayF) * (roof ? 0.3 : 0.08);
+      const under = !!(GM.rail && GM.rail.under), ride = !!(GM.rail && GM.rail.ride);
+      // 地下と電車の中は照明で明るいので、夜の持ち上げも目の慣れもほぼ使わない
+      eye.tgt = under ? 1.08 / (1 + nightF * 0.4) : ride ? 1 / (1 + nightF * 0.4) : 1 + dayF * ((sunHid ? 0.35 : 0) + (roof ? 0.45 : 0)) + (1 - dayF) * (roof ? 0.3 : 0.08);
     }
     // 暗いところへは ゆっくり、明るいところへは すばやく慣れる
     eye.v = damp(eye.v, eye.tgt, eye.tgt > eye.v ? 1.2 : 2.5, dt);
@@ -677,7 +679,19 @@ void main(){
     mixC(hemi.groundColor, [0.06, 0.055, 0.065], [0.42, 0.39, 0.33], dayF);
     hemi.intensity = (0.48 + 0.62 * dayF) * (1 + (1 - shade) * 0.5);
     scene.environmentIntensity = 0.15 + 0.55 * dayF;
-    renderer.toneMappingExposure = (1.0 + nightF * 0.4) * eyeAdapt(dt, sd, dayF);
+    // 地下・電車の中: 外の光（太陽・空）を弱めて、車内の照明だけの明るさにする
+    {
+      const rl = GM.rail, tgt = rl && (rl.under || (rl.ride && rl.ride.tr.cars[0].y < heightAt(P.pos.x, P.pos.z) - 3)) ? 1 : rl && rl.ride ? 0.6 : 0;
+      indoorK = dt > 0 ? damp(indoorK, tgt, 3, dt) : tgt;
+      if (indoorK > 0.001) {
+        sun.intensity *= 1 - indoorK * 0.8;
+        // 車内灯のような白い光（夜でも人が黒くならない）
+        hemi.color.lerp(_c1.setRGB(0.66, 0.66, 0.63), indoorK); hemi.groundColor.lerp(_c1.setRGB(0.36, 0.34, 0.31), indoorK);
+        hemi.intensity = lerp(hemi.intensity, 0.95, indoorK);
+        scene.environmentIntensity = lerp(scene.environmentIntensity, 0.12, indoorK);
+      }
+    }
+    renderer.toneMappingExposure = (1.0 + nightF * 0.4) * eyeAdapt(dt, sd, dayF, nightF);
     bloom.strength = 0.26 + nightF * 0.16;
     M.night.uNight.value = Math.max(nightF, smooth(0.6, 1, ov) * 0.35 * dayF);
     M.night.uLitFrac.value = 0.24 + 0.14 * nightF;

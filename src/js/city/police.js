@@ -728,7 +728,9 @@ export class Police {
       let active = 0; for (const c of this.cars) if (c.cop.mode === 'chase') active++;
       this.spawnT -= dt;
       if (active < want && this.spawnT <= 0) { this.trySpawnChaser(); this.spawnT = this.level >= 3 ? 2.5 : 5; }
-      if (this.level >= 4 && !this.heli) this.makeHeli();
+      // ヘリは★4 だけ（★5 は戦車とジムにまかせて帰る）
+      if (this.level === 4 && !this.heli) this.makeHeli();
+      else if (this.level >= 5 && this.heli && !this.heli.down) this.heli.leave = true;
       // ★5 は戦車
       this.tankT -= dt;
       if (this.level >= 5 && !this.tankC && this.tankT <= 0 && !(P.car && P.car.spec.tank)) { this.tankT = 4; this.spawnTank(); }
