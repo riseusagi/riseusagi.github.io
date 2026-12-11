@@ -59,7 +59,7 @@ async function boot() {
         <button type="button" data-b="fire" data-m="foot">攻撃</button><button type="button" data-b="aim" data-m="foot">構え</button>
         <button type="button" data-b="jump" data-m="foot">ジャンプ</button><button type="button" data-b="wpn" data-m="foot">武器</button>
         <button type="button" data-b="hand" data-m="car">サイド</button><button type="button" data-b="horn" data-m="car">♪</button>
-        <button type="button" data-b="cam" data-m="car">視点</button>
+        <button type="button" data-b="cam" data-m="car">視点</button><button type="button" data-b="cannon" data-m="tank">砲撃</button>
         <button type="button" data-b="enter" class="big">乗る</button><button type="button" data-b="act" class="act" hidden>入る</button>
       </div>
       <div class="oc-steer"><button type="button" data-b="dl" aria-label="左">◀</button><button type="button" data-b="dr" aria-label="右">▶</button></div>
@@ -67,7 +67,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック · 構える 右クリック · 武器 1〜5 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜5 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -465,6 +465,7 @@ void main(){
     GM.blast(p, r, byPlayer);
     camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
   };
+  GM.camShake = (s) => { camS.shake = Math.max(camS.shake, s); };
   GM.segHit = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz);
   GM.hurtCar = (c, dmg, byPlayer) => {
     if (c.exploded) return;
@@ -489,7 +490,7 @@ void main(){
   function nearestCar() {
     let best = null, bd = 1e9;
     for (const c of GM.allCars()) {
-      if (c.rival || c.exploded || c.spec.tank) continue;
+      if (c.rival || c.exploded) continue;
       const b = c.body, dx = b.pos.x - P.pos.x, dz = b.pos.z - P.pos.z;
       // 車の箱からの距離
       const lx = Math.abs(dx * b.ax[0].x + dz * b.ax[0].z) - c.spec.geo.W / 2, lz = Math.abs(dx * b.ax[2].x + dz * b.ax[2].z) - c.spec.geo.L / 2;
@@ -512,6 +513,7 @@ void main(){
       traffic.detach(c);
     }
     if (c.cop) { police.detach(c); police.crime(2, c.body.pos, 'jack'); }
+    if (c.spec.tank) { police.stoleTank(); ui.toast(touch ? '戦車を奪った！ 「砲撃」ボタンで撃つ' : '戦車を奪った！ 左クリックで砲撃（マウスで砲塔を回す）', 4); }
     const ji = places.jobCars.indexOf(c); if (ji >= 0) places.jobCars.splice(ji, 1);
     P.car = c; c.keep = false;
     applyCarAssist(c);
@@ -848,7 +850,7 @@ void main(){
       if (!camState.init) { camState.yaw = hd; camState.init = true; camState.y = grp.position.y; }
       camState.yaw = angDamp(camState.yaw, hd, car.speed > 2 ? 5 : 2.5, dt);
       camState.idle += dt;
-      if (camState.idle > 1.6) { camState.oy = angDamp(camState.oy, 0, 2.2, dt); camState.op = damp(camState.op, 0, 2.2, dt); }
+      if (camState.idle > 1.6 && !car.spec.tank) { camState.oy = angDamp(camState.oy, 0, 2.2, dt); camState.op = damp(camState.op, 0, 2.2, dt); }
       const yaw = camState.yaw + camState.oy + (k('KeyC') ? Math.PI : 0);
       const nearM = camState.mode === 1, highM = camState.mode === 2;
       const dist = (g.L * 0.62 + (highM ? 10.5 : nearM ? 2.4 : 4.3)) * camState.zoom;
@@ -1113,6 +1115,7 @@ void main(){
     // 入力と人
     if (P.car) {
       readCar(dt); P.car.lights = !P.car.exploded && night;
+      if (P.car.tank) police.playerTank(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
       if (pressed.has('KeyF') && !P.freeze) { if (P.car.speed < 25) exitCar(false); else ui.toast('速すぎて降りられない', 1.2); }
     } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under) { const c = nearestCar(); if (c) enterCar(c); }
     if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
@@ -1125,7 +1128,7 @@ void main(){
     const showAct = (!!here || fish || (rp && (rp.go || rp.ride))) && !P.dead;
     const nc = !P.car && !here && !leisure.busy && !inRail ? nearestCar() : null;
     ui.prompt(P.dead ? null : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && P.car.tank)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
@@ -1359,7 +1362,7 @@ void main(){
   });
   // ほかの人に向けたデバッグ用
   window.__city = { renderer, GM, P, rail, police, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
-    testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, tp: (x, z) => placePlayer(x, z), weather: (k) => { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; } } };
+    testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, enter: (c) => { if (P.car) exitCar(false); enterCar(c); }, tp: (x, z) => placePlayer(x, z), weather: (k) => { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; } } };
   last = performance.now();
   requestAnimationFrame(frame);
 }

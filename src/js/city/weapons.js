@@ -103,6 +103,9 @@ export class Arms {
         if (perp2 < 2.6 * 2.6) { best = along - Math.sqrt(2.6 * 2.6 - perp2); hit = { kind: 'heli', t: best, obj: H }; }
       }
     }
+    // ジム
+    const MK = GM.police.mech;
+    if (MK) { const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
     hit.t = best;
     return hit;
   }
@@ -154,6 +157,7 @@ export class Arms {
       if (byPlayer && c.cop) GM.crime(0.8, point, 'copcar');
       return 1;
     }
+    if (h.kind === 'mech') { if (byPlayer) h.obj.hurt(dmg * 0.12, true, point); this.ping(point, 0.8); return 1; }
     if (h.kind === 'heli') { GM.police.hurtHeli(dmg, byPlayer); this.ping(point, 0.8); return 1; }
     // 建物・地面: ほこりと火花
     for (let k = 0; k < 4; k++) E.glow.emit(point.x, point.y, point.z, -dir.x * 2 + (Math.random() - 0.5) * 3, Math.random() * 2.5, -dir.z * 2 + (Math.random() - 0.5) * 3, 0.15 + Math.random() * 0.15, 0.04, 0.02, 6, 3.4, 1.2, 1, 1.5, -9.8);

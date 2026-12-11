@@ -260,6 +260,41 @@ export class GameAudio {
     this.tone(d, t, 0.7, 'sine', 95, 28, 1.6);
     this.noiseBurst(d, t, 0.18, 'highpass', 2500, 900, 0.7, 0.6);
   }
+  // モビルスーツの足音: 低いドスン＋金属のガシャン＋油圧のプシュー
+  msStep(pos, g = 1) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.tone(d, t, 0.6, 'sine', 62, 26, 1.3 * g);
+    this.noiseBurst(d, t, 0.5, 'lowpass', 900, 60, 0.8, 0.9 * g);
+    this.metal(d, t + 0.02, 0.22 * g, 0.32, 0.5);
+    this.noiseBurst(d, t + 0.12, 0.45, 'highpass', 5200, 2600, 0.6, 0.12 * g);
+  }
+  servo(pos, g = 1) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.tone(d, t, 0.32, 'sawtooth', 190, 290, 0.05 * g);
+    this.tone(d, t, 0.32, 'square', 95, 140, 0.03 * g);
+  }
+  beam(pos) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.tone(d, t, 0.55, 'sawtooth', 2400, 260, 0.35);
+    this.tone(d, t, 0.4, 'sine', 900, 120, 0.4);
+    this.noiseBurst(d, t, 0.35, 'bandpass', 6000, 1200, 2, 0.4);
+  }
+  boost(pos, dur = 0.9) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.noiseBurst(d, t, dur, 'bandpass', 1400, 500, 0.9, 0.9);
+    this.noiseBurst(d, t, dur + 0.3, 'lowpass', 500, 80, 0.7, 0.8);
+  }
+  saber(pos) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.tone(d, t, 1.4, 'sawtooth', 118, 96, 0.12);
+    this.tone(d, t, 1.4, 'sine', 236, 190, 0.1);
+    this.noiseBurst(d, t + 0.55, 0.4, 'bandpass', 3000, 600, 1.5, 0.5);
+  }
   shift(dir) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;

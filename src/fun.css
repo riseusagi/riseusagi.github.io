@@ -828,6 +828,8 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb [data-m="car"] { display: none; }
 .oc-tb.driving [data-m="car"] { display: block; }
 .oc-tb.driving [data-m="foot"] { display: none; }
+.oc-tb [data-m="tank"] { display: none; }
+.oc-tb.driving.tank [data-m="tank"] { display: block; }
 .oc-box:has(.oc-touch:not([hidden])) .oc-br { bottom: 200px; }
 .oc-box:has(.oc-touch:not([hidden])) .oc-prompt { bottom: 46%; }
 .oc-steer, .oc-pedal { position: absolute; bottom: 14px; display: none; gap: 12px; pointer-events: auto; }

@@ -4,6 +4,7 @@ import { G, ROADS, lineClass, segExists, lineCenter, roadQuery, lanePoint, heigh
 import { clamp } from './noise.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
+import { Mech } from './mech.js';
 
 const V = THREE.Vector3;
 const _a = { x: 0, z: 0 }, _b = { x: 0, z: 0 }, _lp = { x: 0, z: 0, dx: 0, dz: 0 };
@@ -186,7 +187,7 @@ export function navDrive(car, pts, dt, { vmax = 30, aim = null, brakeAt = 0, avo
 }
 
 // ---------------------------------------------------------------- 警察
-const LEVEL_HEAT = [0, 1, 5, 12, 24, 40];
+const LEVEL_HEAT = [0, 1, 4, 9, 18, 30];
 export class Police {
   constructor(GM) {
     this.GM = GM;
@@ -198,6 +199,9 @@ export class Police {
     this.tankC = null; this.tankT = 0; this.shells = [];
     this.shellGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.1, 6); this.shellGeo.rotateX(Math.PI / 2);
     this.shellMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, toneMapped: false });
+    this.beamGeo = new THREE.CylinderGeometry(0.28, 0.28, 7, 8); this.beamGeo.rotateX(Math.PI / 2);
+    this.beamMat = new THREE.MeshBasicMaterial({ color: 0xff7ae0, toneMapped: false });
+    this.mech = null; this.mechT = 0;
     this.mOn = [this.mat(0xff2030), this.mat(0x2050ff)];
     this.mOff = [this.mat(0x551010), this.mat(0x101a55)];
     this.barGeo = new THREE.BoxGeometry(0.5, 0.12, 0.24);
@@ -334,7 +338,33 @@ export class Police {
     this.GM.world.remove(c.body); c.dispose();
   }
   // プレイヤーが乗っ取った
-  detach(c) { const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1); if (c.cop) { c.cop.mode = 'stolen'; this.setBar(c, false); } }
+  detach(c) {
+    const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1);
+    if (c.cop) { c.cop.mode = 'stolen'; if (c.cop.bar) this.setBar(c, false); }
+    if (c === this.tankC) { this.tankC = null; this.tankT = 40; }
+  }
+  // 戦車を奪った: ★5 にして、しばらくするとジムが来る
+  stoleTank() {
+    if (this.level < 5) this.setLevel(5);
+    this.heat = Math.max(this.heat, LEVEL_HEAT[5]);
+    if (!this.mech && this.mechT < 9) this.mechT = 9;
+  }
+  spawnMech() {
+    const GM = this.GM, fp = GM.focusPos(), cam = GM.camera;
+    cam.getWorldDirection(_v);
+    const base = Math.atan2(_v.z, _v.x);
+    for (let tries = 0; tries < 20; tries++) {
+      // なるべく画面の前に降りてくる
+      const ang = base + (Math.random() - 0.5) * (tries < 10 ? 1.4 : 6), r = 100 + Math.random() * 50;
+      const x = fp.x + Math.cos(ang) * r, z = fp.z + Math.sin(ang) * r;
+      const rq = roadQuery(x, z, 30);
+      if (!rq) continue;
+      lanePoint(rq.a, rq.i, rq.s, 1, 0, _lp);
+      this.mech = new Mech(GM, _lp.x, _lp.z);
+      GM.ui.big('ジム出撃', '警察がモビルスーツを出してきた！', '', 3.5);
+      return;
+    }
+  }
   boarded(p) {
     const c = p.car;
     if (c && c.cop && c.cop.out === 0 && c.cop.mode !== 'stolen') c.cop.mode = this.level > 0 ? 'chase' : 'wait';
@@ -491,14 +521,7 @@ export class Police {
     if (!leave && T.sees && d < 38) { c.input.up = 0; c.input.down = 0.5; c.input.hand = 1; c.input.steer = 0; }
     else if (T.path && T.path.length) { c.input.hand = 0; navDrive(c, T.path, dt, { vmax: !leave && T.sees && d < 70 ? 7 : 15 }); }
     else { c.input.up = 0; c.input.down = 0.5; c.input.steer = 0; }
-    // ふれた車をつぶす
-    if (c.speed > 1.5) for (const o of GM.allCars()) {
-      if (o === c || o.exploded || o.spec.tank) continue;
-      const rx = o.body.pos.x - b.pos.x, rz = o.body.pos.z - b.pos.z;
-      if (rx * rx + rz * rz > 64 || Math.abs(o.body.pos.y - b.pos.y) > 2.5) continue;
-      const lx = Math.abs(rx * b.ax[0].x + rz * b.ax[0].z), lz = Math.abs(rx * b.ax[2].x + rz * b.ax[2].z);
-      if (lx < 1.7 + o.spec.geo.W * 0.5 + 0.3 && lz < 3.5 + o.spec.geo.L * 0.3) GM.hurtCar(o, dt * (150 + c.speed * 40), false);
-    }
+    this.crush(c, dt, false);
     // 砲塔をまわす（動くものは少し先をねらう）
     const hullYaw = Math.atan2(b.ax[2].x, b.ax[2].z);
     const tv = P.car ? P.car.body.v : P.vel;
@@ -514,42 +537,85 @@ export class Police {
     T.fireT -= dt;
     if (!leave && T.sees && T.fireT <= 0 && Math.abs(e) < 0.05 && d > 10 && !P.dead) {
       T.fireT = 4.2 + Math.random() * 2.3;
-      M.group.updateMatrixWorld(true);
-      const mz = M.barrel.localToWorld(_mz.set(0, 0, M.muzzleZ));
-      const dir = M.barrel.getWorldDirection(_dir);
-      const mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
-      mesh.position.copy(mz); GM.scene.add(mesh);
-      this.shells.push({ pos: mz.clone(), vel: dir.clone().multiplyScalar(SHELL_V), t: 0, mesh });
-      GM.audio.cannon(mz);
-      const fx = GM.effects;
-      for (let k = 0; k < 14; k++) fx.glow.emit(mz.x, mz.y, mz.z, dir.x * (6 + Math.random() * 10) + (Math.random() - 0.5) * 3, dir.y * 8 + (Math.random() - 0.5) * 3, dir.z * (6 + Math.random() * 10) + (Math.random() - 0.5) * 3, 0.08 + Math.random() * 0.1, 1.6, 0.4, 6, 3, 1, 1, 2, 0);
-      for (let k = 0; k < 22; k++) fx.smoke.emit(mz.x, mz.y, mz.z, dir.x * (3 + Math.random() * 8) + (Math.random() - 0.5) * 3, dir.y * 4 + Math.random() * 1.5, dir.z * (3 + Math.random() * 8) + (Math.random() - 0.5) * 3, 1.6 + Math.random() * 1.6, 1, 4.5, 0.42, 0.4, 0.38, 0.55, 0.85, 0.2);
-      b.v.addScaledVector(dir, -0.35);
-      T.recoil = 1;
+      this.fireTank(c, false);
     }
   }
+  // ふれた車をつぶす
+  crush(c, dt, byPlayer) {
+    const GM = this.GM, b = c.body;
+    if (c.speed <= 1.5) return;
+    for (const o of GM.allCars()) {
+      if (o === c || o.exploded || o.spec.tank) continue;
+      const rx = o.body.pos.x - b.pos.x, rz = o.body.pos.z - b.pos.z;
+      if (rx * rx + rz * rz > 64 || Math.abs(o.body.pos.y - b.pos.y) > 2.5) continue;
+      const lx = Math.abs(rx * b.ax[0].x + rz * b.ax[0].z), lz = Math.abs(rx * b.ax[2].x + rz * b.ax[2].z);
+      if (lx < 1.7 + o.spec.geo.W * 0.5 + 0.3 && lz < 3.5 + o.spec.geo.L * 0.3) GM.hurtCar(o, dt * (150 + c.speed * 40), byPlayer);
+    }
+  }
+  fireTank(c, byPlayer) {
+    const GM = this.GM, M = c.model, b = c.body;
+    M.group.updateMatrixWorld(true);
+    const mz = M.barrel.localToWorld(_mz.set(0, 0, M.muzzleZ));
+    const dir = M.barrel.getWorldDirection(_dir);
+    this.addShell(mz, dir.clone().multiplyScalar(SHELL_V), { from: c, byPlayer, g: SHELL_G, r: 8.5, dmg: 750 });
+    GM.audio.cannon(mz);
+    const fx = GM.effects;
+    for (let k = 0; k < 14; k++) fx.glow.emit(mz.x, mz.y, mz.z, dir.x * (6 + Math.random() * 10) + (Math.random() - 0.5) * 3, dir.y * 8 + (Math.random() - 0.5) * 3, dir.z * (6 + Math.random() * 10) + (Math.random() - 0.5) * 3, 0.08 + Math.random() * 0.1, 1.6, 0.4, 6, 3, 1, 1, 2, 0);
+    for (let k = 0; k < 22; k++) fx.smoke.emit(mz.x, mz.y, mz.z, dir.x * (3 + Math.random() * 8) + (Math.random() - 0.5) * 3, dir.y * 4 + Math.random() * 1.5, dir.z * (3 + Math.random() * 8) + (Math.random() - 0.5) * 3, 1.6 + Math.random() * 1.6, 1, 4.5, 0.42, 0.4, 0.38, 0.55, 0.85, 0.2);
+    b.v.addScaledVector(dir, -0.35);
+    c.tank.recoil = 1;
+    if (byPlayer && GM.camShake) GM.camShake(0.35);
+  }
+  // プレイヤーが乗っている戦車: 砲塔はカメラの向き、クリックで砲撃
+  playerTank(c, dt, fire) {
+    const GM = this.GM, b = c.body, T = c.tank, M = c.model;
+    const ang = c.wheels[0].angle; for (const w of M.roadSpin) w.rotation.x = ang;
+    T.recoil = Math.max(0, T.recoil - dt * 1.4);
+    M.barrel.position.z = -0.6 * T.recoil * T.recoil;
+    if (c.exploded) return;
+    GM.camera.getWorldDirection(_dir);
+    const hullYaw = Math.atan2(b.ax[2].x, b.ax[2].z);
+    const e = wrapA(Math.atan2(_dir.x, _dir.z) - hullYaw - M.turret.rotation.y), st = 1.3 * dt;
+    M.turret.rotation.y = wrapA(M.turret.rotation.y + clamp(e, -st, st));
+    const pit = clamp(Math.asin(clamp(_dir.y, -1, 1)) + 0.2, -0.14, 0.32);
+    M.gun.rotation.x += (-pit - M.gun.rotation.x) * (1 - Math.exp(-6 * dt));
+    this.crush(c, dt, true);
+    T.fireT -= dt;
+    if (fire && T.fireT <= 0) { T.fireT = 1.6; this.fireTank(c, true); }
+  }
+  addShell(pos, vel, o) {
+    const mesh = new THREE.Mesh(o.beam ? this.beamGeo : this.shellGeo, o.beam ? this.beamMat : this.shellMat);
+    mesh.position.copy(pos); mesh.lookAt(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
+    this.GM.scene.add(mesh);
+    this.shells.push({ pos: pos.clone(), vel, t: 0, mesh, ...o });
+  }
   updateShells(dt) {
-    const GM = this.GM, P = GM.P, fx = GM.effects;
+    const GM = this.GM, P = GM.P, fx = GM.effects, mech = this.mech;
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i]; s.t += dt;
-      s.vel.y -= SHELL_G * dt;
+      s.vel.y -= (s.g || 0) * dt;
       const a = s.pos, n = _n.copy(a).addScaledVector(s.vel, dt);
-      let hit = null;
+      let hit = null, hitMech = false;
       const f = GM.segHit(a.x, a.y, a.z, n.x, n.y, n.z);
       if (f < 0.999) hit = _h.lerpVectors(a, n, Math.max(0, f - 0.02));
       if (!hit) { const gh = groundInfo(n.x, n.z, false).h; if (n.y < gh + 0.05) hit = _h.set(n.x, gh + 0.2, n.z); }
       if (!hit) for (const c of GM.allCars()) {
-        if (c.spec.tank) continue;
-        if (segDist2(a, n, c.body.pos, _sd) < 1.9 * 1.9) { hit = _h.lerpVectors(a, n, _sd.t); break; }
+        if (c === s.from || c.exploded) continue;
+        if (segDist2(a, n, c.body.pos, _sd) < (c.spec.tank ? 2.6 : 1.9) ** 2) { hit = _h.lerpVectors(a, n, _sd.t); break; }
       }
-      if (!hit && !P.car && !P.dead && segDist2(a, n, _v.set(P.pos.x, P.pos.y + 1, P.pos.z), _sd) < 1.1 * 1.1) hit = _h.lerpVectors(a, n, _sd.t);
+      if (!hit && !s.byPlayer && !P.car && !P.dead && segDist2(a, n, _v.set(P.pos.x, P.pos.y + 1, P.pos.z), _sd) < 1.1 * 1.1) hit = _h.lerpVectors(a, n, _sd.t);
+      if (!hit && mech && s.from !== mech && mech.near(n, 0.4)) { hit = _h.copy(n); hitMech = true; }
       if (hit || s.t > 2.8) {
-        if (hit) GM.boom(hit.clone(), 8.5, false);
+        if (hit) {
+          GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer);
+          if (mech && s.from !== mech && (hitMech || mech.near(hit, 2))) mech.hurt(s.dmg || 700, !!s.byPlayer, hit);
+        }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);
         continue;
       }
       a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
-      fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
+      if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
+      else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
     }
   }
   killHeli() { const H = this.heli; this.GM.scene.remove(H.grp); H.grp.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); this.heli = null; }
@@ -631,7 +697,10 @@ export class Police {
       if (this.level >= 4 && !this.heli) this.makeHeli();
       // ★5 は戦車
       this.tankT -= dt;
-      if (this.level >= 5 && !this.tankC && this.tankT <= 0) { this.tankT = 4; this.spawnTank(); }
+      if (this.level >= 5 && !this.tankC && this.tankT <= 0 && !(P.car && P.car.spec.tank)) { this.tankT = 4; this.spawnTank(); }
+      // 隠し要素: 戦車に乗っているとジムが来る
+      this.mechT -= dt;
+      if (P.car && P.car.spec.tank && !P.car.exploded && !this.mech && this.mechT <= 0) { this.mechT = 1e9; this.spawnMech(); }
     }
     // 見つかっているか
     this.seenFlag = false;
@@ -676,6 +745,11 @@ export class Police {
     }
     // 手配の解除: しばらく見つからなければ
     if (this.heli) { this.updateHeli(dt); }
+    if (this.mech) {
+      if (this.level === 0 && !this.mech.dead) this.mech.leave = true;
+      this.mech.update(dt);
+      if (this.mech.gone) { this.mech.dispose(); this.mech = null; this.mechT = 60; }
+    }
     if (this.shells.length) this.updateShells(dt);
     if (this.level > 0) {
       if (!this.seenFlag) this.unseenT += dt;
