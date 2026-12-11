@@ -853,7 +853,7 @@ export class Rail {
     if (inDoor !== undefined && tr.door > 0.85 && r.lx < -1.42) {
       const lx = -CAR_HW - 0.45, wx = c.x + lx * cs + r.lz * sn, wz = c.z - lx * sn + r.lz * cs;
       P.pos.set(wx, c.y + FLOOR + 0.05, wz); P.vel.set(0, 0, 0); P.yaw = r.lyaw + c.yaw; P.onGround = true;
-      this.ride = null;
+      this.ride = null; this.prompt = null;
       GM.toast(`${tr.L.st[tr.j].name}駅で降りた`, 2);
       return false;
     }

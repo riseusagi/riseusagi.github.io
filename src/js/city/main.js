@@ -1083,7 +1083,7 @@ void main(){
     const showAct = (!!here || fish || (rp && (rp.go || rp.ride))) && !P.dead;
     const nc = !P.car && !here && !leisure.busy && !inRail ? nearestCar() : null;
     ui.prompt(P.dead ? null : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
