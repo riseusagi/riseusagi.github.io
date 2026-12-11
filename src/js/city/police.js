@@ -48,7 +48,8 @@ function ends(x, z) {
 const key = (cx, cz) => (cx + 30000) * 60000 + (cz + 30000);
 
 // A*: (x0,z0) → (x1,z1) の道すじ（点の列）
-export function findPath(x0, z0, x1, z1, maxExp = 4000) {
+// block: 通りにくい交差点（key の Set。救急車が詰まった所をさける）
+export function findPath(x0, z0, x1, z1, maxExp = 4000, block = null) {
   const S = ends(x0, z0), T = ends(x1, z1);
   const pts = [];
   // 同じ区間
@@ -73,8 +74,8 @@ export function findPath(x0, z0, x1, z1, maxExp = 4000) {
     if (goal.has(k)) { const tot = n.g + goal.get(k); if (tot < best) { best = tot; bestK = n; } }
     for (const [nx, nz, a, i] of arms(n.cx, n.cz)) {
       const cls = lineClass(i);
-      const g = n.g + G * (cls <= 1 ? 0.72 : cls === 2 ? 1 : 1.3);
       const nk = key(nx, nz);
+      const g = n.g + G * (cls <= 1 ? 0.72 : cls === 2 ? 1 : 1.3) + (block && block.has(nk) ? G * 4 : 0);
       if (g < (gs.get(nk) ?? Infinity)) { gs.set(nk, g); came.set(nk, [n.cx, n.cz, a, i]); push({ cx: nx, cz: nz, g, f: g + (Math.abs(nx - gx) + Math.abs(nz - gz)) * G * 0.72 }); }
     }
   }
@@ -97,7 +98,7 @@ export function findPath(x0, z0, x1, z1, maxExp = 4000) {
       const s0 = a === 0 ? pz * G : px * G, s1 = a === 0 ? cz * G : cx * G, dir = s1 > s0 ? 1 : -1;
       for (let s = s0 + dir * 12; (s1 - s) * dir > 6; s += dir * 12) { lineCenter(a, i, s, _a); pts.push({ x: _a.x, z: _a.z }); }
     }
-    const q = nodeXZ(cx, cz); pts.push({ x: q.x, z: q.z, node: true });
+    const q = nodeXZ(cx, cz); pts.push({ x: q.x, z: q.z, node: true, key: key(cx, cz) });
   }
   // 最後の交差点 → 目的地
   if (T.a >= 0) {
