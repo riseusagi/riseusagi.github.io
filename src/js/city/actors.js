@@ -168,7 +168,7 @@ export class Peds {
       role: o.role || 'civ', state: o.state || 'walk', route: null, k: 0, t: 0, d: 1, off: 0,
       speed: o.speed ?? 1.15 + Math.random() * 0.45, timer: 0, threat: new V(), weapon: o.weapon || null, fireCool: 1 + Math.random(), clip: 0,
       car: o.car || null, boss: !!o.boss, home: o.home ? new V(o.home.x, 0, o.home.z) : null, far: 0, onRoad: false, roadT: 0,
-      hitT: 0, deadT: 0, arrestT: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, seeT: 0, sees: false, aggro: false, tag: o.tag || null,
+      hitT: 0, deadT: 0, arrestT: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, react: 0.2 + Math.random() * 0.3, seeT: 0, sees: false, aggro: false, tag: o.tag || null,
       yaw: o.yaw ?? Math.random() * TAU,
     };
     pd.person.yaw = pd.yaw;
@@ -371,14 +371,22 @@ export class Peds {
         }
         routePoint(R, p.k, clamp(p.t + p.d * 1.2 / L, 0, 1), p.off, _b);
         want = _b; spd = p.speed;
-        // 車がこちらに来たらよける
+        // 車がこちらに来たらよける: ぶつかる 0.7〜1 秒前まで気にしない。よけるのは横へ数歩
         for (const c of cars) {
-          if (c.speed < 5) continue;
+          if (c.speed < 4) continue;
           const b = c.body; const rx = p.pos.x - b.pos.x, rz = p.pos.z - b.pos.z;
+          if (rx * rx + rz * rz > 900) continue;
           const along = (rx * b.v.x + rz * b.v.z) / c.speed;
-          if (along < 0 || along > c.speed * 1.1 + 3) continue;
-          const side = Math.abs((rx * b.v.z - rz * b.v.x) / c.speed);
-          if (side < 2.2) { p.state = 'flee'; p.threat.set(b.pos.x, 0, b.pos.z); p.timer = 2.5; p.speed = 6; break; }
+          if (along < 1 || along > c.speed * (0.5 + (p.react || 0.35)) + 2) continue;
+          const sd = (rx * b.v.z - rz * b.v.x) / c.speed;
+          if (Math.abs(sd) > 1.7) continue;
+          // 車の進む向きに対して横（自分がいる側）へ
+          const sg = sd >= 0 ? 1 : -1;
+          p.dodge = { x: (b.v.z / c.speed) * sg, z: (-b.v.x / c.speed) * sg };
+          // 速い車がすぐそこ: 一部の人は驚いてしばらく逃げる
+          if (c.speed > 16 && along < c.speed * 0.6 && Math.random() < 0.25) { p.state = 'flee'; p.threat.set(b.pos.x, 0, b.pos.z); p.timer = 1.5 + Math.random(); p.speed = 5; }
+          else { p.state = 'dodge'; p.timer = 0.5 + Math.random() * 0.3; }
+          break;
         }
         // 照準を向けられたら手を上げる
         if (aimRay && p.role === 'civ' && p.far < 22 && this.aimedAt(p, aimRay)) { p.state = 'hands'; p.timer = 1; }
@@ -448,6 +456,13 @@ export class Peds {
         p.timer -= dt;
         if (p.timer <= 0) { ps.crouch = 0; ps.hands = 0; p.state = 'flee'; p.timer = 7; p.speed = 5.5; }
         break;
+      case 'dodge': { // 車をよけて横へ（終わったら元の道に戻る）
+        p.timer -= dt;
+        const d = p.dodge || { x: 0, z: 0 };
+        want = _b.set(p.pos.x + d.x * 3, 0, p.pos.z + d.z * 3); spd = 4.2;
+        if (p.timer <= 0) p.state = 'walk';
+        break;
+      }
       case 'flee': {
         p.timer -= dt;
         _b.set(p.pos.x + (p.pos.x - p.threat.x), 0, p.pos.z + (p.pos.z - p.threat.z));
