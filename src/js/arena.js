@@ -17,15 +17,17 @@
   // ---------- セーブ（永続強化） ----------
   const AR = (S.arena = Object.assign({ souls: 0, perks: {}, bestWave: 0, kills: 0, bosses: 0, runs: 0, bossLog: {} }, S.arena || {}));
   const pl = (id) => AR.perks[id] || 0;
+  // 永続強化に上限はない。防御だけは 8 段目までは 4% ずつ、そのあとは 100% に近づくだけ（無敵にならない）
+  const perkDef = (l) => (l <= 8 ? l * 0.04 : 1 - 0.68 * Math.pow(0.96, l - 8));
   const PERKS = [
-    { id: "hp", name: "体力", max: 10, desc: (l) => `最大HP +${l * 10}`, cost: (l) => 20 + l * 15 },
-    { id: "atk", name: "攻撃", max: 10, desc: (l) => `攻撃力 +${l * 6}%`, cost: (l) => 25 + l * 20 },
-    { id: "def", name: "防御", max: 8, desc: (l) => `受けるダメージ -${l * 4}%`, cost: (l) => 30 + l * 25 },
-    { id: "spd", name: "素早さ", max: 5, desc: (l) => `移動速度 +${l * 4}%`, cost: (l) => 30 + l * 30 },
-    { id: "heal", name: "休けい", max: 5, desc: (l) => `ウェーブの合間の回復 +${l * 6}%`, cost: (l) => 25 + l * 25 },
-    { id: "luck", name: "運", max: 5, desc: (l) => `ソウルの量 +${l * 15}%`, cost: (l) => 60 + l * 60 },
-    { id: "reroll", name: "引き直し", max: 3, desc: (l) => `強化の引き直し ${l} 回`, cost: (l) => 80 + l * 100 },
-    { id: "start", name: "スタートダッシュ", max: 3, desc: (l) => `最初に強化を ${l} つ選ぶ`, cost: (l) => 120 + l * 150 },
+    { id: "hp", name: "体力", desc: (l) => `最大HP +${l * 10}`, cost: (l) => 20 + l * 15 },
+    { id: "atk", name: "攻撃", desc: (l) => `攻撃力 +${l * 6}%`, cost: (l) => 25 + l * 20 },
+    { id: "def", name: "防御", desc: (l) => `受けるダメージ -${+(perkDef(l) * 100).toFixed(1)}%`, cost: (l) => 30 + l * 25 },
+    { id: "spd", name: "素早さ", desc: (l) => `移動速度 +${l * 4}%`, cost: (l) => 30 + l * 30 },
+    { id: "heal", name: "休けい", desc: (l) => `ウェーブの合間の回復 +${l * 6}%`, cost: (l) => 25 + l * 25 },
+    { id: "luck", name: "運", desc: (l) => `ソウルの量 +${l * 15}%`, cost: (l) => 60 + l * 60 },
+    { id: "reroll", name: "引き直し", desc: (l) => `強化の引き直し ${l} 回`, cost: (l) => 80 + l * 100 },
+    { id: "start", name: "スタートダッシュ", desc: (l) => `最初に強化を ${l} つ選ぶ`, cost: (l) => 120 + l * 150 },
   ];
 
   // ---------- 画面 ----------
@@ -640,7 +642,7 @@
     clearWorld();
     P = {
       x: 0, z: 0, face: Math.PI, kx: 0, kz: 0, mvx: 0, mvz: 0, walk: 0,
-      maxHp: 100 + pl("hp") * 10, atk: 20 * (1 + pl("atk") * 0.06), def: pl("def") * 0.04, spd: 7.2 * (1 + pl("spd") * 0.04),
+      maxHp: 100 + pl("hp") * 10, atk: 20 * (1 + pl("atk") * 0.06), def: perkDef(pl("def")), spd: 7.2 * (1 + pl("spd") * 0.04),
       crit: 0.05, aspd: 1, range: 2.5, dashCd: 0.8, spGain: 1, steal: 0, wave: 0, fire: 0, thorns: 0, dashDmg: 0, magnet: 3, revive: 0,
       ups: {}, sp: 0, inv: 0, dashT: 0, dashCdT: 0, dx: 0, dz: 1, dashHit: null, atkT: 0, swDur: 0.3, combo: 0, comboWin: 0, buf: false, hitDone: true,
       spinT: 0, spinHits: 0, lunge: 0, souls: 0, hurtT: 0, slowT: 0, rootT: 0,
@@ -2125,10 +2127,10 @@
     $("#ar-souls").textContent = G.fmt(AR.souls);
     const busy = state === "play" || state === "choose" || state === "pause";
     $("#ar-shop").innerHTML = PERKS.map((p) => {
-      const l = pl(p.id), maxed = l >= p.max, c = p.cost(l);
-      return `<div class="ar-perk${maxed ? " max" : ""}"><b>${p.name}</b><span class="ar-lv">${"<i class=on></i>".repeat(l)}${"<i></i>".repeat(p.max - l)}</span>
-        <p>${l ? p.desc(l) : "まだ強化していない"}${maxed ? "" : `<br><small>次: ${p.desc(l + 1)}</small>`}</p>
-        <button type="button" class="btn btn-sm ${maxed ? "btn-ghost" : "btn-gold"}" data-perk="${p.id}" ${maxed || busy || AR.souls < c ? "disabled" : ""}>${maxed ? "最大" : `◆ ${G.fmt(c)}`}</button></div>`;
+      const l = pl(p.id), c = p.cost(l);
+      return `<div class="ar-perk"><b>${p.name}</b><span class="ar-lv">Lv ${l}</span>
+        <p>${l ? p.desc(l) : "まだ強化していない"}<br><small>次: ${p.desc(l + 1)}</small></p>
+        <button type="button" class="btn btn-sm btn-gold" data-perk="${p.id}" ${busy || AR.souls < c ? "disabled" : ""}>◆ ${G.fmt(c)}</button></div>`;
     }).join("");
     $("#ar-stats").innerHTML = `<span>挑戦 ${AR.runs} 回</span><span>ベスト WAVE ${AR.bestWave}</span><span>たおした敵 ${G.fmt(AR.kills)}</span><span>たおしたボス ${AR.bosses}</span>`;
     const ICON = { golem: "岩", slimeking: "王", ignis: "炎", zephyr: "剣", arachne: "蜘", frost: "氷", volt: "雷", dragon: "竜", mimic: "宝", shade: "影", maou: "魔" };
@@ -2141,7 +2143,7 @@
     const b = e.target.closest("[data-perk]");
     if (!b || b.disabled) return;
     const p = PERKS.find((x) => x.id === b.dataset.perk), l = pl(p.id), c = p.cost(l);
-    if (l >= p.max || AR.souls < c) return;
+    if (AR.souls < c) return;
     AR.souls -= c;
     AR.perks[p.id] = l + 1;
     J.save();
