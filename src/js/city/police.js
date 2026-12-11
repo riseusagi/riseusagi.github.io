@@ -110,14 +110,16 @@ export function findPath(x0, z0, x1, z1, maxExp = 4000) {
 }
 
 // ---------------------------------------------------------------- 点の列に沿って走る（パトカー・レースの相手）
-export function navDrive(car, pts, dt, { vmax = 30, aim = null, brakeAt = 0, avoid = null } = {}) {
+export function navDrive(car, pts, dt, { vmax = 30, aim = null, brakeAt = 0, avoid = null, strict = false } = {}) {
   const N = car.nav || (car.nav = { i: 0, stuckT: 0, revT: 0, pts: null });
   if (N.pts !== pts) { N.pts = pts; N.i = 0; }
   const b = car.body, pos = b.pos, fwd = b.ax[2], left = b.ax[0], I = car.input;
   // 通り過ぎた点を進める
   while (N.i < pts.length - 1) {
     const p = pts[N.i], dx = p.x - pos.x, dz = p.z - pos.z;
-    if (dx * fwd.x + dz * fwd.z < 2 || dx * dx + dz * dz < 64) N.i++; else break;
+    // strict: 遠くの点はうしろにあっても飛ばさない（向きが逆のときに道すじを全部飛ばさない）
+    const d2 = dx * dx + dz * dz;
+    if (d2 < 64 || (dx * fwd.x + dz * fwd.z < 2 && (!strict || d2 < 625))) N.i++; else break;
   }
   const sp = car.speed;
   // 先読み点

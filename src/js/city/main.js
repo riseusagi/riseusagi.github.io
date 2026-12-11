@@ -15,6 +15,7 @@ import { World, boxBox } from './physics.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt } from './world.js';
 import { Vehicle } from './vehicle.js';
 import { CARS, SPORT_COLORS } from './cars.js';
+import { Ambulance } from './ambulance.js';
 import { Traffic } from './traffic.js';
 import { Effects, BREAK_SPEED } from './effects.js';
 import { GameAudio } from './audio.js';
@@ -77,6 +78,7 @@ async function boot() {
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
+      <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てすると起き上がる。救急車も奪える（★1）</li>
       <li><b>隠しパッケージ</b>街のあちこちに 50 個。公園や交差点の角をさがそう</li>
       <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
     </ul>
@@ -210,12 +212,13 @@ void main(){
   const peds = (GM.peds = new Peds(GM));
   const arms = (GM.arms = new Arms(GM));
   const police = (GM.police = new Police(GM));
+  const amb = (GM.amb = new Ambulance(GM));
   const places = (GM.places = new Places(GM));
   const ui = (GM.ui = new UI(GM, box));
 
   GM.focusPos = () => (P.car ? P.car.body.pos : P.pos);
   const boats = (GM.boats = []);
-  GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
+  GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats, amb.list); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
   const leisure = (GM.leisure = new Leisure(GM, world));
   const rail = (GM.rail = new Rail(GM));
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
@@ -591,6 +594,7 @@ void main(){
       traffic.detach(c);
     }
     if (c.cop) { police.detach(c); police.crime(2, c.body.pos, 'jack'); }
+    if (c.amb && amb.list.includes(c)) { amb.detach(c); police.crime(1, c.body.pos, 'jack'); }
     if (c.spec.tank && !c.owned) { police.stoleTank(); ui.toast(touch ? '戦車を奪った！ 「砲撃」ボタンで撃つ' : '戦車を奪った！ 左クリックで砲撃（マウスで砲塔を回す）', 4); }
     const ji = places.jobCars.indexOf(c); if (ji >= 0) places.jobCars.splice(ji, 1);
     P.car = c; c.keep = false;
@@ -1242,6 +1246,8 @@ void main(){
     for (const c of places.jobCars) obstacles.push(c);
     traffic.update(dt, focus, camera, simTime, night, obstacles);
     police.update(dt);
+    amb.update(dt);
+    { const sc = amb.sirenCars(); if (sc.length) traffic.sirens = (traffic.sirens || []).concat(sc); }
 
     // 物理（固定刻み）
     const all = GM.allCars();
@@ -1462,7 +1468,7 @@ void main(){
     ui.toast(CS.jobs === 0 ? `まずは ${ph} のスマホから「仕事」へ。お金で武器や車が買える` : `おかえり。${ph} でスマホ`, 5);
   });
   // ほかの人に向けたデバッグ用
-  window.__city = { renderer, GM, P, rail, police, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
+  window.__city = { renderer, GM, P, rail, police, amb, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
     testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, enter: (c) => { if (P.car) exitCar(false); enterCar(c); }, tp: (x, z) => placePlayer(x, z), weather: (k) => setWeather(k) };
   last = performance.now();
   requestAnimationFrame(frame);

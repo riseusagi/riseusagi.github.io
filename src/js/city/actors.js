@@ -524,8 +524,8 @@ export class Peds {
     } else if (p.role === 'civ') { ps.phone = 0; ps.umb = 0; ps.talk = 0; }
     if (p.state !== 'wait' && p.state !== 'cross' && p.cross && p.state !== 'walk') p.cross = null;
     // 降参のポーズを戻す
-    if (p.state !== 'hands' && p.state !== 'cower' && p.state !== 'hail') ps.hands = Math.max(0, ps.hands - dt * 3);
-    if (p.state !== 'cower') ps.crouch = Math.max(0, ps.crouch - dt * 3);
+    if (p.state !== 'hands' && p.state !== 'cower' && p.state !== 'hail' && p.state !== 'treat') ps.hands = Math.max(0, ps.hands - dt * 3);
+    if (p.state !== 'cower' && p.state !== 'treat') ps.crouch = Math.max(0, ps.crouch - dt * 3);
     // 倒れる・起きる
     const lying = p.state === 'down' || p.state === 'dead';
     ps.lie = clamp(ps.lie + (lying ? dt * 3.5 : -dt * 1.6), 0, 1);
