@@ -495,6 +495,12 @@ void main(){
     HESOKURI: () => { CS.money += 250000; save(); return 'お金 +¥250,000'; },
     GENKI: () => { P.hp = P.maxHp; P.armor = 100; if (P.car && !P.car.exploded) P.car.repair(); return '体力と防弾ベストが満タン・車も修理'; },
     MUTEKI: () => toggle('god', '無敵 ON', '無敵 OFF'),
+    FURIIKAMERA: () => {
+      if (freeCam) { freeCam = null; return 'フリーカメラ OFF'; }
+      const d = camera.getWorldDirection(new V());
+      freeCam = { pos: camera.position.clone(), yaw: Math.atan2(d.x, d.z), pitch: clamp(-Math.asin(clamp(d.y, -1, 1)), -1.5, 1.5) };
+      return touch ? 'フリーカメラ ON（スティックで移動・画面ドラッグで向き）' : 'フリーカメラ ON（WASD・マウスで向き・Space/E 上・Q 下・Shift 速く）';
+    },
     BUKIZENBU: () => {
       for (const w of WEAPON_ORDER) if (w !== 'fist') { CS.guns[w] = (CS.guns[w] || 0) + WEAPONS[w].mag * 10; P.clip[w] = WEAPONS[w].mag; }
       save(); return '銃ぜんぶ＋弾たっぷり';
@@ -841,7 +847,8 @@ void main(){
   addEventListener('mousemove', (e) => {
     if (!GM.mouseLocked || GM.paused) return;
     const k = 0.0022 * CS.opt.sens;
-    if (P.car) { camState.oy -= e.movementX * k; camState.op = clamp(camState.op + e.movementY * k * 0.8, -0.25, 1.1); camState.idle = 0; }
+    if (freeCam) { freeCam.yaw -= e.movementX * k; freeCam.pitch = clamp(freeCam.pitch + e.movementY * k, -1.5, 1.5); }
+    else if (P.car) { camState.oy -= e.movementX * k; camState.op = clamp(camState.op + e.movementY * k * 0.8, -0.25, 1.1); camState.idle = 0; }
     else { camS.yaw -= e.movementX * k * (P.aim ? 0.6 : 1); camS.pitch = clamp(camS.pitch + e.movementY * k * (P.aim ? 0.6 : 1), -1.25, 1.3); }
   });
   cv.addEventListener('wheel', (e) => {
@@ -862,7 +869,8 @@ void main(){
       if (e.pointerId !== lid) return;
       const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
       const k = 0.0055 * CS.opt.sens;
-      if (P.car) { camState.oy -= dx * k; camState.op = clamp(camState.op + dy * k * 0.7, -0.25, 1.1); camState.idle = 0; }
+      if (freeCam) { freeCam.yaw -= dx * k; freeCam.pitch = clamp(freeCam.pitch + dy * k * 0.8, -1.5, 1.5); }
+      else if (P.car) { camState.oy -= dx * k; camState.op = clamp(camState.op + dy * k * 0.7, -0.25, 1.1); camState.idle = 0; }
       else { camS.yaw -= dx * k; camS.pitch = clamp(camS.pitch + dy * k * 0.8, -1.25, 1.3); }
     });
     const endL = (e) => { if (e.pointerId === lid) lid = null; };
@@ -975,10 +983,42 @@ void main(){
     camS.shake = Math.max(0, camS.shake - dt * 2.2);
     const sh = camS.shake * camS.shake * 0.18 + (P.car ? clamp((P.car.speed - 30) / 60, 0, 1) * 0.012 : 0);
     if (sh > 0) { camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh; camera.position.z += (Math.random() - 0.5) * sh; }
+    if (freeCam) fov = flyCam(dt);
     camS.fov = damp(camS.fov, fov, 6, dt);
     if (Math.abs(camera.fov - camS.fov) > 0.01) { camera.fov = camS.fov; camera.updateProjectionMatrix(); }
     sky.position.copy(camera.position);
     camera.getWorldDirection(GM.aimRay.d); GM.aimRay.o.copy(camera.position);
+  }
+
+  // フリーカメラ（チート FURIIKAMERA）: 自分はその場で止まり、カメラだけ飛ぶ。街を読みこんでいる範囲の中だけ
+  let freeCam = null;
+  function flyCam(dt) {
+    const F = freeCam, yaw = F.yaw, pitch = F.pitch;
+    _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    _r.set(-Math.cos(yaw), 0, Math.sin(yaw));
+    let fw = 0, rt = 0, up = 0, fast = false;
+    if (touch) {
+      if (stick) { fw = stick.y; rt = stick.x; fast = Math.hypot(stick.x, stick.y) > 0.92; }
+      if (tb.gas && tb.gas.on) fw = 1; if (tb.brake && tb.brake.on) fw = -1;
+      if (tb.dr && tb.dr.on) rt = 1; if (tb.dl && tb.dl.on) rt = -1;
+    } else {
+      fw = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0);
+      rt = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
+      up = (k('Space', 'KeyE') ? 1 : 0) - (k('KeyQ', 'ControlLeft') ? 1 : 0);
+      fast = k('ShiftLeft', 'ShiftRight');
+    }
+    const sp = fast ? 70 : 16;
+    F.pos.addScaledVector(_d, fw * sp * dt).addScaledVector(_r, rt * sp * dt);
+    F.pos.y += up * sp * dt;
+    // 読みこんでいる街の外へは出ない・地面の下へは入らない
+    const fp = GM.focusPos(), R = Q.radius * 0.8, dx = F.pos.x - fp.x, dz = F.pos.z - fp.z, dl = Math.hypot(dx, dz);
+    if (dl > R) { F.pos.x = fp.x + dx / dl * R; F.pos.z = fp.z + dz / dl * R; }
+    const gh = heightAt(F.pos.x, F.pos.z) + 0.4;
+    if (F.pos.y < gh && !rail.zone(F.pos.x, F.pos.z, F.pos.y)) F.pos.y = gh;
+    F.pos.y = Math.min(F.pos.y, fp.y + 600);
+    camera.position.copy(F.pos);
+    camera.lookAt(F.pos.x + _d.x * 20, F.pos.y + _d.y * 20, F.pos.z + _d.z * 20);
+    return 62;
   }
 
   // ---------------------------------------------------------------- 歩くプレイヤー
@@ -1217,7 +1257,9 @@ void main(){
     const night = GM.night > 0.45;
     const cars = GM.allCars();
 
-    // 入力と人
+    // 入力と人（フリーカメラのあいだ自分は動かない）
+    const fz0 = P.freeze;
+    if (freeCam) { P.freeze = 1; for (const c of ['KeyE', 'KeyF', 'KeyC', 'Space']) pressed.delete(c); }
     if (P.car) {
       readCar(dt); P.car.lights = !P.car.exploded && night;
       if (P.car.tank) police.playerTank(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
@@ -1225,6 +1267,7 @@ void main(){
     } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under) { const c = nearestCar(); if (c) enterCar(c); }
     if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
+    if (freeCam) P.freeze = fz0;
     // 店
     const inRail = !P.car && (!!rail.ride || !!rail.under);
     const rp = !P.car && !P.dead ? rail.prompt : null;

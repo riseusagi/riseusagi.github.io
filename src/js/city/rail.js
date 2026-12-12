@@ -278,13 +278,22 @@ export class Rail {
       if (!L.ok) continue;
       const g = buildCarGeo(L);
       L.geo = g;
-      // 電車の本数: 駅 2 つに 1 編成くらい（片道の待ち時間を短く）
-      const n = Math.max(2, Math.round(L.st.length * (L.hub ? 0.75 : 0.6)));
+      // 電車の本数: 1 往復にかかる時間から、どの駅でも 2 分おき（片道ずつ）に来るように決める。
+      // 1 編成の 1 往復を先に走らせて記録し、その時間を n 等分した所に並べる（どれも同じ動きなので間隔はくずれない）
+      const pro = { L, dir: 1, j: 0, s: L.st[0].s + TRAIN_L / 2, v: 0, state: 'dwell', t: 0, door: 0, next: 0 };
+      const snaps = [], SDT = 0.5;
+      let T = 0;
+      for (let guard = 0; guard < 60000; guard++) {
+        snaps.push({ dir: pro.dir, j: pro.j, s: pro.s, v: pro.v, state: pro.state, t: pro.t, next: pro.next });
+        const wasBack = pro.dir < 0;
+        this.runTrain(pro, SDT); T += SDT;
+        if (wasBack && pro.dir > 0) break; // 1 往復
+      }
+      const n = Math.min(70, Math.max(2, Math.round(T / 120)));
       for (let t = 0; t < n; t++) {
-        const dir = t % 2 ? -1 : 1;
-        const j = Math.floor((t / n) * L.st.length) % L.st.length;
-        const tr = this.makeTrain(L, dir, j, scene);
-        tr.state = 'dwell'; tr.t = Math.random() * 10;
+        const q = snaps[Math.min(snaps.length - 1, Math.floor((t / n) * snaps.length))];
+        const tr = this.makeTrain(L, q.dir, q.j, scene);
+        Object.assign(tr, { dir: q.dir, j: q.j, s: q.s, v: q.v, state: q.state, t: q.t, next: q.next });
         this.trains.push(tr);
       }
     }
@@ -351,6 +360,8 @@ export class Rail {
     for (const tr of this.trains) {
       const near = Math.abs(this.carCenterS(tr, 1) - (tr.L.a === 1 ? camPos.x : camPos.z)) < 1400 && Math.abs((tr.L.a === 1 ? camPos.z : camPos.x) - tr.L.i * G) < 1400;
       const show = !!(near && (tr.L.elev || underView));
+      // 遠い電車は位置を計算しない（近くの判定に引っかからないよう遠くへ）
+      if (!near) { for (const c of tr.cars) { c.x = c.z = 1e9; if (c.grp.visible) c.grp.visible = false; } continue; }
       for (const c of tr.cars) {
         const s = this.carCenterS(tr, c.k);
         const f = frame(tr.L, s, {});
