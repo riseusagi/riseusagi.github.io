@@ -11,6 +11,7 @@ const _a = { x: 0, z: 0 }, _b = { x: 0, z: 0 }, _lp = { x: 0, z: 0, dx: 0, dz: 0
 const _v = new V();
 const _mz = new V(), _dir = new V(), _n = new V(), _h = new V();
 const SHELL_V = 95, SHELL_G = 4;
+const MECH_TIME = 600; // ジムが引き上げるまでの秒数
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // 線分 a→b と点 p のいちばん近い所までの距離の 2 乗（t も返す）
 function segDist2(a, b, p, o) {
@@ -373,7 +374,17 @@ export class Police {
       return;
     }
   }
-  // ジムの追撃を始める（ここからは死ぬか捕まるまで★が下がらない）
+  // 10 分逃げきった: ジムは飛び去り、★4 に下がる（ここからはふつうに逃げきれる）
+  mechRetreat() {
+    const GM = this.GM;
+    this.mechMode = false;
+    for (const m of this.mechs) if (!m.dead) m.leave = true;
+    this.level = 4; this.heat = LEVEL_HEAT[4]; this.unseenT = 0;
+    this.mechT = 180; // 戦車に乗ったままでも、しばらくは来ない
+    GM.ui.stars(4);
+    GM.ui.big('ジム撤退', '10 分逃げきった！ 手配が ★4 に下がった', '', 3.5);
+  }
+  // ジムの追撃を始める（ここからは 10 分逃げきるか、死ぬか捕まるまで★が下がらない）
   startMechs() {
     if (this.mechMode) return false;
     this.mechMode = true; this.mechAge = 0; this.mechNext = 0;
@@ -383,9 +394,10 @@ export class Police {
   }
   updateMechs(dt) {
     if (this.mechMode) {
-      // 35 秒ごとに 1 機ずつ増えて最大 5 機
+      // 35 秒ごとに 1 機ずつ増えて最大 3 機。10 分逃げきると引き上げて★4 に下がる
       this.mechAge += dt; this.mechNext -= dt;
-      const want = Math.min(5, 1 + Math.floor(this.mechAge / 35));
+      if (this.mechAge >= MECH_TIME) { this.mechRetreat(); return; }
+      const want = Math.min(3, 1 + Math.floor(this.mechAge / 35));
       let alive = 0; for (const m of this.mechs) if (!m.dead && !m.leave) alive++;
       if (alive < want && this.mechNext <= 0) { this.mechNext = 6; this.spawnMech(); }
     }

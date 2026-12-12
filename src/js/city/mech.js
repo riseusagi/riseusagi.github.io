@@ -138,6 +138,7 @@ export class Mech {
       for (const n of ['saber_backpack']) if (B[n]) B[n].visible = true;
     }
     this.t += dt;
+    if (this.leave && this.state === 'drop') this.state = 'walk'; // 降下中に撤退: そのまま上がる
     const gh = groundInfo(this.pos.x, this.pos.z, false).h;
     const dx = fp.x - this.pos.x, dz = fp.z - this.pos.z, d = Math.hypot(dx, dz);
     const toYaw = Math.atan2(dx, dz);
@@ -171,8 +172,27 @@ export class Mech {
       }
       if (this.fallT > 10) this.gone = true;
     } else if (this.leave) {
-      this.pos.y += Math.min(32, 3 + this.t * 2) * dt; Q.thrust = 1.6; Q.crouch = 0.2;
-      if (this.pos.y - gh > 170) this.gone = true;
+      // 去る: 上空まで浮かぶ → 少し止まって向きを変える → 前に傾いて横へ加速し、地平線の彼方へ
+      if (!this.lv) {
+        const a = Math.atan2(this.pos.x - fp.x, this.pos.z - fp.z) + (Math.random() - 0.5) * 1.4;
+        this.lv = { t: 0, yaw: a, v: 0, alt: Math.max(this.pos.y, gh) + 60 + Math.random() * 25, hold: 0, go: false };
+        GM.audio.boost(this.pos, 1.4);
+      }
+      const L = this.lv; L.t += dt;
+      if (!L.go) {
+        const up = L.alt - this.pos.y;
+        this.pos.y += clamp(up * 0.8, 1.5, 24) * dt;
+        Q.thrust = 1.7; Q.crouch = 0.25;
+        if (up < 6) { L.hold += dt; faceYaw = L.yaw; Q.thrust = 1.1; }
+        if (L.hold > 1.4 || L.t > 12) { L.go = true; GM.audio.boost(this.pos, 2.2); }
+      } else {
+        L.v = Math.min(300, L.v + (10 + L.v * 0.55) * dt);
+        this.pos.x += Math.sin(L.yaw) * L.v * dt; this.pos.z += Math.cos(L.yaw) * L.v * dt;
+        this.pos.y += (L.v * 0.06 + 2) * dt; // 少しずつ上がりながら
+        faceYaw = L.yaw; Q.thrust = 2.2; Q.crouch = 0.35;
+      }
+      this.tilt = (this.tilt || 0) + ((L.go ? Math.min(0.85, L.v / 110) : 0) - (this.tilt || 0)) * (1 - Math.exp(-2.5 * dt));
+      if (Math.hypot(this.pos.x - fp.x, this.pos.z - fp.z) > 3000 || L.t > 60) this.gone = true;
     } else if (this.state === 'dash') {
       // ブーストで横にすべる
       this.actT += dt;
@@ -295,7 +315,7 @@ export class Mech {
       const tl = clamp((this.fallT - 0.7) / 1.4, 0, 1);
       const tilt = tl * tl * (Math.PI / 2 - 0.08) * this.fallDir;
       this.m.root.rotation.set(tilt, this.yaw, 0, 'YXZ');
-    } else this.m.root.rotation.set(0, this.yaw, Q.roll + Q.walk * 0.035 * Math.sin(this.ph), 'YXZ');
+    } else this.m.root.rotation.set(this.tilt || 0, this.yaw, Q.roll + Q.walk * 0.035 * Math.sin(this.ph), 'YXZ');
   }
   pose(Q, fp, side) {
     const B = this.m.bones, R = (b) => b.userData.rest, s = Math.sin(this.ph), c = Math.cos(this.ph);
