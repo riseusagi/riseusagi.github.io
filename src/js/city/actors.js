@@ -88,6 +88,21 @@ const angTo = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos
 const HIT = { car: null, speed: 0, nx: 0, nz: 0 };
 export function moveHuman(chunks, h, dt, cars) {
   const p = h.pos, v = h.vel, r = h.r || 0.3;
+  // 車の屋根に乗っている: 車といっしょに動く（前のフレームの車からの相対位置を、いまの車に当てはめる）
+  if (h.ride) {
+    const R = h.ride, b = R.car.body;
+    if (R.car.exploded || !cars || !cars.includes(R.car)) h.ride = null;
+    else {
+      const A0 = b.ax[0], A1 = b.ax[1], A2 = b.ax[2];
+      p.x = b.pos.x + A0.x * R.lx + A1.x * R.ly + A2.x * R.lz;
+      p.y = b.pos.y + A0.y * R.lx + A1.y * R.ly + A2.y * R.lz;
+      p.z = b.pos.z + A0.z * R.lx + A1.z * R.ly + A2.z * R.lz;
+      const yaw = Math.atan2(A2.x, A2.z);
+      let dy = yaw - R.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      if (h.yaw !== undefined) h.yaw += dy;
+      R.dyaw = dy;
+    }
+  }
   v.y -= 9.81 * dt;
   p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
   let floor = floorAt(p.x, p.z, p.y);
@@ -112,6 +127,7 @@ export function moveHuman(chunks, h, dt, cars) {
     const vn = v.x * wx + v.z * wz; if (vn < 0) { v.x -= vn * wx; v.z -= vn * wz; }
   });
   HIT.car = null; HIT.speed = 0;
+  let roofCar = null, roofTop = -Infinity;
   if (cars) for (const c of cars) {
     const b = c.body;
     const qx = p.x - b.pos.x, qz = p.z - b.pos.z;
@@ -120,13 +136,13 @@ export function moveHuman(chunks, h, dt, cars) {
     for (const sh of b.shapes) {
       const ox = p.x - sh.wc.x, oy = p.y + 0.9 - sh.wc.y, oz = p.z - sh.wc.z;
       const ly = ox * A1.x + oy * A1.y + oz * A1.z;
-      if (Math.abs(ly) > sh.h[1] + 0.85) continue;
-      // 屋根の上に乗る
-      if (ly > sh.h[1] + 0.55 && v.y <= 0.5) {
+      // 屋根の上に乗る（足が屋根の 35cm 下〜50cm 上: 立っている・少し浮いている・段差を上がるとき）
+      if (ly > sh.h[1] + 0.55 && ly < sh.h[1] + 1.4 && v.y <= 0.5) {
         const lx0 = ox * A0.x + oy * A0.y + oz * A0.z, lz0 = ox * A2.x + oy * A2.y + oz * A2.z;
-        if (Math.abs(lx0) < sh.h[0] && Math.abs(lz0) < sh.h[2]) { const top = sh.wc.y + sh.h[1] * Math.abs(A1.y); if (top > floor) floor = top; }
+        if (Math.abs(lx0) < sh.h[0] && Math.abs(lz0) < sh.h[2]) { const top = sh.wc.y + sh.h[1] * Math.abs(A1.y); if (top > floor) { floor = top; roofCar = c; roofTop = top; } }
         continue;
       }
+      if (Math.abs(ly) > sh.h[1] + 0.85) continue;
       // 車の水平な軸で 2D の押し出し
       let ax = A0.x, az = A0.z, bx = A2.x, bz = A2.z;
       const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1; ax /= la; az /= la; bx /= lb; bz /= lb;
@@ -149,6 +165,19 @@ export function moveHuman(chunks, h, dt, cars) {
   if (v.y <= 0 && p.y <= floor + snap) { p.y = floor; v.y = 0; h.onGround = true; }
   else h.onGround = false;
   if (p.y < floor - 1.5) { p.y = floor; v.y = 0; }
+  // 屋根の上: 車からの相対位置を覚えておく。降りた・跳んだら車の勢いを引きつぐ
+  if (h.onGround && roofCar && floor === roofTop && !roofCar.exploded) {
+    const b = roofCar.body, A0 = b.ax[0], A1 = b.ax[1], A2 = b.ax[2];
+    const dx = p.x - b.pos.x, dy = p.y - b.pos.y, dz = p.z - b.pos.z;
+    if (!h.ride || h.ride.car !== roofCar) h.ride = { car: roofCar, lx: 0, ly: 0, lz: 0, yaw: 0, dyaw: 0 };
+    const R = h.ride;
+    R.lx = dx * A0.x + dy * A0.y + dz * A0.z; R.ly = dx * A1.x + dy * A1.y + dz * A1.z; R.lz = dx * A2.x + dy * A2.y + dz * A2.z;
+    R.yaw = Math.atan2(A2.x, A2.z);
+  } else if (h.ride) {
+    const bv = h.ride.car.body.v;
+    v.x += bv.x; v.z += bv.z; if (bv.y > 0) v.y += bv.y;
+    h.ride = null;
+  }
   // 急な山の斜面: 登れずにずり落ちる
   if (h.onGround && floor === tf) {
     const g = groundInfo(p.x, p.z, true);

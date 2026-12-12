@@ -396,7 +396,7 @@ export class Traffic {
     let blockedByPlayer = false;
     const look = Math.min(P.length, ai.pi + 16);
     for (const o of all) {
-      if (o === car) continue;
+      if (o === car || o.noBlock) continue;
       const rx = o.body.pos.x - pos.x, rz = o.body.pos.z - pos.z;
       if (rx * rx + rz * rz > 3025) continue;
       if (rx * fwd.x + rz * fwd.z < -1.5) continue; // 後ろの車は見ない

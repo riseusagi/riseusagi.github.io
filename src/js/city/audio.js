@@ -2,9 +2,10 @@
 import { clamp } from './noise.js';
 
 const R0 = 1200; // エンジン音ループの基準回転数
+const MAX_LIVE = 110; // 単発の音（音源）を同時に鳴らす上限。超えた分は鳴らさない（音の処理が追いつかなくなるのを防ぐ）
 
 export class GameAudio {
-  constructor() { this.ctx = null; this.vol = 0.8; this.bufs = new Map(); this.npcVoices = []; this.hydrantD = Infinity; }
+  constructor() { this.ctx = null; this.vol = 0.8; this.bufs = new Map(); this.npcVoices = []; this.hydrantD = Infinity; this.live = 0; this.lp = null; this.userPaused = false; this.watchT = 0; this.resumeT = 0; this.resets = 0; }
 
   init() {
     if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume(); return; }
@@ -12,9 +13,7 @@ export class GameAudio {
     if (!AC) return;
     const ctx = this.ctx = new AC();
     this.master = ctx.createGain(); this.master.gain.value = this.vol;
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
-    this.master.connect(comp).connect(ctx.destination);
+    this.buildOut();
     this.sfx = ctx.createGain(); this.sfx.gain.value = 1; this.sfx.connect(this.master);
     // ノイズ
     const sr = ctx.sampleRate, n = sr * 2;
@@ -47,6 +46,37 @@ export class GameAudio {
     // 自車のエンジン
     this.eng = this.makeVoice(false);
     for (let i = 0; i < 4; i++) this.npcVoices.push(this.makeVoice(true));
+  }
+
+  // 最後の段（コンプレッサー → 見張り → スピーカー）。コンプレッサーは NaN を一度受けると無音のまま戻らないので、見張って作り直す
+  buildOut() {
+    const ctx = this.ctx;
+    if (this.comp) { try { this.master.disconnect(); this.comp.disconnect(); this.tap.disconnect(); } catch (e) { /* 切断済み */ } }
+    const comp = this.comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
+    const tap = this.tap = ctx.createAnalyser(); tap.fftSize = 256;
+    this.tapBuf = new Float32Array(tap.fftSize);
+    this.master.connect(comp).connect(tap).connect(ctx.destination);
+  }
+  watch(dt) {
+    this.watchT -= dt;
+    if (this.watchT > 0) return;
+    this.watchT = 0.5;
+    this.tap.getFloatTimeDomainData(this.tapBuf);
+    let bad = false;
+    for (let i = 0; i < this.tapBuf.length; i += 4) if (!Number.isFinite(this.tapBuf[i])) { bad = true; break; }
+    if (!bad) return;
+    this.resets++;
+    this.buildOut();
+    // 続けて壊れる（ループの音がこわれている）: 全部作り直す
+    if (this.resets >= 3) this.rebuildAll();
+  }
+  rebuildAll() {
+    const old = this.ctx;
+    this.resets = 0; this.live = 0; this.ctx = null; this.comp = null; this.bufs = new Map(); this.npcVoices = [];
+    try { old.close(); } catch (e) { /* 閉じ済み */ }
+    this.init();
+    if (this.onRebuild) this.onRebuild();
   }
 
   // 気筒ごとの排気パルスで 1 ループ分を作る
@@ -129,11 +159,19 @@ export class GameAudio {
   }
 
   setVolume(x) { this.vol = x; if (this.master) this.master.gain.value = x; }
-  suspend(on) { if (!this.ctx) return; if (on) this.ctx.suspend(); else this.ctx.resume(); }
+  suspend(on) { this.userPaused = on; if (!this.ctx) return; if (on) this.ctx.suspend(); else this.ctx.resume(); }
 
   // 毎フレーム: 自車と近くの交通
   update(dt, player, cars, cam, horn) {
-    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (!this.ctx) return;
+    if (this.ctx.state !== 'running') {
+      // 一時停止していないのに止まっている（機器の切りかえなど）: ときどき再開を試す
+      this.resumeT -= dt;
+      if (!this.userPaused && this.resumeT <= 0) { this.resumeT = 1; this.ctx.resume().catch(() => {}); }
+      return;
+    }
+    this.watch(dt);
+    this.lp = cam.position;
     const ctx = this.ctx, t = ctx.currentTime;
     const L = ctx.listener;
     const f = cam.getWorldDirection(this._f || (this._f = cam.position.clone()));
@@ -201,7 +239,10 @@ export class GameAudio {
 
   // ------------------------------------------------ 単発の音
   out(pos) {
+    if (this.live >= MAX_LIVE) return null;
     if (!pos) return this.sfx;
+    if (!Number.isFinite(pos.x + pos.y + pos.z)) return null;
+    if (this.lp && (pos.x - this.lp.x) ** 2 + (pos.z - this.lp.z) ** 2 > 450 * 450) return null; // 遠すぎて聞こえない
     const p = this.ctx.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 8; p.rolloffFactor = 1.1;
     if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z);
     p.connect(this.sfx);
@@ -210,7 +251,9 @@ export class GameAudio {
   }
   noiseBurst(dest, t0, dur, type, f0, f1, q, g) {
     const ctx = this.ctx;
+    if (!dest || this.live >= MAX_LIVE || !(g > 0) || !(dur > 0)) return;
     const s = ctx.createBufferSource(); s.buffer = this.white; s.playbackRate.value = 0.8 + Math.random() * 0.4;
+    this.live++; s.onended = () => { this.live--; s.disconnect(); };
     const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
     f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
     const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t0); e.gain.exponentialRampToValueAtTime(g, t0 + 0.004); e.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
@@ -218,7 +261,9 @@ export class GameAudio {
   }
   tone(dest, t0, dur, type, f0, f1, g) {
     const ctx = this.ctx;
-    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(10, f1), t0 + dur);
+    if (!dest || this.live >= MAX_LIVE || !(g > 0) || !(dur > 0) || !(f0 > 0)) return;
+    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t0);
+    this.live++; o.onended = () => { this.live--; o.disconnect(); }; o.frequency.exponentialRampToValueAtTime(Math.max(10, f1), t0 + dur);
     const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t0); e.gain.exponentialRampToValueAtTime(g, t0 + 0.005); e.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(e).connect(dest); o.start(t0); o.stop(t0 + dur + 0.05);
   }
@@ -310,6 +355,7 @@ export class GameAudio {
   honkAt(pos, dur) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime, d = this.out(pos);
+    if (!d) return;
     const base = 330 + Math.random() * 160;
     for (const r of [1, 1.26]) {
       const o = this.ctx.createOscillator(); o.type = 'square'; o.frequency.value = base * r;

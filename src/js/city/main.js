@@ -1010,12 +1010,10 @@ void main(){
     const sp = fast ? 70 : 16;
     F.pos.addScaledVector(_d, fw * sp * dt).addScaledVector(_r, rt * sp * dt);
     F.pos.y += up * sp * dt;
-    // 読みこんでいる街の外へは出ない・地面の下へは入らない
+    // 当たり判定なし（壁も地面もすりぬける）。読みこんでいる街の外へだけは出ない
     const fp = GM.focusPos(), R = Q.radius * 0.8, dx = F.pos.x - fp.x, dz = F.pos.z - fp.z, dl = Math.hypot(dx, dz);
     if (dl > R) { F.pos.x = fp.x + dx / dl * R; F.pos.z = fp.z + dz / dl * R; }
-    const gh = heightAt(F.pos.x, F.pos.z) + 0.4;
-    if (F.pos.y < gh && !rail.zone(F.pos.x, F.pos.z, F.pos.y)) F.pos.y = gh;
-    F.pos.y = Math.min(F.pos.y, fp.y + 600);
+    F.pos.y = clamp(F.pos.y, fp.y - 200, fp.y + 600);
     camera.position.copy(F.pos);
     camera.lookAt(F.pos.x + _d.x * 20, F.pos.y + _d.y * 20, F.pos.z + _d.z * 20);
     return 62;
@@ -1284,6 +1282,7 @@ void main(){
 
     // 交通・パトカー
     const focus = P.car || foot;
+    foot.noBlock = !!P.ride; // 車の屋根に乗っているときは前の邪魔にならない（乗っている車は止まらずに走る）
     obstacles.length = 0;
     for (const p of peds.list) if (p.onRoad && p.far < 120) obstacles.push(p.obst || (p.obst = { body: { pos: p.pos, v: p.vel }, spec: { geo: { L: 0.6, W: 0.6 } }, speed: 0 }));
     for (const c of police.cars) obstacles.push(c);
@@ -1501,6 +1500,8 @@ void main(){
     started = true;
     if (touch) $('#touch', box).hidden = false;
     audio.init(); audio.setVolume(CS.opt.volume);
+    // 音を全部作り直したとき: サイレン・雨の音も作り直す
+    audio.onRebuild = () => { police.siren = null; amb.siren = null; rainSnd = null; audio.setVolume(CS.opt.volume); };
     police.initAudio();
     ui.show(true);
     GM.setPaused(false, 'title');
