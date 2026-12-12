@@ -347,10 +347,10 @@ export class Rail {
     if (P.car || this.ride) this.under = null;
     else { const zn = this.zone(P.pos.x, P.pos.z, P.pos.y + 0.05); this.under = zn && zn.deep ? zn : null; }
     // 電車の位置と見た目
-    const underView = !!this.under || (this.ride && !this.ride.tr.L.elev);
+    const underView = !!this.under || !!(this.ride && !this.ride.tr.L.elev);
     for (const tr of this.trains) {
       const near = Math.abs(this.carCenterS(tr, 1) - (tr.L.a === 1 ? camPos.x : camPos.z)) < 1400 && Math.abs((tr.L.a === 1 ? camPos.z : camPos.x) - tr.L.i * G) < 1400;
-      const show = near && (tr.L.elev || underView);
+      const show = !!(near && (tr.L.elev || underView));
       for (const c of tr.cars) {
         const s = this.carCenterS(tr, c.k);
         const f = frame(tr.L, s, {});
@@ -431,7 +431,7 @@ export class Rail {
       const [li, ks] = key.split(':'), L = LINES[+li], k = +ks;
       this.sections.set(key, this.buildSection(L, k));
     }
-    const underView = !!this.under || (this.ride && !this.ride.tr.L.elev);
+    const underView = !!this.under || !!(this.ride && !this.ride.tr.L.elev);
     for (const sec of this.sections.values()) if (sec.under) sec.under.visible = underView;
   }
   addStatic(sec, s) {
