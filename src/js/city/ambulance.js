@@ -1,10 +1,10 @@
-// 救急車: 近くで人が倒れると、サイレンを鳴らして駆けつけ、救急隊員 2 人が降りて手当てして生き返らせ、帰っていく
+// 救急車: 近くで人が倒れると、サイレンを鳴らして駆けつけ、救急隊員 2 人が応急処置 → 担架で車のうしろへ運んで乗せ、サイレンを鳴らしながら去る
 // 車は「カーゴ」（van）に白い塗装・赤い帯と十字・屋根の赤白の回転灯。プレイヤーが奪うこともできる
 import * as THREE from 'three';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { findPath, navDrive } from './police.js';
-import { heightAt, roadQuery, lanePoint, laneOffset, G, ROADS, lineClass } from './world.js';
+import { heightAt, groundInfo, roadQuery, lanePoint, laneOffset, G, ROADS, lineClass } from './world.js';
 import { randomLook } from './human.js';
 
 const _lp = { x: 0, z: 0, dx: 0, dz: 1 };
@@ -22,6 +22,12 @@ export class Ambulance {
     this.mOn = [em(0xff1a24, 3.2), em(0xffffff, 2.6)];
     this.mOff = [em(0x5a0a0e, 0.2), em(0x8a8a8a, 0.1)];
     this.barGeo = new THREE.BoxGeometry(0.42, 0.14, 0.26);
+    // 担架
+    this.strBed = new THREE.BoxGeometry(0.56, 0.1, 1.95);
+    this.strRail = new THREE.BoxGeometry(0.05, 0.05, 2.25);
+    this.strLeg = new THREE.BoxGeometry(0.04, 0.44, 0.04);
+    this.mBed = new THREE.MeshStandardMaterial({ color: 0xe9784a, roughness: 0.7 });
+    this.mFrame = new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 0.6, roughness: 0.35 });
     this.siren = null;
   }
 
@@ -88,6 +94,7 @@ export class Ambulance {
   }
   remove(c) {
     const i = this.list.indexOf(c); if (i >= 0) this.list.splice(i, 1);
+    this.dropStretcher(c);
     for (const m of c.amb.medics) this.GM.peds.remove(m);
     if (c.amb.victim && c.amb.victim.tag === 'victim') c.amb.victim.tag = null;
     this.GM.world.remove(c.body); c.dispose();
@@ -96,11 +103,11 @@ export class Ambulance {
   detach(c) {
     const i = this.list.indexOf(c); if (i >= 0) this.list.splice(i, 1);
     const A = c.amb;
-    for (const m of A.medics) { m.state = 'flee'; m.timer = 6; m.speed = 5; m.tag = null; m.threat.copy(this.GM.P.pos); }
+    this.dropStretcher(c);
+    for (const m of A.medics) { m.state = 'flee'; m.timer = 6; m.speed = 5; m.tag = null; m.person.crouch = 0; m.threat.copy(this.GM.P.pos); }
     if (A.victim && A.victim.tag === 'victim') A.victim.tag = null;
-    A.victim = null; A.medics = []; A.on = false;
+    A.victim = null; A.medics = []; A.on = false; A.patient = false; A.mode = 'stolen';
     this.setLamps(c, false, 0);
-    this.GM.traffic.adopt(c);
   }
   cars() { return this.list; }
   sirenCars() { return this.list.filter((c) => c.amb.on); }
@@ -118,7 +125,7 @@ export class Ambulance {
     this.checkT -= dt;
     if (this.checkT <= 0) {
       this.checkT = 2;
-      if (this.list.length < 2) {
+      if (this.list.filter((c) => c.amb.mode !== 'depart').length < 2) {
         for (const p of GM.peds.list) {
           if (p.state !== 'dead' || p.ambTaken || p.role === 'cop' || p.role === 'gang' || p.role === 'medic' || p.deadT < 5) continue;
           if (Math.hypot(p.pos.x - fp.x, p.pos.z - fp.z) > 160) continue;
@@ -137,13 +144,19 @@ export class Ambulance {
     if (c.exploded || b.ax[1].y < 0.3) {
       // こわれた・ひっくり返った: 隊員は逃げる
       A.deadT = (A.deadT || 0) + dt;
-      if (A.on) { A.on = false; this.setLamps(c, false, 0); for (const m of A.medics) { m.state = 'flee'; m.timer = 6; m.speed = 5; m.tag = null; } A.medics = []; }
+      if (A.on || A.medics.length) { A.on = false; this.setLamps(c, false, 0); this.dropStretcher(c); for (const m of A.medics) { m.state = 'flee'; m.timer = 6; m.speed = 5; m.tag = null; m.person.crouch = 0; } A.medics = []; }
       if (A.deadT > 4) { const i = this.list.indexOf(c); if (i >= 0) this.list.splice(i, 1); if (A.victim && A.victim.tag === 'victim') A.victim.tag = null; GM.traffic.adopt(c); }
       return;
     }
     this.setLamps(c, A.on, A.t);
     c.lights = GM.night > 0.45;
     const d = b.pos.distanceTo(fp);
+    if (A.mode === 'depart') {
+      // 患者を乗せて病院へ: 運転は交通 AI。サイレンは鳴らしたまま、遠くへ行ったら消す
+      if (!GM.traffic.cars.includes(c)) { const k = this.list.indexOf(c); if (k >= 0) this.list.splice(k, 1); return; }
+      if (d > 320) { const k = this.list.indexOf(c); if (k >= 0) this.list.splice(k, 1); GM.traffic.remove(c); }
+      return;
+    }
     if (d > 450) { this.remove(c); return; }
     const V = A.victim;
     const I = c.input;
@@ -172,41 +185,26 @@ export class Ambulance {
       I.up = 0; I.down = 0; I.hand = 1; I.steer = 0;
       A.t2 += dt;
       const ok = A.medics.filter((m) => GM.peds.list.includes(m) && m.state !== 'dead' && m.state !== 'down' && m.state !== 'flee');
-      if (!ok.length) { A.mode = 'leave'; A.on = false; return; }
+      if (ok.length < 2 || !V || !GM.peds.list.includes(V)) { this.abort(c); return; }
       const treating = ok.filter((m) => m.state === 'treat');
       for (const m of treating) { m.person.crouch = 1; m.person.hands = 0.6 + Math.sin(A.t * 7 + m.pos.x) * 0.25; }
       if (treating.length) A.treatT = (A.treatT || 0) + dt;
       if (A.t2 > 25) A.treatT = 99; // 着けないときも打ち切る
-      if (A.treatT > 6) {
-        // 生き返った
-        if (V && GM.peds.list.includes(V) && V.state === 'dead') {
-          V.state = 'down'; V.timer = 1.2; V.hp = 50; V.deadT = 0;
-          if (V.tag === 'victim') V.tag = null;
-          GM.effects && GM.effects.glow && GM.effects.glow.emit(V.pos.x, V.pos.y + 0.5, V.pos.z, 0, 1.5, 0, 0.6, 1, 0.6, 0.8, 0.6, 1.4, 1, 0.8, 0);
-        }
-        for (const m of A.medics) {
-          m.person.crouch = 0; m.person.hands = 0;
-          m.state = 'goto'; m.home = new THREE.Vector3(b.pos.x - b.ax[2].x * 4.3, 0, b.pos.z - b.ax[2].z * 4.3); m.speed = 3.2;
-          m.onArrive = (p) => { GM.peds.remove(p); A.medics = A.medics.filter((q) => q !== p); };
-        }
-        A.mode = 'back'; A.on = false;
-      }
-    } else if (A.mode === 'back') {
+      if (A.treatT > 4) this.startPickup(c, V); // 応急処置 → 担架に乗せて運ぶ
+    } else if (A.mode === 'pickup' || A.mode === 'carry' || A.mode === 'load') {
       I.up = 0; I.down = 0; I.hand = 1; I.steer = 0;
-      A.medics = A.medics.filter((m) => GM.peds.list.includes(m));
-      for (const m of A.medics) if (m.state === 'goto' && m.home) m.home.set(b.pos.x - b.ax[2].x * 4.3, 0, b.pos.z - b.ax[2].z * 4.3);
-      A.t3 = (A.t3 || 0) + dt;
-      if (!A.medics.length || A.t3 > 15) { for (const m of A.medics) GM.peds.remove(m); A.medics = []; A.mode = 'leave'; A.path = null; A.pathT = 0; }
+      this.carryTick(c, dt);
     } else {
-      // 帰る: 回転灯を消して、ふつうに走る車として流れに戻る（道の運転は交通 AI にまかせる）
+      // 帰る: 患者を乗せていればサイレンを鳴らしたまま、ふつうに走る車として流れに戻る（道の運転は交通 AI にまかせる）
       for (const m of A.medics) GM.peds.remove(m);
-      A.medics = []; A.on = false; this.setLamps(c, false, 0);
+      A.medics = []; A.on = !!A.patient; this.setLamps(c, A.on, A.t);
       if (A.victim && A.victim.tag === 'victim') A.victim.tag = null;
       A.leaveT = (A.leaveT || 0) + dt;
       const onRoad = roadQuery(b.pos.x, b.pos.z, 5);
       if (onRoad || A.leaveT > 25) {
-        const k = this.list.indexOf(c); if (k >= 0) this.list.splice(k, 1);
         GM.traffic.adoptDriving(c);
+        if (A.patient && c.ai) { A.mode = 'depart'; c.ai.drv = 1.35; c.ai.siren = true; }
+        else { const k = this.list.indexOf(c); if (k >= 0) this.list.splice(k, 1); }
         return;
       }
       // 歩道などにいる: いちばん近い道へ出る
@@ -217,6 +215,136 @@ export class Ambulance {
         if (rq) { lanePoint(rq.a, rq.i, rq.s, rq.tx * b.ax[2].x + rq.tz * b.ax[2].z >= 0 ? 1 : -1, 0, _lp); A.path = [{ x: _lp.x, z: _lp.z }, { x: _lp.x + _lp.dx * 20, z: _lp.z + _lp.dz * 20 }]; }
       }
       if (A.path) navDrive(c, A.path, dt, { vmax: 6, avoid: GM.allCars(), strict: true });
+    }
+  }
+
+  // ---------------------------------------------------------------- 担架で運ぶ
+  makeStretcher() {
+    const g = new THREE.Group();
+    const bed = new THREE.Mesh(this.strBed, this.mBed); bed.position.y = 0.05; g.add(bed);
+    for (const sx of [-0.31, 0.31]) { const r = new THREE.Mesh(this.strRail, this.mFrame); r.position.set(sx, 0, 0); g.add(r); }
+    for (const sx of [-0.25, 0.25]) for (const sz of [-0.8, 0.8]) { const l = new THREE.Mesh(this.strLeg, this.mFrame); l.position.set(sx, -0.22, sz); g.add(l); }
+    this.GM.scene.add(g);
+    return g;
+  }
+  dropStretcher(c) {
+    const A = c.amb, K = A.carry;
+    if (K && K.st) { this.GM.scene.remove(K.st); K.st = null; }
+    const V = A.victim;
+    if (V && this.GM.peds.list.includes(V) && V.state === 'carried') {
+      V.state = 'dead'; V.deadT = 6; V.vel.set(0, 0, 0);
+      V.pos.y = groundInfo(V.pos.x, V.pos.z, false).h;
+    }
+  }
+  // 隊員が倒れた・逃げた: 患者を置いて帰る
+  abort(c) {
+    const A = c.amb;
+    this.dropStretcher(c);
+    for (const m of A.medics) if (this.GM.peds.list.includes(m) && (m.state === 'carry' || m.state === 'treat' || m.state === 'goto')) { m.state = 'flee'; m.timer = 6; m.speed = 5; m.tag = null; m.person.crouch = 0; }
+    A.medics = []; A.patient = false; A.mode = 'leave'; A.on = false; A.path = null; A.pathT = 0;
+  }
+  startPickup(c, V) {
+    const GM = this.GM, A = c.amb, b = c.body, g = c.spec.geo;
+    const F = b.ax[2], S = b.ax[0];
+    const at = (lat, lon) => ({ x: b.pos.x + S.x * lat + F.x * lon, z: b.pos.z + S.z * lat + F.z * lon });
+    // 運ぶ道: 車の横を回ってうしろのドアへ（車体を通りぬけない）
+    const vx = V.pos.x - b.pos.x, vz = V.pos.z - b.pos.z;
+    const lon = vx * F.x + vz * F.z, lat = vx * S.x + vz * S.z;
+    const way = [], sw = g.W / 2 + 1.8, rearZ = -g.L / 2 - 2.0;
+    if (lon > -g.L / 2 - 0.5) {
+      const sd = lat >= 0 ? 1 : -1;
+      if (lon > g.L / 2 - 1) way.push(at(sd * sw, g.L / 2 + 0.5));
+      way.push(at(sd * sw, rearZ + 0.3));
+    }
+    way.push(at(0, rearZ));
+    const ux = way[0].x - V.pos.x, uz = way[0].z - V.pos.z, ul = Math.hypot(ux, uz) || 1;
+    const K = A.carry = { C: { x: V.pos.x, z: V.pos.z }, way, wi: 0, u: { x: ux / ul, z: uz / ul }, h: 0, t: 0, st: this.makeStretcher() };
+    this.placeStretcher(K);
+    // 2 人で担架の前と後ろへ
+    A.medics.forEach((m, k) => {
+      const sd = k === 0 ? 1 : -1;
+      m.person.crouch = 0; m.person.hands = 0;
+      m.state = 'goto'; m.speed = 2.2; m.atEnd = false;
+      m.home = new THREE.Vector3(K.C.x + K.u.x * 1.3 * sd, 0, K.C.z + K.u.z * 1.3 * sd);
+      m.onArrive = (p) => { p.atEnd = true; p.state = 'carry'; p.vel.set(0, 0, 0); };
+    });
+    A.mode = 'pickup';
+    void GM;
+  }
+  placeStretcher(K) {
+    const gy = groundInfo(K.C.x, K.C.z, false).h;
+    K.gy = gy;
+    K.st.position.set(K.C.x, gy + 0.3 + 0.62 * K.h, K.C.z);
+    K.st.rotation.set(0, Math.atan2(K.u.x, K.u.z), 0);
+    K.st.updateMatrixWorld();
+  }
+  carryTick(c, dt) {
+    const GM = this.GM, A = c.amb, K = A.carry, V = A.victim, b = c.body;
+    const alive = A.medics.filter((m) => GM.peds.list.includes(m) && (m.state === 'carry' || m.state === 'goto' || (A.mode === 'load' && m.state !== 'dead')));
+    if (A.mode !== 'load' && (alive.length < 2 || !V || !GM.peds.list.includes(V))) { this.abort(c); return; }
+    K.t += dt;
+    if (A.mode === 'pickup') {
+      // 担架の両はしに着いたら持ち上げる（着けないときは 8 秒で始める）
+      if (A.medics.every((m) => m.atEnd) || K.t > 8) {
+        for (const m of A.medics) { m.state = 'carry'; m.atEnd = true; }
+        V.state = 'carried'; V.person.lieDir = 1; V.vel.set(0, 0, 0);
+        A.mode = 'carry'; K.t = 0;
+      }
+      return;
+    }
+    if (A.mode === 'carry') {
+      K.h = Math.min(1, K.h + dt / 0.9);
+      const tg = K.way[K.wi];
+      let dx = tg.x - K.C.x, dz = tg.z - K.C.z, dl = Math.hypot(dx, dz);
+      if (dl < 0.35) {
+        if (K.wi < K.way.length - 1) K.wi++;
+        else {
+          // うしろのドアから乗せる
+          GM.peds.remove(V); A.victim = null; A.patient = true;
+          GM.scene.remove(K.st); K.st = null;
+          GM.toast('救急車がけが人を運んでいく', 2);
+          A.mode = 'load'; K.t = 0;
+          // 隊員もうしろのドアから乗りこむ
+          const g = c.spec.geo, rx = b.pos.x - b.ax[2].x * (g.L / 2 + 0.6), rz = b.pos.z - b.ax[2].z * (g.L / 2 + 0.6);
+          A.medics.forEach((m) => {
+            m.state = 'goto'; m.speed = 2.4; m.vel.set(0, 0, 0);
+            m.home = new THREE.Vector3(rx, 0, rz);
+            m.onArrive = (p) => { GM.peds.remove(p); };
+          });
+          return;
+        }
+        dx = 0; dz = 0; dl = 1;
+      }
+      const sp = K.h >= 1 ? 1.25 : 0;
+      if (dl > 0.01 && sp > 0) {
+        const st = Math.min(dl, sp * dt);
+        K.C.x += dx / dl * st; K.C.z += dz / dl * st;
+        // 向きはなめらかに
+        const k = 1 - Math.exp(-5 * dt);
+        K.u.x += (dx / dl - K.u.x) * k; K.u.z += (dz / dl - K.u.z) * k;
+        const ul = Math.hypot(K.u.x, K.u.z) || 1; K.u.x /= ul; K.u.z /= ul;
+      }
+      this.placeStretcher(K);
+      // 患者は担架の上に寝る（lieDir=1 は頭がうしろ向き → 足を進む向きに）
+      const y = K.st.position.y + 0.1;
+      V.pos.set(K.C.x + K.u.x * 0.85, y, K.C.z + K.u.z * 0.85); V.yaw = Math.atan2(K.u.x, K.u.z); V.vel.set(0, 0, 0);
+      V.person.lie = 1;
+      // 隊員は担架の前と後ろを持って歩く
+      const yaw = Math.atan2(K.u.x, K.u.z);
+      A.medics.forEach((m, i) => {
+        const sd = i === 0 ? 1 : -1;
+        const x = K.C.x + K.u.x * 1.3 * sd, z = K.C.z + K.u.z * 1.3 * sd;
+        m.pos.set(x, groundInfo(x, z, false).h, z);
+        m.vel.set(K.u.x * sp, 0, K.u.z * sp); m.yaw = yaw;
+        m.person.hands = 0;
+      });
+      return;
+    }
+    // load: 隊員が運転席へ戻ったら出発（サイレンを鳴らしたまま）
+    A.medics = A.medics.filter((m) => GM.peds.list.includes(m));
+    if ((!A.medics.length && K.t > 1) || K.t > 5) {
+      for (const m of A.medics) GM.peds.remove(m);
+      A.medics = []; A.mode = 'leave'; A.on = true; A.path = null; A.pathT = 0;
     }
   }
 
@@ -265,7 +393,7 @@ export class Ambulance {
   // 道の真ん中の線 → 進む向きの車線へずらす（大通りの中央分離帯に乗り上げない）
   // 外側の車線を走るので、前の車は内側から追い越せる。交差点は入る車線 → 出る車線のカーブにする
   laneify(pts) {
-    const out = [], RR = 9;
+    const out = [];
     const offAt = (x, z) => { const rq = roadQuery(x, z, 8); if (!rq) return 2; const c = lineClass(rq.i); return laneOffset(c, ROADS[c].lanes - 1); };
     const nrm = (x, z) => { const l = Math.hypot(x, z) || 1; return { x: x / l, z: z / l }; };
     for (let k = 0; k < pts.length; k++) {
@@ -277,22 +405,24 @@ export class Ambulance {
         const dout = nrm(b.x - p.x, b.z - p.z);
         if (a === p) din = dout;
         const oi = offAt(a.x, a.z), oo = offAt(b.x, b.z);
+        // カーブの入口を交差点から遠ざけて、歩道側へ曲がるときも半径 8m 以上にする
+        const RR = Math.max(12, Math.max(oi, oo) + 8);
         const ang = Math.acos(Math.max(-1, Math.min(1, din.x * dout.x + din.z * dout.z)));
         // 右側へのずれ（lanePoint と同じ向き）
         const ex = p.x - din.x * RR - din.z * oi, ez = p.z - din.z * RR + din.x * oi;
         const xx = p.x + dout.x * RR - dout.z * oo, xz = p.z + dout.z * RR + dout.x * oo;
-        if (ang < 0.35) { out.push({ x: ex, z: ez }, { x: xx, z: xz }); continue; }
+        if (ang < 0.35) { out.push({ x: ex, z: ez, cross: true }, { x: p.x - din.z * oi, z: p.z + din.x * oi, cross: true }, { x: xx, z: xz, cross: true }); continue; }
         // 2 本の車線の線が交わる所を制御点にした 2 次ベジェ
         const cx = p.x - din.z * oi - dout.z * oo, cz = p.z + din.x * oi + dout.x * oo;
         for (const t of [0, 0.25, 0.5, 0.75, 1]) {
           const u = 1 - t;
-          out.push({ x: u * u * ex + 2 * u * t * cx + t * t * xx, z: u * u * ez + 2 * u * t * cz + t * t * xz, turn: ang });
+          out.push({ x: u * u * ex + 2 * u * t * cx + t * t * xx, z: u * u * ez + 2 * u * t * cz + t * t * xz, turn: ang, cross: true });
         }
         continue;
       }
       // 交差点のすぐそばの点はカーブとかぶるので使わない
       const pn = pts[k - 1], nn = pts[k + 1];
-      if ((pn && pn.node && Math.hypot(pn.x - p.x, pn.z - p.z) < RR + 2) || (nn && nn.node && Math.hypot(nn.x - p.x, nn.z - p.z) < RR + 2)) continue;
+      if ((pn && pn.node && Math.hypot(pn.x - p.x, pn.z - p.z) < 16) || (nn && nn.node && Math.hypot(nn.x - p.x, nn.z - p.z) < 16)) continue;
       const a = pts[Math.max(0, k - 1)], b = pts[k + 1];
       const dx = b.x - a.x, dz = b.z - a.z;
       const rq = roadQuery(p.x, p.z, 6);
@@ -309,7 +439,8 @@ export class Ambulance {
     let acc = 0, prev = p, v = vmax;
     for (let k = c.nav ? c.nav.i : 0; k < pts.length && acc < 80; k++) {
       const q = pts[k]; acc += Math.hypot(q.x - prev.x, q.z - prev.z); prev = q;
-      if (q.turn) { const vc = q.turn > 1.2 ? 6.5 : q.turn > 0.7 ? 9 : 14; v = Math.min(v, Math.sqrt(vc * vc + 2 * 4.5 * Math.max(0, acc - 2))); }
+      // 交差点は直進でも落とす（横から来る車にぶつからない）
+      if (q.turn || q.cross) { const vc = q.turn > 1.2 ? 5.5 : q.turn > 0.7 ? 8 : q.turn ? 11 : 10; v = Math.min(v, Math.sqrt(vc * vc + 2 * 4 * Math.max(0, acc - 3))); }
     }
     return v;
   }

@@ -321,6 +321,18 @@ export class Traffic {
       if (along < 4 && along > -45 && same > 0.4 && sc.speed > 5) yieldK = Math.max(yieldK, 1 - Math.max(0, -along) / 45);
     }
     if (yieldK > 0) { tx -= left.x * 1.9 * yieldK; tz -= left.z * 1.9 * yieldK; }
+    // サイレンの車が前を横切る・横切ろうとしている（交差点）: 止まって待つ
+    let sirenStop = false;
+    if (this.sirens) for (const sc of this.sirens) {
+      if (sc === car) continue;
+      const rx = sc.body.pos.x - pos.x, rz = sc.body.pos.z - pos.z;
+      if (rx * rx + rz * rz > 1600) continue;
+      const along = rx * fwd.x + rz * fwd.z, same = sc.body.ax[2].x * fwd.x + sc.body.ax[2].z * fwd.z;
+      if (!(along > 2 && along < 38 && Math.abs(same) < 0.6)) continue;
+      // こちらの進む線の上にいるか、そこへ向かってくるときだけ
+      const lat = rx * left.x + rz * left.z, vl = sc.body.v.x * left.x + sc.body.v.z * left.z;
+      if (Math.abs(lat) < 4 || (lat * vl < 0 && Math.abs(lat) < 30)) { sirenStop = true; break; }
+    }
     const dx = tx - pos.x, dz = tz - pos.z;
     const dist = Math.max(3, Math.hypot(dx, dz));
     const lat = dx * left.x + dz * left.z;
@@ -411,6 +423,7 @@ export class Traffic {
       const v = Math.max(0, Math.min(ov + (gap - 6) * 0.5, Math.sqrt(2 * 4.5 * Math.max(0, gap - 3.5))));
       if (v < vt) { vt = v; blockedByPlayer = o === player && gap < 12; }
     }
+    if (sirenStop) vt = 0;
     if (car.ghost) { this.ghostMove(car, vt, dt); return; }
     const err = vt - car.vf;
     if (vt < 0.4 && car.vf < 1.2) { I.up = 0; I.down = 0.8; }

@@ -7,6 +7,80 @@ import { makePerson, randomLook, copLook, stepAnim } from './human.js';
 const V = THREE.Vector3;
 const TAU = Math.PI * 2;
 const _a = new V(), _b = new V();
+// ---------------------------------------------------------------- 目的地へ歩く道すじ（NPC）
+// 目的地がある人（救急隊員・車へ戻る警官など）は、まっすぐ行けないとき 1m 格子の A* で建物や柵をよける
+const NAV_R = 0.4, NAV_SPAN = 42, _nav = new V();
+let navCars = []; // 止まっている車（よける）
+function navBlocked(chunks, x, z, civ) {
+  for (const o of navCars) {
+    const dx = x - o.x, dz = z - o.z;
+    if (Math.abs(dx * o.ax + dz * o.az) < o.hx + NAV_R && Math.abs(dx * o.fx + dz * o.fz) < o.hz + NAV_R) return true;
+  }
+  const y = heightAt(x, z);
+  let hit = false;
+  chunks.queryStatics(x - NAV_R, y + 0.45, z - NAV_R, x + NAV_R, y + 1.7, z + NAV_R, (s) => {
+    if (hit || (s.pedOnly && !civ) || s.maxY - y < 0.5) return;
+    const dx = x - s.c.x, dz = z - s.c.z;
+    const lx = dx * s.ax[0].x + dz * s.ax[0].z, lz = dx * s.ax[2].x + dz * s.ax[2].z;
+    if (Math.abs(lx) < s.h[0] + NAV_R && Math.abs(lz) < s.h[2] + NAV_R) hit = true;
+  });
+  return hit;
+}
+function navLineClear(chunks, x0, z0, x1, z1, civ) {
+  const d = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(d / 0.5);
+  for (let i = 1; i < n; i++) { const t = i / n; if (navBlocked(chunks, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, civ)) return false; }
+  return true;
+}
+// A*（8 方向）。遠い目的地は NAV_SPAN 先までの途中の点へ
+function navPlan(chunks, x0, z0, tx, tz, civ) {
+  let gx = tx, gz = tz;
+  const D = Math.hypot(tx - x0, tz - z0);
+  if (D > NAV_SPAN) { gx = x0 + (tx - x0) / D * NAV_SPAN; gz = z0 + (tz - z0) / D * NAV_SPAN; }
+  const ox = Math.floor(Math.min(x0, gx)) - 14, oz = Math.floor(Math.min(z0, gz)) - 14;
+  const W = Math.ceil(Math.abs(gx - x0)) + 29, H = Math.ceil(Math.abs(gz - z0)) + 29;
+  const id = (i, j) => j * W + i;
+  const blk = new Int8Array(W * H); // 0 未調査, 1 通れる, 2 通れない
+  const isFree = (i, j) => { const k = id(i, j); if (!blk[k]) blk[k] = navBlocked(chunks, ox + i + 0.5, oz + j + 0.5, civ) ? 2 : 1; return blk[k] === 1; };
+  const si = Math.floor(x0 - ox), sj = Math.floor(z0 - oz), ti = Math.floor(gx - ox), tj = Math.floor(gz - oz);
+  const g = new Float32Array(W * H).fill(1e9), from = new Int32Array(W * H).fill(-1);
+  const open = [];
+  const push = (k, f) => { open.push([f, k]); let i = open.length - 1; while (i > 0) { const q = (i - 1) >> 1; if (open[q][0] <= open[i][0]) break; [open[q], open[i]] = [open[i], open[q]]; i = q; } };
+  const pop = () => { const top = open[0], last = open.pop(); if (open.length) { open[0] = last; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < open.length && open[l][0] < open[m][0]) m = l; if (r < open.length && open[r][0] < open[m][0]) m = r; if (m === i) break; [open[m], open[i]] = [open[i], open[m]]; i = m; } } return top; };
+  const hh = (i, j) => { const dx = Math.abs(i - ti), dz = Math.abs(j - tj); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+  const s0 = id(si, sj); g[s0] = 0; push(s0, hh(si, sj));
+  let best = s0, bestH = hh(si, sj), exp = 0;
+  while (open.length && exp++ < 3500) {
+    const [, k] = pop();
+    const i = k % W, j = (k - i) / W;
+    const hk = hh(i, j);
+    if (hk < bestH) { bestH = hk; best = k; }
+    if (hk < 1.5) { best = k; break; }
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      if (!di && !dj) continue;
+      const ni = i + di, nj = j + dj;
+      if (ni < 0 || nj < 0 || ni >= W || nj >= H || !isFree(ni, nj)) continue;
+      if (di && dj && (!isFree(i + di, j) || !isFree(i, j + dj))) continue; // 角をすりぬけない
+      const nk = id(ni, nj), ng = g[k] + (di && dj ? 1.414 : 1);
+      if (ng < g[nk]) { g[nk] = ng; from[nk] = k; push(nk, ng + hh(ni, nj)); }
+    }
+  }
+  if (best === s0) return null;
+  const cells = [];
+  for (let k = best; k >= 0; k = from[k]) { const i = k % W, j = (k - i) / W; cells.push({ x: ox + i + 0.5, z: oz + j + 0.5 }); }
+  cells.reverse();
+  if (Math.hypot(gx - cells[cells.length - 1].x, gz - cells[cells.length - 1].z) < 1.5) cells.push({ x: gx, z: gz });
+  // 見とおせる点まで飛ばしてまっすぐに（ひもを引く）
+  const out = [];
+  let a = { x: x0, z: z0 }, i = 0;
+  while (i < cells.length - 1) {
+    let j = Math.min(cells.length - 1, i + 24);
+    while (j > i + 1 && !navLineClear(chunks, a.x, a.z, cells[j].x, cells[j].z, civ)) j--;
+    out.push(cells[j]); a = cells[j]; i = j;
+  }
+  if (!out.length) out.push(cells[cells.length - 1]);
+  return out;
+}
+
 const angTo = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * k; };
 
 // ---------------------------------------------------------------- 人の移動（建物・小物・車に当たる）
@@ -321,6 +395,8 @@ export class Peds {
     }
     // 照準を向けられている人
     const aimRay = P.aim && !P.car && P.weapon !== 'fist' ? GM.aimRay : null;
+    this.navBudget = 2; // 1 フレームに道すじを考える人数
+    this._cars = cars;
     for (const p of this.list) this.think(p, dt, cars, aimRay);
     this.separate();
     // 落ちているお金
@@ -332,6 +408,43 @@ export class Peds {
       if (dist2 < (P.car ? 6.5 : 1.4)) { GM.pickup(d.kind, d.amount, d.m.position); this.killDrop(d); }
       else if (d.t > 70 || dist2 > 250 * 250) this.killDrop(d);
     }
+  }
+  // 目的地があるとき: まっすぐ行けるならそのまま、行けなければ道すじを考えてその点へ
+  routeTo(p, want, dt) {
+    const tx = want.x, tz = want.z, d = Math.hypot(tx - p.pos.x, tz - p.pos.z);
+    if (d < 2) { p.pnav = null; return want; }
+    const civ = p.role === 'civ';
+    // 近くの止まっている車（自分が乗る車へ行くときは除く）
+    navCars = [];
+    for (const c of this._cars || []) {
+      const b = c.body;
+      if (c.speed > 2 || c === p.car || Math.abs(b.pos.x - p.pos.x) > 50 || Math.abs(b.pos.z - p.pos.z) > 50) continue;
+      if (Math.hypot(b.pos.x - tx, b.pos.z - tz) < 2) continue;
+      const g = c.spec.geo;
+      navCars.push({ x: b.pos.x, z: b.pos.z, ax: b.ax[0].x, az: b.ax[0].z, fx: b.ax[2].x, fz: b.ax[2].z, hx: g.W / 2, hz: g.L / 2 });
+    }
+    let R = p.pnav;
+    if (!R) R = p.pnav = { pts: null, i: 0, tx, tz, chk: 0, best: 1e9, stuck: 0 };
+    R.chk -= dt;
+    const moved = Math.hypot(R.tx - tx, R.tz - tz) > 3;
+    if (R.chk <= 0 || moved) {
+      R.chk = 0.6 + Math.random() * 0.3;
+      if (d < NAV_SPAN && navLineClear(this.GM.chunks, p.pos.x, p.pos.z, tx, tz, civ)) { R.pts = null; R.tx = tx; R.tz = tz; return want; }
+      if ((!R.pts || moved || R.stuck > 2.5) && this.navBudget > 0) {
+        this.navBudget--;
+        R.pts = navPlan(this.GM.chunks, p.pos.x, p.pos.z, tx, tz, civ); R.i = 0; R.tx = tx; R.tz = tz; R.stuck = 0; R.best = 1e9;
+      }
+    }
+    if (!R.pts) return want;
+    let q = R.pts[R.i];
+    while (q && Math.hypot(q.x - p.pos.x, q.z - p.pos.z) < 0.7 && R.i < R.pts.length - 1) q = R.pts[++R.i];
+    if (!q) return want;
+    // 進まなくなったら考え直す
+    const dq = Math.hypot(q.x - p.pos.x, q.z - p.pos.z);
+    if (dq < R.best - 0.3) { R.best = dq; R.stuck = 0; } else R.stuck += dt;
+    if (R.i === R.pts.length - 1 && dq < 0.7) { R.pts = null; R.chk = 0; return want; } // 途中の点に着いた: 次を考える
+    if (R.i !== R._li) { R._li = R.i; R.best = 1e9; }
+    return _nav.set(q.x, 0, q.z);
   }
   killDrop(d) { this.GM.scene.remove(d.m); const i = this.drops.indexOf(d); if (i >= 0) this.drops.splice(i, 1); }
 
@@ -527,10 +640,11 @@ export class Peds {
     if (p.state !== 'hands' && p.state !== 'cower' && p.state !== 'hail' && p.state !== 'treat') ps.hands = Math.max(0, ps.hands - dt * 3);
     if (p.state !== 'cower' && p.state !== 'treat') ps.crouch = Math.max(0, ps.crouch - dt * 3);
     // 倒れる・起きる
-    const lying = p.state === 'down' || p.state === 'dead';
+    const lying = p.state === 'down' || p.state === 'dead' || p.state === 'carried';
     ps.lie = clamp(ps.lie + (lying ? dt * 3.5 : -dt * 1.6), 0, 1);
     // 動き
     const ground = p.onGround;
+    if (want && !lying && p.far < 120 && (p.state === 'goto' || (p._want && want === p._want))) want = this.routeTo(p, want, dt);
     if (want && !lying) {
       const dx = want.x - p.pos.x, dz = want.z - p.pos.z, l = Math.hypot(dx, dz);
       const tvx = l > 0.05 ? dx / l * spd : 0, tvz = l > 0.05 ? dz / l * spd : 0;
@@ -538,7 +652,9 @@ export class Peds {
       p.vel.x += (tvx - p.vel.x) * k; p.vel.z += (tvz - p.vel.z) * k;
       if (l > 0.05 && spd > 0.2) p.yaw = angTo(p.yaw, Math.atan2(dx, dz), 1 - Math.exp(-8 * dt));
     } else if (ground) { const k = 1 - Math.exp(-(lying ? 3 : 12) * dt); p.vel.x -= p.vel.x * k; p.vel.z -= p.vel.z * k; }
-    if (near || !p.onGround || lying || p.vel.y !== 0) {
+    if (p.state === 'carry' || p.state === 'carried') {
+      // 担架（救急車）: 位置は ambulance.js が決める
+    } else if (near || !p.onGround || lying || p.vel.y !== 0) {
       const hit = moveHuman(GM.chunks, p, dt, p.far < 40 ? cars : null);
       if (hit.car && hit.speed > 3.2) this.runOver(p, hit);
     } else {

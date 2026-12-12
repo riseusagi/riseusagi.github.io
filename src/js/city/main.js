@@ -78,7 +78,7 @@ async function boot() {
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
-      <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てすると起き上がる。救急車も奪える（★1）</li>
+      <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てして担架で運び、サイレンを鳴らして去っていく。救急車も奪える（★1）</li>
       <li><b>隠しパッケージ</b>街のあちこちに 50 個。公園や交差点の角をさがそう</li>
       <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
     </ul>
@@ -1228,7 +1228,8 @@ void main(){
     // 店
     const inRail = !P.car && (!!rail.ride || !!rail.under);
     const rp = !P.car && !P.dead ? rail.prompt : null;
-    const here = P.car || inRail ? null : places.here;
+    // 車で入る店（修理・塗装、車屋）は乗ったまま。places.here が歩き／車を見分けている
+    const here = inRail ? null : places.here;
     const fish = !here && !P.dead && !inRail && (leisure.busy || !!leisure.fishSpot());
     const showAct = (!!here || fish || (rp && (rp.go || rp.ride))) && !P.dead;
     const nc = !P.car && !here && !leisure.busy && !inRail ? nearestCar() : null;
