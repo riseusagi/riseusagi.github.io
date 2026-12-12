@@ -395,8 +395,9 @@ export class Traffic {
     // 前の車: これから走る経路（カーブ・右左折も）の上にいる車、または 1 秒後にそこへ来る車
     let blockedByPlayer = false;
     const look = Math.min(P.length, ai.pi + 16);
+    const urgent = !!(car.cop || car.amb || ai.siren); // パトカー・救急車は前の人で止まらない
     for (const o of all) {
-      if (o === car || o.noBlock) continue;
+      if (o === car || o.noBlock || (urgent && o.isFoot)) continue;
       const rx = o.body.pos.x - pos.x, rz = o.body.pos.z - pos.z;
       if (rx * rx + rz * rz > 3025) continue;
       if (rx * fwd.x + rz * fwd.z < -1.5) continue; // 後ろの車は見ない
@@ -420,7 +421,9 @@ export class Traffic {
       if (best < 0.5 && (rx * fwd.x + rz * fwd.z) < 0) continue; // 真横・後ろ
       const gap = best - (car.spec.geo.L + o.spec.geo.L) / 2;
       const ov = Math.max(0, o.body.v.dot(fwd));
-      const v = Math.max(0, Math.min(ov + (gap - 6) * 0.5, Math.sqrt(2 * 4.5 * Math.max(0, gap - 3.5))));
+      // 人（歩いている自分）: 近くまでふつうに走り、2.5m 手前でしっかり止まる
+      const v = o.isFoot ? Math.sqrt(2 * 6 * Math.max(0, gap - 2.5))
+        : Math.max(0, Math.min(ov + (gap - 6) * 0.5, Math.sqrt(2 * 4.5 * Math.max(0, gap - 3.5))));
       if (v < vt) { vt = v; blockedByPlayer = o === player && gap < 12; }
     }
     if (sirenStop) vt = 0;

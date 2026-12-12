@@ -201,7 +201,8 @@ void main(){
     lastHurt: 99, shotCop: false, airVy: 0,
   };
   P.person.look = CS.look;
-  const foot = { body: { pos: P.pos, v: P.vel }, spec: { geo: { L: 0.6 } }, speed: 0 };
+  // 歩いている自分（交通 AI の前の障害物として。W がないと幅の判定が NaN になって無視されていた）
+  const foot = { body: { pos: P.pos, v: P.vel }, spec: { geo: { L: 0.6, W: 0.7 } }, speed: 0, isFoot: true };
 
   const GM = {
     THREE, scene, camera, renderer, world, chunks, traffic, effects, audio, M, crowd, box, touch, J, CS, P,
