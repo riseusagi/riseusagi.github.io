@@ -241,6 +241,8 @@ void main(){
   GM.camYaw = () => camS.yaw;
   GM.camYawSet = (y) => { camS.yaw = y; };
   GM.knockPlayer = (d, sp, t) => knockPlayer(d, sp, t);
+  // 倒れている間と起きた直後（ハメ防止）: 戦車・ジム・ヘリは撃たない。警官は倒れている間だけ撃たない
+  GM.playerDown = (after = true) => !P.car && !P.mech && !P.dead && (P.ragT > 0 || (after && (P.upT || 0) > 0));
   GM.envDirty = () => { envTimer = 0; };
   GM.beep = (f) => { if (!audio.ctx || audio.ctx.state !== 'running') return; audio.tone(audio.sfx, audio.ctx.currentTime, 0.18, 'square', f, f, 0.08); };
   GM.thud = (pos, sp) => { if (!audio.ctx || audio.ctx.state !== 'running') return; const t = audio.ctx.currentTime, o = audio.out(pos); audio.tone(o, t, 0.18, 'sine', 120, 50, clamp(sp / 15, 0.2, 1)); audio.noiseBurst(o, t, 0.12, 'lowpass', 900, 200, 0.8, clamp(sp / 18, 0.15, 0.8)); };
@@ -467,9 +469,10 @@ void main(){
       const f = 1 - d / r, dir = new V(pd.pos.x - p.x, 0, pd.pos.z - p.z).normalize();
       peds.hurt(pd, f * 170, { byPlayer, dir, knock: 3 + f * 5 });
     }
-    if (!P.car && !P.mech && !P.dead) {
+    if (!P.car && !P.mech && !P.dead && P.inv <= 0) {
       const d = P.pos.distanceTo(p);
-      if (d < r) { const f = 1 - d / r; knockPlayer(new V(P.pos.x - p.x, 0, P.pos.z - p.z).normalize(), 3 + f * 6, 1.5 + f); GM.damagePlayer(f * 95); }
+      // 倒れているところにまた爆発: もう一度ふっとばさず、ダメージも小さく（起きられないままハメられない）
+      if (d < r) { const f = 1 - d / r; if (P.ragT > 0) GM.damagePlayer(f * 95 * 0.3); else { knockPlayer(new V(P.pos.x - p.x, 0, P.pos.z - p.z).normalize(), 3 + f * 6, 1.5 + f); GM.damagePlayer(f * 95); } }
     }
   };
   // 砲弾などの爆発（車は燃えない）。近くの車・人・壊れる物に効く
@@ -1190,7 +1193,8 @@ void main(){
     if (P.onGround && vyBefore < -10.5) { GM.damagePlayer((-vyBefore - 10.5) * 9); if (vyBefore < -14) knockPlayer(new V(Math.sin(P.yaw), 0, Math.cos(P.yaw)), 0.5, 1.2); }
     if (P.pos.y < -200) { const s = places.sidewalkSpot(5, 30); placePlayer(s.x, s.z); }
     // 倒れている
-    if (P.ragT > 0 && !P.dead) { P.ragT -= dt; }
+    if (P.ragT > 0 && !P.dead) { P.ragT -= dt; if (P.ragT <= 0) { P.upT = 2.5; P.inv = Math.max(P.inv, 1.2); } } // 起きた直後は少しのあいだ無敵、戦車などは撃ってこない
+    else if (P.upT > 0) P.upT -= dt;
     const lying = P.ragT > 0 || P.dead;
     ps.lie = clamp(ps.lie + (lying && !P.busted ? dt * 4 : -dt * 1.8), 0, 1);
     if (P.dead && ps.hands > 0) ps.lie = 0;

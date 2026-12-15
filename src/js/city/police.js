@@ -545,7 +545,7 @@ export class Police {
       H.seeT -= dt;
       if (H.seeT <= 0) { H.seeT = 0.4; H.sees = !H.leave && GM.lineClear(H.pos.x, H.pos.y - 1.5, H.pos.z, fp.x, fp.y + 1.2, fp.z); if (H.sees) this.spotted(); }
       H.fireT -= dt;
-      if (H.sees && H.fireT <= 0 && this.level >= 4 && !GM.P.dead) {
+      if (H.sees && H.fireT <= 0 && this.level >= 4 && !GM.P.dead && !GM.playerDown()) {
         H.fireT = 0.14; H.burst = (H.burst || 0) + 1;
         if (H.burst > 6) { H.burst = 0; H.fireT = 2.2 + Math.random() * 1.5; }
         const shooter = { pos: _v.set(H.pos.x, H.pos.y - 2.6, H.pos.z), yaw: Math.atan2(fp.x - H.pos.x, fp.z - H.pos.z), role: 'cop' };
@@ -634,7 +634,7 @@ export class Police {
     M.gun.rotation.x += (-clamp(pit, -0.14, 0.32) - M.gun.rotation.x) * (1 - Math.exp(-3 * dt));
     // 撃つ
     T.fireT -= dt;
-    if (!leave && T.sees && T.fireT <= 0 && Math.abs(e) < 0.05 && d > 10 && !P.dead) {
+    if (!leave && T.sees && T.fireT <= 0 && Math.abs(e) < 0.05 && d > 10 && !P.dead && !this.GM.playerDown()) {
       T.fireT = 4.2 + Math.random() * 2.3;
       this.fireTank(c, false);
     }

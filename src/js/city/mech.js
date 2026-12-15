@@ -372,7 +372,7 @@ export class Mech {
       this.pos.y += (gh + hov - this.pos.y) * (1 - Math.exp(-6 * dt));
       // 近い → サーベル、撃ちあい中 → ときどき横にブースト
       this.dashT -= dt;
-      if (this.sees && d < 24 && !P.dead) {
+      if (this.sees && d < 24 && !P.dead && !GM.playerDown()) {
         this.state = 'slash'; this.actT = 0; this.hitDone = false; this.lunge = Math.max(0, d - 9);
         B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6);
       } else if (stand && this.dashT <= 0 && this.aimK > 0.8) {
@@ -385,7 +385,7 @@ export class Mech {
       }
       // ビーム
       this.fireT -= dt;
-      if (this.state === 'walk' && stand && this.aimK > 0.85 && Math.abs(wrapA(toYaw - this.yaw)) < 0.15 && this.fireT <= 0 && !P.dead) { this.fireT = 3 + Math.random() * 1.6; this.fire(fp, d); }
+      if (this.state === 'walk' && stand && this.aimK > 0.85 && Math.abs(wrapA(toYaw - this.yaw)) < 0.15 && this.fireT <= 0 && !P.dead && !GM.playerDown()) { this.fireT = 3 + Math.random() * 1.6; this.fire(fp, d); }
     }
     // 足もとの車をふみつぶす
     if (this.state !== 'drop' && !this.leave && !this.empty) for (const c of GM.allCars()) {

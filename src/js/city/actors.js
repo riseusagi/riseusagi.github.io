@@ -794,7 +794,7 @@ export class Peds {
     _b.set(p.pos.x + fx * want * 3 + fz * p.strafe * 3, 0, p.pos.z + fz * want * 3 - fx * p.strafe * 3);
     p._want = _b; p._spd = want === 0 && p.strafe === 0 ? 0 : 1.8;
     p.fireCool -= dt;
-    if (p.fireCool <= 0 && ps.aim > 0.8) {
+    if (p.fireCool <= 0 && ps.aim > 0.8 && !GM.playerDown(false)) {
       const w = p.weapon || 'pistol';
       const burst = w === 'smg' || w === 'rifle';
       p.fireCool = (w === 'pistol' ? 0.7 : w === 'shotgun' ? 1.3 : 0.16) * (0.8 + Math.random() * 0.6);
