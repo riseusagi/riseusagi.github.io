@@ -5,6 +5,7 @@ import { clamp } from './noise.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { Mech } from './mech.js';
+import { DomSquad } from './dom.js';
 
 const V = THREE.Vector3;
 const _a = { x: 0, z: 0 }, _b = { x: 0, z: 0 }, _lp = { x: 0, z: 0, dx: 0, dz: 0 };
@@ -206,6 +207,7 @@ export class Police {
     this.beamGeo = new THREE.CylinderGeometry(0.28, 0.28, 7, 8); this.beamGeo.rotateX(Math.PI / 2);
     this.beamMat = new THREE.MeshBasicMaterial({ color: 0xff7ae0, toneMapped: false });
     this.mechs = []; this.mechT = 0; this.mechMode = false; this.mechAge = 0; this.mechNext = 0;
+    this.zeon = null; this.zeonT = 0; this.zeonDone = false; // ドム（黒い三連星）: ジム部隊をジムでたおして 1 分後
     this.mOn = [this.mat(0xff2030), this.mat(0x2050ff)];
     this.mOff = [this.mat(0x551010), this.mat(0x101a55)];
     this.barGeo = new THREE.BoxGeometry(0.5, 0.12, 0.24);
@@ -248,6 +250,8 @@ export class Police {
   }
   clear(msg = '手配が解除された') {
     this.mechMode = false;
+    this.zeonT = 0; this.zeonDone = false;
+    if (this.zeon) this.zeon.leave();
     const GM = this.GM;
     this.level = 0; this.heat = 0; this.unseenT = 0; GM.P.shotCop = false;
     GM.ui.stars(0);
@@ -401,7 +405,7 @@ export class Police {
     this.mechSpawned = (this.mechSpawned || 0) + 1;
     {
       this.mechs.push(new Mech(GM, x, z));
-      const n = this.mechs.filter((m) => !m.dead && !m.leave && !m.pilot && !m.empty).length;
+      const n = this.mechs.filter((m) => !m.isDom && !m.dead && !m.leave && !m.pilot && !m.empty).length;
       if (n === 1) GM.ui.big('ジム出撃', '警察がモビルスーツを出してきた！', '', 3.5);
       else GM.ui.big('ジム増援', `${n} 機目が来た！`, '', 2.5);
       return;
@@ -411,11 +415,35 @@ export class Police {
   mechRetreat() {
     const GM = this.GM;
     this.mechMode = false;
-    for (const m of this.mechs) if (!m.dead && !m.pilot && !m.empty) m.leave = true;
+    for (const m of this.mechs) if (!m.isDom && !m.dead && !m.pilot && !m.empty) m.leave = true;
     this.level = 4; this.heat = LEVEL_HEAT[4]; this.unseenT = 0;
     this.mechT = 180; // 戦車に乗ったままでも、しばらくは来ない
     GM.ui.stars(4);
     GM.ui.big('ジム撤退', '10 分逃げきった！ 手配が ★4 に下がった', '', 3.5);
+  }
+  // ジオン軍（黒い三連星のドム 3 機）を呼ぶ: カメラの前の方、270〜330m 先の道から縦一列で来る
+  callZeon() {
+    const GM = this.GM, P = GM.P;
+    this.zeonT = 0;
+    if (this.zeon || P.dead) return false;
+    if (this.level < 5) this.setLevel(5);
+    this.heat = Math.max(this.heat, LEVEL_HEAT[5]); this.unseenT = 0;
+    const fp = GM.focusPos();
+    GM.camera.getWorldDirection(_v);
+    const base = Math.atan2(_v.z, _v.x);
+    let sx = null, sz = 0;
+    for (let tries = 0; tries < 30 && sx === null; tries++) {
+      const ang = base + (Math.random() - 0.5) * (tries < 15 ? 1.2 : 6), r = 270 + Math.random() * 60;
+      const rq = roadQuery(fp.x + Math.cos(ang) * r, fp.z + Math.sin(ang) * r, 30);
+      if (!rq) continue;
+      lanePoint(rq.a, rq.i, rq.s, 1, 0, _lp); sx = _lp.x; sz = _lp.z;
+    }
+    if (sx === null) { sx = fp.x + Math.cos(base) * 280; sz = fp.z + Math.sin(base) * 280; }
+    let ux = sx - fp.x, uz = sz - fp.z; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+    const yaw = Math.atan2(-ux, -uz);
+    this.zeon = new DomSquad(GM, this, [0, 1, 2].map((k) => ({ x: sx + ux * 26 * k, z: sz + uz * 26 * k, yaw })));
+    GM.ui.big('警察がジオン軍を呼んだ！', '黒い三連星のドムが 3 機 来る！', 'zeon', 4.5);
+    return true;
   }
   // ジムを奪った（隠し要素）: ★5 にして、しばらくすると警察のジムが増援に来る
   stoleMech() {
@@ -437,20 +465,22 @@ export class Police {
       this.mechAge += dt; this.mechNext -= dt;
       if (this.mechAge >= MECH_TIME) { this.mechRetreat(); return; }
       const want = Math.min(3, 1 + Math.floor(this.mechAge / 35));
-      let alive = 0; for (const m of this.mechs) if (!m.dead && !m.leave && !m.pilot && !m.empty) alive++;
+      let alive = 0; for (const m of this.mechs) if (!m.isDom && !m.dead && !m.leave && !m.pilot && !m.empty) alive++;
       const spawned = this.mechSpawned || 0;
       if (alive < want && this.mechNext <= 0 && spawned < 3) { this.mechNext = 6; this.spawnMech(); }
       else if (spawned >= 3 && alive === 0) {
         // 3 機ともたおした（奪った）: ジムの追撃はおしまい。★5 のままだが、ふつうに逃げきれる
         this.mechMode = false; this.mechT = 180;
         this.GM.ui.big('ジム部隊 全滅', 'もうジムは来ない。見つからずに逃げきろう', '', 3.5);
+        // ジムに乗ってたおした: 1 分後に警察がジオン軍を呼ぶ（隠し要素）
+        if (this.GM.P.mech && !this.GM.P.mech.dead && !this.zeon && !this.zeonDone) this.zeonT = 60;
       }
     }
     for (const m of [...this.mechs]) {
-      if (!this.mechMode && !m.dead && !m.pilot && !m.empty) m.leave = true;
+      if (!m.isDom && !this.mechMode && !m.dead && !m.pilot && !m.empty) m.leave = true;
       // 乗り捨てたジムは遠く（700m）で片づける
       if (m.empty && !m.pilot) { const fp = this.GM.focusPos(); if (Math.hypot(m.pos.x - fp.x, m.pos.z - fp.z) > 700) m.gone = true; }
-      if (m.dead && !m.counted) { m.counted = true; this.mechNext = Math.max(this.mechNext, 15); }
+      if (!m.isDom && m.dead && !m.counted) { m.counted = true; this.mechNext = Math.max(this.mechNext, 15); }
       // ジムどうしは重ならない
       for (const o of this.mechs) {
         if (o === m || o.dead || m.dead) continue;
@@ -849,14 +879,17 @@ export class Police {
     }
     // 手配の解除: しばらく見つからなければ
     if (this.heli) { this.updateHeli(dt); }
+    if (this.zeonT > 0) { this.zeonT -= dt; if (this.zeonT <= 0) this.callZeon(); }
+    if (this.zeon) { this.zeon.update(dt); if (this.zeon.over) { this.zeon = null; this.zeonDone = true; } }
     if (this.mechs.length || this.mechMode) this.updateMechs(dt);
     if (this.shells.length) this.updateShells(dt);
     if (this.level > 0) {
       if (!this.seenFlag) this.unseenT += dt;
       const need = 28 + this.level * 11; // 見つからずに逃げる時間（★1 で 39 秒、★5 で 83 秒）
       // ジムが出ているあいだは逃げきれない（死ぬか捕まるまで）
-      GM.ui.starsBlink(this.unseenT > 1.5 && !this.mechMode);
-      if (this.unseenT > need && !this.mechMode) this.clear();
+      const pinned = this.mechMode || !!(this.zeon && !this.zeon.leaving);
+      GM.ui.starsBlink(this.unseenT > 1.5 && !pinned);
+      if (this.unseenT > need && !pinned) this.clear();
     }
     this.updateAudio(dt);
   }

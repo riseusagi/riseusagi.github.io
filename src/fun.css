@@ -779,6 +779,8 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .oc-big.ok b { color: var(--oc-gold); }
 .oc-big.fail b { color: #ff5a5a; }
 .oc-big.gold b { color: #8fe0ff; }
+.oc-big.zeon b { color: #c79bff; text-shadow: 0 3px 0 rgba(0,0,0,.5), 0 0 26px rgba(150,60,255,.7); }
+.oc-flash { position: absolute; inset: 0; z-index: 6; opacity: 0; pointer-events: none; background: radial-gradient(circle at 50% 45%, #fff 0%, #fff 45%, #fde6ff 100%); }
 .oc-big.wasted { top: 38%; padding: 16px 0 18px; background: linear-gradient(90deg, transparent, rgba(0,0,0,.62) 18%, rgba(0,0,0,.62) 82%, transparent); transition: opacity 1s, transform 1.6s; transform: scale(1.08); }
 .oc-big.wasted.on { transform: none; }
 .oc-big.wasted b { font: 700 84px/1 'Chakra Petch', var(--sans); letter-spacing: .12em; color: #d4202a; -webkit-text-stroke: 2px #1a0000; text-shadow: 0 4px 0 rgba(0,0,0,.6), 0 0 40px rgba(212,32,42,.35); }

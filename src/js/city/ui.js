@@ -66,7 +66,9 @@ export class UI {
       big: q('.oc-big'), panel: q('.oc-panel'), phoneBtn: q('.oc-phone-btn'),
     };
     this.map = this.el.map.getContext('2d');
-    this.mapT = 0; this.toastT = 0; this.areaT = 0; this.bigT = 0; this.hurtA = 0;
+    this.mapT = 0; this.toastT = 0; this.areaT = 0; this.bigT = 0; this.hurtA = 0; this.flashA = 0;
+    // 目くらまし（ドムの拡散ビーム砲）: 画面が白くなる
+    this.el.flash = document.createElement('div'); this.el.flash.className = 'oc-flash'; this.el.hurt.parentNode.insertBefore(this.el.flash, this.el.hurt);
     this.el.phoneBtn.addEventListener('click', () => this.openPhone('map'));
     this.bigMap = { scale: 0.32, cx: 0, cz: 0, drag: null };
   }
@@ -88,6 +90,7 @@ export class UI {
   }
   starsBlink(on) { this.el.stars.classList.toggle('blink', on); }
   hurt(k) { this.hurtA = Math.min(1, this.hurtA + k); }
+  flash(k) { this.flashA = Math.max(this.flashA, k * 1.6); }
   hitMark(kill) { const c = this.el.cross; c.classList.remove('hit', 'kill'); void c.offsetWidth; c.classList.add(kill ? 'kill' : 'hit'); }
   jobStart(J) { this.el.job.hidden = false; this.jobInfo(J); }
   jobInfo(J) { this.el.jobName.textContent = J.name; this.el.jobInfo.textContent = J.info || ''; }
@@ -141,6 +144,7 @@ export class UI {
     if (this.areaT > 0 && (this.areaT -= dt) <= 0) e.area.classList.remove('on');
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) e.big.classList.remove('on');
     this.hurtA = Math.max(0, this.hurtA - dt * 1.5);
+    if (this.flashA > 0 || this._fl) { this.flashA = Math.max(0, this.flashA - dt * 0.75); this._fl = this.flashA > 0; e.flash.style.opacity = Math.min(1, this.flashA).toFixed(2); }
     const low = P.hp < 30 && !P.dead ? 0.35 + Math.sin(performance.now() * 0.006) * 0.15 : 0;
     e.hurt.style.opacity = Math.max(this.hurtA, low).toFixed(2);
     this.mapT -= dt;
@@ -256,7 +260,7 @@ export class UI {
       else if (p.role === 'gang') this.blip(c, p.pos.x, p.pos.z, p.boss ? '#ff2020' : '#ff7a7a', p.boss ? 5 : 3.2, s);
       else if (p.tag === 'fare') this.blip(c, p.pos.x, p.pos.z, '#ffd24a', 4.5, s);
     }
-    for (const m of GM.police.mechs) if (!m.dead) this.blip(c, m.pos.x, m.pos.z, '#ff5ad2', 7, s);
+    for (const m of GM.police.mechs) if (!m.dead) this.blip(c, m.pos.x, m.pos.z, m.isDom ? '#a35cff' : '#ff5ad2', 7, s);
     if (GM.police.heli) this.blip(c, GM.police.heli.pos.x, GM.police.heli.pos.z, '#ffffff', 5, s);
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
     // 目的地
@@ -519,7 +523,7 @@ export class UI {
       <p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
     e.querySelector('[data-fix]').onclick = () => { if (GM.spend(fix)) { GM.repairCar(car); this.garage(); } };
     const sp = e.querySelector('[data-spray]');
-    if (sp) sp.onclick = () => { if (GM.police.mechMode) { GM.toast('ジムに追われているあいだは消せない', 2); return; } if (GM.police.unseenT < 1.5) { GM.toast('警察に見られている！', 2); return; } if (GM.spend(600 + GM.police.level * 400)) { GM.police.clear('塗り直した。手配が消えた'); GM.repairCar(car); this.close(); } };
+    if (sp) sp.onclick = () => { if (GM.police.mechMode || (GM.police.zeon && !GM.police.zeon.leaving)) { GM.toast('モビルスーツに追われているあいだは消せない', 2); return; } if (GM.police.unseenT < 1.5) { GM.toast('警察に見られている！', 2); return; } if (GM.spend(600 + GM.police.level * 400)) { GM.police.clear('塗り直した。手配が消えた'); GM.repairCar(car); this.close(); } };
     e.querySelector('[data-reg]').onclick = () => { GM.registerCar(car); this.garage(); };
     e.querySelectorAll('.oc-pal button').forEach((b) => { b.onclick = () => { if (GM.spend(500)) { const c = Number(b.dataset.c); car.color = c; car.model.paint.color.setHex(c); car.paintOrig = { color: c }; GM.toast('塗装した', 1.5); this.garage(); } }; });
   }

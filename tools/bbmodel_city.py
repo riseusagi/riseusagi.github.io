@@ -1,5 +1,5 @@
 """Blockbench のメッシュモデル (.bbmodel) を GTA 用の軽い JSON とテクスチャに変換する。
-使い方: python tools/bbmodel_city.py 入力.bbmodel 出力名   (src/js/city/assets/出力名.json/.png/_emit.png)
+使い方: python tools/bbmodel_city.py 入力.bbmodel 出力名 [光る骨の名前,...]   (src/js/city/assets/出力名.json/.png/_emit.png)
 骨ごとに三角形をまとめ、頂点は骨の原点からの位置（Blockbench の単位のまま）。"""
 import base64, io, json, math, os, sys
 from PIL import Image
@@ -24,7 +24,7 @@ def rotZYX(v, r):
 
 bones, geo = [], []
 KEEP_HIDDEN = {'saber', 'beam'}   # ふだんは隠し、使うときに出す
-GLOW = {'beam'}                     # 光る（ビームの刃）
+GLOW = set(sys.argv[3].split(',')) if len(sys.argv) > 3 else {'beam'}  # 光る（ビームの刃・モノアイ）
 def dist(a, b): return math.dist(a, b)
 
 def walk(node, parent):
@@ -35,6 +35,7 @@ def walk(node, parent):
     for c in node['children']:
         if isinstance(c, str):
             e = elems[c]
+            if 'vertices' not in e: continue  # ロケーターなど
             # 非表示のパーツは捨てる（サーベルの柄と刃は使うので残す）
             if not e.get('export', True) or (not e.get('visibility', True) and g['name'] not in KEEP_HIDDEN): continue
             V = {k: rotZYX(v, e.get('rotation', [0, 0, 0])) for k, v in e['vertices'].items()}

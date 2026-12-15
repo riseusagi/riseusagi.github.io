@@ -557,6 +557,7 @@ void main(){
       return '戦車が出てきた（F で乗る）';
     },
     JIMUKITA: () => { if (police.mechMode) { police.spawnMech(); return 'ジムをもう 1 機呼んだ'; } police.startMechs(); return 'ジムを呼んだ（死ぬか捕まるまで★5）'; },
+    JETSTREAM: () => (police.zeon ? 'もう来ている' : police.callZeon() ? '黒い三連星を呼んだ（★5）' : '今は呼べない'),
     SUPERCAR: () => { giveCar('coupe', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'スポーツカーが出てきた'; },
     YORU: () => { GM.hour = 22; envTimer = 0; return '夜になった'; },
     HIRU: () => { GM.hour = 12; envTimer = 0; return '昼になった'; },
@@ -675,7 +676,7 @@ void main(){
   function nearestMech() {
     let best = null, bd = 9;
     for (const m of police.mechs) {
-      if (!m.ready || m.dead || m.leave || m.pilot || m.state === 'drop' || m.state === 'fall') continue;
+      if (m.isDom || !m.ready || m.dead || m.leave || m.pilot || m.state === 'drop' || m.state === 'fall') continue;
       const d = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z);
       if (d < bd && P.pos.y > m.pos.y - 3 && P.pos.y < m.pos.y + 6) { bd = d; best = m; }
     }
