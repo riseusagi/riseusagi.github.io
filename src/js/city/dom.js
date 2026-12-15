@@ -85,7 +85,7 @@ export class Dom {
     this.t = Math.random() * 10; this.sp = {}; this.sv = {};
     this.lean = 0; this.roll = 0; this.aimK = 0; this.recoil = 0; this.flinch = 0; this.boot = 1.5; this.eyeX = 0;
     this.saber = false; this.drawT = -1; this.heat = 0; this.sweep = null; this.bd = new V(-0.4, -0.5, 0.75).normalize();
-    this.la = { lp: 0.2, ly: 0, lz: 1.25, el: -0.5 };
+    this.la = { lp: 0.3, ly: 0, lz: 1.25, el: -Math.PI / 2 };
     this.fireT = 3 + idx * 1.5; this.seeT = Math.random() * 0.3; this.sees = false; this.pathT = 0; this.path = null; this.pi = 0; this.direct = true;
     this.bumpT = 0; this.bsT = 0; this.fallT = 0; this.onWater = false;
     loadAsset().then((a) => {
@@ -359,11 +359,11 @@ export class Dom {
     const eb = 0.8 + 0.2 * Math.sin(this.t * 3) + this.boot * 0.8 + (this.sweep ? 0.6 : 0);
     this.m.eyeMat.color.setRGB(5 * eb, 0.45 * eb, 1.5 * eb);
     // 右腕（バズーカ）: 肩アーマーは X 軸だけ
-    B.rightarm.rotation.set(0.5 + 0.35 * a + this.recoil * 0.15, 0, 0, 'XYZ');
+    B.rightarm.rotation.set(0.3 + 0.35 * a + this.recoil * 0.15, 0, 0, 'XYZ');
     B['4'].rotation.set(0, 0, -1.25 + 0.05 * a - this.recoil * 0.1, 'YZX');
-    B['5'].rotation.set(0, 0.9 - 0.05 * a + this.recoil * 0.3, 0, 'YZX');
+    B['5'].rotation.set(0, Math.PI / 2 - 0.25 * a + this.recoil * 0.3, 0, 'YZX'); // ホバー中の肘は 90 度
     // 左腕（サーベル）
-    let T = { lp: 0.2, ly: 0, lz: 1.25, el: -0.5 }, dir = null, st = 1 - Math.exp(-12 * dt);
+    let T = { lp: 0.3, ly: 0, lz: 1.25, el: -Math.PI / 2 }, dir = null, st = 1 - Math.exp(-12 * dt);
     if (this.drawT >= 0) T = { lp: 0.3, ly: -0.5, lz: -1.0, el: -0.9 }; // 抜く: 腕を上げて背中の柄へ
     else if (this.sweep) {
       const psi = -1.1 + clamp(this.sweep.t, 0, 1) * 2.4; // 前 → 左 → 後ろ
