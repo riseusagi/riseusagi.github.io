@@ -459,7 +459,8 @@ export class Mech {
     B.body.rotation.set(R(B.body).x - 0.07 * wk + Q.lean + this.recoil * 0.1 + this.flinch * 0.18 + Q.limp * 0.5, R(B.body).y + by, 0, 'ZYX');
     B.head.rotation.set(R(B.head).x - pitch * 0.5 * a + Q.limp * 0.4, R(B.head).y + hy - by, 0, 'ZYX');
     // 右腕: ライフルを構える／サーベルをふりかぶる
-    let rx = -0.25 * s * wk * (1 - a) + 0.25 + (Math.PI / 2 + pitch - 0.25) * a + this.recoil * 0.45;
+    // 腕は同じ側の脚と逆に振る（左脚が前 = s > 0 のとき右腕が前）
+    let rx = 0.25 * s * wk * (1 - a) + 0.25 + (Math.PI / 2 + pitch - 0.25) * a + this.recoil * 0.45;
     let rz = 0.1 * (1 - a), el = 0.55 * (1 - a) + 0.05;
     if (Q.saber) {
       const sa = Q.slashArm;
@@ -469,7 +470,7 @@ export class Mech {
     B.armR1.rotation.set(rx, 0, rz, 'ZYX');
     B.elbowR.rotation.x = R(B.elbowR).x + el;
     // 左腕: 盾を前に
-    const lx = Q.limp ? 0.05 : 0.25 * s * wk + 0.35 + a * 0.35;
+    const lx = Q.limp ? 0.05 : -0.25 * s * wk + 0.35 + a * 0.35;
     B.armL1.rotation.set(lx, 0, -0.14 - (Q.limp ? 0.2 : 0), 'ZYX');
     B.elbowL.rotation.x = R(B.elbowL).x + (Q.limp ? 0.1 : 0.7 + a * 0.3);
   }

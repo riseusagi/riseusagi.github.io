@@ -15,8 +15,13 @@ attribute vec4 pcol; attribute float psize; varying vec4 vCol; uniform float uSc
 void main(){
   vCol = pcol;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = min(psize * uScale / max(-mvPosition.z, 0.1), 1024.0);
+  float dz = -mvPosition.z;
+  // カメラのすぐ前の粒は画面いっぱいの大きな四角になるので、近いほど小さく薄く
+  vCol.a *= smoothstep(0.6, 3.0, dz);
+  gl_PointSize = min(psize * uScale / max(dz, 0.6), 512.0);
   gl_Position = projectionMatrix * mvPosition;
+  // 壊れた値（NaN）の粒は描かない（光のにじみ処理で黒い四角に広がる）
+  if (isnan(dz) || isnan(psize) || any(isnan(pcol))) { gl_PointSize = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); }
   #include <fog_vertex>
 }`;
 const P_FRAG = `
@@ -25,8 +30,8 @@ uniform sampler2D map; uniform vec3 uLight; varying vec4 vCol;
 #include <fog_pars_fragment>
 void main(){
   vec4 t = texture2D(map, gl_PointCoord);
-  gl_FragColor = vec4(vCol.rgb * uLight, t.a * vCol.a);
-  if (gl_FragColor.a < 0.004) discard;
+  gl_FragColor = vec4(clamp(vCol.rgb * uLight, 0.0, 16.0), clamp(t.a * vCol.a, 0.0, 1.0));
+  if (!(gl_FragColor.a >= 0.004)) discard;
   #include <fog_fragment>
 }`;
 
@@ -56,6 +61,7 @@ class Particles {
     scene.add(this.points);
   }
   emit(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag = 1, grav = 0, fadeIn = 0) {
+    if (!Number.isFinite(x + y + z + vx + vy + vz + s0 + s1 + a) || !(life > 0)) return; // 壊れた値は出さない
     let i = this.n;
     if (i >= this.max) { i = Math.floor(Math.random() * this.max); } else this.n++;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
