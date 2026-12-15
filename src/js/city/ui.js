@@ -262,6 +262,8 @@ export class UI {
     }
     for (const m of GM.police.mechs) if (!m.dead) this.blip(c, m.pos.x, m.pos.z, m.isDom ? '#a35cff' : '#ff5ad2', 7, s);
     if (GM.police.heli) this.blip(c, GM.police.heli.pos.x, GM.police.heli.pos.z, '#ffffff', 5, s);
+    // 止まっているヘリ・飛行機
+    if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, r.heli ? 'H' : '✈');
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
     // 目的地
     const t = pl.target;

@@ -150,7 +150,7 @@ export class GameAudio {
     v.src.playbackRate.setTargetAtTime(Math.max(0.05, rpm / R0), t, 0.02);
     const load = clamp(car.throttle * (car.gear === 0 || car.shiftT > 0 ? 0.6 : 1), 0, 1);
     const r = rpm / sp.redline;
-    const base = (0.28 + 0.5 * r) * (0.75 + 0.35 * sp.tone) * gainMul * (car.engineDead ? 0 : 1);
+    const base = (0.28 + 0.5 * r) * (0.75 + 0.35 * sp.tone) * gainMul * (car.engineDead || sp.silent ? 0 : 1); // 自転車は音なし
     v.load.gain.setTargetAtTime(base * (0.25 + 0.95 * load), t, 0.03);
     v.off.gain.setTargetAtTime(base * 0.9 * (1 - load * 0.7), t, 0.04);
     v.loadF.frequency.setTargetAtTime(900 + 4200 * r * (0.5 + 0.5 * load) * (0.7 + 0.3 * sp.tone), t, 0.03);

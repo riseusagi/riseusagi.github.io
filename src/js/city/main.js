@@ -23,6 +23,7 @@ import { GameAudio } from './audio.js';
 import { clamp, damp, smooth, lerp } from './noise.js';
 import { Leisure } from './leisure.js';
 import { Rail } from './rail.js';
+import { Rides } from './rides.js';
 import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
@@ -64,6 +65,7 @@ async function boot() {
         <button type="button" data-b="jump" data-m="foot">ジャンプ</button><button type="button" data-b="wpn" data-m="foot">武器</button>
         <button type="button" data-b="hand" data-m="car">サイド</button><button type="button" data-b="horn" data-m="car">♪</button>
         <button type="button" data-b="cam" data-m="car">視点</button><button type="button" data-b="cannon" data-m="tank">砲撃</button>
+        <button type="button" data-b="up" data-m="air">上昇</button><button type="button" data-b="down" data-m="air">下降</button>
         <button type="button" data-b="enter" class="big">乗る</button><button type="button" data-b="act" class="act" hidden>入る</button>
       </div>
       <div class="oc-steer"><button type="button" data-b="dl" aria-label="左">◀</button><button type="button" data-b="dr" aria-label="右">▶</button></div>
@@ -78,6 +80,7 @@ async function boot() {
       <li><b>自由に</b>どこまでも続く街を歩いても、どの車に乗ってもいい。止まっている車も、走っている車も F で奪える</li>
       <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
       <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。ドアが開いたらホーム側へ歩いて降りる。地下鉄の駅へは歩道の入口から階段を歩いて下りる</li>
+      <li><b>空・バイク</b>開けた所にヘリと飛行機（地図の H・✈）、歩道にバイクと自転車がある。F で乗る。ヘリは Space 上昇・Shift 下降、飛行機は W/S スロットル・Space/Shift 機首・A/D 旋回、バイクは Shift でウィリー。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
@@ -242,9 +245,11 @@ void main(){
   };
   GM.mechEject = (destroyed) => exitMech(true, destroyed);
   const boats = (GM.boats = []);
-  GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats, amb.list); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
+  let rides = null; // ヘリ・飛行機・バイク・自転車（rides.js）
+  GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats, amb.list, rides ? rides.list : []); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
   const leisure = (GM.leisure = new Leisure(GM, world));
   const rail = (GM.rail = new Rail(GM));
+  rides = GM.rides = new Rides(GM, world, chunks);
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
@@ -409,7 +414,7 @@ void main(){
   };
   GM.registerCar = (c) => {
     if (!c) return;
-    if (c.boat) { ui.toast('ボートは登録できない', 2); return; }
+    if (c.boat || c.special) { ui.toast(`${c.spec.name}は登録できない`, 2); return; }
     if (CS.cars.length >= 8) { ui.toast('登録できるのは 8 台まで（スマホで手放せます）', 2.5); return; }
     CS.cars.push({ type: c.type === 'taxi' ? 'sedan' : c.type, color: c.color });
     c.owned = true;
@@ -559,6 +564,18 @@ void main(){
     },
     JIMUKITA: () => { if (police.mechMode) { police.spawnMech(); return 'ジムをもう 1 機呼んだ'; } police.startMechs(); return 'ジムを呼んだ（死ぬか捕まるまで★5）'; },
     JETSTREAM: () => (police.zeon ? 'もう来ている' : police.callZeon() ? '黒い三連星を呼んだ（★5）' : '今は呼べない'),
+    HERI: () => { const s = beside(P.car ? 12 : 10); rides.add('heli', s.x, s.z, s.yaw); return 'ヘリが出てきた'; },
+    HIKOUKI: () => {
+      // 空の上で飛行機に乗る（高さ 150m・時速 160km・カメラの向き）
+      if (P.mech) return 'ジムを降りてから';
+      if (P.car) exitCar(true);
+      const yaw = camS.yaw, h = Math.max(heightAt(P.pos.x, P.pos.z), SEA_Y) + 150;
+      const c = rides.add('plane', P.pos.x, P.pos.z, yaw, { y: h, speed: 45 });
+      c.thr = 0.75; enterCar(c);
+      return '空の上で飛行機に乗った';
+    },
+    BAIKU: () => { const s = beside(P.car ? 6 : 3); rides.add('moto', s.x, s.z, s.yaw); return 'バイクが出てきた'; },
+    JITENSHA: () => { const s = beside(P.car ? 6 : 3); rides.add('bicycle', s.x, s.z, s.yaw); return '自転車が出てきた'; },
     SUPERCAR: () => { giveCar('coupe', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'スポーツカーが出てきた'; },
     YORU: () => { GM.hour = 22; envTimer = 0; return '夜になった'; },
     HIRU: () => { GM.hour = 12; envTimer = 0; return '昼になった'; },
@@ -654,21 +671,44 @@ void main(){
     P.aim = false; P.reloadT = 0;
     camState.init = false;
     if (c.type === 'taxi' && !places.job) ui.toast('タクシーの仕事: スマホ（Tab）→ 仕事 → タクシー', 3);
+    if (c.special) {
+      c.occupied = true;
+      if (c.bike && c.fallT > 0) { const b = c.body, f = b.ax[2]; c.fallT = 0; c.spawn(b.pos.x, heightAt(b.pos.x, b.pos.z), b.pos.z, Math.atan2(f.x, f.z), 0); }
+      const tip = c.heli ? (touch ? 'ヘリ: 上昇/下降ボタン・アクセル/ブレーキで前後・◀▶ で向き（ローターが回りきると浮く）' : 'ヘリ: Space 上昇・Shift 下降・W/S 前後・A/D 向き（ローターが回りきると浮く）')
+        : c.plane ? (touch ? '飛行機: アクセル/ブレーキでスロットル・上昇/下降ボタンで機首・◀▶ で旋回。時速 80km くらいで機首を上げると浮く' : '飛行機: W/S スロットル（離すとそのまま）・Space 機首上げ・Shift 機首下げ・A/D 旋回。時速 80km くらいで機首を上げると浮く')
+        : c.bicycle ? (touch ? '自転車: アクセルでこぐ・ブレーキ・◀▶ ハンドル' : '自転車: W こぐ・S ブレーキ・A/D ハンドル・Shift 立ちこぎ')
+        : (touch ? 'バイク: アクセル・ブレーキ・◀▶ ハンドル。ぶつかると投げ出される' : 'バイク: W アクセル・S ブレーキ・A/D ハンドル・Shift ウィリー。ぶつかると投げ出される');
+      const key = 'tip_' + c.type;
+      if (!CS[key]) { CS[key] = 1; ui.toast(tip, 6); }
+      if (c.air) ui.toast(touch ? '空中で「降りる」とパラシュートで飛び降りる' : '空中で F を押すと飛び降りる（Space でパラシュート）', 4);
+    }
     if (c.boat && !CS.boatTip) { CS.boatTip = 1; ui.toast(`${c.spec.name}: ${touch ? 'ペダル' : 'W/S'} で進む・バック、${touch ? 'ハンドル' : 'A/D'} で曲がる`, 3.5); }
     doorSound();
   }
   function exitCar(force) {
     const c = P.car; if (!c) return;
+    if (c.bike) c.input.up = 0;
     const b = c.body, g = c.spec.geo;
     const fast = c.speed > 7 && !force;
     P.pos.set(b.pos.x + b.ax[0].x * (g.W / 2 + 0.55) + b.ax[2].x * 0.3, b.pos.y - c.cgH + 0.05, b.pos.z + b.ax[0].z * (g.W / 2 + 0.55) + b.ax[2].z * 0.3);
     P.pos.y = Math.max(P.pos.y, heightAt(P.pos.x, P.pos.z));
+    if (c.special) c.occupied = false;
+    // 飛んでいる: 飛び降りる（勢いはそのまま。Space でパラシュート）
+    if (c.air && c.alt > 4 && !force) {
+      P.car = null;
+      P.pos.set(b.pos.x + b.ax[0].x * (g.W / 2 + 1.2), b.pos.y - 1.2, b.pos.z + b.ax[0].z * (g.W / 2 + 1.2));
+      P.vel.copy(b.v).multiplyScalar(0.85); P.onGround = false; P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
+      camS.yaw = P.yaw; camS.pitch = 0.3; camS.init = false;
+      ui.toast(touch ? '飛び降りた！ 「ジャンプ」でパラシュート' : '飛び降りた！ Space でパラシュート', 3);
+      doorSound();
+      return;
+    }
     P.vel.copy(b.v).multiplyScalar(fast ? 0.7 : 0); P.vel.y = 0;
     P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
     P.car = null;
     if (c.cop && c.cop.mode === 'stolen') { c.cop.mode = 'stolen'; }
-    if (!c.boat) traffic.adopt(c);
-    else { c.input.up = 0; c.input.down = 0; c.input.steer = 0; }
+    if (!c.boat && !c.special) traffic.adopt(c);
+    else { c.input.lift = 0; c.input.wheelie = 0; c.input.up = 0; c.input.down = 0; c.input.steer = 0; }
     if (fast) { c.input.hand = 0; c.input.down = 0; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); GM.damagePlayer(c.speed * 0.9); }
     camS.yaw = Math.atan2(b.ax[2].x, b.ax[2].z); camS.pitch = 0.18; camS.init = false;
     doorSound();
@@ -1229,8 +1269,24 @@ void main(){
     if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
     else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
     if (can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = GM.cheats.jump ? 15 : 4.8; P.onGround = false; }
-    // 向き
-    if (P.aim || P.aimT > 0) P.yaw = angDamp(P.yaw, cy, 18, dt);
+    // パラシュート: 高い所から落ちているとき Space で開く。開くと前へ滑空し、A/D で曲がる・W で速く降りる・S でゆっくり
+    const gAlt = P.pos.y - Math.max(GM.mechFloor(P.pos.x, P.pos.z), wl);
+    P.canChute = can && !P.chute && !P.onGround && !P.swim && gAlt > 9 && P.vel.y < -3;
+    if (P.canChute && pressed.has('Space')) { P.chute = true; P.chuteT = 0; if (audio.ctx && audio.ctx.state === 'running') audio.noiseBurst(audio.out(P.pos), audio.ctx.currentTime, 0.35, 'bandpass', 700, 300, 1.2, 0.5); }
+    if (P.chute && (P.onGround || P.swim || P.ragT > 0 || P.dead)) P.chute = false;
+    if (P.chute) {
+      P.chuteT += dt;
+      const o = clamp(P.chuteT / 0.7, 0, 1); // 開くまで
+      const turn = can ? (k('KeyD', 'ArrowRight') || (touch && stick && stick.x > 0.3) ? 1 : 0) - (k('KeyA', 'ArrowLeft') || (touch && stick && stick.x < -0.3) ? 1 : 0) : 0;
+      const fwd = can ? (k('KeyW', 'ArrowUp') || (touch && stick && stick.y > 0.3) ? 1 : 0) - (k('KeyS', 'ArrowDown') || (touch && stick && stick.y < -0.3) ? 1 : 0) : 0;
+      P.yaw -= turn * 0.9 * dt; P.chuteTurn = damp(P.chuteTurn || 0, turn, 3, dt);
+      const hs = 8.5 + fwd * 3, vy = -4.2 - fwd * 2.2;
+      const kk2 = 1 - Math.exp(-2.5 * o * dt);
+      P.vel.x += (Math.sin(P.yaw) * hs - P.vel.x) * kk2; P.vel.z += (Math.cos(P.yaw) * hs - P.vel.z) * kk2;
+      P.vel.y += (vy - P.vel.y) * (1 - Math.exp(-3 * o * dt)) + 9.81 * dt * o; // 重力（moveHuman）を傘が打ち消す
+    }
+    // 向き（パラシュートは A/D で曲がる）
+    if (P.chute) { /* 上で決めた */ } else if (P.aim || P.aimT > 0) P.yaw = angDamp(P.yaw, cy, 18, dt);
     else if (mag > 0 && can) P.yaw = angDamp(P.yaw, Math.atan2(dx, dz), 10, dt);
     if (GM.cheats.moon && !P.onGround && !P.swim) P.vel.y += 9.81 * 0.75 * dt; // 月の重力（地球の 1/4）
     const vyBefore = P.vel.y;
@@ -1264,9 +1320,10 @@ void main(){
     if (P.dead && ps.hands > 0) ps.lie = 0;
     // 見た目
     ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw;
-    ps.sit = 0;
+    ps.sit = 0; ps.bike = 0; ps.chute = P.chute ? 1 : 0; ps._roll = P.chute ? (P.chuteTurn || 0) * 0.3 : 0;
+    rides.drawCanopy(!!P.chute, P.pos.x, P.pos.y, P.pos.z, P.yaw, (P.chuteTurn || 0) * 0.35, dt);
     ps.speed = lying ? 0 : Math.hypot(P.vel.x, P.vel.z);
-    ps.air = P.onGround || lying ? 0 : 1;
+    ps.air = P.onGround || lying || P.chute ? 0 : 1;
     ps.crouch = damp(ps.crouch, P.crouch && !lying ? 1 : 0, 10, dt);
     const W = WEAPONS[P.weapon];
     ps.gun = W.gun || 0;
@@ -1348,6 +1405,14 @@ void main(){
     input.down = damp(input.down, down, 10, dt);
     const I = car.input;
     I.up = input.up > 0.02 ? input.up : 0; I.down = input.down > 0.02 ? input.down : 0; I.steer = input.steer; I.hand = hand;
+    if (car.special) {
+      const fr = !P.freeze && !dbgDrive;
+      I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : 0;
+      I.wheelie = fr && !touch && k('ShiftLeft', 'ShiftRight') ? 1 : 0;
+      if (car.air) I.hand = 0;
+      if (car.plane && car.stall && !car._stallTold) { car._stallTold = true; ui.toast('失速！ 機首を下げて（Shift）速さを取り戻せ', 2.5); }
+      if (car.plane && !car.stall) car._stallTold = false;
+    }
     if (pressed.has('KeyV')) { camState.mode = (camState.mode + 1) % 4; ui.toast(['視点: 遠め', '視点: 近め', '視点: 上から', '視点: 運転席'][camState.mode], 1.2); }
     if (car.boat) {
       // 陸に乗り上げた: R（スマホは少し待つ）で水に戻す
@@ -1443,7 +1508,7 @@ void main(){
     if (P.car) {
       readCar(dt); P.car.lights = !P.car.exploded && night;
       if (P.car.tank) police.playerTank(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
-      if (pressed.has('KeyF') && !P.freeze) { if (P.car.speed < 25) exitCar(false); else ui.toast('速すぎて降りられない', 1.2); }
+      if (pressed.has('KeyF') && !P.freeze) { if (P.car.speed < 25 || P.car.air) exitCar(false); else ui.toast('速すぎて降りられない', 1.2); }
     } else if (P.mech) {
       readMech(dt);
       if (pressed.has('KeyF') && !P.freeze) exitMech(false);
@@ -1462,8 +1527,11 @@ void main(){
     const nm = !P.car && !P.mech && !here && !leisure.busy && !inRail && !P.dead ? nearestMech() : null;
     const nc = !P.car && !P.mech && !nm && !here && !leisure.busy && !inRail ? nearestCar() : null;
     const pm = P.mech;
-    ui.prompt(P.dead ? null : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && P.car.tank)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
+    const air = P.car && P.car.air ? P.car : null;
+    const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.plane ? `スロットル ${Math.round(air.thr * 100)}%　` : ''}${air.heli && air.rotorK < 0.99 ? `ローター ${Math.round(air.rotorK * 100)}%　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
+    const chuteTxt = !P.car && !P.mech && P.canChute ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを開く` : null;
+    ui.prompt(P.dead ? null : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && P.car.tank)); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
@@ -1524,6 +1592,15 @@ void main(){
       if (c.ai) traffic.hit(c, h.dv);
       if (c === P.car && h.sp > 2) audio.scrape(clamp((h.scrape - 0.8) / 6, 0, 1));
     }
+    // バイク・自転車から投げ出される
+    if (P.car && P.car.bike && P.car.thrown) {
+      const c = P.car, dv = c.thrown, b = c.body, sp = Math.max(c.speed, dv);
+      c.thrown = 0; exitCar(true);
+      P.pos.y = b.pos.y; P.vel.copy(b.v); knockPlayer(new V(b.ax[2].x, 0, b.ax[2].z), sp * 0.6 + 2, 2.2);
+      GM.damagePlayer(Math.max(0, (sp - 5) * (c.bicycle ? 3 : 2.6)));
+      ui.toast(`${c.spec.name}から投げ出された！`, 1.8);
+    }
+    for (const c of rides.list) if (c.boom && !c.exploded) explodeCar(c, false);
     // 水没: 本当に水の中（水面より下・そこの地面が水面より低い）のときだけ。エンジンが止まり水の抵抗で止まる
     for (const c of all) {
       if (c.exploded || c.ghost || c.boat) continue;
@@ -1550,7 +1627,7 @@ void main(){
 
     // 世界の読み込み
     const fp = GM.focusPos();
-    chunks.update(fp.x, fp.z, 4);
+    chunks.update(fp.x, fp.z, P.car && P.car.air ? 8 : 4);
     farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 2);
     sea.update(dt, camera.position.x, camera.position.z);
     sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
@@ -1559,6 +1636,7 @@ void main(){
     peds.update(dt, all);
     places.update(dt);
     leisure.update(dt);
+    rides.update(dt);
     rail.update(dt, camera.position, GM.night);
     arms.update(dt);
 
@@ -1582,13 +1660,14 @@ void main(){
     for (const c of all) {
       const d2 = c.body.pos.distanceToSquared(camera.position);
       // 建物の陰に完全に隠れた車は描かない（自分の車・燃えている車は別）
+      if (c.special && c !== P.car && d2 > (c.bike ? 240 * 240 : 1400 * 1400)) { c.setImpostor(true); continue; } // 遠くのバイク・自転車は描かない
       if (occOn && c !== P.car && !c.exploded && d2 > 400) {
-        const q = c.body.pos;
-        if (hz.hidden(q.x - 3.5, q.x + 3.5, q.z - 3.5, q.z + 3.5, q.y - 1.2, q.y + 4.5) && !keepShadow(q.x - 3.5, q.x + 3.5, q.y - 1.2, q.y + 4.5, q.z - 3.5, q.z + 3.5)) { c.setImpostor(true); continue; }
+        const q = c.body.pos, r = c.cullR || 3.5, lo = c.cullR ? 0.5 : 1.2, hi = c.heli ? 4 : c.cullR ? 3.2 : 4.5;
+        if (hz.hidden(q.x - r, q.x + r, q.z - r, q.z + r, q.y - lo - r * 0.3, q.y + hi) && !keepShadow(q.x - r, q.x + r, q.y - lo, q.y + hi, q.z - r, q.z + r)) { c.setImpostor(true); continue; }
       }
       // 遠くの車はまとめて描く（パトカー・燃えた車・自分の車はいつもふつうのモデル）
       // impD: まとめて描きはじめる距離（画質ごと）。その手前 15m から細かい部品を外す
-      const iD = Q.impD, imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.spec.tank && d2 > (c._imp ? (iD - 10) * (iD - 10) : iD * iD) && carLod.add(c);
+      const iD = Q.impD, imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.special && !c.spec.tank && d2 > (c._imp ? (iD - 10) * (iD - 10) : iD * iD) && carLod.add(c);
       c.setImpostor(!!imp);
       if (!imp) c.setLod(d2 > (iD - 15) * (iD - 15));
     }
@@ -1601,6 +1680,12 @@ void main(){
       // 死んでいる: カメラは崩れた体（骨盤）を追う
       const rg = P.person.rag;
       if (rg && rg.ready) { P.pos.x = rg.p[0].x; P.pos.z = rg.p[0].z; P.vel.x = P.vel.z = 0; }
+    }
+    else if (P.car && P.car.bike) {
+      const ps = P.person;
+      P.car.riderPose(ps);
+      stepAnim(ps, dt);
+      crowd.add(ps);
     }
     else if (P.car && P.car.boat) {
       // ボートでは乗っている姿が見える

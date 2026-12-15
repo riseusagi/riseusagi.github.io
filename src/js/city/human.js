@@ -243,6 +243,21 @@ export class Crowd {
       hipL = hipR = -1.45; kneeL = kneeR = 1.45; lean = -0.12; bob = 0; footFlat = 0; footL = footR = 0.1; hipH = 0.9 * s;
       shL = shR = -0.95; abL = 0.12; abR = -0.12; elL = elR = -0.55;
       if (p.steer) { shL -= p.steer * 0.25; shR += p.steer * 0.25; }
+      if (p.bike === 1) {
+        // バイク: 前かがみでハンドル、足はステップ
+        hipL = hipR = -1.25; kneeL = kneeR = 1.95; lean = 0.42; footL = footR = 0.35;
+        shL = shR = -1.2 - (p.steer || 0) * 0.1; abL = 0.22; abR = -0.22; elL = elR = -0.3;
+      } else if (p.bike === 2) {
+        // 自転車: ペダルをこぐ（左右は半周ずれる）
+        const q = Math.sin(p.pedal || 0);
+        hipL = -1.05 - 0.32 * q; hipR = -1.05 + 0.32 * q; kneeL = 1.07 + 0.53 * q; kneeR = 1.07 - 0.53 * q;
+        lean = 0.3; footL = footR = 0.2; shL = shR = -1.1; abL = 0.15; abR = -0.15; elL = elR = -0.25;
+      }
+    }
+    // パラシュート: 両手を上げてひもを持ち、足はぶら下がる
+    if (p.chute) {
+      shL = shR = -2.75; abL = 0.32; abR = -0.32; elL = elR = -0.25;
+      hipL = -0.12; hipR = -0.25; kneeL = 0.22; kneeR = 0.35; footFlat = 0; footL = footR = 0.4; lean = 0;
     }
     if (p.lookY) headY += p.lookY * 0.9;
     // スマホを見る
