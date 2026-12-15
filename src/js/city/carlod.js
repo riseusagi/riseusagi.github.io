@@ -134,8 +134,13 @@ export class CarLOD {
   }
   end() {
     for (const t of this.T.values()) {
-      t.im.instanceMatrix.needsUpdate = true; if (t.im.instanceColor) t.im.instanceColor.needsUpdate = true;
-      t.lamp.instanceMatrix.needsUpdate = true;
+      // 使った分だけ GPU に送る。0 台の車種は描かない
+      for (const im of [t.im, t.lamp]) {
+        im.visible = im.count > 0;
+        if (!im.count) continue;
+        im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, im.count * 16); im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) { im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, im.count * 3); im.instanceColor.needsUpdate = true; }
+      }
     }
   }
 }

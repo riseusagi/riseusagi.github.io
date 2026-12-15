@@ -96,7 +96,10 @@ class Particles {
       i++;
     }
     this.points.geometry.setDrawRange(0, this.n);
-    this.aPos.needsUpdate = true; this.aCol.needsUpdate = true; this.aSize.needsUpdate = true;
+    // 生きている粒の分だけ GPU に送る。0 個なら描かない
+    this.points.visible = this.n > 0;
+    if (!this.n) return;
+    for (const [a, k] of [[this.aPos, 3], [this.aCol, 4], [this.aSize, 1]]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * k); a.needsUpdate = true; }
   }
   clear() { this.n = 0; this.points.geometry.setDrawRange(0, 0); }
 }

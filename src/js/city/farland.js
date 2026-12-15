@@ -28,24 +28,44 @@ export class FarLand {
       g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
       g.setAttribute('wild', new THREE.BufferAttribute(new Float32Array(nv), 1));
-      const idx = [];
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-        const a = j * (N + 1) + i;
-        idx.push(a, a + N + 1, a + N + 2, a, a + N + 2, a + 1);
-      }
-      g.setIndex(idx);
+      // 三角形の並び。チャンクが描いている内側（穴）のマスは並べない（trim）
+      const ia = new THREE.BufferAttribute(new Uint16Array(N * N * 6), 1).setUsage(THREE.DynamicDrawUsage);
+      g.setIndex(ia);
+      this.fillIndex(g, Infinity, 0, 0, 0, 0);
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), HALF * 1.6);
       const m = new THREE.Mesh(g, mat);
-      m.frustumCulled = false; m.visible = false; m.matrixAutoUpdate = false;
+      m.frustumCulled = false; m.visible = false; m.matrixAutoUpdate = false; m.renderOrder = 1; // チャンクのあとに描く
       m.receiveShadow = false; m.castShadow = false;
       scene.add(m);
       return { g, m, H: new Float32Array((N + 3) * (N + 3)), cx: 0, cz: 0 };
     });
     this.cur = -1; this.job = null;
   }
+  // 穴（カメラから r 以内）にまるごと入るマスを除いて三角形を並べる。gx, gz: この地形の中心、px, pz: カメラ
+  fillIndex(g, r, gx, gz, px, pz) {
+    const a = g.index.array, r2 = (r - 2) * (r - 2);
+    let n = 0;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      if (r2 < 1e12) {
+        const x0 = gx - HALF + i * ST - px, x1 = x0 + ST, z0 = gz - HALF + j * ST - pz, z1 = z0 + ST;
+        const fx = Math.max(x0 * x0, x1 * x1), fz = Math.max(z0 * z0, z1 * z1);
+        if (fx + fz < r2) continue; // いちばん遠い角まで穴の中
+      }
+      const k = j * (N + 1) + i;
+      a[n++] = k; a[n++] = k + N + 1; a[n++] = k + N + 2; a[n++] = k; a[n++] = k + N + 2; a[n++] = k + 1;
+    }
+    g.index.clearUpdateRanges(); g.index.addUpdateRange(0, n); g.index.needsUpdate = true;
+    g.setDrawRange(0, n);
+  }
   // 中心を 400m 単位で追いかけ、離れたら裏で作り直す。1 フレームに budget ms まで
   update(px, pz, holeR, budget = 2.5) {
     this.uHole.value = Math.max(0, holeR);
+    // 見せている地形の穴の中の三角形を外す（カメラが 30m 動くか、穴の大きさが変わったら並べ直す）
+    const Cb = this.cur >= 0 ? this.bufs[this.cur] : null;
+    if (Cb && (Cb.tr === undefined || Math.hypot(px - Cb.tx, pz - Cb.tz) > 30 || Math.abs(holeR - Cb.tr) > 10)) {
+      Cb.tx = px; Cb.tz = pz; Cb.tr = holeR;
+      this.fillIndex(Cb.g, holeR - 30, Cb.cx, Cb.cz, px, pz);
+    }
     const cx = Math.round(px / 400) * 400, cz = Math.round(pz / 400) * 400;
     const C = this.cur >= 0 ? this.bufs[this.cur] : null;
     if (!this.job && (!C || C.cx !== cx || C.cz !== cz)) {
@@ -86,7 +106,7 @@ export class FarLand {
         if (++J.row > N) {
           for (const n of ['position', 'normal', 'color', 'wild']) b.g.attributes[n].needsUpdate = true;
           b.m.matrix.makeTranslation(J.cx, 0, J.cz); b.m.matrixWorld.copy(b.m.matrix);
-          b.m.visible = true;
+          b.tx = px; b.tz = pz; b.tr = holeR; this.fillIndex(b.g, holeR - 30, J.cx, J.cz, px, pz); b.m.visible = true; // 見せる前に穴を並べ直す
           if (this.cur >= 0 && this.cur !== J.bi) this.bufs[this.cur].m.visible = false;
           this.cur = J.bi; this.job = null;
           break;

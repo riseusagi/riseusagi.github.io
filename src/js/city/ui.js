@@ -420,6 +420,7 @@ export class UI {
     const seg = (key, list) => `<div class="oc-seg" data-k="${key}">${list.map(([v, t]) => `<button type="button" data-v="${v}" class="${String(O[key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     body.innerHTML = `<h4>画質</h4>${seg(GM.qKey, [['min', '最低'], ['low', '低'], ['mid', '中'], ['high', '高']])}
       <h4>重いとき解像度を自動で下げる</h4>${seg('autoRes', [['1', '下げる'], ['0', '下げない']])}
+      <h4>建物や山に隠れた物を描かない</h4>${seg('occ', [['1', '描かない'], ['0', '描く']])}
       <h4>人と車の数</h4>${seg('density', [['0.5', '少ない'], ['1', 'ふつう'], ['1.4', '多い']])}
       <h4>音量</h4><input type="range" min="0" max="100" value="${Math.round(O.volume * 100)}" data-vol>
       <h4>視点の感度</h4><input type="range" min="20" max="250" value="${Math.round(O.sens * 100)}" data-sens>

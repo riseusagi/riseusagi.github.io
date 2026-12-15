@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Horizon } from './occlusion.js';
 import { createMaterials, FOGU } from './materials.js';
 import { FarLand } from './farland.js';
 import { Sea, makeWaterMaterial } from './sea.js';
@@ -112,15 +112,17 @@ async function boot() {
   const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: Q.msaa });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  // ブルームの前に壊れた画素（NaN・無限大。強い反射が半精度の上限を超えたときなど）を消す。
-  // そのままだとブルームのぼかしで画面の半分ほどが黒い四角になる
-  const sanitize = new ShaderPass({
-    uniforms: { tDiffuse: { value: null } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = clamp(c, 0.0, 64.0); }',
-  });
-  composer.addPass(sanitize);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.92);
+  // ブルームの明るいところを取り出すときに、壊れた画素（NaN・無限大。強い反射が半精度の上限を超えたときなど）を消す。
+  // そのままだとぼかしで画面の半分ほどが黒い四角になる（別の処理を足すと MSAA の画面をもう 1 枚使うので、ここに入れる）
+  {
+    const hm = bloom.materialHighPassFilter;
+    const fs = hm.fragmentShader.replace(/texture2D\(\s*tDiffuse\s*,\s*vUv\s*\)/, 'safeTex(vUv)');
+    if (fs !== hm.fragmentShader) {
+      hm.fragmentShader = fs.replace(/void\s+main\s*\(\s*\)/, 'vec4 safeTex(vec2 uv){ vec4 c = texture2D(tDiffuse, uv); if (any(isnan(c)) || any(isinf(c))) return vec4(0.0); return clamp(c, 0.0, 64.0); }\nvoid main()');
+      hm.needsUpdate = true;
+    }
+  }
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -760,6 +762,14 @@ void main(){
       A.ready = P.car.tank.fireT <= 0; A.aim = false;
     }
   }
+  // 隠れて見えない物を描かない（occlusion.js）。影の範囲に入る物は影を落とすので残す
+  const hz = new Horizon(), _sf = new THREE.Frustum(), _sb = new THREE.Box3();
+  let shadowKeep = false;
+  function keepShadow(x0, x1, y0, y1, z0, z1) {
+    if (!shadowKeep) return false;
+    _sb.min.set(x0 - 10, y0 - 10, z0 - 10); _sb.max.set(x1 + 10, y1 + 10, z1 + 10);
+    return _sf.intersectsBox(_sb);
+  }
   function knockPlayer(dir, sp, t) {
     P.ragT = Math.max(P.ragT, t);
     P.vel.x = dir.x * sp; P.vel.z = dir.z * sp; P.vel.y = Math.max(P.vel.y, 1 + sp * 0.2);
@@ -1376,7 +1386,7 @@ void main(){
     const O = CS.opt;
     Q = QUALITY[O[QK]] || QUALITY.mid;
     rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
-    bloom.enabled = Q.bloom; sanitize.enabled = Q.bloom;
+    bloom.enabled = Q.bloom;
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
     peds.maxCiv = Math.round(Q.peds * O.density);
     traffic.density = O.density * Q.cars;
@@ -1551,11 +1561,29 @@ void main(){
     arms.update(dt);
 
     // 見た目
+    for (const c of all) c.syncVisual(alpha);
+    updateCamera(dt);
     camera.updateMatrixWorld(); _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    // 隠れて見えない物を描かない: 建物と地面で地平線を作り、チャンク・車・人を調べる（影を落とすかもしれない物は残す）
+    const occOn = CS.opt.occ !== '0';
+    if (occOn) {
+      // 画面に映る方角（下を向くほど左右に広がる。45 度より下を向いたら全方位）
+      camera.getWorldDirection(_cd);
+      const pit = Math.asin(Math.max(-1, Math.min(1, _cd.y))), vh = camera.fov * Math.PI / 360, hh = Math.atan(Math.tan(vh) * camera.aspect);
+      const ca = Math.cos(Math.abs(pit) + vh), half = Math.abs(pit) > 0.8 || ca < 0.2 ? Math.PI : Math.min(Math.PI, Math.atan(Math.tan(hh) / ca) + 0.12);
+      hz.begin(camera.position.x, camera.position.y, camera.position.z, Math.atan2(_cd.x, _cd.z), half);
+      shadowKeep = sun.castShadow;
+      if (shadowKeep) { const sc = sun.shadow.camera; _sf.setFromProjectionMatrix(_pv.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse)); }
+      chunks.cull(hz, camera.position.x, camera.position.z, keepShadow);
+    } else { hz.on = false; chunks.uncull(); }
     carLod.begin(_frustum);
     for (const c of all) {
-      c.syncVisual(alpha);
       const d2 = c.body.pos.distanceToSquared(camera.position);
+      // 建物の陰に完全に隠れた車は描かない（自分の車・燃えている車は別）
+      if (occOn && c !== P.car && !c.exploded && d2 > 400) {
+        const q = c.body.pos;
+        if (hz.hidden(q.x - 3.5, q.x + 3.5, q.z - 3.5, q.z + 3.5, q.y - 1.2, q.y + 4.5) && !keepShadow(q.x - 3.5, q.x + 3.5, q.y - 1.2, q.y + 4.5, q.z - 3.5, q.z + 3.5)) { c.setImpostor(true); continue; }
+      }
       // 遠くの車はまとめて描く（パトカー・燃えた車・自分の車はいつもふつうのモデル）
       // impD: まとめて描きはじめる距離（画質ごと）。その手前 15m から細かい部品を外す
       const iD = Q.impD, imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.spec.tank && d2 > (c._imp ? (iD - 10) * (iD - 10) : iD * iD) && carLod.add(c);
@@ -1563,7 +1591,6 @@ void main(){
       if (!imp) c.setLod(d2 > (iD - 15) * (iD - 15));
     }
     carLod.end();
-    updateCamera(dt);
     updateSky(dt, realT);
     updateRain(dt);
     crowd.begin();
@@ -1589,6 +1616,7 @@ void main(){
       if (p.far > Q.pedVis) continue;
       const dx = p.pos.x - camera.position.x, dz = p.pos.z - camera.position.z;
       if (dx * _cd.x + dz * _cd.z < -6 && p.far > 12) continue;
+      if (occOn && p.far > 15) { const q = p.pos; if (hz.hidden(q.x - 0.7, q.x + 0.7, q.z - 0.7, q.z + 0.7, q.y - 0.2, q.y + 2.1) && !keepShadow(q.x - 0.7, q.x + 0.7, q.y - 0.2, q.y + 2.1, q.z - 0.7, q.z + 0.7)) continue; }
       crowd.add(p.person);
     }
     rail.drawPassengers(crowd, camera.position);

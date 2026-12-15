@@ -138,7 +138,10 @@ export class ChunkManager {
   showByDist(ch, d) {
     const hi = d < this.treeHiR;
     if (ch.treeHi !== hi) { ch.treeHi = hi; for (const m of ch.treeMeshes) m.visible = m.userData.hi === hi; }
-    if (ch.props) { const pv = d < this.propVis; if (ch.props.visible !== pv) ch.props.visible = pv; }
+    // 建物や山の陰に隠れているチャンクはまるごと描かない（cull）
+    const show = !ch.occHidden;
+    if (ch.base && ch.base.visible !== show) ch.base.visible = show;
+    if (ch.props) { const pv = show && d < this.propVis; if (ch.props.visible !== pv) ch.props.visible = pv; }
     const dv = d < this.detailVis;
     if (ch.detailVis !== dv) { ch.detailVis = dv; for (const m of ch.details) m.visible = dv; }
   }
@@ -325,7 +328,90 @@ export class ChunkManager {
     }
     ch.base = grp;
     this.scene.add(grp);
+    this.occInfo(ch, B, grp);
   }
+
+  // ------------------------------------------------------------ 隠れて見えない物を描かない（occlusion.js）
+  // 高さの範囲・隠す物（建物の当たり箱）・地面（25m 角ごとの最低の高さ）を作っておく
+  occInfo(ch, B, grp) {
+    let y0 = Infinity, y1 = -Infinity;
+    grp.traverse((o) => {
+      if (!o.isMesh) return;
+      let bb;
+      if (o.isInstancedMesh) { o.computeBoundingBox(); bb = o.boundingBox; } else { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); bb = o.geometry.boundingBox; }
+      if (bb && bb.min.y < y0) y0 = bb.min.y; if (bb && bb.max.y > y1) y1 = bb.max.y;
+    });
+    ch.ymin = (Number.isFinite(y0) ? y0 : 0) - 1; ch.ymax = (Number.isFinite(y1) ? y1 : 10) + 1;
+    // 建物: 当たり箱を少し小さく（見た目より大きくならないように）
+    const occ = [];
+    for (const st of B.statics) {
+      if (!st.building || st.h[0] < 2 || st.h[2] < 2 || st.maxY - st.minY < 3.5) continue;
+      const hx = st.h[0] - 0.4, hz = st.h[2] - 0.4, a = st.ax[0], c = st.ax[2];
+      const xs = new Float32Array(4), zs = new Float32Array(4);
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, w], k) => { xs[k] = st.c.x + a.x * hx * u + c.x * hz * w; zs[k] = st.c.z + a.z * hx * u + c.z * hz * w; });
+      occ.push({ xs, zs, y0: st.minY + 0.3, y1: st.maxY - 0.4, s: st, x: st.c.x, z: st.c.z, r: Math.hypot(hx, hz) });
+    }
+    ch.occ = occ;
+    // 地面: 三角形が重なる 25m 角すべての最低の高さ（地面・道・歩道・水面。穴やくぼみがあれば低くなる）
+    const gm = new Float32Array(16).fill(Infinity);
+    for (const mb of [B.ground, B.road, B.walk, B.water]) {
+      const P = mb.p, I = mb.idx;
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+        const ymn = Math.min(P[a + 1], P[b + 1], P[c + 1]);
+        const i0 = Math.max(0, Math.floor(Math.min(P[a], P[b], P[c]) / 25)), i1 = Math.min(3, Math.floor(Math.max(P[a], P[b], P[c]) / 25));
+        const j0 = Math.max(0, Math.floor(Math.min(P[a + 2], P[b + 2], P[c + 2]) / 25)), j1 = Math.min(3, Math.floor(Math.max(P[a + 2], P[b + 2], P[c + 2]) / 25));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (ymn < gm[j * 4 + i]) gm[j * 4 + i] = ymn;
+      }
+    }
+    ch.gmin = gm;
+  }
+  // 小物のまとまりの高さの範囲
+  propsY(ch) {
+    let y0 = ch.ymin, y1 = ch.ymax;
+    for (const o of ch.props.children) { if (!o.isInstancedMesh) continue; o.computeBoundingBox(); if (o.boundingBox.min.y < y0) y0 = o.boundingBox.min.y; if (o.boundingBox.max.y > y1) y1 = o.boundingBox.max.y; }
+    ch.pymin = y0 - 0.5; ch.pymax = y1 + 0.5;
+  }
+  // 地平線を作る（近くの建物と地面）→ チャンクごとに隠れているか。keep(box) が true のもの（影を落とすかもしれない）は隠さない
+  cull(hz, px, pz, keep) {
+    const XS = this._xs || (this._xs = new Float32Array(4)), ZS = this._zs || (this._zs = new Float32Array(4));
+    for (const ch of this.chunks.values()) {
+      ch._out = hz.outside((ch.cx + 0.5) * G, (ch.cz + 0.5) * G, 85); // 画面に映らない方角のチャンクは調べない
+      if (!ch.gmin || ch._out) continue;
+      const dc = Math.hypot((ch.cx + 0.5) * G - hz.cx, (ch.cz + 0.5) * G - hz.cz);
+      if (dc < 300) for (const o of ch.occ) if (!o.s.dead && !hz.outside(o.x, o.z, o.r)) hz.addOcc(o.xs, o.zs, o.y0, o.y1, false);
+      if (dc < 520) {
+        const x0 = ch.cx * G, z0 = ch.cz * G;
+        if (dc > 240) {
+          // 遠くの地面はチャンクまるごと 1 つ（いちばん低い所の高さ）
+          let y = Infinity; for (let k = 0; k < 16; k++) if (ch.gmin[k] < y) y = ch.gmin[k];
+          if (!Number.isFinite(y) || ch.gmin.some((v) => !Number.isFinite(v))) continue;
+          XS[0] = XS[3] = x0; XS[1] = XS[2] = x0 + G; ZS[0] = ZS[1] = z0; ZS[2] = ZS[3] = z0 + G;
+          hz.addOcc(XS, ZS, 0, y - 0.3, true);
+          continue;
+        }
+        for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+          const y = ch.gmin[j * 4 + i];
+          if (!Number.isFinite(y) || hz.outside(x0 + i * 25 + 12.5, z0 + j * 25 + 12.5, 17.7)) continue;
+          XS[0] = XS[3] = x0 + i * 25; XS[1] = XS[2] = x0 + i * 25 + 25; ZS[0] = ZS[1] = z0 + j * 25; ZS[2] = ZS[3] = z0 + j * 25 + 25;
+          hz.addOcc(XS, ZS, 0, y - 0.3, true);
+        }
+      }
+    }
+    let n = 0;
+    for (const ch of this.chunks.values()) {
+      const x0 = ch.cx * G - 8, z0 = ch.cz * G - 8, x1 = x0 + G + 16, z1 = z0 + G + 16;
+      let h = false;
+      if (ch.gmin && ch.dist > 20 && !ch._out) {
+        const y0 = ch.props ? Math.min(ch.ymin, ch.pymin ?? ch.ymin) : ch.ymin, y1 = ch.props ? Math.max(ch.ymax, ch.pymax ?? ch.ymax) : ch.ymax;
+        h = hz.hidden(x0, x1, z0, z1, y0, y1) && !keep(x0, x1, y0, y1, z0, z1);
+      }
+      if (h) n++;
+      if (ch.occHidden !== h) { ch.occHidden = h; this.showByDist(ch, ch.dist, true); }
+    }
+    return n;
+  }
+  uncull() { for (const ch of this.chunks.values()) if (ch.occHidden) { ch.occHidden = false; this.showByDist(ch, ch.dist, true); } }
 
   // ------------------------------------------------------------ 道路
   buildRoads(ch, info, B) {
@@ -1272,12 +1358,13 @@ export class ChunkManager {
     for (const s of statics) ch.pindex.add(s);
     ch.props = grp;
     this.scene.add(grp);
+    this.propsY(ch);
   }
 
   // 信号の灯色を更新
   updateSignals(t, px, pz) {
     for (const ch of this.signalChunks) {
-      if (!ch.lensMeshes || ch.dist > 260) continue;
+      if (!ch.lensMeshes || ch.dist > 260 || !ch.props || !ch.props.visible) continue; // 見えていない信号は色を変えない
       const [mr, my, mg] = ch.lensMeshes;
       for (const s of ch.signals) {
         const st = signalState(ch.cx, ch.cz, t, s.axis);

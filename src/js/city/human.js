@@ -148,7 +148,13 @@ export class Crowd {
   }
   begin() { for (const im of this.parts) im.count = 0; }
   end() {
-    for (const im of this.parts) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
+    // 使った分だけ GPU に送る。0 個の部品は描かない
+    for (const im of this.parts) {
+      im.visible = im.count > 0;
+      if (!im.count) continue;
+      const a = im.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, im.count * 16); a.needsUpdate = true;
+      if (im.instanceColor) { const c = im.instanceColor; c.clearUpdateRanges(); c.addUpdateRange(0, im.count * 3); c.needsUpdate = true; }
+    }
   }
   put(im, m, ox, oy, oz, sx, sy, sz, col) {
     if (im.count >= im.instanceMatrix.count) return;
