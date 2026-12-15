@@ -12,7 +12,7 @@ import { CarLOD } from './carlod.js';
 import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager } from './chunks.js';
 import { World, boxBox } from './physics.js';
-import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt } from './world.js';
+import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
 import { Vehicle } from './vehicle.js';
 import { CARS, SPORT_COLORS } from './cars.js';
 import { Ambulance } from './ambulance.js';
@@ -300,18 +300,31 @@ void main(){
     P.hp -= dmg; P.lastHurt = 0;
     ui.hurt(clamp(dmg / 35, 0.15, 0.6));
     if (o.from && !P.car) { /* 当たった向きの表示は省略 */ }
-    if (P.hp <= 0) wasted();
+    if (P.hp <= 0) wasted(o);
   };
-  function wasted() {
+  // 死んだ: 体は物理で崩れ落ち（ragdoll.js）、画面が白黒になって WASTED
+  function wasted(o = {}) {
     if (P.dead) return;
     P.dead = true; P.hp = 0;
     if (P.car) { exitCar(true); }
     if (P.mech) exitMech(true);
     P.ragT = 99;
-    ui.big('たおれた', '病院へ運ばれます', 'fail', 4);
+    const push = new V();
+    if (o.from) push.set(P.pos.x - o.from.x, 0, P.pos.z - o.from.z);
+    if (push.lengthSq() < 1e-4) push.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); // 当たった向きがわからなければ後ろへ
+    push.normalize().multiplyScalar(1.6 + Math.random() * 0.8);
+    P.person.rag = {
+      ready: false, vel: new V(P.vel.x, Math.max(0, P.vel.y), P.vel.z), push,
+      ground: (x, z, y) => floorAt(x, z, y),
+      query: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb),
+    };
+    P.vel.set(0, 0, 0);
+    const cv = renderer.domElement; cv.style.transition = 'filter 1.4s'; cv.style.filter = 'grayscale(.92) brightness(.82) contrast(1.08)';
+    setTimeout(() => { if (P.dead && P.person.rag) ui.big('WASTED', '病院へ運ばれます', 'wasted', 4.6); }, 900);
     if (places.job) places.endJob(false, null, true);
-    setTimeout(() => respawn('hospital'), 3800);
+    setTimeout(() => respawn('hospital'), 5600);
   }
+  function clearDeathFx() { P.person.rag = null; const cv = renderer.domElement; cv.style.transition = ''; cv.style.filter = ''; }
   GM.busted = () => {
     if (P.dead || P.mech) return;
     P.dead = true;
@@ -338,7 +351,7 @@ void main(){
     const s = kind === 'jail' ? places.sidewalkSpot(120, 200) : nearestHospital();
     placePlayer(s.x + (s.fx || 0) * 1.4, s.z + (s.fz || 0) * 1.4);
     if (s.fx !== undefined) { P.yaw = Math.atan2(s.fx, s.fz); camS.yaw = P.yaw; camS.pitch = 0.15; }
-    P.dead = false; P.ragT = 0; P.hp = P.maxHp; P.inv = 3; P.person.lie = 0; P.person.hands = 0; P.vel.set(0, 0, 0);
+    P.dead = false; P.ragT = 0; P.hp = P.maxHp; P.inv = 3; P.person.lie = 0; P.person.hands = 0; P.vel.set(0, 0, 0); clearDeathFx();
     ui.toast(kind === 'jail' ? `釈放された（罰金 ¥${fee.toLocaleString()}）` : `病院で治療を受けた（¥${fee.toLocaleString()}）`, 4);
     save();
   }
@@ -1515,7 +1528,12 @@ void main(){
     updateSky(dt, realT);
     updateRain(dt);
     crowd.begin();
-    if (!P.car && !P.mech) crowd.add(P.person);
+    if (!P.car && !P.mech) {
+      crowd.add(P.person);
+      // 死んでいる: カメラは崩れた体（骨盤）を追う
+      const rg = P.person.rag;
+      if (rg && rg.ready) { P.pos.x = rg.p[0].x; P.pos.z = rg.p[0].z; P.vel.x = P.vel.z = 0; }
+    }
     else if (P.car && P.car.boat) {
       // ボートでは乗っている姿が見える
       const ps = P.person, b = P.car.body, g = P.car.spec.geo, gp = P.car.model.group.position;

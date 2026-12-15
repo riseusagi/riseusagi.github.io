@@ -2,6 +2,7 @@
 // 人の向き: +Z が前、+X が左（three.js の慣習）。足もと = (x, y, z)
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from './noise.js';
+import { initRag, stepRag, ragBones } from './ragdoll.js';
 
 const TAU = Math.PI * 2;
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -320,6 +321,8 @@ export class Crowd {
     };
     leg(1, hipL, kneeL, footL, 8, 12);
     leg(-1, hipR, kneeR, footR, 10, 13);
+    // ラグドール（死んだとき）: 今の姿勢から物理で崩れ落ちる
+    if (p.rag && !base) { if (!p.rag.ready) initRag(p.rag, M, s); else stepRag(p.rag, dtA); ragBones(p.rag, M, s); }
     // ---- 部品 ----
     const shirt = L.shirt, pants = L.pants, skin = L.skin;
     this.put(this.pelvis, pel, 0, 0.0, 0, 0.33 * w, 0.12 * s, 0.21 * w, pants);

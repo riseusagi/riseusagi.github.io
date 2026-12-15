@@ -545,7 +545,7 @@ export class Police {
       H.seeT -= dt;
       if (H.seeT <= 0) { H.seeT = 0.4; H.sees = !H.leave && GM.lineClear(H.pos.x, H.pos.y - 1.5, H.pos.z, fp.x, fp.y + 1.2, fp.z); if (H.sees) this.spotted(); }
       H.fireT -= dt;
-      if (H.sees && H.fireT <= 0 && this.level >= 4 && !GM.P.dead && !GM.playerDown()) {
+      if (H.sees && H.fireT <= 0 && this.level >= 4 && !GM.P.dead) {
         H.fireT = 0.14; H.burst = (H.burst || 0) + 1;
         if (H.burst > 6) { H.burst = 0; H.fireT = 2.2 + Math.random() * 1.5; }
         const shooter = { pos: _v.set(H.pos.x, H.pos.y - 2.6, H.pos.z), yaw: Math.atan2(fp.x - H.pos.x, fp.z - H.pos.z), role: 'cop' };
