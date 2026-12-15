@@ -204,6 +204,15 @@ export class Police {
     this.tankC = null; this.tankT = 0; this.shells = [];
     this.shellGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.1, 6); this.shellGeo.rotateX(Math.PI / 2);
     this.shellMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, toneMapped: false });
+    // ジャイアント・バズの弾（360mm のロケット弾。先が丸くとがり、うしろに 4 枚の羽）
+    const prof = [[0, -1.5], [0.34, -1.5], [0.4, -1.2], [0.45, -0.9], [0.45, 0.55], [0.38, 1.0], [0.22, 1.35], [0, 1.5]].map(([x, y]) => new THREE.Vector2(x, y));
+    const body = new THREE.LatheGeometry(prof, 10), fin = new THREE.BoxGeometry(1.5, 0.5, 0.06).translate(0, -1.2, 0), fin2 = fin.clone().rotateY(Math.PI / 2);
+    const parts = [body.toNonIndexed(), fin.toNonIndexed(), fin2.toNonIndexed()], pos = [];
+    for (const g of parts) pos.push(...g.attributes.position.array);
+    this.rocketGeo = new THREE.BufferGeometry(); this.rocketGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    this.rocketGeo.computeVertexNormals(); this.rocketGeo.rotateX(Math.PI / 2);
+    for (const g of [body, fin, fin2, ...parts]) g.dispose();
+    this.rocketMat = new THREE.MeshStandardMaterial({ color: 0x4b5038, roughness: 0.55, metalness: 0.3 });
     this.beamGeo = new THREE.CylinderGeometry(0.28, 0.28, 7, 8); this.beamGeo.rotateX(Math.PI / 2);
     this.beamMat = new THREE.MeshBasicMaterial({ color: 0xff7ae0, toneMapped: false });
     this.mechs = []; this.mechT = 0; this.mechMode = false; this.mechAge = 0; this.mechNext = 0;
@@ -713,7 +722,7 @@ export class Police {
     if (fire && T.fireT <= 0) { T.fireT = 1.6; this.fireTank(c, true); }
   }
   addShell(pos, vel, o) {
-    const mesh = new THREE.Mesh(o.beam ? this.beamGeo : this.shellGeo, o.beam ? this.beamMat : this.shellMat);
+    const mesh = new THREE.Mesh(o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
     mesh.position.copy(pos); mesh.lookAt(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
     this.GM.scene.add(mesh);
     this.shells.push({ pos: pos.clone(), vel, t: 0, mesh, ...o });
@@ -736,7 +745,14 @@ export class Police {
       // ジムの弾は味方のジムに当たらない（警察のジムどうし／プレイヤーが乗ったジムは自分の弾）
       const fromMech = !!(s.from && s.from.isMech);
       const canHit = (m) => m !== s.from && (!fromMech || !!m.pilot !== !!s.from.pilot);
-      if (!hit) for (const m of mechs) if (canHit(m) && m.near(n, 0.4)) { hit = _h.copy(n); hitMech = m; break; }
+      // ジムは弾の通り道（1.2m きざみ）で調べる（速い弾・重いときにすり抜けない）
+      if (!hit) {
+        const steps = Math.max(1, Math.ceil(a.distanceTo(n) / 1.2));
+        outer: for (let k = 1; k <= steps; k++) {
+          _v.lerpVectors(a, n, k / steps);
+          for (const m of mechs) if (canHit(m) && m.near(_v, s.rocket ? 0.8 : 0.4)) { hit = _h.copy(_v); hitMech = m; break outer; }
+        }
+      }
       if (hit || s.t > 2.8) {
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1);
@@ -747,7 +763,12 @@ export class Police {
       }
       a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
       if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
-      else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
+      else if (s.rocket) {
+        // うしろの噴射と煙の尾
+        const vl = s.vel.length() || 1, bx = n.x - s.vel.x / vl * 1.6, by = n.y - s.vel.y / vl * 1.6, bz = n.z - s.vel.z / vl * 1.6;
+        fx.glow.emit(bx, by, bz, -s.vel.x * 0.05, -s.vel.y * 0.05, -s.vel.z * 0.05, 0.08, 1.4, 0.3, 6, 3, 1, 1, 1.2, 0);
+        for (let k = 0; k < 2; k++) { const r = Math.random(); fx.smoke.emit(bx - s.vel.x * dt * r, by - s.vel.y * dt * r, bz - s.vel.z * dt * r, (Math.random() - 0.5) * 1.5, Math.random() * 0.8, (Math.random() - 0.5) * 1.5, 1.2 + Math.random() * 0.8, 1.1, 4, 0.75, 0.73, 0.7, 0.45, 0.9, 0.1); }
+      } else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
     }
   }
   killHeli() { const H = this.heli; this.GM.scene.remove(H.grp); H.grp.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); this.heli = null; }
