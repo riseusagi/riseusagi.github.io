@@ -739,7 +739,7 @@ export class Police {
       if (!hit) for (const m of mechs) if (canHit(m) && m.near(n, 0.4)) { hit = _h.copy(n); hitMech = m; break; }
       if (hit || s.t > 2.8) {
         if (hit) {
-          GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer);
+          GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1);
           for (const m of mechs) if (canHit(m) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);

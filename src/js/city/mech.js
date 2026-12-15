@@ -243,13 +243,17 @@ export class Mech {
       this.speed = Math.hypot(this.vel.x, this.vel.z);
       const aiming = !!(C.aiming || C.fire) || (this.aimHold || 0) > 0;
       this.aimHold = Math.max(0, (this.aimHold || 0) - dt);
-      faceYaw = aiming && C.camYaw !== undefined ? C.camYaw : mag > 0.1 ? Math.atan2(C.mx, C.mz) : this.yaw;
-      this.walkV = air || boost ? 0 : this.speed;
+      // 向きはいつもカメラの向き。移動キーは前進・後ずさり・横移動（足どりは前後の速さで向きが変わる）
+      faceYaw = C.camYaw !== undefined ? C.camYaw : this.yaw;
+      const fs = Math.sin(faceYaw), fc = Math.cos(faceYaw);
+      const vF = this.vel.x * fs + this.vel.z * fc, vL = this.vel.x * fc - this.vel.z * fs;
+      this.walkV = air || boost ? 0 : Math.abs(vF) >= Math.abs(vL) * 0.7 ? Math.sign(vF || 1) * this.speed : this.speed;
+      if (!air && !boost && Math.abs(vL) > 2 && Math.abs(vL) > Math.abs(vF)) side = Math.sign(vL) * 0.6;
       this.boosting = boost;
       Q.aim = aiming ? 1 : 0;
       Q.thrust = fly ? 1.6 : boost ? 1.3 : air ? 0.35 : 0;
       Q.crouch = this.empty ? 0.55 : boost ? 0.3 : air ? 0.2 : 0;
-      Q.lean = boost ? -0.25 : 0;
+      Q.lean = boost ? -0.25 * clamp(vF / Math.max(1, this.speed), -1, 1) : 0;
       if (boost) {
         const lat = this.vel.x * Math.cos(this.yaw) - this.vel.z * Math.sin(this.yaw);
         if (Math.abs(lat) > 8) side = Math.sign(lat);
@@ -401,10 +405,10 @@ export class Mech {
     this.yaw = wrapA(ny); this.sp.yaw = this.yaw;
     this.aimK += (Q.aim - this.aimK) * (1 - Math.exp(-2.5 * dt));
     // 足どり（歩幅 7m）と着地
-    const vs = this.pilot || this.empty ? Math.min(10, this.walkV || 0) : this.state === 'walk' && !this.leave && !this.boosting ? Math.min(9, this.speed) * Math.max(0, Math.cos(wrapA(faceYaw - this.yaw))) : 0;
+    const vs = this.pilot || this.empty ? clamp(this.walkV || 0, -10, 10) : this.state === 'walk' && !this.leave && !this.boosting ? Math.min(9, this.speed) * Math.max(0, Math.cos(wrapA(faceYaw - this.yaw))) : 0;
     const ph0 = this.ph;
     this.ph += vs / 7 * Math.PI * dt;
-    this.walkK = (this.walkK || 0) + (clamp(vs / 4, 0, 1) - (this.walkK || 0)) * (1 - Math.exp(-3 * dt));
+    this.walkK = (this.walkK || 0) + (clamp(Math.abs(vs) / 4, 0, 1) - (this.walkK || 0)) * (1 - Math.exp(-3 * dt));
     if (Math.floor(ph0 / Math.PI) !== Math.floor(this.ph / Math.PI) && this.walkK > 0.3) {
       // 足をついた: ドスン
       const f = Math.floor(this.ph / Math.PI) % 2 ? 1 : -1;

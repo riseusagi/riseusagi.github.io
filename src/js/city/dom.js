@@ -84,7 +84,7 @@ export class Dom {
     this.want = new V(); this.amax = 24; this.aimAt = null; this.acc = new V();
     this.t = Math.random() * 10; this.sp = {}; this.sv = {};
     this.lean = 0; this.roll = 0; this.aimK = 0; this.recoil = 0; this.flinch = 0; this.boot = 1.5; this.eyeX = 0;
-    this.saber = false; this.drawT = -1; this.heat = 0; this.sweep = null; this.bd = new V(-0.4, -0.5, 0.75).normalize();
+    this.saber = false; this.drawT = -1; this.heat = 0; this.sweep = null; this.bd = new V(-0.15, 0.55, -0.82).normalize();
     this.la = { lp: 0.3, ly: 0, lz: 1.25, el: -Math.PI / 2 };
     this.fireT = 3 + idx * 1.5; this.seeT = Math.random() * 0.3; this.sees = false; this.pathT = 0; this.path = null; this.pi = 0; this.direct = true;
     this.bumpT = 0; this.bsT = 0; this.fallT = 0; this.onWater = false;
@@ -183,7 +183,7 @@ export class Dom {
     B.bone13.getWorldPosition(_h);
     const d = _h.distanceTo(target), tof = d / SHELL_V;
     _d.set(target.x + tv.x * tof - _h.x, target.y + 0.5 * SHELL_G * tof * tof - _h.y, target.z + tv.z * tof - _h.z).normalize();
-    GM.police.addShell(_h.clone(), _d.clone().multiplyScalar(SHELL_V), { from: this, g: SHELL_G, r: 9, dmg: 1100, byPlayer: false });
+    GM.police.addShell(_h.clone(), _d.clone().multiplyScalar(SHELL_V), { from: this, g: SHELL_G, r: 9, dmg: 3300, pow: 3, byPlayer: false });
     const fx = GM.effects;
     for (let k = 0; k < 18; k++) fx.glow.emit(_h.x, _h.y, _h.z, _d.x * (8 + Math.random() * 14) + (Math.random() - 0.5) * 4, _d.y * 10 + (Math.random() - 0.5) * 4, _d.z * (8 + Math.random() * 14) + (Math.random() - 0.5) * 4, 0.1 + Math.random() * 0.12, 2.2, 0.5, 6, 3, 1, 1, 2, 0);
     for (let k = 0; k < 14; k++) fx.smoke.emit(_h.x, _h.y, _h.z, _d.x * (3 + Math.random() * 7) + (Math.random() - 0.5) * 3, _d.y * 4 + Math.random() * 1.5, _d.z * (3 + Math.random() * 7) + (Math.random() - 0.5) * 3, 1.5 + Math.random() * 1.5, 1.5, 6, 0.42, 0.4, 0.38, 0.55, 0.85, 0.2);
@@ -224,9 +224,9 @@ export class Dom {
     for (let k = 0; k < 50; k++) fx.glow.emit(_h.x, _h.y, _h.z, (Math.random() - 0.5) * 24, Math.random() * 12, (Math.random() - 0.5) * 24, 0.3 + Math.random() * 0.4, 1.6, 0.3, 6, 2.2, 0.6, 1, 1.4, -9);
     GM.audio.explosion(_h); GM.camShake(1.2);
     const lx = c, lz = -s;
-    if (P.mech) P.mech.hurt(1800, false, _h);
-    else if (P.car) { GM.hurtCar(P.car, 1400, false); P.car.body.v.x += lx * 10; P.car.body.v.z += lz * 10; }
-    else { GM.knockPlayer(new V(lx, 0, lz), 9, 2.2); GM.damagePlayer(55, { from: this.pos }); }
+    if (P.mech) P.mech.hurt(5400, false, _h);
+    else if (P.car) { GM.hurtCar(P.car, 4200, false); P.car.body.v.x += lx * 10; P.car.body.v.z += lz * 10; }
+    else { GM.knockPlayer(new V(lx, 0, lz), 9, 2.2); GM.damagePlayer(165, { from: this.pos }); }
   }
 
   update(dt) {
@@ -268,12 +268,12 @@ export class Dom {
     if (spd > 6) for (const car of GM.allCars()) {
       if (car.exploded || Math.abs(car.body.pos.y - pos.y) > 4) continue;
       const rx = car.body.pos.x - pos.x, rz = car.body.pos.z - pos.z, dd = rx * rx + rz * rz;
-      if (dd < 4.6 * 4.6) { const r = Math.sqrt(dd) || 1; GM.hurtCar(car, dt * (300 + spd * 40), false); car.body.v.x += (rx / r * 8 + vel.x * 0.3) * dt * 4; car.body.v.z += (rz / r * 8 + vel.z * 0.3) * dt * 4; car.body.v.y += dt * 6; }
+      if (dd < 4.6 * 4.6) { const r = Math.sqrt(dd) || 1; GM.hurtCar(car, dt * (300 + spd * 40) * 3, false); car.body.v.x += (rx / r * 8 + vel.x * 0.3) * dt * 4; car.body.v.z += (rz / r * 8 + vel.z * 0.3) * dt * 4; car.body.v.y += dt * 6; }
     }
     const P = GM.P;
     if (spd > 12 && !P.car && !P.mech && !P.dead && !GM.playerDown()) {
       const rx = P.pos.x - pos.x, rz = P.pos.z - pos.z;
-      if (rx * rx + rz * rz < 3.8 * 3.8 && Math.abs(P.pos.y - pos.y) < 5) { const r = Math.hypot(rx, rz) || 1; GM.knockPlayer(new V(rx / r + vel.x / spd, 0, rz / r + vel.z / spd).normalize(), 9, 2); GM.damagePlayer(30, { from: pos }); }
+      if (rx * rx + rz * rz < 3.8 * 3.8 && Math.abs(P.pos.y - pos.y) < 5) { const r = Math.hypot(rx, rz) || 1; GM.knockPlayer(new V(rx / r + vel.x / spd, 0, rz / r + vel.z / spd).normalize(), 9, 2); GM.damagePlayer(90, { from: pos }); }
     }
     // ---- サーベル: 抜く → 熱する
     if (this.drawT >= 0) {
@@ -367,7 +367,7 @@ export class Dom {
     else if (this.sweep) {
       const psi = -1.1 + clamp(this.sweep.t, 0, 1) * 2.4; // 前 → 左 → 後ろ
       T = { lp: 0.3, ly: psi, lz: 0.3, el: -0.2 }; dir = _d.set(-Math.cos(psi), -0.08, Math.sin(psi)); st = 1;
-    } else if (this.saber) { T = { lp: 0.35, ly: -0.4, lz: 1.15, el: -0.4 }; dir = _d.set(-0.4, -0.5, 0.75); }
+    } else if (this.saber) { T = { lp: 0.45, ly: -0.4, lz: 1.15, el: -0.9 }; dir = _d.set(-0.15, 0.55, -0.82); } // 構え: 切っ先を前・上へ
     for (const key in T) this.la[key] += (T[key] - this.la[key]) * st;
     B.leftarm.rotation.set(this.la.lp, 0, 0, 'XYZ');
     B['14'].rotation.set(0, this.la.ly, this.la.lz, 'YZX');

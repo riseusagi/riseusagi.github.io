@@ -486,7 +486,7 @@ void main(){
     camS.shake = Math.max(camS.shake, clamp(1.3 - p.distanceTo(camera.position) / 40, 0, 1.3));
     if (byPlayer) police.crime(c.cop ? 6 : 2.5, p, c.cop ? 'copcar' : 'boom');
   }
-  GM.blast = (p, r, byPlayer) => {
+  GM.blast = (p, r, byPlayer, pow = 1) => {
     peds.alarm(p, 70, 2);
     for (const pd of [...peds.list]) {
       const d = pd.pos.distanceTo(p); if (d > r) continue;
@@ -496,12 +496,13 @@ void main(){
     if (!P.car && !P.mech && !P.dead && P.inv <= 0) {
       const d = P.pos.distanceTo(p);
       // 倒れているところにまた爆発: もう一度ふっとばさず、ダメージも小さく（起きられないままハメられない）
-      if (d < r) { const f = 1 - d / r; if (P.ragT > 0) GM.damagePlayer(f * 95 * 0.3); else { knockPlayer(new V(P.pos.x - p.x, 0, P.pos.z - p.z).normalize(), 3 + f * 6, 1.5 + f); GM.damagePlayer(f * 95); } }
+      if (d < r) { const f = 1 - d / r; if (P.ragT > 0) GM.damagePlayer(f * 95 * 0.3 * pow); else { knockPlayer(new V(P.pos.x - p.x, 0, P.pos.z - p.z).normalize(), 3 + f * 6, 1.5 + f); GM.damagePlayer(f * 95 * pow); } }
     }
   };
   // 砲弾などの爆発（車は燃えない）。近くの車・人・壊れる物に効く
   const _zv = new V();
-  GM.boom = (p, r, byPlayer) => {
+  // pow: 威力の倍率（ドムのバズーカは 3）
+  GM.boom = (p, r, byPlayer, pow = 1) => {
     effects.explode(p, _zv); audio.explosion(p);
     for (const o of world.bodies) {
       const d = o.pos.distanceTo(p);
@@ -511,7 +512,7 @@ void main(){
       o.v.addScaledVector(dir, f * 9 * Math.min(1, 1800 / o.mass));
       if (o.sleeping) o.wake();
       const ov = o.userData;
-      if (ov instanceof Vehicle && !ov.exploded) { ov.health = Math.max(0, ov.health - f * 950 * (ov.spec.armor || 1)); if (ov.health <= 0) { ov.engineDead = true; if (byPlayer) ov.lastHitBy = true; } traffic.hit(ov, 12); }
+      if (ov instanceof Vehicle && !ov.exploded) { ov.health = Math.max(0, ov.health - f * 950 * pow * (ov.spec.armor || 1)); if (ov.health <= 0) { ov.engineDead = true; if (byPlayer) ov.lastHitBy = true; } traffic.hit(ov, 12); }
     }
     const q = r * 0.6;
     chunks.queryStatics(p.x - q, p.y - 3, p.z - q, p.x + q, p.y + 5, p.z + q, (s) => {
@@ -519,7 +520,7 @@ void main(){
       chunks.breakStatic(s);
       effects.spawnDebris(s, null, new V(s.c.x - p.x, 0, s.c.z - p.z).normalize().multiplyScalar(8), s.c);
     });
-    GM.blast(p, r, byPlayer);
+    GM.blast(p, r, byPlayer, pow);
     camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
   };
   // ---------------------------------------------------------------- チートコード（一時停止メニューから入力）
