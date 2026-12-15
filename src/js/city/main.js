@@ -46,7 +46,9 @@ async function boot() {
   CS.pk ||= []; CS.guns ||= {}; CS.cars ||= []; CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
   // 画質はスマホと PC で別々に覚える（スマホは軽い設定から）
   const QK = touch ? 'qT' : 'quality';
-  CS.opt = Object.assign({ quality: 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1 }, CS.opt || {});
+  // 初めて遊ぶとき: 性能の低い PC（4 コア以下かメモリ 4GB 以下）は「低」から
+  const weakPC = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+  CS.opt = Object.assign({ quality: weakPC ? 'low' : 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1, autoRes: '1' }, CS.opt || {});
   const save = () => { CS.hour = GM.hour; const fp = GM.focusPos(); if (isFinite(fp.x)) CS.at = [Math.round(fp.x), Math.round(fp.z)]; CS.armor = Math.round(P.armor); J.save(); };
 
   // ---------------------------------------------------------------- 画面
@@ -88,9 +90,11 @@ async function boot() {
 
   // ---------------------------------------------------------------- 描画の準備
   const QUALITY = {
-    low: { pr: 1, shadow: 1024, shadowR: 40, radius: 330, bloom: false, msaa: 0, peds: 54 },
-    mid: { pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90 },
-    high: { pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120 },
+    // propVis: 小物（街灯・消火栓など）を見せる距離、treeHiR: 細かい木の距離、detailVis: 植え込み・路面の線、shadowEvery: 影を何フレームごとに描くか、cars: 車の数の倍率
+    min: { pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60 },
+    low: { pr: 1, shadow: 1024, shadowR: 35, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, shadowEvery: 2, cars: 0.8, impD: 55, pedVis: 90 },
+    mid: { pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150 },
+    high: { pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170 },
   };
   let Q = QUALITY[CS.opt[QK]] || QUALITY.mid;
   let renderer;
@@ -167,7 +171,7 @@ void main(){
   sun.castShadow = true; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
   scene.add(sun); scene.add(sun.target);
   function setupShadow() {
-    sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+    sun.shadow.mapSize.set(Q.shadow || 512, Q.shadow || 512);
     const c = sun.shadow.camera; c.left = -Q.shadowR; c.right = Q.shadowR; c.top = Q.shadowR; c.bottom = -Q.shadowR; c.near = 1; c.far = 600; c.updateProjectionMatrix();
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   }
@@ -181,9 +185,10 @@ void main(){
   M.water = makeWaterMaterial(sea.uTime);
   let edgeToastT = 0;
   const PROPS = createPropGeos();
-  const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius });
+  const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius, propVis: Q.propVis, treeHiR: Q.treeHiR, detailVis: Q.detailVis });
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
   const carLod = new CarLOD(scene);
+  const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(); // 前のフレームのカメラで、映らない遠くの車を描かない
   const world = new World({ ground: (x, z, y) => groundAt(x, z, y, true), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
   const audio = new GameAudio();
   audio.setVolume(CS.opt.volume);
@@ -1198,8 +1203,20 @@ void main(){
   }
 
   // ---------------------------------------------------------------- 画面サイズ
+  // 解像度の自動調整: 重いとき（1 秒の平均が 42fps 未満）は描く画素を減らし、軽くなったら戻す
+  let dynRes = 1, fpsN = 0, fpsT = 0;
+  function autoRes(rawDt) {
+    if (CS.opt.autoRes === '0' || document.hidden || GM.paused) { fpsN = 0; fpsT = 0; return; }
+    fpsN++; fpsT += rawDt;
+    if (fpsT < 1.2) return;
+    const fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
+    let n = dynRes;
+    if (fps < 42) n = Math.max(0.5, dynRes - (fps < 28 ? 0.15 : 0.08));
+    else if (fps > 56) n = Math.min(1, dynRes + 0.05);
+    if (Math.abs(n - dynRes) > 0.001) { dynRes = n; if (boxW) resize(boxW, boxH); }
+  }
   function resize(w, h) {
-    const pr = Math.min(devicePixelRatio || 1, Q.pr);
+    const pr = Math.min(devicePixelRatio || 1, Q.pr) * (CS.opt.autoRes === '0' ? 1 : dynRes);
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
     composer.setPixelRatio(pr);
@@ -1213,9 +1230,11 @@ void main(){
     Q = QUALITY[O[QK]] || QUALITY.mid;
     rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
     bloom.enabled = Q.bloom;
-    chunks.radius = Q.radius;
+    chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
     peds.maxCiv = Math.round(Q.peds * O.density);
-    traffic.density = O.density * (O[QK] === 'low' ? 0.85 : 1);
+    traffic.density = O.density * Q.cars;
+    renderer.shadowMap.type = Q.shadow >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = !Q.shadowEvery;
     audio.setVolume(O.volume);
     setupShadow();
     if (boxW) resize(boxW, boxH);
@@ -1238,10 +1257,13 @@ void main(){
   let placeT = 0, placeKey = '', sigT = 0, saveT = 10, hudT = 0;
   const hitMap = new Map(), hits = [];
   const obstacles = [];
+  let frameNo = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     let dt = (now - last) / 1000; last = now;
     if (!(dt > 0)) dt = 1 / 60;
+    frameNo++;
+    if (started) autoRes(dt);
     dt = Math.min(dt, 0.1);
     if (GM.cheats.slow && started) dt *= 0.4;
     if (GM.paused) { if (!started) { realT += dt; titleCam(dt); render(); } return; }
@@ -1376,14 +1398,16 @@ void main(){
     arms.update(dt);
 
     // 見た目
-    carLod.begin();
+    camera.updateMatrixWorld(); _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    carLod.begin(_frustum);
     for (const c of all) {
       c.syncVisual(alpha);
       const d2 = c.body.pos.distanceToSquared(camera.position);
       // 遠くの車はまとめて描く（パトカー・燃えた車・自分の車はいつもふつうのモデル）
-      const imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.spec.tank && d2 > (c._imp ? 6400 : 8100) && carLod.add(c);
+      // impD: まとめて描きはじめる距離（画質ごと）。その手前 15m から細かい部品を外す
+      const iD = Q.impD, imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.spec.tank && d2 > (c._imp ? (iD - 10) * (iD - 10) : iD * iD) && carLod.add(c);
       c.setImpostor(!!imp);
-      if (!imp) c.setLod(d2 > 5600);
+      if (!imp) c.setLod(d2 > (iD - 15) * (iD - 15));
     }
     carLod.end();
     updateCamera(dt);
@@ -1404,7 +1428,7 @@ void main(){
     }
     camera.getWorldDirection(_cd);
     for (const p of peds.list) {
-      if (p.far > 150) continue;
+      if (p.far > Q.pedVis) continue;
       const dx = p.pos.x - camera.position.x, dz = p.pos.z - camera.position.z;
       if (dx * _cd.x + dz * _cd.z < -6 && p.far > 12) continue;
       crowd.add(p.person);
@@ -1414,11 +1438,12 @@ void main(){
     // 影
     {
       const dir = sun.userData.dir || skyU.uSun.value;
-      const tex = (Q.shadowR * 2) / Q.shadow;
+      const tex = (Q.shadowR * 2) / (Q.shadow || 512);
       const cx = Math.round(fp.x / tex) * tex, cz = Math.round(fp.z / tex) * tex;
       sun.target.position.set(cx, fp.y, cz);
       sun.position.set(cx + dir.x * 300, fp.y + dir.y * 300, cz + dir.z * 300);
-      sun.castShadow = sun.intensity > 0.05;
+      sun.castShadow = sun.intensity > 0.05 && Q.shadow > 0;
+      if (Q.shadowEvery) renderer.shadowMap.needsUpdate = (frameNo % Q.shadowEvery) === 0;
     }
     // ヘッドライト
     if (P.car) {

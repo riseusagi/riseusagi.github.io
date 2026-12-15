@@ -130,6 +130,16 @@ export class ChunkManager {
     this.signalChunks = new Set();
     this.genTime = 0;
     this.foreign = new Map(); // 自分のチャンクの外にはみ出した当たり判定（曲がった道の壁・橋の欄干）
+    // 軽量化: 画質ごとに、小物・細かい木・植え込みと路面の線を見せる距離
+    this.propVis = opts.propVis || 270; this.treeHiR = opts.treeHiR || TREE_HI_R; this.detailVis = opts.detailVis || 300;
+  }
+  // チャンクの中身の見せる・隠す（距離で）
+  showByDist(ch, d) {
+    const hi = d < this.treeHiR;
+    if (ch.treeHi !== hi) { ch.treeHi = hi; for (const m of ch.treeMeshes) m.visible = m.userData.hi === hi; }
+    if (ch.props) { const pv = d < this.propVis; if (ch.props.visible !== pv) ch.props.visible = pv; }
+    const dv = d < this.detailVis;
+    if (ch.detailVis !== dv) { ch.detailVis = dv; for (const m of ch.details) m.visible = dv; }
   }
   key(cx, cz) { return (cx + 50000) * 100000 + (cz + 50000); }
   get(cx, cz) { return this.chunks.get(this.key(cx, cz)); }
@@ -147,8 +157,7 @@ export class ChunkManager {
       ch.dist = d;
       if (d > r + 60) { this.unload(ch); continue; }
       if (ch.props && d > DROP_R) this.dropProps(ch);
-      const hi = d < TREE_HI_R;
-      if (ch.treeHi !== hi) { ch.treeHi = hi; for (const m of ch.treeMeshes) m.visible = m.userData.hi === hi; }
+      this.showByDist(ch, d);
     }
     const R = Math.ceil(r / G), ccx = Math.floor(px / G), ccz = Math.floor(pz / G);
     const want = [];
@@ -158,7 +167,7 @@ export class ChunkManager {
       if (d > r) continue;
       const ch = this.get(cx, cz);
       if (!ch) want.push([d, cx, cz, 0]);
-      else if (!ch.props && d < DETAIL_R) want.push([d + 30, cx, cz, 1]);
+      else if (!ch.props && d < Math.min(DETAIL_R, this.propVis + 40)) want.push([d + 30, cx, cz, 1]);
     }
     want.sort((a, b) => a[0] - b[0]);
     let n = 0;
@@ -172,11 +181,11 @@ export class ChunkManager {
   }
 
   load(cx, cz, d) {
-    const ch = { cx, cz, dist: d, base: null, props: null, index: new StaticIndex(cx * G, cz * G), pindex: null, treeMeshes: [], treeHi: null, lamps: [], signals: [], house: [], parkPaths: [] };
+    const ch = { cx, cz, dist: d, base: null, props: null, index: new StaticIndex(cx * G, cz * G), pindex: null, treeMeshes: [], treeHi: null, details: [], detailVis: null, lamps: [], signals: [], house: [], parkPaths: [] };
     this.buildBase(ch);
     this.chunks.set(this.key(cx, cz), ch);
-    const hi = d < TREE_HI_R; ch.treeHi = hi; for (const m of ch.treeMeshes) m.visible = m.userData.hi === hi;
-    if (d < DETAIL_R) this.buildProps(ch);
+    if (d < Math.min(DETAIL_R, this.propVis + 40)) this.buildProps(ch);
+    this.showByDist(ch, d);
     return ch;
   }
   unload(ch) {
@@ -289,7 +298,7 @@ export class ChunkManager {
     const grp = new THREE.Group();
     grp.position.set(x0, 0, z0); grp.updateMatrix(); grp.matrixAutoUpdate = false;
     this.addMesh(grp, B.road, this.M.road, { normals: true });
-    this.addMesh(grp, B.mark, this.M.roadMark, { normals: true });
+    const mk1 = this.addMesh(grp, B.mark, this.M.roadMark, { normals: true }); if (mk1) ch.details.push(mk1);
     this.addMesh(grp, B.walk, this.M.walk, { cast: false });
     this.addMesh(grp, B.ground, this.M.ground);
     this.addMesh(grp, B.bld, this.M.building, { cast: true });
@@ -303,7 +312,7 @@ export class ChunkManager {
     push(this.addInstances(grp, T.con[1], FM, t.con1, { color: true, hi: true }));
     push(this.addInstances(grp, T.decLo, FM, t.dec0.concat(t.dec1), { color: true, hi: false, cast: false }));
     push(this.addInstances(grp, T.conLo, FM, t.con0.concat(t.con1), { color: true, hi: false, cast: false }));
-    this.addInstances(grp, T.bush, FM, t.bush, { color: true, cast: false });
+    const bu = this.addInstances(grp, T.bush, FM, t.bush, { color: true, cast: false }); if (bu) ch.details.push(bu);
     for (const s of B.statics) {
       const mx = (s.minX + s.maxX) / 2, mz = (s.minZ + s.maxZ) / 2;
       if (mx < x0 - 10 || mx > x0 + G + 10 || mz < z0 - 10 || mz > z0 + G + 10) {

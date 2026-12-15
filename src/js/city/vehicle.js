@@ -97,7 +97,7 @@ export class Vehicle {
 
   dispose() {
     this.scene.remove(this.model.group); this._imp = false;
-    this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1])) o.geometry.dispose(); });
+    this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1] || o.userData.merged)) o.geometry.dispose(); });
     this.model.paint.dispose(); this.model.headMat.dispose(); this.model.tailMat.dispose(); this.model.revMat.dispose();
   }
 

@@ -3,7 +3,40 @@
 import * as THREE from 'three';
 import { buildCarModel } from './carmodel.js';
 
-const _m = new THREE.Matrix4(), _c = new THREE.Color();
+const _m = new THREE.Matrix4(), _c = new THREE.Color(), _sp = new THREE.Sphere();
+
+// 頂点を格子にまとめて面を減らす（遠くの車は 1 台 5000 面 → 数百面に）。つぶれた三角形と、同じ向きの重なりは捨てる
+function simplify(geo, cell) {
+  const P = geo.attributes.position, N = geo.attributes.normal, C = geo.attributes.color;
+  const n = P.count, key = new Array(n), sum = new Map();
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(P.getX(i) / cell) + ',' + Math.floor(P.getY(i) / cell) + ',' + Math.floor(P.getZ(i) / cell);
+    key[i] = k;
+    let a = sum.get(k); if (!a) sum.set(k, a = [0, 0, 0, 0]);
+    a[0] += P.getX(i); a[1] += P.getY(i); a[2] += P.getZ(i); a[3]++;
+  }
+  const pos = [], nor = [], col = [], seen = new Set();
+  for (let t = 0; t < n; t += 3) {
+    const a = key[t], b = key[t + 1], c = key[t + 2];
+    if (a === b || b === c || a === c) continue;
+    // 回して同じなら同じ三角形
+    const r = [a + '|' + b + '|' + c, b + '|' + c + '|' + a, c + '|' + a + '|' + b].sort()[0];
+    if (seen.has(r)) continue;
+    seen.add(r);
+    for (let j = 0; j < 3; j++) {
+      const i = t + j, q = sum.get(key[i]);
+      pos.push(q[0] / q[3], q[1] / q[3], q[2] / q[3]);
+      nor.push(N.getX(i), N.getY(i), N.getZ(i));
+      col.push(C.getX(i), C.getY(i), C.getZ(i));
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.dispose();
+  return out;
+}
 
 // モデルの面を、材質の色を頂点色にして 1 つの形にまとめる（塗装は白＝インスタンスの色になる）
 function bake(model, pick) {
@@ -36,6 +69,17 @@ function bake(model, pick) {
   return out;
 }
 
+function concat(a, b) {
+  const out = new THREE.BufferGeometry();
+  for (const k of ['position', 'normal', 'color']) {
+    const A = a.attributes[k].array, B = b.attributes[k].array, C = new Float32Array(A.length + B.length);
+    C.set(A); C.set(B, A.length);
+    out.setAttribute(k, new THREE.BufferAttribute(C, 3));
+  }
+  a.dispose(); b.dispose();
+  return out;
+}
+
 export class CarLOD {
   constructor(scene, cap = 220) {
     this.scene = scene; this.cap = cap; this.T = new Map();
@@ -47,9 +91,15 @@ export class CarLOD {
     if (t) return t;
     // その車種の形をつくる（色は白）
     const model = buildCarModel(car.spec, 0xffffff, {});
-    const parts = [...model.deform];
-    for (const w of model.wheels) parts.push(w.spin.children[0]); // タイヤ
-    const geo = bake(model, parts);
+    // 車体は面を減らし、タイヤは 10 角の円柱に置きかえる（タイヤを格子でまとめると形がくずれる）
+    const g = car.spec.geo, tires = [];
+    for (const w of model.wheels) {
+      const t = w.spin.children[0];
+      const lp = new THREE.Mesh(new THREE.CylinderGeometry(g.wheelR, g.wheelR, g.wheelW, 10).rotateZ(Math.PI / 2), t.material);
+      t.parent.add(lp); tires.push(lp);
+    }
+    const geo = concat(simplify(bake(model, [...model.deform]), 0.16), bake(model, tires));
+    for (const t of tires) t.geometry.dispose();
     // ライト（前は白、後ろは赤）
     const lampParts = [];
     model.group.traverse((o) => { if (o.isMesh && (o.material === model.headMat || o.material === model.tailMat)) lampParts.push(o); });
@@ -68,9 +118,11 @@ export class CarLOD {
     this.T.set(car.type, t);
     return t;
   }
-  begin() { for (const t of this.T.values()) { t.im.count = 0; t.lamp.count = 0; } }
+  // frustum: カメラに映らない車は描かない（true を返すのでふつうのモデルも出さない）
+  begin(frustum) { this.frustum = frustum || null; for (const t of this.T.values()) { t.im.count = 0; t.lamp.count = 0; } }
   add(car) {
     const t = this.typeOf(car), grp = car.model.group;
+    if (this.frustum && !this.frustum.intersectsSphere(_sp.set(car.body.pos, Math.max(3, car.spec.geo.L * 0.6)))) return true;
     if (t.im.count >= this.cap) return false;
     grp.updateMatrix();
     _m.copy(grp.matrix);

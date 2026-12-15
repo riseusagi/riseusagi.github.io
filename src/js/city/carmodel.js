@@ -17,7 +17,45 @@ function sharedMats() {
   shared.boxWhite = new THREE.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.55, metalness: 0.1 });
   shared.bed = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.7, metalness: 0.1 });
   shared.barrel = new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.4, metalness: 0.9, side: THREE.DoubleSide });
+  // ホイールの細かい部品をまとめた 1 つ（色は頂点色）
+  shared.wheelVC = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.9, side: THREE.DoubleSide });
   return shared;
+}
+
+// 軽量化: いくつもの形を 1 つにまとめる（描く回数を減らす）。list: { geo, matrix?, color? }
+function mergeParts(list, withColor) {
+  const pos = [], nor = [], uv = [], col = [];
+  const allUv = list.every((it) => it.geo.attributes.uv);
+  for (const it of list) {
+    const g = it.geo.index ? it.geo.toNonIndexed() : it.geo.clone();
+    if (it.matrix) g.applyMatrix4(it.matrix);
+    const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+    for (let i = 0; i < P.count; i++) {
+      pos.push(P.getX(i), P.getY(i), P.getZ(i));
+      if (N) nor.push(N.getX(i), N.getY(i), N.getZ(i)); else nor.push(0, 1, 0);
+      if (allUv) uv.push(U.getX(i), U.getY(i));
+      if (withColor) col.push(it.color.r, it.color.g, it.color.b);
+    }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  if (allUv) out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (withColor) out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.computeBoundingSphere();
+  return out;
+}
+const wheelDetailCache = new Map();
+function wheelDetailGeo(key, W, rimMat, m) {
+  let g = wheelDetailCache.get(key);
+  if (g) return g;
+  const list = [{ geo: W.barrel, color: m.barrel.color }, { geo: W.face, color: m.rimDark.color }];
+  for (const sp of W.spokes) list.push({ geo: sp, color: rimMat.color });
+  list.push({ geo: W.hub, color: rimMat.color }, { geo: W.lip, color: m.chrome.color }, { geo: W.disc, color: m.disc.color });
+  g = mergeParts(list, true);
+  wheelDetailCache.set(key, g);
+  return g;
 }
 
 // 形状関数
@@ -289,19 +327,35 @@ export function buildCarModel(spec, color, opts = {}) {
     if (left < 0) spin.scale.x = -1;
     const tire = new THREE.Mesh(W.tire, m.rubber); tire.castShadow = true;
     spin.add(tire);
-    const sm = (geo, mat) => { const o = new THREE.Mesh(geo, mat); spin.add(o); detail.push(o); };
-    sm(W.barrel, m.barrel);
-    sm(W.face, m.rimDark);
-    for (const sp of W.spokes) sm(sp, rimMat);
-    sm(W.hub, rimMat);
-    sm(W.lip, m.chrome);
-    sm(W.disc, m.disc);
+    // リム・スポーク・ハブ・ディスクは 1 つにまとめる（1 輪 11〜16 個 → 1 個）
+    const wd = new THREE.Mesh(wheelDetailGeo(g.wheelR + '_' + g.wheelW + '_' + (g.sporty ? 1 : 0) + '_' + (opts.darkRims ? 1 : 0), W, rimMat, m), m.wheelVC);
+    spin.add(wd); detail.push(wd);
     pivot.add(spin);
     const cal = new THREE.Mesh(W.caliper, g.sporty ? m.caliper : m.disc);
     if (left < 0) cal.scale.x = -1;
     pivot.add(cal); detail.push(cal);
     group.add(pivot);
     wheels.push({ pivot, spin });
+  }
+
+  // 車体についた小物（ライト・グリル・ミラー・ナンバーなど）を、材質と遠くで消すかどうかが同じものごとに 1 つにまとめる
+  {
+    const groups = new Map(), dset = new Set(detail);
+    for (const o of [...group.children]) {
+      if (!o.isMesh || deform.includes(o) || Array.isArray(o.material)) continue;
+      const k = o.material.uuid + '|' + (dset.has(o) ? 'd' : 'k') + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0);
+      let l = groups.get(k); if (!l) groups.set(k, l = []); l.push(o);
+    }
+    for (const l of groups.values()) {
+      if (l.length < 2) continue;
+      const list = l.map((o) => { o.updateMatrix(); return { geo: o.geometry, matrix: o.matrix }; });
+      const mm = new THREE.Mesh(mergeParts(list, false), l[0].material);
+      mm.castShadow = l[0].castShadow; mm.receiveShadow = l[0].receiveShadow; mm.userData.merged = true;
+      const isD = dset.has(l[0]);
+      for (const o of l) { group.remove(o); o.geometry.dispose(); if (isD) detail.splice(detail.indexOf(o), 1); }
+      group.add(mm);
+      if (isD) detail.push(mm);
+    }
   }
 
   for (const d of deform) {
