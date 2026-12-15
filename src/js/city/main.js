@@ -721,6 +721,36 @@ void main(){
     if (mechAlarmT <= 0) { mechAlarmT = 0.6; peds.alarm(m.pos, 45, 1); }
   }
   function doorSound() { if (!audio.ctx || audio.ctx.state !== 'running') return; const t = audio.ctx.currentTime; audio.noiseBurst(audio.sfx, t, 0.08, 'lowpass', 700, 200, 1, 0.35); audio.tone(audio.sfx, t, 0.08, 'sine', 160, 70, 0.3); }
+  // 戦車・ジムの照準マーク: 戦車は砲弾の落ちる所（砲身の向き＋重力）、ジムは画面のまん中（ビームはまっすぐ照準の先へ）
+  const _ta = new V(), _td = new V(), _tp = new V();
+  GM.vehAim = { on: false, x: '50%', y: '50%', ready: true, aim: false };
+  function tankAimPoint(c) {
+    const M = c.model; M.group.updateMatrixWorld(true);
+    const p = M.barrel.localToWorld(_ta.set(0, 0, M.muzzleZ)), d = M.barrel.getWorldDirection(_td);
+    let x = p.x, y = p.y, z = p.z, vx = d.x * 95, vy = d.y * 95, vz = d.z * 95;
+    const h = 0.06;
+    for (let i = 0; i < 70; i++) {
+      const nx = x + vx * h, ny = y + vy * h - 2 * h * h, nz = z + vz * h; vy -= 4 * h; // police.js の SHELL_V = 95, SHELL_G = 4
+      const t = chunks.segmentHit(x, y, z, nx, ny, nz);
+      if (t < 1) return _tp.set(x + (nx - x) * t, y + (ny - y) * t, z + (nz - z) * t);
+      const g = heightAt(nx, nz);
+      if (ny < g) return _tp.set(nx, g, nz);
+      x = nx; y = ny; z = nz;
+    }
+    return _tp.set(x, y, z);
+  }
+  function updateVehAim() {
+    const A = GM.vehAim;
+    A.on = false;
+    if (P.dead || GM.paused || freeCam) return;
+    if (P.mech) { A.on = true; A.x = '50%'; A.y = '50%'; A.ready = P.mech.fireT <= 0; A.aim = !!(P.mech.ctl && P.mech.ctl.aiming); return; }
+    if (P.car && P.car.tank && !P.car.exploded) {
+      const q = tankAimPoint(P.car).project(camera);
+      if (q.z > 1 || Math.abs(q.x) > 1.2 || Math.abs(q.y) > 1.2) return;
+      A.on = true; A.x = ((q.x + 1) * 50).toFixed(2) + '%'; A.y = ((1 - q.y) * 50).toFixed(2) + '%';
+      A.ready = P.car.tank.fireT <= 0; A.aim = false;
+    }
+  }
   function knockPlayer(dir, sp, t) {
     P.ragT = Math.max(P.ragT, t);
     P.vel.x = dir.x * sp; P.vel.z = dir.z * sp; P.vel.y = Math.max(P.vel.y, 1 + sp * 0.2);
@@ -1583,6 +1613,7 @@ void main(){
       const rq = roadQuery(fp.x, fp.z, 10);
       ui.el.street.textContent = rq ? streetName(rq.a, rq.i) : pn.name;
     }
+    updateVehAim();
     ui.update(dt);
     hudT -= dt;
     if (hudT <= 0) { hudT = 0.5; if (hudMoney) hudMoney.textContent = G3.fmt(CS.money); if (hudFound) hudFound.textContent = `${CS.pk.length}/${PACKAGES.length}`; }

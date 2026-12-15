@@ -117,8 +117,16 @@ export class UI {
       e.wpnName.textContent = W.name;
       e.wpnAmmo.textContent = W.melee ? '' : P.reloadT > 0 ? 'リロード中…' : `${P.clip[P.weapon] || 0} / ${Math.max(0, (CS.guns[P.weapon] || 0) - (P.clip[P.weapon] || 0))}`;
     }
-    e.cross.hidden = !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && GM.mouseLocked)));
-    e.cross.classList.toggle('aim', P.aim);
+    const va = GM.vehAim;
+    if (va && va.on) {
+      // 戦車・ジム: 大きめの照準。撃てないあいだ（装填中）は薄く
+      e.cross.hidden = false; e.cross.style.left = va.x; e.cross.style.top = va.y;
+      e.cross.classList.add('veh'); e.cross.classList.toggle('wait', !va.ready); e.cross.classList.toggle('aim', va.aim);
+    } else {
+      if (e.cross.classList.contains('veh')) { e.cross.classList.remove('veh', 'wait'); e.cross.style.left = ''; e.cross.style.top = ''; }
+      e.cross.hidden = !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && GM.mouseLocked)));
+      e.cross.classList.toggle('aim', P.aim);
+    }
     // 仕事の時計
     const J = GM.places.job;
     if (J) {

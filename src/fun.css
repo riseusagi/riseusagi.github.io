@@ -761,6 +761,12 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .oc-cross::after { top: 10px; left: 2px; height: 2px; width: 18px; }
 .oc-cross i { position: absolute; inset: -4px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.5); transform: scale(1.3); transition: transform .15s; }
 .oc-cross.aim i { transform: scale(.8); }
+.oc-cross.veh { width: 34px; height: 34px; margin: -17px 0 0 -17px; transition: opacity .15s; }
+.oc-cross.veh::before { left: 16px; top: 0; width: 2px; height: 34px; background: linear-gradient(#fff 0 35%, transparent 35% 65%, #fff 65%); }
+.oc-cross.veh::after { top: 16px; left: 0; height: 2px; width: 34px; background: linear-gradient(90deg, #fff 0 35%, transparent 35% 65%, #fff 65%); }
+.oc-cross.veh i { inset: 3px; transform: none; box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 0 3px 2px rgba(0,0,0,.35); }
+.oc-cross.veh.aim i { transform: scale(.75); }
+.oc-cross.veh.wait { opacity: .35; }
 .oc-cross.hit i { animation: ochit .25s; box-shadow: 0 0 0 2px #fff; }
 .oc-cross.kill i { animation: ochit .4s; box-shadow: 0 0 0 3px #ff4a4a; }
 @keyframes ochit { 0% { transform: scale(.5) rotate(45deg); } 100% { transform: scale(1) rotate(45deg); } }
