@@ -337,7 +337,7 @@ export class Dom {
     const brake = clamp(-aF * 0.012, 0, 0.3);
     const tt = this.spr('hip', 0.75 + clamp(spd / 60, 0, 0.1) + brake + (this.sweep ? 0.1 : 0), 40, 9, dt);
     const ts = this.spr('shin', -0.6 - clamp(spd / 60, 0, 0.08) + brake * 0.6, 40, 9, dt);
-    const beta = 0.22 + clamp(spd / 60, 0, 0.06) - brake * 0.4, SP = 0.14;
+    const beta = 0.22 + clamp(spd / 60, 0, 0.06) - brake * 0.4, SP = 0.35; // 足の開き（肩アーマーの幅くらい）
     B.leftleg.rotation.set(tt, 0, -SP, 'ZYX'); B['12'].rotation.set(ts - tt, 0, 0, 'ZYX'); B['13'].rotation.set(-ts, 0, SP, 'ZYX');
     B.rightleg.rotation.set(tt, 0, SP, 'ZYX'); B['2'].rotation.set(ts - tt, 0, 0, 'ZYX'); B['3'].rotation.set(-ts, 0, -SP, 'ZYX');
     // 中腰で下がる分（足の裏を地面に合わせる）
