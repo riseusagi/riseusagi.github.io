@@ -215,7 +215,7 @@ export class Mech {
       const air = this.pos.y > fl + 0.6;
       const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0));
       if (this.boostE < 0.02) this.over = true; else if (this.boostE > 0.3) this.over = false;
-      const boost = !!C.boost && mag > 0.1 && !this.over && !this.pslash;
+      const boost = !!C.boost && mag > 0.1 && !this.pslash; // 水平のブーストはゲージを使わない
       const fly = !!C.up && !this.over;
       const vmax = boost ? 36 : 10;
       const tx = mag > 0.1 ? C.mx / mag * vmax * mag : 0, tz = mag > 0.1 ? C.mz / mag * vmax * mag : 0;
@@ -224,7 +224,7 @@ export class Mech {
       this.vel.x += (tx - this.vel.x) * kk; this.vel.z += (tz - this.vel.z) * kk;
       if (fly) this.vel.y = Math.min(this.vel.y + 30 * dt, 16); else this.vel.y -= 18 * dt;
       if (this.pos.y > fl + 55 && this.vel.y > 0) this.vel.y *= Math.exp(-4 * dt); // 高く上がりすぎない
-      if (boost || fly) this.boostE = Math.max(0, this.boostE - dt * (fly && boost ? 0.24 : 0.16));
+      if (fly) this.boostE = Math.max(0, this.boostE - dt * 0.16); // ゲージは上昇だけ
       else if (!air) this.boostE = Math.min(1, this.boostE + dt * 0.3);
       // 建物: 体より高い壁は越えられない（低い屋根には乗れる）
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;

@@ -398,6 +398,7 @@ export class Police {
   }
   addMech(x, z) {
     const GM = this.GM;
+    this.mechSpawned = (this.mechSpawned || 0) + 1;
     {
       this.mechs.push(new Mech(GM, x, z));
       const n = this.mechs.filter((m) => !m.dead && !m.leave && !m.pilot && !m.empty).length;
@@ -420,24 +421,30 @@ export class Police {
   stoleMech() {
     if (this.level < 5) this.setLevel(5);
     this.heat = Math.max(this.heat, LEVEL_HEAT[5]); this.unseenT = 0;
-    if (!this.mechMode) { this.mechMode = true; this.mechAge = 0; this.mechNext = 20; }
+    if (!this.mechMode) { this.mechMode = true; this.mechAge = 0; this.mechNext = 20; this.mechSpawned = 0; }
   }
   // ジムの追撃を始める（ここからは 10 分逃げきるか、死ぬか捕まるまで★が下がらない）
   startMechs() {
     if (this.mechMode) return false;
-    this.mechMode = true; this.mechAge = 0; this.mechNext = 0;
+    this.mechMode = true; this.mechAge = 0; this.mechNext = 0; this.mechSpawned = 0;
     if (this.level < 5) this.setLevel(5);
     this.spawnMech();
     return true;
   }
   updateMechs(dt) {
     if (this.mechMode) {
-      // 35 秒ごとに 1 機ずつ増えて最大 3 機。10 分逃げきると引き上げて★4 に下がる
+      // 35 秒ごとに 1 機ずつ増えて、1 回の追跡で合計 3 機まで（たおしても次は来ない）。10 分逃げきると引き上げて★4 に下がる
       this.mechAge += dt; this.mechNext -= dt;
       if (this.mechAge >= MECH_TIME) { this.mechRetreat(); return; }
       const want = Math.min(3, 1 + Math.floor(this.mechAge / 35));
       let alive = 0; for (const m of this.mechs) if (!m.dead && !m.leave && !m.pilot && !m.empty) alive++;
-      if (alive < want && this.mechNext <= 0) { this.mechNext = 6; this.spawnMech(); }
+      const spawned = this.mechSpawned || 0;
+      if (alive < want && this.mechNext <= 0 && spawned < 3) { this.mechNext = 6; this.spawnMech(); }
+      else if (spawned >= 3 && alive === 0) {
+        // 3 機ともたおした（奪った）: ジムの追撃はおしまい。★5 のままだが、ふつうに逃げきれる
+        this.mechMode = false; this.mechT = 180;
+        this.GM.ui.big('ジム部隊 全滅', 'もうジムは来ない。見つからずに逃げきろう', '', 3.5);
+      }
     }
     for (const m of [...this.mechs]) {
       if (!this.mechMode && !m.dead && !m.pilot && !m.empty) m.leave = true;
