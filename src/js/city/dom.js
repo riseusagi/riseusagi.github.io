@@ -584,7 +584,7 @@ export class DomSquad {
         this.cdir = { x: -U.ux, z: -U.uz }; this.locked = false;
         for (const d of L) { d.done = false; d.ahead = false; d.flashed = false; d.fired = false; d.swept = false; }
         const who = lead.name, n = L.length;
-        const sub = n >= 3 ? (lead.idx === 0 ? 'ガイア「マッシュ、オルテガ！ ジェットストリームアタックをかけるぞ！」' : `${who}「ジェットストリームアタックをかけるぞ！」`) : n === 2 ? `${who}「2 機でも やってやる！」` : `${who}「おのれ…！」`;
+        const sub = n >= 3 ? (lead.idx === 0 ? 'ガイア「オルテガ！ マッシュ！ ジェットストリームアタックをかけるぞ！」' : `${who}「ジェットストリームアタックをかけるぞ！」`) : n === 2 ? `${who}「2 機でも やってやる！」` : `${who}「おのれ…！」`;
         GM.toast(sub, 3.5); // セリフだけ（戦車が出たときと同じ小さい表示）
         for (const d of L) GM.audio.boost(d.pos, 1.6);
       }
