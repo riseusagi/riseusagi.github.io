@@ -1233,7 +1233,7 @@ void main(){
         for (const p of peds.list) {
           if (p.state === 'dead') continue;
           const dx = p.pos.x - P.pos.x, dz = p.pos.z - P.pos.z, d = Math.hypot(dx, dz);
-          if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4) continue;
+          if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4 || Math.abs(p.pos.y - P.pos.y) > 1.3) continue; // 上下にずれていれば届かない
           const pk = GM.cheats.punch;
           peds.hurt(p, pk ? 999 : W.dmg + Math.random() * 6, { byPlayer: true, dir: _cd.set(fx, 0, fz), knock: pk ? 4 : p.hp < 30 ? 1.5 : 0 });
           GM.thud(p.pos, 6);

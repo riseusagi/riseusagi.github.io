@@ -9,6 +9,7 @@ import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
+import { ownedWalkways, walkwayBlocked } from './walkways.js';
 
 export const DETAIL_R = 270, DROP_R = 340, TREE_HI_R = 230;
 
@@ -294,6 +295,7 @@ export class ChunkManager {
     this.buildRoads(ch, info, B);
     if (info.block) this.buildBlock(ch, info, B);
     else this.buildRural(ch, info, B);
+    for (const w of ownedWalkways(cx, cz)) this.buildWalkway(B, w);
 
     const grp = new THREE.Group();
     grp.position.set(x0, 0, z0); grp.updateMatrix(); grp.matrixAutoUpdate = false;
@@ -564,6 +566,106 @@ export class ChunkManager {
     }
   }
 
+  // ------------------------------------------------------------ 歩道橋・展望台（形は walkways.js）
+  buildWalkway(B, w) {
+    const mb = B.walk, us = 3;
+    const CON = [0.8, 0.79, 0.76], RAIL = [0.36, 0.56, 0.5], SIGN = [0.14, 0.34, 0.72], DARK = [0.32, 0.33, 0.35];
+    const ST = (x0, x1, y0, y1, z0, z1, extra) => { if (y1 - y0 < 0.02) return; B.statics.push(makeStatic((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, 0, Object.assign({ walkway: true, friction: 0.4 }, extra))); };
+    const box = (x0, x1, y0, y1, z0, z1, col, st = true) => {
+      mb.col = col;
+      mb.face([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], 0, 1, 0, [x0 / us, z0 / us, x1 / us, z0 / us, x1 / us, z1 / us, x0 / us, z1 / us]);
+      mb.face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0, [x0 / us, z0 / us, x1 / us, z0 / us, x1 / us, z1 / us, x0 / us, z1 / us]);
+      mb.face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0, [z0 / us, y0 / us, z1 / us, y0 / us, z1 / us, y1 / us, z0 / us, y1 / us]);
+      mb.face([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], 1, 0, 0, [z0 / us, y0 / us, z1 / us, y0 / us, z1 / us, y1 / us, z0 / us, y1 / us]);
+      mb.face([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], 0, 0, -1, [x0 / us, y0 / us, x1 / us, y0 / us, x1 / us, y1 / us, x0 / us, y1 / us]);
+      mb.face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1, [x0 / us, y0 / us, x1 / us, y0 / us, x1 / us, y1 / us, x0 / us, y1 / us]);
+      if (st) ST(x0, x1, y0, y1, z0, z1);
+    };
+    // 階段（部品 p: ax にそって ya → yb）。段・けこみ・側面・手すり、下は詰まった当たり箱
+    const stair = (p) => {
+      const X = p.ax === 'x', L = X ? p.x1 - p.x0 : p.z1 - p.z0;
+      const n = Math.max(3, Math.ceil(Math.abs(p.yb - p.ya) / 0.18));
+      const at = (t) => p.ya + (p.yb - p.ya) * t;
+      const gLow = Math.min(p.ya, p.yb) - 0.25;
+      // 横方向の 2 辺
+      const s0 = X ? p.z0 : p.x0, s1 = X ? p.z1 : p.x1, a0 = X ? p.x0 : p.z0;
+      const P3 = (al, sd, y) => (X ? [al, y, sd] : [sd, y, al]);
+      let prevY = null;
+      for (let j = 0; j < n; j++) {
+        const t0 = j / n, t1 = (j + 1) / n, y = at((t0 + t1) / 2), l0 = a0 + L * t0, l1 = a0 + L * t1;
+        mb.col = CON;
+        mb.face(P3(l0, s0, y), P3(l1, s0, y), P3(l1, s1, y), P3(l0, s1, y), 0, 1, 0, [l0 / us, s0 / us, l1 / us, s0 / us, l1 / us, s1 / us, l0 / us, s1 / us]);
+        // けこみ（前の段との段差）
+        const yr = prevY === null ? gLow : prevY;
+        const nr = y > yr ? -1 : 1; // 上がる向きの反対を向く
+        mb.face(P3(l0, s0, yr), P3(l0, s1, yr), P3(l0, s1, y), P3(l0, s0, y), X ? nr : 0, 0, X ? 0 : nr, [s0 / us, yr / us, s1 / us, yr / us, s1 / us, y / us, s0 / us, y / us]);
+        // 側面（地面まで）
+        for (const [sd, sg] of [[s0, -1], [s1, 1]]) mb.face(P3(l0, sd, gLow), P3(l1, sd, gLow), P3(l1, sd, y), P3(l0, sd, y), X ? 0 : sg, 0, X ? sg : 0, [l0 / us, gLow / us, l1 / us, gLow / us, l1 / us, y / us, l0 / us, y / us]);
+        prevY = y;
+      }
+      // 最後の段の向こう（高い側の端は橋げた・台につながる。低い側の端だけ閉じる）
+      { const lEnd = a0 + L, yE = at(1); if (p.yb < p.ya) mb.face(P3(lEnd, s0, gLow), P3(lEnd, s1, gLow), P3(lEnd, s1, yE), P3(lEnd, s0, yE), X ? 1 : 0, 0, X ? 0 : 1, [0, 0, 1, 0, 1, 0.1, 0, 0.1]); }
+      // 手すり（両側の斜めの板、表裏）
+      mb.col = RAIL;
+      for (const sd of [s0, s1]) {
+        const A = P3(a0, sd, p.ya + 0.05), Bp = P3(a0 + L, sd, p.yb + 0.05), C = P3(a0 + L, sd, p.yb + 1.05), D = P3(a0, sd, p.ya + 1.05);
+        for (const sg of [1, -1]) mb.face(A, Bp, C, D, X ? 0 : sg, 0, X ? sg : 0, [0, 0, L / us, 0, L / us, 0.3, 0, 0.3]);
+      }
+      // 当たり: 下の詰まった部分（低いところは歩いて上がれるので作らない）と手すり
+      const m = 6;
+      for (let j = 0; j < m; j++) {
+        const t0 = j / m, t1 = (j + 1) / m, l0 = a0 + L * t0, l1 = a0 + L * t1;
+        const lo = Math.min(at(t0), at(t1)), hi = Math.max(at(t0), at(t1));
+        if (lo - gLow > 0.7) { if (X) ST(l0, l1, gLow, lo - 0.05, s0, s1); else ST(s0, s1, gLow, lo - 0.05, l0, l1); }
+        for (const sd of [s0, s1]) { if (X) ST(l0, l1, lo + 0.05, hi + 1.05, sd - 0.06, sd + 0.06); else ST(sd - 0.06, sd + 0.06, lo + 0.05, hi + 1.05, l0, l1); }
+      }
+    };
+    // 手すりの板（まっすぐ）: 当たり箱つき
+    const rail = (x0, x1, z0, z1, y) => box(x0, x1, y, y + 1.1, z0, z1, RAIL);
+    if (w.kind === 'bridge') {
+      const { a, uE, uW, vm, dh, SW, Yd } = w;
+      const R = (u0, u1, v0, v1) => (a === 0 ? [Math.min(u0, u1), Math.max(u0, u1), Math.min(v0, v1), Math.max(v0, v1)] : [Math.min(v0, v1), Math.max(v0, v1), Math.min(u0, u1), Math.max(u0, u1)]);
+      const bx = (u0, u1, y0, y1, v0, v1, col, st = true) => { const [x0, x1, z0, z1] = R(u0, u1, v0, v1); box(x0, x1, y0, y1, z0, z1, col, st); };
+      const uA = uW - SW / 2, uB = uE + SW / 2;
+      bx(uA, uB, Yd - 0.6, Yd, vm - dh, vm + dh, CON);                  // 橋げた
+      const t = 0.08;
+      bx(uA, uE - SW / 2, Yd, Yd + 1.1, vm + dh - t, vm + dh, RAIL);       // 手すり（東の階段の口をあける）
+      bx(uW + SW / 2, uB, Yd, Yd + 1.1, vm - dh, vm - dh + t, RAIL);       // 手すり（西の階段の口をあける）
+      bx(uA, uA + t, Yd, Yd + 1.1, vm - dh, vm + dh, RAIL);
+      bx(uB - t, uB, Yd, Yd + 1.1, vm - dh, vm + dh, RAIL);
+      // 道の上の看板（両面、当たりなし）
+      const uc = w.uc, hw = w.hw;
+      bx(uc - hw + 1, uc + hw - 1, Yd - 0.55, Yd + 0.35, vm + dh, vm + dh + 0.06, SIGN, false);
+      bx(uc - hw + 1, uc + hw - 1, Yd - 0.55, Yd + 0.35, vm - dh - 0.06, vm - dh, SIGN, false);
+      // 柱（歩道の上）
+      for (const u of [uE, uW]) {
+        const [px, , pz] = a === 0 ? [u, 0, vm] : [vm, 0, u];
+        const g = smoothHeightAt(px, pz) + CURB;
+        for (const dv of [-0.75, 0.75]) bx(u - 0.22, u + 0.22, g - 0.2, Yd - 0.6, vm + dv - 0.22, vm + dv + 0.22, DARK);
+      }
+      stair(w.pieces[1]); stair(w.pieces[2]);
+    } else {
+      const { px, pz, hs, Y, sx, xa, zs0, zs1, g } = w;
+      box(px - hs, px + hs, Y - 0.4, Y, pz - hs, pz + hs, CON);
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const cxp = px + dx * (hs - 0.4), czp = pz + dz * (hs - 0.4), rxp = px + dx * (hs - 0.14), rzp = pz + dz * (hs - 0.14);
+        box(cxp - 0.25, cxp + 0.25, g - 0.2, Y - 0.4, czp - 0.25, czp + 0.25, DARK);
+        box(rxp - 0.07, rxp + 0.07, Y, Y + 2.6, rzp - 0.07, rzp + 0.07, DARK); // 屋根の柱は角に寄せる（階段の口をふさがない）
+      }
+      box(px - hs - 0.3, px + hs + 0.3, Y + 2.6, Y + 2.8, pz - hs - 0.3, pz + hs + 0.3, [0.42, 0.3, 0.24], false); // 屋根
+      const t = 0.08;
+      // 手すり: 階段の口（x = xa の辺、z が zs0〜zs1）をあける
+      rail(px - hs, px + hs, pz - hs, pz - hs + t, Y); rail(px - hs, px + hs, pz + hs - t, pz + hs, Y);
+      const xo = px - sx * hs; // 階段のない辺
+      rail(Math.min(xo, xo + sx * t), Math.max(xo, xo + sx * t), pz - hs, pz + hs, Y);
+      const za = Math.min(zs0, zs1), zb = Math.max(zs0, zs1);
+      const x1r = Math.min(xa, xa - sx * t), x2r = Math.max(xa, xa - sx * t);
+      if (za - (pz - hs) > 0.2) rail(x1r, x2r, pz - hs, za, Y);
+      if (pz + hs - zb > 0.2) rail(x1r, x2r, zb, pz + hs, Y);
+      stair(w.pieces[1]);
+    }
+  }
+
   addBuildingStatic(B, fp, y0, y1) {
     B.statics.push(makeStatic(fp.x, (y0 + y1) / 2, fp.z, fp.hx, (y1 - y0) / 2, fp.hz, fp.yaw, { building: true }));
   }
@@ -789,6 +891,7 @@ export class ChunkManager {
         if (Math.abs(x - cx) < 3 || Math.abs(z - cz) < 3) continue;
         const a = Math.atan2(z - pond.z, x - pond.x);
         if (Math.hypot(x - pond.x, z - pond.z) < blobR(pond, a) * 1.25 + 1.5) continue;
+        if (walkwayBlocked(x, z, 3)) continue;
         this.tree(B, x, z, 0.8 + R() * 0.5, R() < 0.25);
       }
       return;
@@ -807,6 +910,7 @@ export class ChunkManager {
     for (let k = 0; k < n; k++) {
       const x = ir.x0 + 2 + R() * (ir.x1 - ir.x0 - 4), z = ir.z0 + 2 + R() * (ir.z1 - ir.z0 - 4);
       if (Math.abs(x - cx) < 4 || Math.abs(z - cz) < 4) continue;
+      if (walkwayBlocked(x, z, 3)) continue;
       this.tree(B, x, z, 0.8 + R() * 0.5, R() < 0.3);
     }
   }
@@ -1057,6 +1161,7 @@ export class ChunkManager {
     const statics = [];
     const P = this.P;
     const addProp = (kind, x, z, yaw, extra) => {
+      if (walkwayBlocked(x, z, kind === 'lamp' || kind === 'streetTree' ? 1.6 : 0.6)) return { it: { parts: [], skip: true, y: 0 }, s: null };
       const y = heightAt(x, z);
       const def = P[kind];
       const it = { x, y, z, yaw, parts: [] };
@@ -1084,7 +1189,7 @@ export class ChunkManager {
           const { it: lampIt } = addProp('lamp', x, z, sd.yaw, {});
           used.push(t);
           const px = x + sd.nx * 2.9, pz = z + sd.nz * 2.9;
-          L.pool.push({ x: px, y: heightAt(px, pz) + 0.06, z: pz, s: 1, parts: lampIt.parts });
+          if (!lampIt.skip) L.pool.push({ x: px, y: heightAt(px, pz) + 0.06, z: pz, s: 1, parts: lampIt.parts });
           if (info.type >= 2 && k < n && R() < 0.65) {
             const tt = t + (len - 10) / n / 2;
             const [tx, tz] = at(tt, 0.4);

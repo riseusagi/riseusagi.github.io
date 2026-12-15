@@ -400,6 +400,7 @@ export class Traffic {
       if (o === car || o.noBlock || (urgent && o.isFoot)) continue;
       const rx = o.body.pos.x - pos.x, rz = o.body.pos.z - pos.z;
       if (rx * rx + rz * rz > 3025) continue;
+      if (Math.abs(o.body.pos.y - pos.y) > 3) continue; // 上（歩道橋・橋）や下にいるものでは止まらない
       if (rx * fwd.x + rz * fwd.z < -1.5) continue; // 後ろの車は見ない
       const ow = o.spec.geo.W / 2 + car.spec.geo.W / 2 - 0.2;
       let best = 1e9;

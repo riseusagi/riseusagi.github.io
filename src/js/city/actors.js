@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { G, cellInfo, heightAt, floorAt, groundInfo, nodeSignalized, signalState } from './world.js';
 import { clamp, damp } from './noise.js';
 import { makePerson, randomLook, copLook, stepAnim } from './human.js';
+import { walkwayStep } from './walkways.js';
 
 const V = THREE.Vector3;
 const TAU = Math.PI * 2;
-const _a = new V(), _b = new V();
+const _a = new V(), _b = new V(), _wsT = new V();
 // ---------------------------------------------------------------- 目的地へ歩く道すじ（NPC）
 // 目的地がある人（救急隊員・車へ戻る警官など）は、まっすぐ行けないとき 1m 格子の A* で建物や柵をよける
 const NAV_R = 0.4, NAV_SPAN = 42, _nav = new V();
@@ -617,10 +618,11 @@ export class Peds {
       }
       case 'fight': {
         p.timer -= dt;
-        const d = Math.hypot(tp.x - p.pos.x, tp.z - p.pos.z);
-        if (P.car || P.dead || p.timer <= 0) { p.state = 'walk'; p.route = null; p.speed = 1.3; break; }
-        if (d > 1.1) { want = _b.set(tp.x, 0, tp.z); spd = 4; }
-        else { p.yaw = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z); p.fireCool -= dt; if (p.fireCool <= 0) { p.fireCool = 0.9; ps.punch = 1; setTimeout(() => { if (p.state === 'fight' && Math.hypot(P.pos.x - p.pos.x, P.pos.z - p.pos.z) < 1.5) GM.damagePlayer(5 + Math.random() * 4, { from: p.pos }); }, 160); } }
+        const d = Math.hypot(tp.x - p.pos.x, tp.z - p.pos.z), dyF = Math.abs(tp.y - p.pos.y);
+        if (P.car || P.mech || P.dead || p.timer <= 0) { p.state = 'walk'; p.route = null; p.speed = 1.3; break; }
+        // 高さがちがう（歩道橋の上と下など）: 上り下りして近づく
+        if (d > 1.1 || dyF > 1.2) { p._want = tp; want = tp; spd = 4; }
+        else { p.yaw = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z); p.fireCool -= dt; if (p.fireCool <= 0) { p.fireCool = 0.9; ps.punch = 1; setTimeout(() => { if (p.state === 'fight' && Math.hypot(P.pos.x - p.pos.x, P.pos.z - p.pos.z) < 1.5 && Math.abs(P.pos.y - p.pos.y) < 1.3) GM.damagePlayer(5 + Math.random() * 4, { from: p.pos }); }, 160); } }
         break;
       }
       case 'down':
@@ -673,7 +675,12 @@ export class Peds {
     ps.lie = clamp(ps.lie + (lying ? dt * 3.5 : -dt * 1.6), 0, 1);
     // 動き
     const ground = p.onGround;
-    if (want && !lying && p.far < 120 && (p.state === 'goto' || (p._want && want === p._want))) want = this.routeTo(p, want, dt);
+    if (want && !lying && p.far < 120 && (p.state === 'goto' || (p._want && want === p._want))) {
+      // 歩道橋・展望台の上り下り: 上にいる相手へは階段を通って行く
+      const ws = p.state !== 'goto' ? walkwayStep(p.pos, want) : null;
+      if (ws && ws.on) want = _wsT.set(ws.x, 0, ws.z);
+      else want = this.routeTo(p, ws ? _wsT.set(ws.x, 0, ws.z) : want, dt);
+    }
     if (want && !lying) {
       const dx = want.x - p.pos.x, dz = want.z - p.pos.z, l = Math.hypot(dx, dz);
       const tvx = l > 0.05 ? dx / l * spd : 0, tvz = l > 0.05 ? dz / l * spd : 0;
@@ -756,9 +763,11 @@ export class Peds {
         // 車で逃げた: 自分の車に戻る
         if (d > 25 && p.car && GM.police.cars.includes(p.car)) { p._want = p.car.body.pos; p._spd = 5; if (Math.hypot(p.car.body.pos.x - p.pos.x, p.car.body.pos.z - p.pos.z) < 3) { this.remove(p); GM.police.boarded(p); } return; }
       }
-      if (d > 1.3) { p._want = tp; p._spd = d > 6 ? 5.6 : 3; }
+      // 逮捕は同じ高さの床にいるときだけ（歩道橋の上と下の道では捕まらない。上り下りして近づく）
+      const dyA = Math.abs(tp.y - p.pos.y);
+      if (d > 1.3 || dyA > 1.2) { p._want = tp; p._spd = d > 6 || dyA > 1.2 ? 5.6 : 3; }
       else { p.yaw = p.yawT; if (!P.car || P.car.speed < 1) { p.arrestT += dt; if (p.arrestT > 1.3) GM.busted(); } }
-      if (d > 2) p.arrestT = Math.max(0, p.arrestT - dt);
+      if (d > 2 || dyA > 1.2) p.arrestT = Math.max(0, p.arrestT - dt);
       return;
     }
     // 撃ち合い
