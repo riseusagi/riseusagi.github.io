@@ -1,6 +1,6 @@
 // ドム（黒い三連星）。隠し要素: ジム部隊をジムに乗ってたおすと、1 分後に警察がジオン軍を呼ぶ（police.js の callZeon）。
-// ホバー走行: 足のスカートの熱核ジェットで地面すれすれ（0.9m）を滑る。推力に上限があるので曲がると外へ流れ、
-// 加速で前に、曲がるときは内側へ傾く。中腰で足を開いた構え。水の上も走れる。
+// ホバー走行: 足のスカートの熱核ジェットでほんの少し浮いて滑る（足は接地して見える）。推力に上限があるので曲がると外へ流れ、
+// 加速で前に、曲がるときは内側へ少し傾く。中腰で足を開いた構え。水の上も走れる。
 // 武器: ジャイアント・バズ（右手。手のひらの所を軸に狙う向きへ回す）、ヒート・サーベル（背中→左手、赤く熱する）、
 // 胸の拡散ビーム砲（目くらまし: 画面が白くなる）。モノアイは左右に動いて探し、見つけると相手を追う。
 // 3 機（ガイア・マッシュ・オルテガ）は DomSquad がまとめて動かし、ときどきジェットストリームアタック（縦一列の突撃）。
@@ -12,8 +12,8 @@ import { clamp } from './noise.js';
 
 const V = THREE.Vector3;
 const HEIGHT = 18.6, TOP = 282, FOOT = -2; // 頭のてっぺんと足の裏（Blockbench の単位）
-const THIGH = 56.2, SHIN = 73;             // 太もも・すねの長さ（中腰で体を下げる量の計算）
-const HOVER = 0.9;
+const HOVER = 0.15; // ほんの少し浮くだけ（足は接地して見える）
+const ANKLE = 28;  // 足首から足の裏まで（Blockbench の単位）
 const HP = 5200;
 const SHELL_V = 125, SHELL_G = 5;
 const NAMES = ['ガイア', 'マッシュ', 'オルテガ'];
@@ -247,8 +247,9 @@ export class Dom {
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const aF = ax * s + az * c, aR = -ax * c + az * s, vF = vel.x * s + vel.z * c;
     const spd = Math.hypot(vel.x, vel.z);
-    this.lean = this.spr('lean', clamp(aF * 0.011 + vF * 0.0035, -0.22, 0.32) - this.recoil * 0.06 + (this.sweep ? 0.1 : 0), 30, 8, dt);
-    this.roll = this.spr('roll', clamp(aR * 0.012, -0.32, 0.32), 30, 8, dt);
+    // 速さ・加速による傾きは控えめ
+    this.lean = this.spr('lean', clamp(aF * 0.004 + vF * 0.0012, -0.08, 0.1) - this.recoil * 0.04 + (this.sweep ? 0.06 : 0), 30, 8, dt);
+    this.roll = this.spr('roll', clamp(aR * 0.004, -0.1, 0.1), 30, 8, dt);
     // ---- 足のジェット・砂ぼこり・水しぶき
     this.m.root.updateMatrixWorld(true);
     const k = clamp(spd / 40, 0, 1);
@@ -290,7 +291,7 @@ export class Dom {
     this.flinch = Math.max(0, this.flinch - dt * 2.5);
     this.boot = Math.max(0, this.boot - dt * 0.8);
     this.pose(dt);
-    this.place();
+    this.placeGrounded();
     this.aimWeapons(dt);
     // 刃のあと
     if (this.sweep && this.m.hold.visible) for (let j = 0; j < 4; j++) {
@@ -313,7 +314,7 @@ export class Dom {
     }
     // 高さ: 地面の 0.9m 上にばねで浮く。段差から飛び出したら落ちる
     const fl = this.floorAt(pos.x, pos.z); this.fl = fl;
-    const ty = fl + HOVER + Math.sin(this.t * 2.1 + this.idx) * 0.12;
+    const ty = fl + HOVER;
     if (pos.y > ty + 1.5) this.vy -= 22 * dt;
     else this.vy += ((ty - pos.y) * 55 - this.vy * 11) * dt;
     pos.y += this.vy * dt;
@@ -334,14 +335,12 @@ export class Dom {
     // 速いほど少し深く、ブレーキでは足を前へ出して踏んばる
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const aF = this.acc.x * s + this.acc.z * c, spd = Math.hypot(this.vel.x, this.vel.z);
-    const brake = clamp(-aF * 0.012, 0, 0.3);
-    const tt = this.spr('hip', 0.75 + clamp(spd / 60, 0, 0.1) + brake + (this.sweep ? 0.1 : 0), 40, 9, dt);
-    const ts = this.spr('shin', -0.6 - clamp(spd / 60, 0, 0.08) + brake * 0.6, 40, 9, dt);
-    const beta = 0.22 + clamp(spd / 60, 0, 0.06) - brake * 0.4, SP = 0.35; // 足の開き（肩アーマーの幅くらい）
+    const brake = clamp(-aF * 0.005, 0, 0.12);
+    const tt = this.spr('hip', 0.75 + clamp(spd / 60, 0, 0.03) + brake + (this.sweep ? 0.1 : 0), 40, 9, dt);
+    const ts = this.spr('shin', -0.6 - clamp(spd / 60, 0, 0.03) + brake * 0.6, 40, 9, dt);
+    const beta = 0.22 + clamp(spd / 60, 0, 0.02) - brake * 0.4, SP = 0.35; // 足の開き（肩アーマーの幅くらい）
     B.leftleg.rotation.set(tt, 0, -SP, 'ZYX'); B['12'].rotation.set(ts - tt, 0, 0, 'ZYX'); B['13'].rotation.set(-ts, 0, SP, 'ZYX');
     B.rightleg.rotation.set(tt, 0, SP, 'ZYX'); B['2'].rotation.set(ts - tt, 0, 0, 'ZYX'); B['3'].rotation.set(-ts, 0, -SP, 'ZYX');
-    // 中腰で下がる分（足の裏を地面に合わせる）
-    this.drop = (THIGH * (1 - Math.cos(tt)) + SHIN * (1 - Math.cos(ts))) * Math.cos(SP) * this.m.s;
     // 胴と首は相手の方へ
     let rel = 0;
     if (fp) rel = wrapA(Math.atan2(fp.x - this.pos.x, fp.z - this.pos.z) - this.yaw);
@@ -429,6 +428,17 @@ export class Dom {
     this.drop = this.drop || 0;
     this.place();
     if (this.fallT > 10) this.gone = true;
+  }
+  // 足の裏を地面に合わせて置く（足首の位置を測る。段差から飛んでいるときは体の下 0.15m）
+  placeGrounded() {
+    const m = this.m;
+    m.root.position.copy(this.pos); m.root.rotation.set(this.lean, this.yaw, this.roll, 'YXZ');
+    m.root.updateMatrixWorld(true);
+    let sole = Infinity;
+    for (const n of ['13', '3']) { m.bones[n].getWorldPosition(_v); sole = Math.min(sole, _v.y - ANKLE * m.s); }
+    const want = Math.max(this.fl, this.pos.y - HOVER) + 0.03;
+    this.drop = sole - want;
+    m.root.position.y = this.pos.y - this.drop;
   }
   place() {
     const m = this.m; if (!m) return;
