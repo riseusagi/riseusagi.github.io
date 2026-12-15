@@ -379,12 +379,12 @@ export class Rail {
     this.updateSigns(camPos, underView);
     // 乗っている・地下にいる
     if (this.ride) this.rideTick(dt);
-    else if (!P.car) this.footInteract(dt);
+    else if (!P.car && !P.mech) this.footInteract(dt);
   }
 
   runTrain(tr, dt) {
     const L = tr.L, st = L.st;
-    const vmax = L.elev ? 19 : 21, acc = 0.9, dec = 1.0;
+    const vmax = L.elev ? 30 : 33, acc = 1.15, dec = 1.25; // 2026-12-15 に速く（元は 19/21 m/s）
     if (tr.state === 'dwell') {
       tr.t += dt;
       const term = tr.j === 0 || tr.j === st.length - 1;

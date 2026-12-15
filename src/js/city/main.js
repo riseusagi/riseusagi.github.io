@@ -201,7 +201,7 @@ void main(){
   const P = {
     pos: new V(), vel: new V(), r: 0.3, onGround: true, yaw: 0,
     person: makePerson(CS.look), hp: CS.maxHp, maxHp: CS.maxHp, armor: CS.armor || 0,
-    car: null, ragT: 0, dead: false, inv: 0, freeze: 0, crouch: false,
+    car: null, mech: null, ragT: 0, dead: false, inv: 0, freeze: 0, crouch: false,
     aim: false, aimT: 0, weapon: 'fist', clip: {}, reloadT: 0, fireCool: 0, punchHit: false,
     lastHurt: 99, shotCop: false, airVy: 0,
   };
@@ -222,7 +222,14 @@ void main(){
   const places = (GM.places = new Places(GM));
   const ui = (GM.ui = new UI(GM, box));
 
-  GM.focusPos = () => (P.car ? P.car.body.pos : P.pos);
+  GM.focusPos = () => (P.car ? P.car.body.pos : P.mech ? P.mech.pos : P.pos);
+  // ジムの足もとの高さ（地形と建物の屋根。小物は無視）
+  GM.mechFloor = (x, z) => {
+    let h = heightAt(x, z);
+    chunks.queryStatics(x - 2.5, -1e4, z - 2.5, x + 2.5, 1e4, z + 2.5, (st) => { if (st.building && st.maxY > h) h = st.maxY; });
+    return h;
+  };
+  GM.mechEject = (destroyed) => exitMech(true, destroyed);
   const boats = (GM.boats = []);
   GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats, amb.list); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
   const leisure = (GM.leisure = new Leisure(GM, world));
@@ -285,6 +292,7 @@ void main(){
 
   // ---------------------------------------------------------------- 体力
   GM.damagePlayer = (dmg, o = {}) => {
+    if (P.mech) { if (!P.dead && dmg > 0 && !GM.cheats.god) P.mech.hurt(dmg, false); return; } // ジムに乗っているときはジムが受ける
     if (P.dead || P.inv > 0 || dmg <= 0 || GM.cheats.god) return;
     if (P.armor > 0) { const a = Math.min(P.armor, dmg * 0.7); P.armor -= a; dmg -= a; }
     P.hp -= dmg; P.lastHurt = 0;
@@ -296,13 +304,14 @@ void main(){
     if (P.dead) return;
     P.dead = true; P.hp = 0;
     if (P.car) { exitCar(true); }
+    if (P.mech) exitMech(true);
     P.ragT = 99;
     ui.big('たおれた', '病院へ運ばれます', 'fail', 4);
     if (places.job) places.endJob(false, null, true);
     setTimeout(() => respawn('hospital'), 3800);
   }
   GM.busted = () => {
-    if (P.dead) return;
+    if (P.dead || P.mech) return;
     P.dead = true;
     if (P.car) exitCar(false);
     P.person.hands = 1;
@@ -332,6 +341,7 @@ void main(){
     save();
   }
   function placePlayer(x, z) {
+    if (P.mech) exitMech(true);
     if (GM.rail) { GM.rail.ride = null; GM.rail.under = null; }
     P.pos.set(x, heightAt(x, z) + 0.05, z); P.vel.set(0, 0, 0);
     const t0 = performance.now();
@@ -457,7 +467,7 @@ void main(){
       const f = 1 - d / r, dir = new V(pd.pos.x - p.x, 0, pd.pos.z - p.z).normalize();
       peds.hurt(pd, f * 170, { byPlayer, dir, knock: 3 + f * 5 });
     }
-    if (!P.car && !P.dead) {
+    if (!P.car && !P.mech && !P.dead) {
       const d = P.pos.distanceTo(p);
       if (d < r) { const f = 1 - d / r; knockPlayer(new V(P.pos.x - p.x, 0, P.pos.z - p.z).normalize(), 3 + f * 6, 1.5 + f); GM.damagePlayer(f * 95); }
     }
@@ -633,6 +643,66 @@ void main(){
     if (fast) { c.input.hand = 0; c.input.down = 0; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); GM.damagePlayer(c.speed * 0.9); }
     camS.yaw = Math.atan2(b.ax[2].x, b.ax[2].z); camS.pitch = 0.18; camS.init = false;
     doorSound();
+  }
+  // ---- ジム（隠し要素）: 足もとで F を押すと乗っ取れる
+  function nearestMech() {
+    let best = null, bd = 9;
+    for (const m of police.mechs) {
+      if (!m.ready || m.dead || m.leave || m.pilot || m.state === 'drop' || m.state === 'fall') continue;
+      const d = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z);
+      if (d < bd && P.pos.y > m.pos.y - 3 && P.pos.y < m.pos.y + 6) { bd = d; best = m; }
+    }
+    return best;
+  }
+  function enterMech(m) {
+    if (!m.empty) {
+      // 乗っていた警官は逃げだす
+      const p = peds.add({ x: m.pos.x + Math.cos(m.yaw) * 4, z: m.pos.z - Math.sin(m.yaw) * 4 });
+      peds.scare(p, m.pos, 9); p.state = 'flee';
+      ui.big('ジムを奪った', '', '', 3);
+    }
+    m.board(); P.mech = m;
+    P.aim = false; P.reloadT = 0; P.crouch = false; P.swim = false; P.ragT = 0;
+    camS.init = false; camS.yaw = m.yaw; camS.pitch = 0.12;
+    police.stoleMech();
+    ui.toast(touch ? 'スティックで移動（倒しきるとブースト）・ジャンプで上昇・攻撃でビームライフル・サーベル・降りる' : 'WASD 移動・Shift ブースト・Space 上昇・左クリック ビームライフル・右クリック 構える・E サーベル・F 降りる', 6);
+    doorSound();
+  }
+  function exitMech(force, destroyed) {
+    const m = P.mech; if (!m) return;
+    P.mech = null;
+    if (destroyed) { m.pilot = false; m.ctl = null; } else m.unboard();
+    const x = m.pos.x + Math.cos(m.yaw) * 4.5, z = m.pos.z - Math.sin(m.yaw) * 4.5;
+    P.pos.set(x, Math.max(heightAt(x, z), m.pos.y) + 0.1, z); P.vel.set(0, 0, 0);
+    P.yaw = m.yaw; camS.yaw = m.yaw; camS.pitch = 0.18; camS.init = false;
+    if (destroyed && !P.dead) { knockPlayer(new V(Math.cos(m.yaw), 0, -Math.sin(m.yaw)), 4, 1.6); GM.damagePlayer(25); }
+    void force;
+    doorSound();
+  }
+  let mechAlarmT = 0;
+  function readMech(dt) {
+    const m = P.mech, C = m.ctl || (m.ctl = { aim: new V() });
+    const can = !P.freeze && !P.dead;
+    let mx = 0, mz = 0, boost = false;
+    if (can) {
+      if (touch && stick) { mx = stick.x; mz = stick.y; boost = Math.hypot(mx, mz) > 0.92; }
+      else { mz = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0); mx = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); boost = k('ShiftLeft', 'ShiftRight'); }
+    }
+    const cy = camS.yaw;
+    let dx = Math.sin(cy) * mz + -Math.cos(cy) * mx, dz = Math.cos(cy) * mz + Math.sin(cy) * mx;
+    const dl = Math.hypot(dx, dz); if (dl > 1) { dx /= dl; dz /= dl; }
+    C.mx = dx; C.mz = dz; C.boost = boost; C.camYaw = cy;
+    C.up = can && (k('Space') || !!(tb.jump && tb.jump.on));
+    C.fire = can && (ms.l || !!(tb.fire && tb.fire.on));
+    C.aiming = can && (ms.r || (touch && !!P.touchAim));
+    C.slash = can && pressed.has('KeyE');
+    // 照準: 画面のまん中の先（建物に当たればそこ）
+    const o = GM.aimRay.o, d = GM.aimRay.d, L = 450;
+    const t = chunks.segmentHit(o.x, o.y, o.z, o.x + d.x * L, o.y + d.y * L, o.z + d.z * L);
+    C.aim.set(o.x + d.x * L * t, o.y + d.y * L * t, o.z + d.z * L * t);
+    // 足もとの人は逃げる
+    mechAlarmT -= dt;
+    if (mechAlarmT <= 0) { mechAlarmT = 0.6; peds.alarm(m.pos, 45, 1); }
   }
   function doorSound() { if (!audio.ctx || audio.ctx.state !== 'running') return; const t = audio.ctx.currentTime; audio.noiseBurst(audio.sfx, t, 0.08, 'lowpass', 700, 200, 1, 0.35); audio.tone(audio.sfx, t, 0.08, 'sine', 160, 70, 0.3); }
   function knockPlayer(dir, sp, t) {
@@ -886,7 +956,7 @@ void main(){
       tb[k] = G3.hold(b, () => {
         if (k === 'enter') pressed.add('KeyF');
         else if (k === 'jump') pressed.add('Space');
-        else if (k === 'wpn') cycleWeapon(1);
+        else if (k === 'wpn') { if (P.mech) pressed.add('KeyE'); else cycleWeapon(1); }
         else if (k === 'act') pressed.add('KeyE');
         else if (k === 'cam') pressed.add('KeyV');
         else if (k === 'aim') P.touchAim = !P.touchAim;
@@ -943,6 +1013,27 @@ void main(){
     camera.lookAt(pivot.x + _d.x * 20, pivot.y + _d.y * 20, pivot.z + _d.z * 20);
     return 62 - aimK * 16;
   }
+  // ジムに乗っているとき: 肩ごしの高いカメラ（右クリックで寄る）
+  function mechCamera(dt) {
+    const m = P.mech;
+    const aimK = (camS.aimK = damp(camS.aimK, ms.r || (touch && P.touchAim) ? 1 : 0, 8, dt));
+    if (!camS.init) { camS.init = true; camS.y = m.pos.y; }
+    camS.y = damp(camS.y, m.pos.y, 7, dt);
+    const yaw = camS.yaw, pitch = camS.pitch;
+    const head = _l.set(m.pos.x, camS.y + 15.5, m.pos.z);
+    _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    _r.set(-Math.cos(yaw), 0, Math.sin(yaw));
+    const dist = lerp(30, 17, aimK), side = lerp(4, 8, aimK);
+    const pivot = _f.copy(head).addScaledVector(_r, side);
+    _p.copy(pivot).addScaledVector(_d, -dist);
+    const t = chunks.segmentHit(pivot.x, pivot.y, pivot.z, _p.x, _p.y, _p.z);
+    if (t < 1) _p.lerpVectors(pivot, _p, Math.max(0.2, t - 1 / dist));
+    const gh = heightAt(_p.x, _p.z) + 1;
+    if (_p.y < gh) _p.y = gh;
+    camera.position.copy(_p);
+    camera.lookAt(pivot.x + _d.x * 20, pivot.y + _d.y * 20, pivot.z + _d.z * 20);
+    return 64 - aimK * 14;
+  }
   function carCamera(dt) {
     const car = P.car, g = car.spec.geo, grp = car.model.group, q = grp.quaternion;
     _f.set(0, 0, 1).applyQuaternion(q);
@@ -984,7 +1075,7 @@ void main(){
     return fov;
   }
   function updateCamera(dt) {
-    let fov = P.car ? carCamera(dt) : footCamera(dt);
+    let fov = P.car ? carCamera(dt) : P.mech ? mechCamera(dt) : footCamera(dt);
     camS.recoil = damp(camS.recoil, 0, 10, dt);
     camS.shake = Math.max(0, camS.shake - dt * 2.2);
     const sh = camS.shake * camS.shake * 0.18 + (P.car ? clamp((P.car.speed - 30) / 60, 0, 1) * 0.012 : 0);
@@ -1285,20 +1376,26 @@ void main(){
       readCar(dt); P.car.lights = !P.car.exploded && night;
       if (P.car.tank) police.playerTank(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
       if (pressed.has('KeyF') && !P.freeze) { if (P.car.speed < 25) exitCar(false); else ui.toast('速すぎて降りられない', 1.2); }
-    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under) { const c = nearestCar(); if (c) enterCar(c); }
-    if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
+    } else if (P.mech) {
+      readMech(dt);
+      if (pressed.has('KeyF') && !P.freeze) exitMech(false);
+    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under) { const m = nearestMech(), c = m ? null : nearestCar(); if (m) enterMech(m); else if (c) enterCar(c); }
+    if (P.mech) { P.pos.copy(P.mech.pos); P.vel.copy(P.mech.vel || P.vel); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
+    else if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
     if (freeCam) P.freeze = fz0;
     // 店
-    const inRail = !P.car && (!!rail.ride || !!rail.under);
-    const rp = !P.car && !P.dead ? rail.prompt : null;
+    const inRail = !P.car && !P.mech && (!!rail.ride || !!rail.under);
+    const rp = !P.car && !P.mech && !P.dead ? rail.prompt : null;
     // 車で入る店（修理・塗装、車屋）は乗ったまま。places.here が歩き／車を見分けている
-    const here = inRail ? null : places.here;
-    const fish = !here && !P.dead && !inRail && (leisure.busy || !!leisure.fishSpot());
+    const here = inRail || P.mech ? null : places.here;
+    const fish = !here && !P.dead && !inRail && !P.mech && (leisure.busy || !!leisure.fishSpot());
     const showAct = (!!here || fish || (rp && (rp.go || rp.ride))) && !P.dead;
-    const nc = !P.car && !here && !leisure.busy && !inRail ? nearestCar() : null;
-    ui.prompt(P.dead ? null : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && P.car.tank)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car ? '降りる' : '乗る'; }
+    const nm = !P.car && !P.mech && !here && !leisure.busy && !inRail && !P.dead ? nearestMech() : null;
+    const nc = !P.car && !P.mech && !nm && !here && !leisure.busy && !inRail ? nearestCar() : null;
+    const pm = P.mech;
+    ui.prompt(P.dead ? null : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 6000) * 100))}%　ブースト ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && P.car.tank)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
@@ -1414,8 +1511,8 @@ void main(){
     updateSky(dt, realT);
     updateRain(dt);
     crowd.begin();
-    if (!P.car) crowd.add(P.person);
-    else if (P.car.boat) {
+    if (!P.car && !P.mech) crowd.add(P.person);
+    else if (P.car && P.car.boat) {
       // ボートでは乗っている姿が見える
       const ps = P.person, b = P.car.body, g = P.car.spec.geo, gp = P.car.model.group.position;
       const sz = g.jet ? -0.3 : -0.5, sx = g.jet ? 0 : 0.45;

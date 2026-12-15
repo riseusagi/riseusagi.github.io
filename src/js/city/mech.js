@@ -9,6 +9,7 @@ const V = THREE.Vector3;
 const HEIGHT = 18;
 const _v = new V(), _w = new V(), _m = new V(), _n = new V(), _h = new V();
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const _aimP = new V();
 
 let asset = null;
 function loadAsset() {
@@ -99,16 +100,47 @@ export class Mech {
   }
   hurt(dmg, byPlayer, at) {
     if (this.dead || !this.ready) return;
+    // 自分が乗っているジムは自分の攻撃では傷つかない
+    if (this.pilot && byPlayer) return;
     this.hp -= dmg; this.flinch = Math.min(1, (this.flinch || 0) + dmg / 600);
+    if (this.pilot) { this.GM.ui.hurt(clamp(dmg / 2500, 0.15, 0.6)); this.GM.camShake(clamp(dmg / 900, 0.3, 1.2)); }
     const E = this.GM.effects;
     if (at) for (let k = 0; k < 10; k++) E.glow.emit(at.x, at.y, at.z, (Math.random() - 0.5) * 10, Math.random() * 6, (Math.random() - 0.5) * 10, 0.3 + Math.random() * 0.3, 0.12, 0.04, 6, 3.6, 1.4, 1, 1.5, -9.8);
     if (this.hp <= 0) {
       this.dead = true; this.state = 'fall'; this.fallT = 0;
       if (this.m) { this.m.bones.saber.visible = false; }
       this.fallDir = Math.random() < 0.5 ? 1 : -1;
+      if (this.pilot) { this.GM.mechEject(true); this.GM.toast('ジムがこわれた！', 3); return; }
+      if (this.empty) return;
       if (byPlayer) { this.GM.reward(10000, 'ジムをたおした！'); this.GM.police.addHeat(15); }
       this.GM.toast('ジムをたおした！', 3);
     }
+  }
+  // プレイヤーが乗る・降りる（隠し要素）
+  board() {
+    const B = this.m.bones;
+    this.pilot = true; this.empty = false; this.leave = false; this.lv = null; this.tilt = 0;
+    if (this.state !== 'fall') this.state = 'walk';
+    this.pslash = null; this.boostE = 1; this.fireT = 0; this.vel = this.vel || new V(); this.vel.set(0, 0, 0);
+    // 耐久は最大 6000（奪ったときに 2000 だけ直す）
+    this.maxHp = 6000; this.hp = Math.min(this.maxHp, Math.max(this.hp, 1000) + 2000);
+    B.saber.visible = false; B.beamgun.visible = true;
+    this.boot = 1; this.GM.audio.servo(this.pos, 1.5);
+  }
+  unboard() {
+    this.pilot = false; this.empty = true; this.ctl = null; this.boosting = false;
+    if (this.m) { this.m.bones.saber.visible = false; this.m.bones.beamgun.visible = true; }
+  }
+  // プレイヤーのビームライフル: 照準の先へ
+  firePlayer(aim) {
+    const GM = this.GM;
+    this.m.root.updateMatrixWorld(true);
+    const mz = this.m.bones.beamgun.localToWorld(_m.set(0, -14, -18));
+    _n.copy(aim).sub(mz).normalize();
+    GM.police.addShell(mz, _n.clone().multiplyScalar(200), { from: this, beam: true, g: 0, r: 7.5, byPlayer: true, dmg: 1400 });
+    for (let k = 0; k < 16; k++) GM.effects.glow.emit(mz.x, mz.y, mz.z, _n.x * 9 + (Math.random() - 0.5) * 5, _n.y * 9 + (Math.random() - 0.5) * 5, _n.z * 9 + (Math.random() - 0.5) * 5, 0.18, 2.4, 0.4, 4.5, 1.2, 3.6, 1, 1.5, 0);
+    GM.audio.beam(mz); GM.camShake(0.35);
+    this.recoil = 1;
   }
   // ばね（少し行きすぎてから止まる＝サーボの動き）
   spr(key, target, k, c, dt) {
@@ -131,7 +163,9 @@ export class Mech {
   }
   update(dt) {
     if (!this.ready) return;
-    const GM = this.GM, P = GM.P, fp = GM.focusPos(), B = this.m.bones;
+    const GM = this.GM, P = GM.P, B = this.m.bones;
+    // 乗っているときは照準の先、空のときは前、それ以外はプレイヤーを見る
+    const fp = this.pilot && this.ctl ? this.ctl.aim : this.empty ? _aimP.set(this.pos.x + Math.sin(this.yaw) * 60, this.pos.y + 13, this.pos.z + Math.cos(this.yaw) * 60) : GM.focusPos();
     if (!this.sp) {
       this.sp = {}; this.sv = {}; this.dashT = 3; this.boot = 1;
       B.saber.visible = false;
@@ -142,7 +176,8 @@ export class Mech {
     const gh = groundInfo(this.pos.x, this.pos.z, false).h;
     const dx = fp.x - this.pos.x, dz = fp.z - this.pos.z, d = Math.hypot(dx, dz);
     const toYaw = Math.atan2(dx, dz);
-    const shake = (s) => { if (GM.camShake) GM.camShake(clamp(s * (1 - d / 140), 0, 1.2)); };
+    const dCam = this.pilot ? 25 : Math.hypot(GM.aimRay.o.x - this.pos.x, GM.aimRay.o.z - this.pos.z);
+    const shake = (s) => { if (GM.camShake) GM.camShake(clamp(s * (1 - dCam / 140), 0, 1.2)); };
     const Q = { walk: 0, aim: 0, crouch: 0, lean: 0, roll: 0, thrust: 0, slashArm: 0, saber: 0, limp: 0 };
     let faceYaw = this.yaw, mv = 0, side = 0;
     this.m.root.updateMatrixWorld(true);
@@ -171,6 +206,84 @@ export class Mech {
         GM.boom(_h.clone(), 13, false); this.dust(_h.x, _h.z, 80, 14); shake(1.5);
       }
       if (this.fallT > 10) this.gone = true;
+    } else if (this.pilot || this.empty) {
+      // ---- プレイヤーが乗っている（空のときはその場で待つ）
+      const C = this.pilot && this.ctl ? this.ctl : {};
+      if (!this.vel) this.vel = new V();
+      if (this.boostE === undefined) this.boostE = 1;
+      const fl = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z) : gh;
+      const air = this.pos.y > fl + 0.6;
+      const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0));
+      if (this.boostE < 0.02) this.over = true; else if (this.boostE > 0.3) this.over = false;
+      const boost = !!C.boost && mag > 0.1 && !this.over && !this.pslash;
+      const fly = !!C.up && !this.over;
+      const vmax = boost ? 36 : 10;
+      const tx = mag > 0.1 ? C.mx / mag * vmax * mag : 0, tz = mag > 0.1 ? C.mz / mag * vmax * mag : 0;
+      const rate = boost ? 1.8 : air ? 0.7 : (mag > 0.1 ? 2.2 : 3.5);
+      const kk = 1 - Math.exp(-rate * dt);
+      this.vel.x += (tx - this.vel.x) * kk; this.vel.z += (tz - this.vel.z) * kk;
+      if (fly) this.vel.y = Math.min(this.vel.y + 30 * dt, 16); else this.vel.y -= 18 * dt;
+      if (this.pos.y > fl + 55 && this.vel.y > 0) this.vel.y *= Math.exp(-4 * dt); // 高く上がりすぎない
+      if (boost || fly) this.boostE = Math.max(0, this.boostE - dt * (fly && boost ? 0.24 : 0.16));
+      else if (!air) this.boostE = Math.min(1, this.boostE + dt * 0.3);
+      // 建物: 体より高い壁は越えられない（低い屋根には乗れる）
+      const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
+      const can = (x, z) => !GM.mechFloor || GM.mechFloor(x, z) < this.pos.y + 7;
+      if (can(nx, nz)) { this.pos.x = nx; this.pos.z = nz; }
+      else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; }
+      else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; }
+      else { this.vel.x *= -0.2; this.vel.z *= -0.2; }
+      const fl2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z) : gh;
+      const ny = this.pos.y + this.vel.y * dt;
+      if (ny <= fl2) {
+        if (this.vel.y < -9) { this.kick('dip', Math.min(12, -this.vel.y * 0.6)); this.dust(this.pos.x, this.pos.z, 40, 8); shake(1.1); GM.audio.msStep(this.pos, 1.5); }
+        this.pos.y = this.pos.y < fl2 - 3 ? this.pos.y + (fl2 - this.pos.y) * Math.min(1, dt * 8) : fl2; this.vel.y = Math.max(0, this.vel.y);
+      } else this.pos.y = ny;
+      this.speed = Math.hypot(this.vel.x, this.vel.z);
+      const aiming = !!(C.aiming || C.fire) || (this.aimHold || 0) > 0;
+      this.aimHold = Math.max(0, (this.aimHold || 0) - dt);
+      faceYaw = aiming && C.camYaw !== undefined ? C.camYaw : mag > 0.1 ? Math.atan2(C.mx, C.mz) : this.yaw;
+      this.walkV = air || boost ? 0 : this.speed;
+      this.boosting = boost;
+      Q.aim = aiming ? 1 : 0;
+      Q.thrust = fly ? 1.6 : boost ? 1.3 : air ? 0.35 : 0;
+      Q.crouch = this.empty ? 0.55 : boost ? 0.3 : air ? 0.2 : 0;
+      Q.lean = boost ? -0.25 : 0;
+      if (boost) {
+        const lat = this.vel.x * Math.cos(this.yaw) - this.vel.z * Math.sin(this.yaw);
+        if (Math.abs(lat) > 8) side = Math.sign(lat);
+        this.bsT = (this.bsT || 0) - dt;
+        if (this.bsT <= 0) { this.bsT = 1.1; GM.audio.boost(this.pos, 1.2); }
+        if (Math.random() < 0.5 && !air) this.dust(this.pos.x - Math.sin(this.yaw) * 4, this.pos.z - Math.cos(this.yaw) * 4, 2, 5);
+      }
+      if (fly && Math.random() < dt * 2) GM.audio.boost(this.pos, 0.8);
+      // ビームライフル（左クリック）。向きがそろってから撃つ
+      this.fireT -= dt;
+      if (C.fire && this.fireT <= 0 && !this.pslash && Math.abs(wrapA(faceYaw - this.yaw)) < 0.3) { this.fireT = 0.75; this.aimHold = 1; this.firePlayer(C.aim); }
+      // ビームサーベル（E）: 抜く → 踏みこむ → ふり下ろす
+      if (C.slash && this.pslash == null) { this.pslash = 0; this.hitDone = false; B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); }
+      if (this.pslash != null) {
+        const t = (this.pslash += dt * 1.4);
+        Q.saber = 1; Q.aim = 0;
+        if (C.camYaw !== undefined) faceYaw = C.camYaw;
+        if (t < 0.7) { Q.slashArm = t / 0.7; Q.crouch = 0.15; }
+        else if (t < 1.05) { Q.slashArm = 1; Q.crouch = 0.35; Q.lean = -0.15; Q.thrust = 1.4; this.pos.x += Math.sin(this.yaw) * 14 * dt; this.pos.z += Math.cos(this.yaw) * 14 * dt; }
+        else if (t < 1.3) { Q.slashArm = 1 - (t - 1.05) / 0.25 * 2; Q.lean = -0.35; Q.crouch = 0.45; }
+        else { const r = clamp((t - 1.3) / 0.8, 0, 1); Q.slashArm = -1 + r; Q.lean = -0.35 * (1 - r); Q.crouch = 0.45 * (1 - r); }
+        if (t > 1.15 && !this.hitDone) {
+          this.hitDone = true;
+          _h.set(this.pos.x + Math.sin(this.yaw) * 9, this.pos.y + 1, this.pos.z + Math.cos(this.yaw) * 9);
+          GM.boom(_h.clone(), 8, true); shake(1.1); this.kick('dip', 4);
+          for (let k = 0; k < 40; k++) GM.effects.glow.emit(_h.x, _h.y + 1, _h.z, (Math.random() - 0.5) * 20, Math.random() * 10, (Math.random() - 0.5) * 20, 0.3, 1.4, 0.3, 4.5, 1.2, 3.6, 1, 1.4, -6);
+          // 前にいるジムを斬る
+          for (const o of GM.police.mechs) {
+            if (o === this || o.dead) continue;
+            const ox = o.pos.x - this.pos.x, oz = o.pos.z - this.pos.z, od = Math.hypot(ox, oz);
+            if (od < 17 && (ox * Math.sin(this.yaw) + oz * Math.cos(this.yaw)) > -2) o.hurt(1800, true, _w.set(o.pos.x, o.pos.y + 9, o.pos.z));
+          }
+        }
+        if (t > 2.1) { this.pslash = null; B.saber.visible = false; B.beamgun.visible = true; }
+      }
     } else if (this.leave) {
       // 去る: 上空まで浮かぶ → 少し止まって向きを変える → 前に傾いて横へ加速し、地平線の彼方へ
       if (!this.lv) {
@@ -220,6 +333,9 @@ export class Mech {
         _h.set(this.pos.x + Math.sin(this.yaw) * 9, gh + 1, this.pos.z + Math.cos(this.yaw) * 9);
         GM.boom(_h.clone(), 8, false); shake(1.1); this.kick('dip', 4);
         for (let k = 0; k < 40; k++) GM.effects.glow.emit(_h.x, _h.y + 1, _h.z, (Math.random() - 0.5) * 20, Math.random() * 10, (Math.random() - 0.5) * 20, 0.3, 1.4, 0.3, 4.5, 1.2, 3.6, 1, 1.4, -6);
+        // プレイヤーが乗ったジムを斬る
+        const pm = P.mech;
+        if (pm && !pm.dead && Math.hypot(pm.pos.x - _h.x, pm.pos.z - _h.z) < 12) pm.hurt(1500, false, _w.set(pm.pos.x, pm.pos.y + 9, pm.pos.z));
       }
       if (t > 2.1) { this.state = 'walk'; B.saber.visible = false; B.beamgun.visible = true; }
     } else {
@@ -272,10 +388,10 @@ export class Mech {
       if (this.state === 'walk' && stand && this.aimK > 0.85 && Math.abs(wrapA(toYaw - this.yaw)) < 0.15 && this.fireT <= 0 && !P.dead) { this.fireT = 3 + Math.random() * 1.6; this.fire(fp, d); }
     }
     // 足もとの車をふみつぶす
-    if (this.state !== 'drop' && !this.leave) for (const c of GM.allCars()) {
-      if (c.exploded) continue;
+    if (this.state !== 'drop' && !this.leave && !this.empty) for (const c of GM.allCars()) {
+      if (c.exploded || Math.abs(c.body.pos.y - this.pos.y) > 4) continue;
       const rx = c.body.pos.x - this.pos.x, rz = c.body.pos.z - this.pos.z;
-      if (rx * rx + rz * rz < 4.5 * 4.5) { GM.hurtCar(c, dt * 900, false); c.body.v.x += rx * dt * 2; c.body.v.z += rz * dt * 2; }
+      if (rx * rx + rz * rz < 4.5 * 4.5) { GM.hurtCar(c, dt * 900, !!this.pilot); c.body.v.x += rx * dt * 2; c.body.v.z += rz * dt * 2; }
     }
     // 向き（重いので少し遅れて止まる）
     const yawT = this.yaw + clamp(wrapA(faceYaw - this.yaw), -0.9, 0.9);
@@ -284,7 +400,7 @@ export class Mech {
     this.yaw = wrapA(ny); this.sp.yaw = this.yaw;
     this.aimK += (Q.aim - this.aimK) * (1 - Math.exp(-2.5 * dt));
     // 足どり（歩幅 7m）と着地
-    const vs = this.state === 'walk' && !this.leave && !this.boosting ? Math.min(9, this.speed) * Math.max(0, Math.cos(wrapA(faceYaw - this.yaw))) : 0;
+    const vs = this.pilot || this.empty ? Math.min(10, this.walkV || 0) : this.state === 'walk' && !this.leave && !this.boosting ? Math.min(9, this.speed) * Math.max(0, Math.cos(wrapA(faceYaw - this.yaw))) : 0;
     const ph0 = this.ph;
     this.ph += vs / 7 * Math.PI * dt;
     this.walkK = (this.walkK || 0) + (clamp(vs / 4, 0, 1) - (this.walkK || 0)) * (1 - Math.exp(-3 * dt));
@@ -362,7 +478,9 @@ export class Mech {
     const mz = this.m.bones.beamgun.localToWorld(_m.set(0, -14, -18));
     const tv = P.car ? P.car.body.v : P.vel;
     const tof = d / 160;
-    _n.set(fp.x + tv.x * tof - mz.x, fp.y + 1 - mz.y, fp.z + tv.z * tof - mz.z).normalize();
+    const pm = P.mech, ty = pm ? 9 : 1;
+    const vx = pm ? (pm.vel ? pm.vel.x : 0) : tv.x, vz = pm ? (pm.vel ? pm.vel.z : 0) : tv.z;
+    _n.set(fp.x + vx * tof - mz.x, fp.y + ty - mz.y, fp.z + vz * tof - mz.z).normalize();
     GM.police.addShell(mz, _n.clone().multiplyScalar(160), { from: this, beam: true, g: 0, r: 7.5, byPlayer: false });
     for (let k = 0; k < 16; k++) GM.effects.glow.emit(mz.x, mz.y, mz.z, _n.x * 9 + (Math.random() - 0.5) * 5, _n.y * 9 + (Math.random() - 0.5) * 5, _n.z * 9 + (Math.random() - 0.5) * 5, 0.18, 2.4, 0.4, 4.5, 1.2, 3.6, 1, 1.5, 0);
     GM.audio.beam(mz);

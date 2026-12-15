@@ -1,6 +1,6 @@
 // 道の地図（A*）・目的地へ走る運転・手配度と警察（パトカー・警官・ヘリ）・サイレン
 import * as THREE from 'three';
-import { G, ROADS, lineClass, segExists, lineCenter, roadQuery, lanePoint, heightAt, groundInfo, urban } from './world.js';
+import { G, ROADS, lineClass, segExists, lineCenter, roadQuery, lanePoint, heightAt, groundInfo, urban, coastDist, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
@@ -312,22 +312,38 @@ export class Police {
     this.setBar(c, true);
     this.cars.push(c);
   }
+  // 道から離れた所（砂浜・山・水の上）: まわりを輪に広げて、いちばん近い道を探す
+  farRoad(fp, rMin = 60) {
+    for (let r = rMin; r <= 760; r += 40) {
+      const n = Math.max(10, Math.round(r / 22)), a0 = Math.random() * Math.PI * 2;
+      for (let k = 0; k < n; k++) {
+        const a = a0 + k / n * Math.PI * 2, x = fp.x + Math.cos(a) * r, z = fp.z + Math.sin(a) * r;
+        const rq = roadQuery(x, z, 40);
+        if (rq) return { rq, x, z };
+      }
+    }
+    return null;
+  }
   trySpawnChaser() {
     const GM = this.GM, fp = GM.focusPos(), cam = GM.camera;
     cam.getWorldDirection(_v);
-    for (let tries = 0; tries < 10; tries++) {
+    let far = null;
+    for (let tries = 0; tries < 14; tries++) {
+      // 近くに道がない（砂浜など）ときは、いちばん近い道から出す
+      if (tries >= 10 && !far) { far = this.farRoad(fp, 60) || {}; }
       const ang = Math.random() * Math.PI * 2, r = (tries < 5 ? 95 : 140) + Math.random() * 80;
-      const x = fp.x + Math.cos(ang) * r, z = fp.z + Math.sin(ang) * r;
-      const rq = roadQuery(x, z, 25);
+      let x = fp.x + Math.cos(ang) * r, z = fp.z + Math.sin(ang) * r;
+      if (tries >= 10) { if (!far.rq) break; x = far.x + (Math.random() - 0.5) * 30; z = far.z + (Math.random() - 0.5) * 30; }
+      const rq = roadQuery(x, z, tries >= 10 ? 45 : 25);
       if (!rq) continue;
       const fr = rq.s / G - Math.floor(rq.s / G);
-      if (fr < 0.2 || fr > 0.8) continue;
+      if (tries < 10 && (fr < 0.2 || fr > 0.8)) continue;
       // プレイヤーへ向かう向き
       const tdx = fp.x - x, tdz = fp.z - z;
       const dir = rq.tx * tdx + rq.tz * tdz >= 0 ? 1 : -1;
       lanePoint(rq.a, rq.i, rq.s, dir, 0, _lp);
       const dd = Math.hypot(_lp.x - cam.position.x, _lp.z - cam.position.z);
-      if (dd < 200 && ((_lp.x - cam.position.x) * _v.x + (_lp.z - cam.position.z) * _v.z) / dd > 0.3) continue;
+      if (tries < 10 && dd < 200 && ((_lp.x - cam.position.x) * _v.x + (_lp.z - cam.position.z) * _v.z) / dd > 0.3) continue;
       let clear = true;
       for (const c of GM.allCars()) if ((c.body.pos.x - _lp.x) ** 2 + (c.body.pos.z - _lp.z) ** 2 < 14 * 14) { clear = false; break; }
       if (!clear) continue;
@@ -367,8 +383,24 @@ export class Police {
       const rq = roadQuery(x, z, 30);
       if (!rq) continue;
       lanePoint(rq.a, rq.i, rq.s, 1, 0, _lp);
-      this.mechs.push(new Mech(GM, _lp.x, _lp.z));
-      const n = this.mechs.filter((m) => !m.dead && !m.leave).length;
+      this.addMech(_lp.x, _lp.z);
+      return;
+    }
+    // 道がない所（砂浜・山など）: 近くの水でない地面に降りる
+    for (let tries = 0; tries < 40; tries++) {
+      const ang = base + (Math.random() - 0.5) * (tries < 20 ? 1.6 : 6), r = (tries < 30 ? 80 : 40) + Math.random() * 60;
+      const x = fp.x + Math.cos(ang) * r, z = fp.z + Math.sin(ang) * r;
+      if (coastDist(x, z) < 4 || waterAt(x, z)) continue;
+      this.addMech(x, z);
+      return;
+    }
+    this.addMech(fp.x + Math.cos(base) * 60, fp.z + Math.sin(base) * 60);
+  }
+  addMech(x, z) {
+    const GM = this.GM;
+    {
+      this.mechs.push(new Mech(GM, x, z));
+      const n = this.mechs.filter((m) => !m.dead && !m.leave && !m.pilot && !m.empty).length;
       if (n === 1) GM.ui.big('ジム出撃', '警察がモビルスーツを出してきた！', '', 3.5);
       else GM.ui.big('ジム増援', `${n} 機目が来た！`, '', 2.5);
       return;
@@ -378,11 +410,17 @@ export class Police {
   mechRetreat() {
     const GM = this.GM;
     this.mechMode = false;
-    for (const m of this.mechs) if (!m.dead) m.leave = true;
+    for (const m of this.mechs) if (!m.dead && !m.pilot && !m.empty) m.leave = true;
     this.level = 4; this.heat = LEVEL_HEAT[4]; this.unseenT = 0;
     this.mechT = 180; // 戦車に乗ったままでも、しばらくは来ない
     GM.ui.stars(4);
     GM.ui.big('ジム撤退', '10 分逃げきった！ 手配が ★4 に下がった', '', 3.5);
+  }
+  // ジムを奪った（隠し要素）: ★5 にして、しばらくすると警察のジムが増援に来る
+  stoleMech() {
+    if (this.level < 5) this.setLevel(5);
+    this.heat = Math.max(this.heat, LEVEL_HEAT[5]); this.unseenT = 0;
+    if (!this.mechMode) { this.mechMode = true; this.mechAge = 0; this.mechNext = 20; }
   }
   // ジムの追撃を始める（ここからは 10 分逃げきるか、死ぬか捕まるまで★が下がらない）
   startMechs() {
@@ -398,11 +436,13 @@ export class Police {
       this.mechAge += dt; this.mechNext -= dt;
       if (this.mechAge >= MECH_TIME) { this.mechRetreat(); return; }
       const want = Math.min(3, 1 + Math.floor(this.mechAge / 35));
-      let alive = 0; for (const m of this.mechs) if (!m.dead && !m.leave) alive++;
+      let alive = 0; for (const m of this.mechs) if (!m.dead && !m.leave && !m.pilot && !m.empty) alive++;
       if (alive < want && this.mechNext <= 0) { this.mechNext = 6; this.spawnMech(); }
     }
     for (const m of [...this.mechs]) {
-      if (!this.mechMode && !m.dead) m.leave = true;
+      if (!this.mechMode && !m.dead && !m.pilot && !m.empty) m.leave = true;
+      // 乗り捨てたジムは遠く（700m）で片づける
+      if (m.empty && !m.pilot) { const fp = this.GM.focusPos(); if (Math.hypot(m.pos.x - fp.x, m.pos.z - fp.z) > 700) m.gone = true; }
       if (m.dead && !m.counted) { m.counted = true; this.mechNext = Math.max(this.mechNext, 15); }
       // ジムどうしは重ならない
       for (const o of this.mechs) {
@@ -515,17 +555,20 @@ export class Police {
   spawnTank() {
     const GM = this.GM, fp = GM.focusPos(), cam = GM.camera;
     cam.getWorldDirection(_v);
-    for (let tries = 0; tries < 16; tries++) {
+    let far = null;
+    for (let tries = 0; tries < 20; tries++) {
+      if (tries >= 16 && !far) far = this.farRoad(fp, 120) || {};
       const ang = Math.random() * Math.PI * 2, r = 140 + Math.random() * 90;
-      const x = fp.x + Math.cos(ang) * r, z = fp.z + Math.sin(ang) * r;
-      const rq = roadQuery(x, z, 25);
+      let x = fp.x + Math.cos(ang) * r, z = fp.z + Math.sin(ang) * r;
+      if (tries >= 16) { if (!far.rq) break; x = far.x + (Math.random() - 0.5) * 30; z = far.z + (Math.random() - 0.5) * 30; }
+      const rq = roadQuery(x, z, tries >= 16 ? 45 : 25);
       if (!rq) continue;
       const fr = rq.s / G - Math.floor(rq.s / G);
-      if (fr < 0.25 || fr > 0.75) continue;
+      if (tries < 16 && (fr < 0.25 || fr > 0.75)) continue;
       const dir = rq.tx * (fp.x - x) + rq.tz * (fp.z - z) >= 0 ? 1 : -1;
       lanePoint(rq.a, rq.i, rq.s, dir, 0, _lp);
       const dd = Math.hypot(_lp.x - cam.position.x, _lp.z - cam.position.z);
-      if (dd < 260 && ((_lp.x - cam.position.x) * _v.x + (_lp.z - cam.position.z) * _v.z) / dd > 0.3) continue;
+      if (tries < 16 && dd < 260 && ((_lp.x - cam.position.x) * _v.x + (_lp.z - cam.position.z) * _v.z) / dd > 0.3) continue;
       let clear = true;
       for (const o of GM.allCars()) if ((o.body.pos.x - _lp.x) ** 2 + (o.body.pos.z - _lp.z) ** 2 < 18 * 18) { clear = false; break; }
       if (!clear) continue;
@@ -554,7 +597,7 @@ export class Police {
       return;
     }
     const leave = this.level < 5;
-    if (d > 450 || (leave && d > 230)) { this.removeCar(c); if (this.tankC === c) this.tankC = null; return; }
+    if (d > (this.level > 0 ? 900 : 450) || (leave && d > 230)) { this.removeCar(c); if (this.tankC === c) this.tankC = null; return; }
     c.lights = GM.night > 0.45;
     T.seeT -= dt;
     if (T.seeT <= 0) { T.seeT = 0.3; T.sees = !leave && d < 190 && GM.lineClear(b.pos.x, b.pos.y + 1.6, b.pos.z, fp.x, fp.y + 1.2, fp.z); }
@@ -652,14 +695,15 @@ export class Police {
         if (c === s.from || c.exploded) continue;
         if (segDist2(a, n, c.body.pos, _sd) < (c.spec.tank ? 2.6 : 1.9) ** 2) { hit = _h.lerpVectors(a, n, _sd.t); break; }
       }
-      if (!hit && !s.byPlayer && !P.car && !P.dead && segDist2(a, n, _v.set(P.pos.x, P.pos.y + 1, P.pos.z), _sd) < 1.1 * 1.1) hit = _h.lerpVectors(a, n, _sd.t);
-      // ジムの弾はジムに当たらない
+      if (!hit && !s.byPlayer && !P.car && !P.mech && !P.dead && segDist2(a, n, _v.set(P.pos.x, P.pos.y + 1, P.pos.z), _sd) < 1.1 * 1.1) hit = _h.lerpVectors(a, n, _sd.t);
+      // ジムの弾は味方のジムに当たらない（警察のジムどうし／プレイヤーが乗ったジムは自分の弾）
       const fromMech = !!(s.from && s.from.isMech);
-      if (!hit && !fromMech) for (const m of mechs) if (m.near(n, 0.4)) { hit = _h.copy(n); hitMech = m; break; }
+      const canHit = (m) => m !== s.from && (!fromMech || !!m.pilot !== !!s.from.pilot);
+      if (!hit) for (const m of mechs) if (canHit(m) && m.near(n, 0.4)) { hit = _h.copy(n); hitMech = m; break; }
       if (hit || s.t > 2.8) {
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer);
-          if (!fromMech) for (const m of mechs) if (m === hitMech || m.near(hit, 2)) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
+          for (const m of mechs) if (canHit(m) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);
         continue;
@@ -769,7 +813,7 @@ export class Police {
       c.cop.seeT -= dt;
       if (c.cop.seeT <= 0) { c.cop.seeT = 0.35 + Math.random() * 0.15; c.cop.sees = d < 110 && GM.lineClear(b.pos.x, b.pos.y + 1.2, b.pos.z, fp.x, fp.y + 1.2, fp.z); }
       if (c.cop.sees && this.level > 0) this.spotted();
-      if (d > 420) { this.removeCar(c); continue; }
+      if (d > (this.level > 0 && c.cop.mode === 'chase' ? 900 : 420)) { this.removeCar(c); continue; }
       const m = c.cop.mode;
       c.lights = GM.night > 0.45;
       if (m === 'chase' && this.level > 0) {
