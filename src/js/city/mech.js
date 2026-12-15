@@ -102,6 +102,7 @@ export class Mech {
     if (this.dead || !this.ready) return;
     // 自分が乗っているジムは自分の攻撃では傷つかない
     if (this.pilot && byPlayer) return;
+    if (this.pilot) dmg /= 3;
     this.hp -= dmg; this.flinch = Math.min(1, (this.flinch || 0) + dmg / 600);
     if (this.pilot) { this.GM.ui.hurt(clamp(dmg / 2500, 0.15, 0.6)); this.GM.camShake(clamp(dmg / 900, 0.3, 1.2)); }
     const E = this.GM.effects;
@@ -123,7 +124,7 @@ export class Mech {
     if (this.state !== 'fall') this.state = 'walk';
     this.pslash = null; this.boostE = 1; this.fireT = 0; this.vel = this.vel || new V(); this.vel.set(0, 0, 0);
     // 耐久は最大 6000（奪ったときに 2000 だけ直す）
-    this.maxHp = 6000; this.hp = Math.min(this.maxHp, Math.max(this.hp, 1000) + 2000);
+    this.maxHp = 4200; this.hp = Math.min(this.maxHp, Math.max(this.hp, 700) + 1400);
     B.saber.visible = false; B.beamgun.visible = true;
     this.boot = 1; this.GM.audio.servo(this.pos, 1.5);
   }
