@@ -25,7 +25,7 @@ function terrColor(x, z) {
   terrCache.set(k, v);
   return v;
 }
-import { SHOPS, shopAt, homePlace, PACKAGES } from './places.js';
+import { SHOPS, shopAt, homePlace } from './places.js';
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
@@ -250,7 +250,6 @@ export class UI {
     }
     // 店
     for (const sh of near) this.blip(c, sh.x, sh.z, sh.col, 8, s, sh.icon);
-    // 隠しパッケージ（見つけたもの）
     // 警察・敵
     const fl = Math.floor(performance.now() / 180) % 2;
     for (const car of GM.police.cars) this.blip(c, car.body.pos.x, car.body.pos.z, fl ? '#ff3a4a' : '#3a6aff', 4.5, s);
@@ -374,10 +373,9 @@ export class UI {
   mapTab(body) {
     const GM = this.GM, B = this.bigMap, fp = GM.focusPos();
     B.cx = fp.x; B.cz = fp.z;
-    const n = GM.CS.pk.length;
     body.innerHTML = `<div class="oc-mapwrap"><canvas class="oc-bigmap"></canvas>
       <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-w>目印を消す</button></div>
-      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span><i style="background:#2e5432">⛰</i>山（未開拓地）</span><span><i style="background:#1c4e6e">🌊</i>海・湖・川</span><span>隠しパッケージ ${n} / ${PACKAGES.length}</span></div>
+      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span><i style="background:#2e5432">⛰</i>山（未開拓地）</span><span><i style="background:#1c4e6e">🌊</i>海・湖・川</span></div>
       <p class="oc-maphint">地図をクリック（タップ）すると目印を置けます。ドラッグで移動</p></div>`;
     const cv = body.querySelector('canvas');
     this.bigMapCv = cv;
@@ -433,7 +431,6 @@ export class UI {
     if (s > 0.1) for (let dz = -rr; dz <= rr; dz++) for (let dx = -rr; dx <= rr; dx++) { const sh = shopAt(ccx + dx, ccz + dz); if (sh) list.push(sh); }
     const home = homePlace(); if (home) list.push(home);
     this.overlays(c, s, list);
-    for (const id of GM.CS.pk) { const pk = PACKAGES[id]; if (pk) this.blip(c, pk.x, pk.z, '#40c8ff', 3, s); }
     // 自分
     const fp = GM.focusPos();
     this.blip(c, fp.x, fp.z, '#ffffff', 7, s, '●');

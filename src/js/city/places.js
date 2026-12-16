@@ -1,4 +1,4 @@
-// 街の場所（店・修理工場・車屋・病院・セーフハウス）、隠しパッケージ、仕事（配達・レース・賞金首・タクシー・逃走）
+// 街の場所（店・修理工場・車屋・病院・セーフハウス）、仕事（配達・レース・賞金首・タクシー・逃走）
 import * as THREE from 'three';
 import { G, cellInfo, heightAt, roadQuery, lanePoint, segExists, lineClass, ROADS } from './world.js';
 import { hash01, rng, clamp } from './noise.js';
@@ -72,32 +72,6 @@ export function homePlace() {
   return HOME;
 }
 
-// 隠しパッケージ（50 個、いつも同じ場所）
-export const PACKAGES = [];
-{
-  const R = rng(20261209);
-  const used = new Set();
-  let guard = 0;
-  while (PACKAGES.length < 50 && guard++ < 5000) {
-    const cx = Math.floor(R() * 34) - 17, cz = Math.floor(R() * 34) - 17;
-    if (used.has(cx * 1000 + cz)) continue;
-    const c = cellInfo(cx, cz);
-    if (!c.block) continue;
-    const b = c.block;
-    let x, z;
-    if (c.park) { x = (b.x0 + b.x1) / 2 + (R() - 0.5) * (b.x1 - b.x0) * 0.5; z = (b.z0 + b.z1) / 2 + (R() - 0.5) * (b.z1 - b.z0) * 0.5; }
-    else {
-      const has = [b.W, b.N, b.E, b.S];
-      const corners = [[b.x0, b.z0, 3, 0], [b.x0, b.z1, 0, 1], [b.x1, b.z1, 1, 2], [b.x1, b.z0, 2, 3]].filter((q) => has[q[2]] && has[q[3]]);
-      if (!corners.length) continue;
-      const q = corners[Math.floor(R() * corners.length)];
-      const sw = b.sw * 0.5;
-      x = q[0] + (q[0] === b.x0 ? sw : -sw); z = q[1] + (q[1] === b.z0 ? sw : -sw);
-    }
-    used.add(cx * 1000 + cz);
-    PACKAGES.push({ id: PACKAGES.length, x, z, park: c.park });
-  }
-}
 
 // ---------------------------------------------------------------- 目印（光の輪・アイコン・柱）
 function iconTex(text, col) {
@@ -128,9 +102,6 @@ export class Places {
     this.beamT = beamTex();
     this.ringGeo = new THREE.RingGeometry(0.75, 1.0, 40); this.ringGeo.rotateX(-Math.PI / 2);
     this.cylGeo = new THREE.CylinderGeometry(1, 1, 1, 28, 1, true); this.cylGeo.translate(0, 0.5, 0);
-    this.pkgGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
-    this.pkgMat = new THREE.MeshStandardMaterial({ color: 0x40c8ff, emissive: 0x1aa0ff, emissiveIntensity: 1.4, roughness: 0.3, metalness: 0.3 });
-    this.pkgMeshes = new Map();
     this.job = null;
     this.jobCars = [];
     this.target = null;      // GPS の目的地 {x,z,label}
@@ -184,17 +155,6 @@ export class Places {
         if (!this.markers.has(k)) this.markers.set(k, this.makeMarker(s));
       }
       for (const [k, m] of this.markers) if (!keep.has(k)) { GM.scene.remove(m); m.children.forEach((o) => { if (!o.isSprite) o.material.dispose(); }); this.markers.delete(k); }
-      // パッケージ
-      const got = new Set(GM.CS.pk);
-      for (const pk of PACKAGES) {
-        const d = Math.hypot(pk.x - fp.x, pk.z - fp.z);
-        const has = this.pkgMeshes.get(pk.id);
-        if (d < 130 && !got.has(pk.id) && !has) {
-          const m = new THREE.Mesh(this.pkgGeo, this.pkgMat); m.castShadow = true;
-          m.position.set(pk.x, heightAt(pk.x, pk.z) + 0.6, pk.z);
-          GM.scene.add(m); this.pkgMeshes.set(pk.id, m);
-        } else if (has && (d > 150 || got.has(pk.id))) { GM.scene.remove(has); this.pkgMeshes.delete(pk.id); }
-      }
     }
     const t = performance.now() / 1000;
     // アイコン: 近いと小さく消え、遠いと見やすく大きく。中に立ったら光の柱は消す
@@ -206,15 +166,6 @@ export class Places {
       sp.scale.setScalar(1.1 * k * clamp(dc / 30, 1, 3.2));
       sp.position.y = 2.7 + Math.sin(t * 2) * 0.12 + (dc > 30 ? (dc - 30) * 0.03 : 0);
       m.userData.bm.visible = Math.hypot(m.position.x - fp.x, m.position.z - fp.z) > 1.6;
-    }
-    // パッケージを拾う
-    for (const [id, m] of this.pkgMeshes) {
-      m.rotation.y += dt * 1.5; m.rotation.x = Math.sin(t * 1.3 + id) * 0.3;
-      const d = Math.hypot(m.position.x - fp.x, m.position.z - fp.z);
-      if (d < (P.car ? 3.2 : 1.5) && Math.abs(m.position.y - 0.6 - fp.y) < 2.5) {
-        GM.scene.remove(m); this.pkgMeshes.delete(id);
-        GM.foundPackage(id);
-      }
     }
     // いま入れる店
     this.here = null;

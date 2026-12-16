@@ -30,7 +30,7 @@ import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { Police } from './police.js';
-import { Places, shopAt, homePlace, PACKAGES } from './places.js';
+import { Places, shopAt, homePlace } from './places.js';
 import { UI } from './ui.js';
 
 const V = THREE.Vector3;
@@ -46,8 +46,8 @@ async function boot() {
   // ---------------------------------------------------------------- 保存
   const DEF_LOOK = { s: 1, w: 1.03, fem: false, skin: SKINS[1], hairC: 0x2a1d14, shirt: 0x2a3d66, pants: 0x1e2430, shoes: 0x1a1a1a, hair: 0, sleeve: 0, capC: 0x1e1e22, jacket: false };
   const CS = (S.city = Object.assign({ money: 0, jobs: 0 }, S.city || {}));
-  if (CS.v !== 2) { CS.v = 2; CS.money = Math.max(500, CS.money || 0); CS.pk = []; CS.guns = {}; CS.armor = 0; CS.cars = []; CS.hour = 9; CS.at = null; delete CS.found; delete CS.stunts; delete CS.dayT; }
-  CS.pk ||= []; CS.guns ||= {}; CS.cars ||= []; CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
+  if (CS.v !== 2) { CS.v = 2; CS.money = Math.max(500, CS.money || 0); CS.guns = {}; CS.armor = 0; CS.cars = []; CS.hour = 9; CS.at = null; delete CS.found; delete CS.stunts; delete CS.dayT; }
+  delete CS.pk; CS.guns ||= {}; CS.cars ||= []; CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
   // 画質はスマホと PC で別々に覚える（スマホは軽い設定から）
   const QK = touch ? 'qT' : 'quality';
   // 初めて遊ぶとき: 性能の低い PC（4 コア以下かメモリ 4GB 以下）は「低」から
@@ -88,12 +88,13 @@ async function boot() {
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
       <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てして担架で運び、サイレンを鳴らして去っていく。救急車も奪える（★1）</li>
-      <li><b>隠しパッケージ</b>街のあちこちに 50 個。公園や交差点の角をさがそう</li>
       <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
     </ul>
   </section>`);
   const box = $('#box'), cv = $('#cv');
   const hudMoney = $('#money'), hudFound = $('#found');
+  // 隠しパッケージは廃止。上の欄は「終えた仕事」に使う（欄の文字は tools/build.py の HTML にある）
+  if (hudFound && hudFound.previousElementSibling) hudFound.previousElementSibling.textContent = '終えた仕事';
 
   // ---------------------------------------------------------------- 描画の準備
   const QUALITY = {
@@ -295,18 +296,6 @@ void main(){
     if (kind === 'cash') { CS.money += amount; ui.toast(`+¥${amount}`, 1.2); }
     else { const w = P.weapon !== 'fist' ? P.weapon : Object.keys(CS.guns)[0]; if (w) { CS.guns[w] += amount; ui.toast(`弾 +${amount}`, 1.2); } else { CS.money += 30; ui.toast('+¥30', 1.2); } }
     J.sfx.coin && J.sfx.coin();
-  };
-  GM.foundPackage = (id) => {
-    if (CS.pk.includes(id)) return;
-    CS.pk.push(id);
-    const n = CS.pk.length;
-    CS.money += 1000;
-    J.addCoins(20, 'GTA 隠しパッケージ');
-    J.setBest('cityFound', n);
-    ui.big('隠しパッケージ', `${n} / ${PACKAGES.length}　+¥1,000`, 'gold', 2.6);
-    if (n === PACKAGES.length) { CS.money += 50000; J.addCoins(500, 'GTA 全パッケージ'); ui.toast('ぜんぶ見つけた！ +¥50,000', 4); }
-    J.sfx.coin && J.sfx.coin();
-    save();
   };
   GM.jobDone = (Jb, msg) => {
     const pay = Array.isArray(Jb.pay) ? Jb.pay[(Jb.place || 1) - 1] : Jb.pay || 0;
@@ -1768,7 +1757,7 @@ void main(){
     updateVehAim();
     ui.update(dt);
     hudT -= dt;
-    if (hudT <= 0) { hudT = 0.5; if (hudMoney) hudMoney.textContent = G3.fmt(CS.money); if (hudFound) hudFound.textContent = `${CS.pk.length}/${PACKAGES.length}`; }
+    if (hudT <= 0) { hudT = 0.5; if (hudMoney) hudMoney.textContent = G3.fmt(CS.money); if (hudFound) hudFound.textContent = CS.jobs; }
     saveT -= dt; if (saveT <= 0) { saveT = 15; save(); }
     pressed.clear();
     render();
@@ -1818,7 +1807,7 @@ void main(){
       <h2>じゅうゲーマース<br>とてもあほ</h2>
       <p class="oc-abbr">略して <b>GTA</b></p>
       <p>どこまでも続く街を、歩いても、どの車を奪って走ってもいい。仕事でかせいで、店で買って、警察から逃げきれ。</p>
-      <ul><li>所持金 <b>¥${CS.money.toLocaleString()}</b></li><li>終えた仕事 <b>${CS.jobs}</b></li><li>隠しパッケージ <b>${CS.pk.length} / ${PACKAGES.length}</b></li></ul>
+      <ul><li>所持金 <b>¥${CS.money.toLocaleString()}</b></li><li>終えた仕事 <b>${CS.jobs}</b></li></ul>
       <button class="btn btn-primary" type="button" id="oc-go">スタート</button>
       <p class="oc-small">${touch ? '左で移動、右をなぞって視点。ボタンで攻撃・乗る' : 'クリックでマウス操作になります（Esc で解除）'} · Tab でスマホ</p>
     </div>`, 'game-start');
