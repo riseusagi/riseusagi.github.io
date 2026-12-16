@@ -586,18 +586,25 @@ export class DomSquad {
     }
     const U = this.line;
     if (this.phase === 'form') {
-      // 縦一列に並ぶ（プレイヤーから外へ D0, +26, +52 m）。相手を向いて待つ
+      // 縦一列に並ぶ（相手から外へ D0, +26, +52 m。相手が動けば場所もいっしょに動く）。相手を向いて待つ。
+      // 3 機とも自分の場所にぴたりと止まって（相手と同じ速さで）から突撃する（向かいながらそろえるとずれる）
+      let ready = true;
+      const pvx = tv.x || 0, pvz = tv.z || 0;
       L.forEach((d, i) => {
         const sx = fp.x + U.ux * (this.D0 + 26 * i), sz = fp.z + U.uz * (this.D0 + 26 * i);
-        d.amax = 32; d.seek(sx, sz, 55, dt, 20); d.face = Math.atan2(fp.x - d.pos.x, fp.z - d.pos.z); d.aimAt = null;
+        const dd = Math.hypot(sx - d.pos.x, sz - d.pos.z);
+        d.amax = 32;
+        if (dd < 30) { let wx = (sx - d.pos.x) * 1.4, wz = (sz - d.pos.z) * 1.4; const wl = Math.hypot(wx, wz); if (wl > 40) { wx *= 40 / wl; wz *= 40 / wl; } d.want.set(wx + pvx, 0, wz + pvz); }
+        else d.seek(sx, sz, 55, dt);
+        d.face = Math.atan2(fp.x - d.pos.x, fp.z - d.pos.z); d.aimAt = null;
+        if (dd > 2.5 || Math.hypot(d.vel.x - pvx, d.vel.z - pvz) > 4 || Math.abs(wrapA(d.face - d.yaw)) > 0.2) ready = false;
       });
-      const ls = Math.hypot(lead.pos.x - (fp.x + U.ux * this.D0), lead.pos.z - (fp.z + U.uz * this.D0));
-      if ((ls < 20 && this.pt > 1.2) || this.pt > 8) {
+      if ((ready && this.pt > 1.2) || this.pt > 14) {
         this.phase = 'charge'; this.pt = 0; this.jsaN++;
         // 足あとを、先頭のうしろの線の上に作りなおす（後ろの 2 機はこの線にそって続く）
         this.trail = [];
         for (let s2 = 90; s2 >= 0; s2 -= 3) this.trail.push({ x: lead.pos.x + U.ux * s2, z: lead.pos.z + U.uz * s2 });
-        this.cdir = { x: -U.ux, z: -U.uz }; this.locked = false;
+        { const cx = fp.x - lead.pos.x, cz = fp.z - lead.pos.z, cl = Math.hypot(cx, cz) || 1; this.cdir = { x: cx / cl, z: cz / cl }; } this.locked = false; // 列の向き = 先頭から相手へ
         for (const d of L) { d.done = false; d.ahead = false; d.flashed = false; d.fired = false; d.swept = false; }
         const who = lead.name, n = L.length;
         const sub = n >= 3 ? (lead.idx === 0 ? 'ガイア「オルテガ！ マッシュ！ ジェットストリームアタックをかけるぞ！」' : `${who}「ジェットストリームアタックをかけるぞ！」`) : n === 2 ? `${who}「2 機でも やってやる！」` : `${who}「おのれ…！」`;
@@ -611,11 +618,13 @@ export class DomSquad {
       // 右を通るように相手の右 6m をねらう（サーベルは左手）。40m までは追いかけ、そこから線を固定
       const dl = Math.hypot(lead.pos.x - fp.x, lead.pos.z - fp.z);
       if (!this.locked) {
-        const rx = -C.z, rz = C.x; // 進む向きの右
-        let ax = fp.x + rx * 6 - lead.pos.x, az = fp.z + rz * 6 - lead.pos.z; const l = Math.hypot(ax, az) || 1;
-        C.x += (ax / l - C.x) * Math.min(1, dt * 3); C.z += (az / l - C.z) * Math.min(1, dt * 3);
+        // 遠いうちは相手そのものをねらい（列が相手からまっすぐ重なって見える）、70m から 40m で右 6m へずらす。
+        // 向きはゆっくり変える（列は棒のようにいっしょに回る）
+        const rx = -C.z, rz = C.x, sideM = 6 * clamp((70 - dl) / 30, 0, 1); // 進む向きの右
+        let ax = fp.x + rx * sideM - lead.pos.x, az = fp.z + rz * sideM - lead.pos.z; const l = Math.hypot(ax, az) || 1;
+        C.x += (ax / l - C.x) * Math.min(1, dt * 1.5); C.z += (az / l - C.z) * Math.min(1, dt * 1.5);
         const cl = Math.hypot(C.x, C.z) || 1; C.x /= cl; C.z /= cl;
-        this.A = { x: fp.x + rx * 6, z: fp.z + rz * 6 };
+        this.A = { x: fp.x + rx * sideM, z: fp.z + rz * sideM };
         if (dl < 40) this.locked = true;
       }
       const cyaw = Math.atan2(C.x, C.z);
@@ -630,16 +639,14 @@ export class DomSquad {
           if (!d.flashed && dist < 75 && f > 25) { d.flashed = true; if (canHit) d.flashBeam(); }
         } else {
           const back = i === n - 1 && n >= 2 && !(n === 3 && i === 1);
-          // 先頭が相手の 30m 手前に来るまでは、相手から先頭を通る線の上、先頭の 26m・52m うしろに並ぶ。
-          // 正面から見ると 3 機が重なって 1 機に見える。そのあとは先頭の通った跡を追う。
-          // 線は相手の位置から引く（カメラからだと、カメラを回すたびに線が振れて、後ろの 2 機が瞬間移動したように見えた）
-          const E = fp, lf = (fp.x - lead.pos.x) * C.x + (fp.z - lead.pos.z) * C.z;
-          let p, ex = 0, ez = 0;
+          // 先頭が相手の 30m 手前に来るまでは、先頭の真うしろ（進む向きの線の上）26m・52m に並んだまま突っこむ。
+          // 列は相手に向かっているので、正面から見ると 3 機が重なって 1 機に見える。そのあとは先頭の通った跡を追う
+          const lf = (fp.x - lead.pos.x) * C.x + (fp.z - lead.pos.z) * C.z;
+          let p;
+          const ex = -C.x, ez = -C.z;
           const onRay = lf > 30 && !(back && f > 6 && dist < 50);
-          if (onRay) {
-            ex = lead.pos.x - E.x; ez = lead.pos.z - E.z; const el = Math.hypot(ex, ez) || 1; ex /= el; ez /= el;
-            p = _w.set(E.x + ex * (el + 26 * i), 0, E.z + ez * (el + 26 * i));
-          } else p = this.trailPoint(26 * i, _w);
+          if (onRay) p = _w.set(lead.pos.x + ex * 26 * i, 0, lead.pos.z + ez * 26 * i);
+          else p = this.trailPoint(26 * i, _w);
           // 最後の 1 機: よけた相手を追って右側から斬りにいく
           if (back && f > 6 && dist < 50) { const rx2 = -C.z, rz2 = C.x; p = _w.set(fp.x + rx2 * 6, 0, fp.z + rz2 * 6); }
           // 先頭と同じ速さ＋ずれの分だけ足す（位置だけ追うと、滑るぶん遅れて横にずれる）
