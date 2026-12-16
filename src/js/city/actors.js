@@ -156,8 +156,8 @@ export function moveHuman(chunks, h, dt, cars) {
       else { const px = hx - Math.abs(lx), pz = hz - Math.abs(lz); if (px < pz) { ex = Math.sign(lx) || 1; ez = 0; push = px + r; } else { ex = 0; ez = Math.sign(lz) || 1; push = pz + r; } }
       const wx = ex * ax + ez * bx, wz = ex * az + ez * bz;
       p.x += wx * push; p.z += wz * push;
-      // 車の速さ（人に向かう向き）
-      const close = (b.v.x - v.x) * wx + (b.v.z - v.z) * wz;
+      // 車の速さ（人に向かう向き）。人が走ってぶつかった分は数えない（止まっている車に走りこんで倒れていた）
+      const close = b.v.x * wx + b.v.z * wz;
       if (close > HIT.speed) { HIT.speed = close; HIT.car = c; HIT.nx = wx; HIT.nz = wz; }
       const vn = (v.x - b.v.x) * wx + (v.z - b.v.z) * wz; if (vn < 0) { v.x -= vn * wx; v.z -= vn * wz; }
     }
@@ -207,7 +207,7 @@ function routePoint(R, k, t, off, out) {
 }
 function sideLen(R, k) { const A = R.C[k], B = R.C[(k + 1) & 3]; return Math.hypot(B[0] - A[0], B[1] - A[1]) || 1; }
 // いまの場所にいちばん近い歩道
-function nearestRoute(x, z) {
+export function nearestRoute(x, z) {
   const c = cellInfo(Math.floor(x / G), Math.floor(z / G));
   if (!c.block || c.park) return null;
   const b = c.block;
@@ -311,6 +311,7 @@ export class Peds {
       const q = routePoint(nr.R, nr.k, nr.t, 0, { x: 0, z: 0 });
       const dd = Math.hypot(q.x - px, q.z - pz);
       if (dd < 32) continue;
+      if (this.avoid && this.avoid(q.x, q.z, 50)) continue; // オンラインのほかの人の目の前には出さない
       if (cam && dd < 80) { cam.getWorldDirection(_a); if (((q.x - cam.position.x) * _a.x + (q.z - cam.position.z) * _a.z) / dd > 0.3) continue; }
       return this.add({ x: q.x, z: q.z, route: nr });
     }
@@ -413,7 +414,8 @@ export class Peds {
     const u = groundInfo(pp.x, pp.z, false).u;
     const want = Math.round(this.maxCiv * clamp((u - 0.25) / 0.55, 0.08, 1) * (GM.night > 0.6 ? 0.55 : 1) * (GM.weather.rain > 0.5 ? 0.6 : 1));
     this.spawnT -= dt;
-    if (this.spawnT <= 0 && this.count('civ') < want) { this.trySpawn(pp.x, pp.z, GM.camera); this.spawnT = 0.05; }
+    const wantN = want - (this.netCount || 0); // オンライン: ほかの人の画面から来ている人の分だけ減らす
+    if (this.spawnT <= 0 && this.count('civ') < wantN) { this.trySpawn(pp.x, pp.z, GM.camera); this.spawnT = 0.05; }
     for (const p of [...this.list]) {
       p.far = Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z);
       if (p.tag) { if (p.far > 900) this.remove(p); continue; }
@@ -483,7 +485,7 @@ export class Peds {
     ps.punch = Math.max(0, ps.punch - dt * 3);
     p.hitT = Math.max(0, p.hitT - dt);
     // 遠い人はかんたんに
-    const near = p.far < 70;
+    const near = p.far < 70 || p.netNear; // netNear: オンラインのほかの人の近く
     let want = null, spd = 0; // 目標の向き（x,z）と速さ
     const tp = P.car ? P.car.body.pos : P.pos;
     switch (p.state) {
@@ -691,7 +693,7 @@ export class Peds {
     if (p.state === 'carry' || p.state === 'carried') {
       // 担架（救急車）: 位置は ambulance.js が決める
     } else if (near || !p.onGround || lying || p.vel.y !== 0) {
-      const hit = moveHuman(GM.chunks, p, dt, p.far < 40 ? cars : null);
+      const hit = moveHuman(GM.chunks, p, dt, p.far < 40 || p.netNear ? cars : null);
       if (hit.car && hit.speed > 3.2) this.runOver(p, hit);
     } else {
       p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;

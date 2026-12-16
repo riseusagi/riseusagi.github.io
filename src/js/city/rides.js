@@ -73,7 +73,7 @@ export class Rides {
         e.away = true;
         if (e.heli) { this.remove(e.heli); e.heli = null; } // 読みこみの外になると屋上が消えて落ちるので、置いたままのは片づける
         if (d > 1200) this.pads.delete(key);
-      } else if (!e.heli && e.away && d < far - 30 && cm.get && cm.get(e.cx, e.cz)) { // 屋上の当たり箱があるときだけ置く
+      } else if (!e.heli && e.away && d < far - 30 && cm.get && cm.get(e.cx, e.cz) && !(this.GM.net && this.GM.net.on && this.GM.net.world.proxyNear(pad.x, pad.z, 12))) { // オンライン: ほかの人のヘリが置いてあれば出さない // 屋上の当たり箱があるときだけ置く
         e.heli = this.add('heli', pad.x, pad.z, pad.yaw, { y: pad.y + 0.03 });
         e.heli.padKey = key; e.away = false;
         if (!this.airTold && !P.car && d < 450) { this.airTold = true; this.GM.toast('近くのビルの屋上にヘリがある（地図の H）。中の階段で屋上へ', 4); }

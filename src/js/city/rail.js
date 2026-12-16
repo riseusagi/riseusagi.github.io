@@ -901,6 +901,8 @@ export class Rail {
     P.pos.set(c.x + r.lx * cs + r.lz * sn, c.y + FLOOR, c.z - r.lx * sn + r.lz * cs);
     P.yaw = r.lyaw + c.yaw;
     P.vel.set(0, 0, 0); P.onGround = true;
+    // 体の見た目も同じ所へ（電車が動いたあとにもう一度置くので、ずれるとガクガクして見えた）
+    const ps = P.person; ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw;
   }
   rideTick() {
     const r = this.ride;
@@ -912,7 +914,67 @@ export class Rail {
   }
 
   // 乗客（近くの車両だけ）: crowd に追加
-  drawPassengers(crowd, camPos) {
+  // 乗客の今の位置（車両のローカル → ワールド）
+  pasPos(c, p, out) {
+    const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+    out.x = c.x + p.lx * cs + p.lz * sn; out.z = c.z - p.lx * sn + p.lz * cs; out.y = c.y + FLOOR;
+    return out;
+  }
+  // 乗客を殴る・撃つ: 倒れる（体力が尽きたら起きない）、同じ車両の人は手を上げる
+  hurtPassenger(c, p, dmg, dir) {
+    const GM = this.GM;
+    if (p.dead) return 0;
+    p.hp = (p.hp ?? 60) - dmg;
+    p.sit = 0; p.phone = 0; p.hold = 0; p.hands = 0;
+    if (dir) { p.lyaw = Math.atan2(-dir.x, -dir.z) - c.yaw; }
+    const pos = this.pasPos(c, p, {});
+    if (p.hp <= 0) { p.dead = true; p.downT = 1e9; GM.onPedKilled({ role: 'civ', pos: new THREE.Vector3(pos.x, pos.y, pos.z) }); }
+    else { p.downT = 2.5 + Math.random() * 2; GM.onPedHurt({ role: 'civ', pos: new THREE.Vector3(pos.x, pos.y, pos.z) }, dmg); }
+    for (const q of c.pas) if (q !== p && !q.dead) { q.scareT = 8 + Math.random() * 6; q.phone = 0; }
+    return p.dead ? 2 : 1;
+  }
+  // 殴る: 目の前の乗客
+  punchPassenger(pos, fx, fz, dmg) {
+    const w = {};
+    for (const tr of this.trains) for (const c of tr.cars) {
+      if (!c.pas || !c.grp.visible || (c.x - pos.x) ** 2 + (c.z - pos.z) ** 2 > 400) continue;
+      for (const p of c.pas) {
+        if (p.dead) continue;
+        this.pasPos(c, p, w);
+        const dx = w.x - pos.x, dz = w.z - pos.z, d = Math.hypot(dx, dz);
+        if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4 || Math.abs(w.y - pos.y) > 1.3) continue;
+        this.hurtPassenger(c, p, dmg, { x: fx, z: fz });
+        return w;
+      }
+    }
+    return null;
+  }
+  // 弾: 線分 o + d*t で当たる乗客（立っている人は円柱、座っている・倒れている人は低い円柱）
+  rayPassengers(o, d, best, tmin) {
+    let hit = null;
+    const dxz = d.x * d.x + d.z * d.z, w = {};
+    if (dxz < 1e-6) return null;
+    for (const tr of this.trains) for (const c of tr.cars) {
+      if (!c.pas || !c.grp.visible) continue;
+      const qx = c.x - o.x, qz = c.z - o.z, al = (qx * d.x + qz * d.z) / Math.sqrt(dxz);
+      if (al < -15 || al > best + 15) continue;
+      for (const p of c.pas) {
+        this.pasPos(c, p, w);
+        const t0 = ((w.x - o.x) * d.x + (w.z - o.z) * d.z) / dxz;
+        if (t0 < tmin || t0 > best + 1) continue;
+        const cx = o.x + d.x * t0 - w.x, cz = o.z + d.z * t0 - w.z, h2 = cx * cx + cz * cz, rr = p.lie > 0.5 ? 0.7 : 0.33;
+        if (h2 > rr * rr) continue;
+        const t = t0 - Math.sqrt(rr * rr - h2) / Math.sqrt(dxz);
+        const y = o.y + d.y * Math.max(t, t0 * 0.5 + t * 0.5) - w.y;
+        const top = p.lie > 0.5 ? 0.6 : p.sit ? 1.4 : 1.85;
+        if (y < -0.1 || y > top) continue;
+        if (t < best && t > tmin) { best = t; hit = { kind: 'pas', t, obj: p, car: c, head: p.lie < 0.5 && y > top - 0.33 }; }
+      }
+    }
+    return hit;
+  }
+
+  drawPassengers(crowd, camPos, dt = 1 / 60) {
     for (const tr of this.trains) for (const c of tr.cars) {
       if (!c.grp.visible) { continue; }
       const d2 = (c.x - camPos.x) ** 2 + (c.z - camPos.z) ** 2;
@@ -937,6 +999,11 @@ export class Rail {
       for (const p of c.pas) {
         p.x = c.x + p.lx * cs + p.lz * sn; p.z = c.z - p.lx * sn + p.lz * cs; p.y = c.y + FLOOR;
         p.yaw = p.lyaw + c.yaw;
+        // 殴られた・撃たれた: 倒れて、しばらくすると起きる。まわりの人は手を上げてしゃがむ
+        if (p.downT > 0) { p.downT -= dt; p.lie = Math.min(1, p.lie + dt * 3.5); p.lieDir = 1; }
+        else if (p.lie > 0) p.lie = Math.max(0, p.lie - dt * 1.6);
+        if (p.scareT > 0) { p.scareT -= dt; p.sit = 0; p.hands = Math.min(1, p.hands + dt * 4); p.crouch = Math.min(1, p.crouch + dt * 3); }
+        else if (p.hands > 0 && !p.downT) { p.hands = Math.max(0, p.hands - dt * 2); p.crouch = Math.max(0, p.crouch - dt * 2); }
         stepAnim(p, 0);
         crowd.add(p);
       }

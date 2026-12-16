@@ -8,6 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Horizon } from './occlusion.js';
 import { createMaterials, FOGU } from './materials.js';
 import { FarLand } from './farland.js';
+import { FarCity } from './farcity.js';
 import { Sea, makeWaterMaterial } from './sea.js';
 import { CarLOD } from './carlod.js';
 import { createPropGeos, createTreeGeos } from './props.js';
@@ -82,7 +83,7 @@ async function boot() {
       <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
       <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。ドアが開いたらホーム側へ歩いて降りる。地下鉄の駅へは歩道の入口から階段を歩いて下りる</li>
       <li><b>ヘリ・バイク</b>ときどき屋上にヘリポートがあるビルがある（地図の H）。入口から入って中の階段で屋上へ上がり、F でヘリに乗る。Space 上昇・Shift 下降・W/S 前後・A/D 向き。歩道にはバイクと自転車（Shift でウィリー）。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
-      <li><b>オンライン</b>スマホ（Tab）の「オンライン」で部屋を作るか、友だちの部屋コード（4 文字）で入ると、最大 8 人で同じ街を走り回れる。撃ち合い・チャットもできる（車の流れや街の人はそれぞれ別）</li>
+      <li><b>オンライン</b>スマホ（Tab）の「オンライン」で部屋を作るか、友だちの部屋コード（4 文字）で入ると、最大 8 人で同じ街を走り回れる。街の車・人・警察もみんなの画面で同じ。撃ち合い・チャットもできる</li>
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
@@ -97,10 +98,10 @@ async function boot() {
   // ---------------------------------------------------------------- 描画の準備
   const QUALITY = {
     // propVis: 小物（街灯・消火栓など）を見せる距離、treeHiR: 細かい木の距離、detailVis: 植え込み・路面の線、shadowEvery: 影を何フレームごとに描くか（交互に重くなって歩くとガクガクするので今は使わない）、cars: 車の数の倍率
-    min: { pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60 },
-    low: { pr: 1, shadow: 1024, shadowR: 30, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, cars: 0.8, impD: 55, pedVis: 90 },
-    mid: { pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150 },
-    high: { pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170 },
+    min: { farCity: 800, pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60 },
+    low: { farCity: 1100, pr: 1, shadow: 1024, shadowR: 30, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, cars: 0.8, impD: 55, pedVis: 90 },
+    mid: { farCity: 1600, pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150 },
+    high: { farCity: 2200, pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170 },
   };
   // 細かい設定（プリセットの上に上書きする項目。スマホと PC で別々）
   const QCK = touch ? 'qcT' : 'qc';
@@ -206,6 +207,8 @@ void main(){
   const PROPS = createPropGeos();
   const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius, propVis: Q.propVis, treeHiR: Q.treeHiR, detailVis: Q.detailVis });
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
+  const farCity = new FarCity(scene); // 遠くの街を箱で（LOD）
+  chunks.onBase = (cx, cz, st) => farCity.record(cx, cz, st);
   const carLod = new CarLOD(scene);
   const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(); // 前のフレームのカメラで、映らない遠くの車を描かない
   const world = new World({ ground: (x, z, y) => groundAt(x, z, y, true), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
@@ -264,6 +267,8 @@ void main(){
   const net = GM.net = new Net(GM); // オンラインモード（net.js）
   CS.netName ||= 'プレイヤー' + Math.floor(100 + Math.random() * 900);
   addEventListener('pagehide', () => net.leave(true));
+  traffic.avoid = peds.avoid = (x, z, R) => net.on && net.world.nearRemote(x, z, R); // ほかの人の目の前には車・人を出さない
+  GM.enterCar = (c) => enterCar(c);
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
@@ -651,6 +656,8 @@ void main(){
       const d = Math.hypot(Math.max(0, lx), Math.max(0, lz));
       if (d < 2.2 && d < bd && Math.abs(b.pos.y - P.pos.y) < 2.5) { bd = d; best = c; }
     }
+    // オンライン: ほかの人の画面の車（乗るときは引き渡してもらう）
+    if (net.on) { const nb = net.world.nearestProxyCar(P.pos); if (nb && nb.d < bd) best = nb.car; }
     return best;
   }
   function enterCar(c) {
@@ -884,9 +891,9 @@ void main(){
     mixC(skyU.uCloudCol.value, [0.02, 0.025, 0.035], [0.95, 0.95, 0.97], dayF).lerp(_c1.setRGB(1, 0.62, 0.45).multiplyScalar(Math.max(dayF, 0.3)), ss * 0.6).multiplyScalar(1 - smooth(0.5, 1, ov) * 0.45);
     skyU.uNight.value = nightF; skyU.uTime.value = realT; skyU.uCloud.value = 0.3 + ov * 0.65;
     scene.fog.color.copy(skyU.uHorizon.value);
-    const R = Q.radius;
-    scene.fog.near = lerp(R * 0.22, 12, W.fog) * (1 - W.rain * 0.4);
-    scene.fog.far = lerp(R * 0.96, 140, W.fog) * (1 - W.rain * 0.35);
+    const R = Q.radius, FR = Math.max(R, Q.farCity || 0); // 遠くの街（箱）まで見えるように霧を遠くへ
+    scene.fog.near = lerp(R * 0.22 + (FR - R) * 0.12, 12, W.fog) * (1 - W.rain * 0.4);
+    scene.fog.far = lerp(FR * 0.96, 140, W.fog) * (1 - W.rain * 0.35);
     FOGU.uFarCap.value = lerp(0.4, 1, clamp(Math.max(W.fog * 1.3, W.rain * 0.75), 0, 1));
     const shade = 1 - smooth(0.4, 1, ov) * 0.75;
     if (e > -0.04) {
@@ -1359,16 +1366,21 @@ void main(){
       P.fireCool = W.rate; P.person.punch = 1; P.aimT = 0.4;
       setTimeout(() => {
         const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+        let hitL = false;
         for (const p of peds.list) {
           if (p.state === 'dead') continue;
           const dx = p.pos.x - P.pos.x, dz = p.pos.z - P.pos.z, d = Math.hypot(dx, dz);
           if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4 || Math.abs(p.pos.y - P.pos.y) > 1.3) continue; // 上下にずれていれば届かない
           const pk = GM.cheats.punch;
           peds.hurt(p, pk ? 999 : W.dmg + Math.random() * 6, { byPlayer: true, dir: _cd.set(fx, 0, fz), knock: pk ? 4 : p.hp < 30 ? 1.5 : 0 });
-          GM.thud(p.pos, 6);
+          GM.thud(p.pos, 6); hitL = true;
           break;
         }
-        // オンラインの相手
+        if (hitL) return;
+        // 電車の乗客
+        { const w = rail.punchPassenger(P.pos, fx, fz, W.dmg + Math.random() * 6); if (w) { GM.thud(w, 6); return; } }
+        // オンラインの相手・ほかの人の画面の人
+        if (net.on && net.world.punch(P.pos, fx, fz, W.dmg + Math.random() * 6)) { GM.thud(P.pos, 6); return; }
         if (net.on) for (const r of net.remotes.values()) {
           if (!r.st || r.st.car) continue;
           const dx = r.pos.x - P.pos.x, dz = r.pos.z - P.pos.z, d = Math.hypot(dx, dz);
@@ -1522,7 +1534,7 @@ void main(){
     } else if (P.mech) {
       readMech(dt);
       if (pressed.has('KeyF') && !P.freeze) exitMech(false);
-    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under) { const m = nearestMech(), c = m ? null : nearestCar(); if (m) enterMech(m); else if (c) enterCar(c); }
+    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under) { const m = nearestMech(), c = m ? null : nearestCar(); if (m) enterMech(m); else if (c && c.netProxy) { net.world.take(c.netProxy); ui.toast('乗りこんでいます…', 1); } else if (c) enterCar(c); }
     if (P.mech) { P.pos.copy(P.mech.pos); P.vel.copy(P.mech.vel || P.vel); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
     else if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
@@ -1553,6 +1565,7 @@ void main(){
     for (const p of peds.list) if (p.onRoad && p.far < 120) obstacles.push(p.obst || (p.obst = { body: { pos: p.pos, v: p.vel }, spec: { geo: { L: 0.6, W: 0.6 } }, speed: 0 }));
     for (const c of police.cars) obstacles.push(c);
     for (const c of places.jobCars) obstacles.push(c);
+    if (net.on) for (const c of net.cars()) obstacles.push(c);
     traffic.update(dt, focus, camera, simTime, night, obstacles);
     police.update(dt);
     amb.update(dt);
@@ -1639,11 +1652,12 @@ void main(){
     const fp = GM.focusPos();
     chunks.update(fp.x, fp.z, P.car && P.car.air ? 8 : 4);
     farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 2);
+    farCity.update(camera.position.x, camera.position.z, chunks.radius - 25, Q.farCity || 0, GM.night);
     sea.update(dt, camera.position.x, camera.position.z);
     sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
 
     // 人
-    peds.update(dt, all);
+    peds.update(dt, net.on ? all.concat(net.cars()) : all);
     places.update(dt);
     leisure.update(dt);
     rides.update(dt);
@@ -1717,7 +1731,7 @@ void main(){
       if (occOn && p.far > 15) { const q = p.pos; if (hz.hidden(q.x - 0.7, q.x + 0.7, q.z - 0.7, q.z + 0.7, q.y - 0.2, q.y + 2.1) && !keepShadow(q.x - 0.7, q.x + 0.7, q.y - 0.2, q.y + 2.1, q.z - 0.7, q.z + 0.7)) continue; }
       crowd.add(p.person);
     }
-    rail.drawPassengers(crowd, camera.position);
+    rail.drawPassengers(crowd, camera.position, dt);
     net.draw(crowd, dt, camera, box);
     crowd.end();
     // 影

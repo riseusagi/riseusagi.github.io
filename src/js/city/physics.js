@@ -25,6 +25,8 @@ export class Body {
     this.userData = null;
     this.ignore = null; this.ignoreT = 0;   // 一時的に当たらない相手
   }
+  // 動かない（ほかの体を押すだけ）: オンラインのほかの人の車の影など。位置は外から決める
+  setKinematic() { this.kinematic = true; this.invMass = 0; this.invI = [0, 0, 0]; this.updateDerived(); }
   setPose(p, q) { this.pos.copy(p); this.q.copy(q); this.prevPos.copy(p); this.prevQ.copy(q); this.updateDerived(); }
   updateDerived() {
     const { x, y, z, w } = this.q;
@@ -251,7 +253,7 @@ export class World {
       b.prevPos.copy(b.pos); b.prevQ.copy(b.q);
       b.impact = 0; b.impactOther = null; b.scrape = 0;
       if (b.ignore && (b.ignoreT -= dt) <= 0) b.ignore = null;
-      if (b.sleeping) { b.f.set(0, 0, 0); b.t.set(0, 0, 0); continue; }
+      if (b.sleeping || b.kinematic) { b.f.set(0, 0, 0); b.t.set(0, 0, 0); continue; }
       b.v.x += b.f.x * b.invMass * dt; b.v.y += (b.f.y * b.invMass + GRAV) * dt; b.v.z += b.f.z * b.invMass * dt;
       b.mulIw(b.t.x, b.t.y, b.t.z, _tmp);
       b.w.addScaledVector(_tmp, dt);
@@ -261,10 +263,10 @@ export class World {
       b.updateDerived();
     }
     this.nc = 0;
-    for (const b of B) { if (!b.sleeping) { this.groundContacts(b); this.staticContacts(b); } }
+    for (const b of B) { if (!b.sleeping && !b.kinematic) { this.groundContacts(b); this.staticContacts(b); } }
     for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
       const a = B[i], b = B[j];
-      if (a.sleeping && b.sleeping) continue;
+      if ((a.sleeping || a.kinematic) && (b.sleeping || b.kinematic)) continue;
       if (a.ignore === b || b.ignore === a) continue;
       if (a.max.x < b.min.x || a.min.x > b.max.x || a.max.z < b.min.z || a.min.z > b.max.z || a.max.y < b.min.y || a.min.y > b.max.y) continue;
       this.bodyContacts(a, b);
@@ -333,7 +335,7 @@ export class World {
     }
     // 位置の積分
     for (const b of B) {
-      if (b.sleeping) continue;
+      if (b.sleeping || b.kinematic) continue;
       const vx = b.v.x + b.vp.x, vy = b.v.y + b.vp.y, vz = b.v.z + b.vp.z;
       b.pos.x += vx * dt; b.pos.y += vy * dt; b.pos.z += vz * dt;
       const wx = (b.w.x + b.wp.x) * dt * 0.5, wy = (b.w.y + b.wp.y) * dt * 0.5, wz = (b.w.z + b.wp.z) * dt * 0.5;

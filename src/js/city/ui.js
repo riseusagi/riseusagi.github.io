@@ -452,6 +452,7 @@ export class UI {
     body.innerHTML = `${J ? `<div class="oc-cur">いまの仕事: <b>${J.name}</b> <button type="button" data-cancel>やめる</button></div>` : ''}
       <div class="oc-list">${jobs.map(([k, n, d]) => `<button type="button" class="oc-item" data-job="${k}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
       <p class="oc-note">終わった仕事 ${GM.CS.jobs} 件。報酬の一部はサイトのコインにもなります</p>
+      <div class="oc-row"><button type="button" data-jg-exchange="yen" data-jg-to="coin">両替（お金 ⇄ コイン・アリーナのソウル）</button></div>
       <p class="oc-note">釣った魚 ${GM.CS.fish ? GM.CS.fish.n : 0} 匹（${GM.CS.fish ? Object.keys(GM.CS.fish.best).length : 0}/${FISH_KINDS.length} 種類）。水の前で E（スマホは「釣り」）</p>`;
     body.querySelectorAll('[data-job]').forEach((b) => { b.onclick = () => { this.close(); GM.places.startJob(b.dataset.job); }; });
     const cb = body.querySelector('[data-cancel]'); if (cb) cb.onclick = () => { GM.places.endJob(false, 'やめた'); this.openPhone('jobs'); };
@@ -475,6 +476,7 @@ export class UI {
       ['shadow', '影', [[0, 'なし'], [1024, '低'], [2048, '中'], [4096, '高']]],
       ['shadowR', '影を描く範囲', [[30, '30m'], [45, '45m'], [60, '60m'], [80, '80m']]],
       ['radius', '街を描く距離', [[250, '250m'], [300, '300m'], [460, '460m'], [620, '620m'], [800, '800m']]],
+      ['farCity', '遠くの街（簡易な箱）', [[0, 'なし'], [800, '800m'], [1100, '1.1km'], [1600, '1.6km'], [2200, '2.2km'], [2600, '2.6km']]],
       ['msaa', 'アンチエイリアス', [[0, 'なし'], [2, '2x'], [4, '4x']]],
       ['bloom', '光のにじみ', [[false, 'なし'], [true, 'あり']]],
       ['propVis', '小物（街灯など）', [[110, '110m'], [150, '150m'], [220, '220m'], [270, '270m']]],

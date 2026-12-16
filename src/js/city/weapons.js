@@ -105,6 +105,8 @@ export class Arms {
     }
     // ジム
     for (const MK of GM.police.mechs) { const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
+    // 電車の乗客
+    if (GM.rail) { const hp = GM.rail.rayPassengers(o, d, best, tmin); if (hp) { best = hp.t; hit = hp; } }
     // オンラインの相手
     if (GM.net && GM.net.on) { const h2 = GM.net.rayHit(o, d, best, tmin); if (h2) { best = h2.t; hit = h2; } }
     hit.t = best;
@@ -149,6 +151,16 @@ export class Arms {
       E.smoke.emit(point.x, point.y, point.z, dir.x * 1.5, 0.6, dir.z * 1.5, 0.5, 0.15, 0.6, 0.45, 0.42, 0.4, 0.35, 1.5, 0);
       if (byPlayer && p.role === 'cop') GM.P.shotCop = true;
       return dead ? 2 : 1;
+    }
+    if (h.kind === 'pas') { // 電車の乗客
+      const r = GM.rail.hurtPassenger(h.car, h.obj, dmg * (h.head ? 2.6 : 1), _n.set(dir.x, 0, dir.z).normalize());
+      E.smoke.emit(point.x, point.y, point.z, dir.x * 1.5, 0.6, dir.z * 1.5, 0.5, 0.15, 0.6, 0.45, 0.42, 0.4, 0.35, 1.5, 0);
+      return r;
+    }
+    if (h.kind === 'npc') { // オンライン: ほかの人の画面の人・車・ヘリ
+      if (byPlayer) GM.net.world.hurt(h, dmg, dir);
+      if (h.sub === 'ped') E.smoke.emit(point.x, point.y, point.z, dir.x * 1.5, 0.6, dir.z * 1.5, 0.5, 0.15, 0.6, 0.45, 0.42, 0.4, 0.35, 1.5, 0); else this.ping(point, 1);
+      return 1;
     }
     if (h.kind === 'remote') {
       if (byPlayer) GM.net.hit(h.obj, dmg, { head: h.head, car: h.car });
@@ -202,6 +214,7 @@ export class Arms {
     }
     this.muzzleFx(_m, _d);
     this.sound(w, _m, 0.8);
+    if (GM.net && GM.net.on) GM.net.shot(w, _m, _p);
     GM.peds.alarm(_m, 40, 1);
   }
 

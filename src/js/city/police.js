@@ -520,6 +520,16 @@ export class Police {
   // ------------------------------------------------------------ ヘリ
   makeHeli() {
     const GM = this.GM;
+    const { grp, rotor, tr, spot } = this.buildHeliModel();
+    const fp = GM.focusPos();
+    const ang = Math.random() * Math.PI * 2;
+    const pos = new V(fp.x + Math.cos(ang) * 260, heightAt(fp.x, fp.z) + 70, fp.z + Math.sin(ang) * 260);
+    grp.position.copy(pos);
+    GM.scene.add(grp);
+    this.heli = { grp, rotor, tr, spot, pos, vel: new V(), yaw: 0, hp: 650, fireT: 3, down: false, leave: false, t: 0, seeT: 0 };
+  }
+  // 警察のヘリの形（オンラインの影にも使う）
+  buildHeliModel() {
     const grp = new THREE.Group();
     const body = new THREE.MeshStandardMaterial({ color: 0x15192a, roughness: 0.35, metalness: 0.5 });
     const white = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.4, metalness: 0.3 });
@@ -540,12 +550,7 @@ export class Police {
     grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     const spot = new THREE.SpotLight(0xf0f4ff, 0, 140, 0.16, 0.5, 1.2);
     spot.position.set(0, -1.2, 1.4); grp.add(spot); grp.add(spot.target);
-    const fp = GM.focusPos();
-    const ang = Math.random() * Math.PI * 2;
-    const pos = new V(fp.x + Math.cos(ang) * 260, heightAt(fp.x, fp.z) + 70, fp.z + Math.sin(ang) * 260);
-    grp.position.copy(pos);
-    GM.scene.add(grp);
-    this.heli = { grp, rotor, tr, spot, pos, vel: new V(), yaw: 0, hp: 650, fireT: 3, down: false, leave: false, t: 0, seeT: 0 };
+    return { grp, rotor, tr, spot };
   }
   hurtHeli(dmg, byPlayer) {
     const H = this.heli; if (!H || H.down) return;

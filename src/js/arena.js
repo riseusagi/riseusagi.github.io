@@ -67,7 +67,7 @@
   </div>`;
   card.insertAdjacentHTML("afterend", `<p class="g3d-hint">移動 WASD / 矢印 · 攻撃 J / クリック · 回避 K / スペース · 必殺 L / 右クリック · 一時停止 Esc（キーとスマホのボタン配置は「操作設定」で変えられる。途中でやめても、つぎはそのウェーブから再開）</p>
   <section class="ar-shop-sec">
-    <div class="sec-head"><div><h2>強化</h2><p class="sec-sub">集めたソウルで、ずっと強くなる。いまのソウル <b id="ar-souls">0</b></p></div></div>
+    <div class="sec-head"><div><h2>強化</h2><p class="sec-sub">集めたソウルで、ずっと強くなる。いまのソウル <b id="ar-souls">0</b> <button type="button" class="btn btn-ghost btn-sm" data-jg-exchange="coin" data-jg-to="soul">両替</button></p></div></div>
     <div class="ar-shop" id="ar-shop"></div>
     <div class="ar-stats" id="ar-stats"></div>
     <h3 class="ar-bh">ボス図鑑</h3>
@@ -2271,6 +2271,7 @@
     $("#wave").textContent = P && state !== "title" ? wave : "-";
     $("#best").textContent = AR.bestWave || 0;
   }
+  document.addEventListener("jg:change", () => renderShop()); // 両替でソウルが変わったとき
   function renderShop() {
     $("#ar-souls").textContent = G.fmt(AR.souls);
     const busy = state === "play" || state === "choose" || state === "pause";

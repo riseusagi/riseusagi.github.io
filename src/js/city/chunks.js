@@ -326,6 +326,7 @@ export class ChunkManager {
         (ch.foreignKeys || (ch.foreignKeys = new Set())).add(k);
       } else ch.index.add(s);
     }
+    if (this.onBase) this.onBase(ch.cx, ch.cz, B.statics); // 遠くの街（farcity.js）が本物の建物の形を覚える
     ch.base = grp;
     this.scene.add(grp);
     this.occInfo(ch, B, grp);

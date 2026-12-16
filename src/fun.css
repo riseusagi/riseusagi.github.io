@@ -963,3 +963,22 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-netrooms { margin-top: 10px; }
 .oc-nettags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
 .oc-nettag { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.5); color: #5dff8a; font: 700 12px var(--sans); white-space: nowrap; }
+
+/* 両替（fun.js openExchange） */
+.jg-xmodal { z-index: 1100; } /* ゲームを大きくしているとき（g3d-max は 1000）より前に */
+.jg-xbox { flex-direction: column; align-items: stretch; gap: 10px; max-width: 520px; }
+.jg-xbox h3 { margin: 0 0 4px; font: 400 24px 'Dela Gothic One', var(--sans); }
+.jg-xbal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.jg-xbal div { background: rgba(255,255,255,.05); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.jg-xbal span { font-size: 12px; opacity: .7; }
+.jg-xbal b { font: 700 17px 'Chakra Petch', var(--sans); }
+.jg-xlab { margin: 6px 0 0; font-size: 13px; opacity: .75; }
+.jg-xseg { display: flex; gap: 6px; flex-wrap: wrap; }
+.jg-xseg button { flex: 1; border: 0; border-radius: 10px; padding: 9px 10px; background: rgba(255,255,255,.08); color: #fff; font: 700 14px var(--sans); cursor: pointer; }
+.jg-xseg button.on { background: var(--blue, #3347ff); }
+.jg-xrow { display: flex; gap: 8px; margin-top: 6px; }
+.jg-xrow input { flex: 1; min-width: 0; border: 0; border-radius: 10px; padding: 10px 12px; background: rgba(255,255,255,.1); color: #fff; font: 700 16px 'Chakra Petch', var(--sans); }
+.jg-xprev { margin: 2px 0; font: 700 16px 'Chakra Petch', var(--sans); min-height: 1.4em; }
+.jg-xnote { margin: 0; font-size: 12px; opacity: .65; }
+.jg-xentry { margin-top: 12px; }
+@media (max-width: 560px) { .jg-xbal { grid-template-columns: 1fr; } }

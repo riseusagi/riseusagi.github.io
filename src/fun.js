@@ -354,6 +354,80 @@
     $$(".coin-chip").forEach((el) => { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); });
   }
 
+  // ---------- 両替（サイトのコイン・GTA のお金・ブロックアリーナのソウル） ----------
+  // 価値の目安: 1 コイン = ¥80 = ソウル 1。両替するたびに 2 割の手数料（行って戻ると損をする）。
+  // 両替で増えたコインはレベルの経験値（earned）には数えない
+  const XR = {
+    coin: { name: "コイン", unit: "", v: 1, get: () => S.coins, set: (n) => { S.coins = n; } },
+    yen: { name: "GTA のお金", unit: "¥", v: 1 / 80, get: () => (S.city && S.city.money) || 0, set: (n) => { if (!S.city) S.city = { money: 0, jobs: 0 }; S.city.money = n; } },
+    soul: { name: "アリーナのソウル", unit: "◆", v: 1, get: () => (S.arena && S.arena.souls) || 0, set: (n) => { if (!S.arena) S.arena = { souls: 0, perks: {}, bestWave: 0, kills: 0, bosses: 0, runs: 0, bossLog: {} }; S.arena.souls = n; } },
+  };
+  const XFEE = 0.8;
+  const xOut = (from, to, n) => Math.floor(n * XR[from].v / XR[to].v * XFEE + 1e-9);
+  function exchange(from, to, n) {
+    n = Math.floor(Number(n) || 0);
+    if (!XR[from] || !XR[to] || from === to || n <= 0 || XR[from].get() < n) return 0;
+    const out = xOut(from, to, n);
+    if (out <= 0) return 0;
+    XR[from].set(XR[from].get() - n);
+    XR[to].set(XR[to].get() + out);
+    save(); bump(); updateChip();
+    document.dispatchEvent(new CustomEvent("jg:change"));
+    return out;
+  }
+  const xFmt = (k, n) => `${XR[k].unit}${Math.floor(n).toLocaleString()}${k === "coin" ? " コイン" : ""}`;
+  function openExchange(from = "yen", to = "coin") {
+    const host = document.fullscreenElement || document.body; // ゲームの全画面の中でも出す
+    const m = document.createElement("div");
+    m.className = "jg-modal jg-xmodal";
+    let F = from, T = to;
+    const seg = (sel, k) => Object.keys(XR).map((x) => `<button type="button" data-${k}="${x}" class="${x === sel ? "on" : ""}">${XR[x].name}</button>`).join("");
+    const draw = () => {
+      if (T === F) T = Object.keys(XR).find((x) => x !== F);
+      const amt = m.querySelector("[data-amt]"), keep = amt ? amt.value : "";
+      m.innerHTML = `<div class="jg-modal-bg" data-close></div>
+<div class="jg-modal-box jg-xbox" role="dialog" aria-modal="true" aria-label="両替">
+  <button class="jg-x" data-close aria-label="閉じる">×</button>
+  <h3>両替</h3>
+  <div class="jg-xbal">${Object.keys(XR).map((k) => `<div><span>${XR[k].name}</span><b>${xFmt(k, XR[k].get())}</b></div>`).join("")}</div>
+  <p class="jg-xlab">出すもの</p><div class="jg-xseg">${seg(F, "xf")}</div>
+  <p class="jg-xlab">もらうもの</p><div class="jg-xseg">${seg(T, "xt")}</div>
+  <div class="jg-xrow"><input type="number" min="1" step="1" inputmode="numeric" data-amt placeholder="いくつ出す？" value="${esc(keep)}"><button type="button" class="btn btn-ghost btn-sm" data-max>ぜんぶ</button></div>
+  <p class="jg-xprev" data-prev></p>
+  <button type="button" class="btn btn-primary" data-go>両替する</button>
+  <p class="jg-xnote">めやす: 1 コイン ＝ ¥80 ＝ ソウル 1。両替するたびに 2 割の手数料がかかります</p>
+</div>`;
+      const inp = m.querySelector("[data-amt]"), prev = m.querySelector("[data-prev]"), go = m.querySelector("[data-go]");
+      const upd = () => {
+        const n = Math.floor(Number(inp.value) || 0), out = n > 0 ? xOut(F, T, n) : 0, have = XR[F].get();
+        prev.textContent = n <= 0 ? `${xFmt(F, 1)} → ${xFmt(T, xOut(F, T, 1) || 0)}${xOut(F, T, 1) ? "" : `（${xFmt(F, Math.ceil(1 / (XR[F].v / XR[T].v * XFEE)))} から）`}` : n > have ? "足りません" : `${xFmt(F, n)} → ${xFmt(T, out)}`;
+        go.disabled = !(n > 0 && n <= have && out > 0);
+      };
+      inp.oninput = upd; upd();
+      m.querySelector("[data-max]").onclick = () => { inp.value = XR[F].get(); upd(); };
+      go.onclick = () => {
+        const n = Math.floor(Number(inp.value) || 0), out = exchange(F, T, n);
+        if (out) { notify(`${COIN_SVG}<b>両替</b><span>${esc(xFmt(F, n))} → ${esc(xFmt(T, out))}</span>`, "note-coin", 2600); sfx.coin(); inp.value = ""; draw(); }
+      };
+    };
+    draw();
+    m.addEventListener("click", (e) => {
+      const f = e.target.closest("[data-xf]"), t = e.target.closest("[data-xt]");
+      if (f) { F = f.dataset.xf; draw(); } else if (t) { T = t.dataset.xt; draw(); }
+      else if (e.target.closest("[data-close]")) close();
+    });
+    host.append(m);
+    document.body.classList.add("jg-modal-open");
+    requestAnimationFrame(() => m.classList.add("in"));
+    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    addEventListener("keydown", key, true);
+    function close() { m.classList.remove("in"); document.body.classList.remove("jg-modal-open"); setTimeout(() => m.remove(), 250); removeEventListener("keydown", key, true); document.dispatchEvent(new CustomEvent("jg:change")); }
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-jg-exchange]");
+    if (t) { e.preventDefault(); openExchange(t.dataset.jgExchange || "yen", t.dataset.jgTo || "coin"); }
+  });
+
   // ---------- 動画を見てカード入手 ----------
   const last = {};
   let tickN = 0;
@@ -620,6 +694,7 @@
   window.JG = {
     S, RARITY, PRICE, ACH, TITLES, sfx, cards, get list() { return CARDS; }, get by() { return BY; },
     owned, ownedCount, normalCards, hiddenCards, normalOwned, complete, trueComplete, visible, achList, addCoins, spend, giveCard, checkAch, cardHTML, openCard, tilt, notify, save, today, market,
+    exchange, openExchange,
     level, levelXp, title, watchTick, needFor, strip, chimayoi, esc, fmtN, fmtT, COIN_SVG, ROOT,
     reset() { dead = true; try { localStorage.removeItem(KEY); } catch { /* 消せなくても再読み込みする */ } location.reload(); },
     setBest(key, val) { const nb = val > (S.best[key] || 0); if (nb) S.best[key] = val; save(); checkAch(); return nb; },

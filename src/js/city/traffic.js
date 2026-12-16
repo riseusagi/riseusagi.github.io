@@ -150,7 +150,8 @@ export class Traffic {
       const lane = Math.floor(Math.random() * ROADS[cls].lanes);
       lanePoint(a, i, s, dir, lane, _lp);
       const px = _lp.x, pz = _lp.z;
-      // 画面内の近くには出さない
+      // 画面内の近くには出さない（オンラインのほかの人のまわりにも）
+      if (this.avoid && this.avoid(px, pz, 90)) continue;
       const dxp = px - camera.position.x, dzp = pz - camera.position.z, dd = Math.hypot(dxp, dzp);
       const cf = camera.getWorldDirection(new THREE.Vector3());
       if (dd < 200 && (dxp * cf.x + dzp * cf.z) / dd > 0.25) continue;
@@ -247,7 +248,7 @@ export class Traffic {
     this.time = simTime;
     const pp = player.body.pos;
     const u = urban(pp.x, pp.z);
-    const want = this.targetCount(u);
+    const want = this.targetCount(u) - (this.netCount || 0); // オンライン: ほかの人の画面から来ている車の分だけ減らす
     for (const c of [...this.cars]) {
       const d = Math.hypot(c.body.pos.x - pp.x, c.body.pos.z - pp.z);
       // 遠くの車は物理を止めて道に沿って動かす（ぶつかられたら・近づいたら元に戻す）

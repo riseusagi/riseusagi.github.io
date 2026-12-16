@@ -8,19 +8,13 @@ import { CARS } from './cars.js';
 import { RIDES, Heli, Bike } from './aircraft.js';
 import { clamp } from './noise.js';
 import { WEAPONS } from './weapons.js';
+import { NetWorld, safeLook } from './networld.js';
 
 const API = 'https://jg2-market.vercel.app/api/net';
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
 const SEND_HZ = 12;
 const V = THREE.Vector3;
 const rid = () => Math.random().toString(36).slice(2, 8);
-const LOOK_KEYS = { s: 'n', w: 'n', fem: 'b', skin: 'n', hairC: 'n', shirt: 'n', pants: 'n', shoes: 'n', hair: 'n', sleeve: 'n', capC: 'n', jacket: 'b' };
-function safeLook(l) {
-  const o = { s: 1, w: 1, fem: false, skin: 0xc89070, hairC: 0x222222, shirt: 0x3355aa, pants: 0x222233, shoes: 0x111111, hair: 0, sleeve: 1, capC: 0x222222, jacket: false };
-  if (l && typeof l === 'object') for (const [k, t] of Object.entries(LOOK_KEYS)) { const v = l[k]; if (t === 'n' && Number.isFinite(v)) o[k] = v; if (t === 'b' && typeof v === 'boolean') o[k] = v; }
-  o.s = clamp(o.s, 0.8, 1.2); o.w = clamp(o.w, 0.8, 1.25);
-  return o;
-}
 const cleanName = (s) => String(s || '').replace(/[\u0000-\u001f<>&"'`]/g, '').trim().slice(0, 16) || 'だれか';
 function waitIce(pc, ms = 3000) {
   return new Promise((ok) => {
@@ -43,7 +37,12 @@ export class Net {
     this.lastHit = null;       // 最後に撃ってきた相手（たおされたときに知らせる）
     this.tags = null;
     this.onChange = null;
+    this.world = new NetWorld(this); // 街の車・人・警察（networld.js）
   }
+  // ホストならみんなへ、参加者ならホストへ
+  out(m, reliable) { if (this.role === 'host') this.broadcast(m, reliable); else { const h = this.peers.get('host'); if (h) this.sendTo(h, m, reliable); } }
+  // 影の車とほかの人の車（交通・人がよける・ひかれる）
+  cars() { const L = this.world.cars(); for (const r of this.remotes.values()) if (r.car) L.push(r.car); return L; }
   get on() { return !!this.role; }
   get count() { return 1 + this.remotes.size; }
   async api(op, body = {}) {
@@ -101,6 +100,7 @@ export class Net {
     if (this.role === 'host' && this.token) this.api('close', { code: this.code, token: this.token }).catch(() => {});
     for (const k of [...this.peers.keys()]) this.dropPeer(k);
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
+    this.world.clear();
     this.role = null; this.code = null; this.token = null; this.status = '';
     if (!quiet) this.say('オンラインを抜けた');
   }
@@ -198,11 +198,14 @@ export class Net {
       const a = m.a, b = m.b, A = GM.arms;
       if (Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 && [...a, ...b].every(Number.isFinite) && this.remotes.has(m.id)) {
         const va = new V(a[0], a[1], a[2]), vb = new V(b[0], b[1], b[2]);
+        GM.peds.alarm(va, 48, 1);
         if (va.distanceTo(GM.focusPos()) < 260) { A.tracer(va, vb, 1); A.muzzleFx(va, vb.clone().sub(va).normalize()); A.sound(typeof m.w === 'string' && WEAPONS[m.w] && WEAPONS[m.w].gun ? m.w : 'pistol', va, 0.8); }
       }
       this.relay(peer, m, false);
       return;
     }
+    if (m.t === 'n') { this.world.onState(m); this.relay(peer, m, false); return; }
+    if (m.t === 'g' || m.t === 'nh' || m.t === 'nk' || m.t === 'ch' || m.t === 'hh' || m.t === 'tk') { this.world.onMsg(m); if (m.t === 'g' || m.to !== this.id) this.relay(peer, m); return; }
     if (m.t === 'x') { // 撃たれた・殴られた
       if (m.to === this.id) this.gotHit(m);
       else this.relay(peer, m);
@@ -242,6 +245,7 @@ export class Net {
     const r = this.remotes.get(id);
     if (!r) return;
     this.dropCar(r);
+    this.world.dropOwner(id);
     if (r.tag) r.tag.remove();
     this.remotes.delete(id);
     if (this.onChange) this.onChange();
@@ -289,6 +293,7 @@ export class Net {
       let dy = r.tyaw - r.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); r.yaw += dy * k;
       this.syncCar(r, dt);
     }
+    this.world.update(dt);
   }
   myState() {
     const GM = this.GM, P = GM.P, ps = P.person;
@@ -324,7 +329,7 @@ export class Net {
           if (RIDES[s.car]) r.car = s.car === 'heli' ? new Heli(col, GM.scene) : new Bike(s.car, col, GM.scene);
           else if (CARS[s.car]) r.car = new Vehicle(s.car, CARS[s.car], { color: col, scene: GM.scene, plateTex: GM.M.plateTex });
         } catch { r.car = null; }
-        if (r.car) { r.car.remote = true; r.car.netOwner = r; }
+        if (r.car) { r.car.remote = true; r.car.netOwner = r; r.car.body.setKinematic(); GM.world.add(r.car.body); } // 動かない箱として物理に入れる（ぶつかると押し返される）
       }
     }
     const c = r.car;
@@ -333,14 +338,14 @@ export class Net {
     b.pos.copy(r.pos);
     if (Array.isArray(s.q) && s.q.every(Number.isFinite)) { const q = new THREE.Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).normalize(); b.q.slerp(q, 1 - Math.exp(-14 * dt)); }
     b.prevPos.copy(b.pos); b.prevQ.copy(b.q); b.updateDerived();
-    b.v.copy(r.vel);
+    b.v.copy(r.vel); b.w.set(0, 0, 0);
     c.speed = r.vel.length();
     if (c.heli) { c.rotorK = 1; c.rotA = (c.rotA || 0) + 44 * dt; c.tailA = (c.tailA || 0) + 130 * dt; }
     if (c.bike) { c.lean = Number(s.lean) || 0; c.spinA = (c.spinA || 0) + c.speed / 0.33 * dt; c.pedalA = (c.pedalA || 0) + c.speed * dt * 0.9; }
-    for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.spin = (w.spin || 0) + w.omega * dt; }
+    for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
     try { c.syncVisual(1); } catch { /* 見た目だけ */ }
   }
-  dropCar(r) { if (r.car) { try { r.car.dispose(); } catch { /* 消えている */ } r.car = null; } r.carKey = ''; }
+  dropCar(r) { if (r.car) { this.GM.world.remove(r.car.body); try { r.car.dispose(); } catch { /* 消えている */ } r.car = null; } r.carKey = ''; }
 
   // 人を描く（main.js の crowd に足す）。乗り物に乗っているときは描かない（バイクは乗り手を出す）
   draw(crowd, dt, camera, box) {
@@ -380,6 +385,7 @@ export class Net {
       r.tag.style.display = vis ? '' : 'none';
     }
     if (this.tags) this.tags.style.display = '';
+    this.world.draw(crowd, dt, camera);
   }
 
   // ---------------------------------------------------------------- 当たり（weapons.js の ray から）
@@ -411,7 +417,8 @@ export class Net {
       if (lying ? (y < -0.1 || y > 0.6) : (y < 0 || y > 1.85)) continue;
       if (t < best && t > tmin) { best = t; hit = { kind: 'remote', t, obj: r, head: !lying && y > 1.52 }; }
     }
-    return hit;
+    const h2 = this.world.rayHit(o, d, best, tmin);
+    return h2 || hit;
   }
   hit(r, dmg, opt = {}) {
     const m = { t: 'x', to: r.id, from: this.id, dmg: Math.round(dmg * (opt.head ? 2.2 : 1)), car: opt.car ? 1 : 0, melee: opt.melee ? 1 : 0 };

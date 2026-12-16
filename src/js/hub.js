@@ -14,7 +14,8 @@
       <div class="st-sub"><span>次のレベルまで <b>${(nxt - S.earned).toLocaleString()}</b></span>
       <span>カード <b>${prog()}</b></span>
       <span>見た動画 <b>${Object.keys(S.watchDone).length}</b></span>
-      <span>来た日数 <b>${S.stats.days}</b></span></div>`;
+      <span>来た日数 <b>${S.stats.days}</b></span></div>
+      <div class="jg-xentry"><button type="button" class="btn btn-ghost btn-sm" data-jg-exchange="yen" data-jg-to="coin">両替所（コイン・GTA のお金・アリーナのソウル）</button></div>`;
     $("#daily").hidden = !!S.daily.bonus;
     $("#dex-count").textContent = `${prog()} 種類あつめた`;
     $("#mute").textContent = `効果音: ${S.mute ? "オフ" : "オン"}`;
