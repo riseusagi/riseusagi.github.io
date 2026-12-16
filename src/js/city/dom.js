@@ -630,9 +630,10 @@ export class DomSquad {
           if (!d.flashed && dist < 75 && f > 25) { d.flashed = true; if (canHit) d.flashBeam(); }
         } else {
           const back = i === n - 1 && n >= 2 && !(n === 3 && i === 1);
-          // 先頭が相手の 30m 手前に来るまでは、相手の目（カメラ）から先頭を通る線の上、先頭の 26m・52m うしろに並ぶ。
-          // 正面から見ると 3 機が重なって 1 機に見える。そのあとは先頭の通った跡を追う
-          const E = GM.aimRay.o, lf = (fp.x - lead.pos.x) * C.x + (fp.z - lead.pos.z) * C.z;
+          // 先頭が相手の 30m 手前に来るまでは、相手から先頭を通る線の上、先頭の 26m・52m うしろに並ぶ。
+          // 正面から見ると 3 機が重なって 1 機に見える。そのあとは先頭の通った跡を追う。
+          // 線は相手の位置から引く（カメラからだと、カメラを回すたびに線が振れて、後ろの 2 機が瞬間移動したように見えた）
+          const E = fp, lf = (fp.x - lead.pos.x) * C.x + (fp.z - lead.pos.z) * C.z;
           let p, ex = 0, ez = 0;
           const onRay = lf > 30 && !(back && f > 6 && dist < 50);
           if (onRay) {
@@ -642,17 +643,18 @@ export class DomSquad {
           // 最後の 1 機: よけた相手を追って右側から斬りにいく
           if (back && f > 6 && dist < 50) { const rx2 = -C.z, rz2 = C.x; p = _w.set(fp.x + rx2 * 6, 0, fp.z + rz2 * 6); }
           // 先頭と同じ速さ＋ずれの分だけ足す（位置だけ追うと、滑るぶん遅れて横にずれる）
-          let wx = lead.vel.x + (p.x - d.pos.x) * 2.5, wz = lead.vel.z + (p.z - d.pos.z) * 2.5; const wl = Math.hypot(wx, wz);
+          let wx = lead.vel.x + (p.x - d.pos.x) * 2.5, wz = lead.vel.z + (p.z - d.pos.z) * 2.5;
+          if (onRay) {
+            // 線から横へのずれは強く戻し、横の速さの差は消す（ふらつかずに線をなぞる）
+            const qx = p.x - d.pos.x, qz = p.z - d.pos.z, al = qx * ex + qz * ez, lx = qx - ex * al, lz = qz - ez * al;
+            const rl = (d.vel.x - lead.vel.x) * -ez + (d.vel.z - lead.vel.z) * ex;
+            wx = lead.vel.x + ex * al * 2.5 + lx * 16 - ez * -rl * 1.5; wz = lead.vel.z + ez * al * 2.5 + lz * 16 - ex * rl * 1.5;
+          }
+          const wl = Math.hypot(wx, wz);
           if (wl > 85) { wx *= 85 / wl; wz *= 85 / wl; }
           d.want.set(wx, 0, wz);
-          if (onRay) {
-            d.amax = 70;
-            // 線から横にずれた分は、その場ですぐ消す（横の速さも先頭にそろえる）
-            const ox = d.pos.x - E.x, oz = d.pos.z - E.z, sAl = ox * ex + oz * ez, lx = ox - ex * sAl, lz = oz - ez * sAl, k = Math.min(1, dt * 10);
-            d.pos.x -= lx * k; d.pos.z -= lz * k;
-            const vl = (d.vel.x - lead.vel.x) * -ez + (d.vel.z - lead.vel.z) * ex;
-            d.vel.x += ez * vl * k; d.vel.z -= ex * vl * k;
-          }
+          // 線の上にいるあいだは推力を強めて、すべらずに線をなぞる（位置を直接動かすと瞬間移動に見える）
+          if (onRay) d.amax = 70;
           // 2 番目（3 機のとき）: 近くでバズーカ
           if (n === 3 && i === 1 && !d.fired && dist < 62 && f > 18 && canHit) { d.fired = true; d.aimAt = tgt; d.fireBazooka(tgt, tv); }
         }
