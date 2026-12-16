@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { waterAt, heightAt } from './world.js';
 import { findPath } from './police.js';
 import { clamp } from './noise.js';
+import { msFog } from './materials.js';
 
 const V = THREE.Vector3;
 const HEIGHT = 18.6, TOP = 282, FOOT = -2; // 頭のてっぺんと足の裏（Blockbench の単位）
@@ -72,6 +73,7 @@ export function buildDom([data, map, emit]) {
   const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.75, 9.2, 8).translate(0, 5.3, 0), haloMat);
   hilt.castShadow = true;
   hold.add(hilt, blade, halo);
+  msFog(root); // 3km 先まで見える
   return { root, model, bones: by, mat, eyeMat, hold, bladeMat, haloMat, hiltMat, s, eye0: by.eye.position.x };
 }
 

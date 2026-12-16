@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Horizon } from './occlusion.js';
-import { createMaterials, FOGU } from './materials.js';
+import { createMaterials, FOGU, MSFOG } from './materials.js';
 import { FarLand } from './farland.js';
 import { FarCity } from './farcity.js';
 import { Sea, makeWaterMaterial } from './sea.js';
@@ -894,6 +894,7 @@ void main(){
     const R = Q.radius, FR = Math.max(R, Q.farCity || 0); // 遠くの街（箱）まで見えるように霧を遠くへ
     scene.fog.near = lerp(R * 0.22 + (FR - R) * 0.12, 12, W.fog) * (1 - W.rain * 0.4);
     scene.fog.far = lerp(FR * 0.96, 140, W.fog) * (1 - W.rain * 0.35);
+    MSFOG.uMsK.value = Math.max(1, 3000 / FR); // モビルスーツ類は 3km 先まで（濃い霧・雨ではそのぶん短く）
     FOGU.uFarCap.value = lerp(0.4, 1, clamp(Math.max(W.fog * 1.3, W.rain * 0.75), 0, 1));
     const shade = 1 - smooth(0.4, 1, ov) * 0.75;
     if (e > -0.04) {

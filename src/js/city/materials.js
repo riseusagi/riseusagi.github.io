@@ -11,6 +11,27 @@ export const WILD_FOG = `#ifdef USE_FOG
   fogF = min(fogF, mix(1.0, capF, WILDV));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogF);
 #endif`;
+// モビルスーツ類（ジム・ドム）は霧を薄くして 3km 先まで見せる。uMsK = 3000 / ふつうの霧の距離（main.js が毎回入れる）
+export const MSFOG = { uMsK: { value: 1 } };
+export function msFog(root) {
+  const done = new Set();
+  root.traverse((o) => {
+    const m = o.material;
+    if (!m || done.has(m) || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return;
+    done.add(m);
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uMsK = MSFOG.uMsK;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uMsK;')
+        .replace('#include <fog_fragment>', `#ifdef USE_FOG
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear * uMsK, fogFar * uMsK, vFogDepth));
+#endif`);
+    };
+    const k = m.customProgramCacheKey();
+    m.customProgramCacheKey = () => k + 'msfog';
+    m.needsUpdate = true;
+  });
+}
 export function wildFog(m, perVertex, extra) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFarCap = FOGU.uFarCap;

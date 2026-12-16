@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { groundInfo } from './world.js';
 import { findPath } from './police.js';
 import { clamp } from './noise.js';
+import { msFog } from './materials.js';
 
 const V = THREE.Vector3;
 const HEIGHT = 18;
@@ -53,6 +54,7 @@ export function buildMech([data, map, emit]) {
   model.scale.setScalar(s); model.position.y = -bb.min.y * s;
   model.rotation.y = Math.PI; // モデルは -Z が前
   root.add(model);
+  msFog(root); // 3km 先まで見える
   return { root, model, bones: by, mat, scale: s };
 }
 
