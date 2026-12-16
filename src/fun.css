@@ -827,6 +827,11 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-cur b { color: var(--oc-gold); }
 .oc-cur button { margin-left: auto; }
 .oc-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.oc-qd { margin: 10px 0 4px; }
+.oc-qd summary { cursor: pointer; font: 700 14px var(--sans); color: #cfe0ff; padding: 6px 0; }
+.oc-qrow { display: flex; align-items: center; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
+.oc-qrow > span { min-width: 150px; font-size: 13px; color: rgba(255,255,255,.8); }
+.oc-qrow .oc-seg button { padding: 6px 10px; font-size: 13px; }
 .oc-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .oc-row button.off { opacity: .45; cursor: not-allowed; }
 .oc-pal { display: flex; flex-wrap: wrap; gap: 6px; }

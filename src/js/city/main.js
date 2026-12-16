@@ -80,7 +80,7 @@ async function boot() {
       <li><b>自由に</b>どこまでも続く街を歩いても、どの車に乗ってもいい。止まっている車も、走っている車も F で奪える</li>
       <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
       <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。ドアが開いたらホーム側へ歩いて降りる。地下鉄の駅へは歩道の入口から階段を歩いて下りる</li>
-      <li><b>空・バイク</b>開けた所にヘリと飛行機（地図の H・✈）、歩道にバイクと自転車がある。F で乗る。ヘリは Space 上昇・Shift 下降、飛行機は W/S スロットル・Space/Shift 機首・A/D 旋回、バイクは Shift でウィリー。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
+      <li><b>ヘリ・バイク</b>ときどき屋上にヘリポートがあるビルがある（地図の H）。入口から入って中の階段で屋上へ上がり、F でヘリに乗る。Space 上昇・Shift 下降・W/S 前後・A/D 向き。歩道にはバイクと自転車（Shift でウィリー）。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
@@ -94,13 +94,16 @@ async function boot() {
 
   // ---------------------------------------------------------------- 描画の準備
   const QUALITY = {
-    // propVis: 小物（街灯・消火栓など）を見せる距離、treeHiR: 細かい木の距離、detailVis: 植え込み・路面の線、shadowEvery: 影を何フレームごとに描くか、cars: 車の数の倍率
+    // propVis: 小物（街灯・消火栓など）を見せる距離、treeHiR: 細かい木の距離、detailVis: 植え込み・路面の線、shadowEvery: 影を何フレームごとに描くか（交互に重くなって歩くとガクガクするので今は使わない）、cars: 車の数の倍率
     min: { pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60 },
-    low: { pr: 1, shadow: 1024, shadowR: 35, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, shadowEvery: 2, cars: 0.8, impD: 55, pedVis: 90 },
+    low: { pr: 1, shadow: 1024, shadowR: 30, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, cars: 0.8, impD: 55, pedVis: 90 },
     mid: { pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150 },
     high: { pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170 },
   };
-  let Q = QUALITY[CS.opt[QK]] || QUALITY.mid;
+  // 細かい設定（プリセットの上に上書きする項目。スマホと PC で別々）
+  const QCK = touch ? 'qcT' : 'qc';
+  const curQ = () => { const base = QUALITY[CS.opt[QK]] || QUALITY.mid, c = CS.opt[QCK]; return c && Object.keys(c).length ? Object.assign({}, base, c) : base; };
+  let Q = curQ();
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, powerPreference: 'high-performance' });
@@ -225,7 +228,7 @@ void main(){
 
   const GM = {
     THREE, scene, camera, renderer, world, chunks, traffic, effects, audio, M, crowd, box, touch, J, CS, P,
-    qKey: QK, hour: CS.hour ?? 9, night: 0, day: 1, time: 0, paused: true, mouseLocked: false,
+    qKey: QK, qcKey: QCK, QUALITY, hour: CS.hour ?? 9, night: 0, day: 1, time: 0, paused: true, mouseLocked: false,
     weather: { kind: 'clear', rain: 0, fog: 0, cloud: 0.35, wet: 0, nextT: 120 + Math.random() * 200, target: { rain: 0, fog: 0, cloud: 0.35 } },
     aimRay: { o: new V(), d: new V() },
   };
@@ -244,8 +247,14 @@ void main(){
     return h;
   };
   GM.mechEject = (destroyed) => exitMech(true, destroyed);
+  // 真下（±1m）の建物の上面で y より低いうちいちばん高いもの（屋上のヘリ用）。なければ -1e9
+  GM.roofAt = (x, z, y) => {
+    let h = -1e9;
+    chunks.queryStatics(x - 1, -1e4, z - 1, x + 1, y, z + 1, (st) => { if (st.building && st.maxY <= y && st.maxY > h) h = st.maxY; });
+    return h;
+  };
   const boats = (GM.boats = []);
-  let rides = null; // ヘリ・飛行機・バイク・自転車（rides.js）
+  let rides = null; // ヘリ・バイク・自転車（rides.js）
   GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats, amb.list, rides ? rides.list : []); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
   const leisure = (GM.leisure = new Leisure(GM, world));
   const rail = (GM.rail = new Rail(GM));
@@ -565,15 +574,6 @@ void main(){
     JIMUKITA: () => { if (police.mechMode) { police.spawnMech(); return 'ジムをもう 1 機呼んだ'; } police.startMechs(); return 'ジムを呼んだ（死ぬか捕まるまで★5）'; },
     JETSTREAM: () => (police.zeon ? 'もう来ている' : police.callZeon() ? '黒い三連星を呼んだ（★5）' : '今は呼べない'),
     HERI: () => { const s = beside(P.car ? 12 : 10); rides.add('heli', s.x, s.z, s.yaw); return 'ヘリが出てきた'; },
-    HIKOUKI: () => {
-      // 空の上で飛行機に乗る（高さ 150m・時速 160km・カメラの向き）
-      if (P.mech) return 'ジムを降りてから';
-      if (P.car) exitCar(true);
-      const yaw = camS.yaw, h = Math.max(heightAt(P.pos.x, P.pos.z), SEA_Y) + 150;
-      const c = rides.add('plane', P.pos.x, P.pos.z, yaw, { y: h, speed: 45 });
-      c.thr = 0.75; enterCar(c);
-      return '空の上で飛行機に乗った';
-    },
     BAIKU: () => { const s = beside(P.car ? 6 : 3); rides.add('moto', s.x, s.z, s.yaw); return 'バイクが出てきた'; },
     JITENSHA: () => { const s = beside(P.car ? 6 : 3); rides.add('bicycle', s.x, s.z, s.yaw); return '自転車が出てきた'; },
     SUPERCAR: () => { giveCar('coupe', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'スポーツカーが出てきた'; },
@@ -675,7 +675,6 @@ void main(){
       c.occupied = true;
       if (c.bike && c.fallT > 0) { const b = c.body, f = b.ax[2]; c.fallT = 0; c.spawn(b.pos.x, heightAt(b.pos.x, b.pos.z), b.pos.z, Math.atan2(f.x, f.z), 0); }
       const tip = c.heli ? (touch ? 'ヘリ: 上昇/下降ボタン・アクセル/ブレーキで前後・◀▶ で向き（ローターが回りきると浮く）' : 'ヘリ: Space 上昇・Shift 下降・W/S 前後・A/D 向き（ローターが回りきると浮く）')
-        : c.plane ? (touch ? '飛行機: アクセル/ブレーキでスロットル・上昇/下降ボタンで機首・◀▶ で旋回。時速 80km くらいで機首を上げると浮く' : '飛行機: W/S スロットル（離すとそのまま）・Space 機首上げ・Shift 機首下げ・A/D 旋回。時速 80km くらいで機首を上げると浮く')
         : c.bicycle ? (touch ? '自転車: アクセルでこぐ・ブレーキ・◀▶ ハンドル' : '自転車: W こぐ・S ブレーキ・A/D ハンドル・Shift 立ちこぎ')
         : (touch ? 'バイク: アクセル・ブレーキ・◀▶ ハンドル。ぶつかると投げ出される' : 'バイク: W アクセル・S ブレーキ・A/D ハンドル・Shift ウィリー。ぶつかると投げ出される');
       const key = 'tip_' + c.type;
@@ -1410,8 +1409,6 @@ void main(){
       I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : 0;
       I.wheelie = fr && !touch && k('ShiftLeft', 'ShiftRight') ? 1 : 0;
       if (car.air) I.hand = 0;
-      if (car.plane && car.stall && !car._stallTold) { car._stallTold = true; ui.toast('失速！ 機首を下げて（Shift）速さを取り戻せ', 2.5); }
-      if (car.plane && !car.stall) car._stallTold = false;
     }
     if (pressed.has('KeyV')) { camState.mode = (camState.mode + 1) % 4; ui.toast(['視点: 遠め', '視点: 近め', '視点: 上から', '視点: 運転席'][camState.mode], 1.2); }
     if (car.boat) {
@@ -1451,7 +1448,7 @@ void main(){
   new ResizeObserver(() => { boxW = box.clientWidth; boxH = box.clientHeight; if (boxW && boxH) resize(boxW, boxH); }).observe(box);
   GM.applyOpt = () => {
     const O = CS.opt;
-    Q = QUALITY[O[QK]] || QUALITY.mid;
+    Q = curQ(); GM.Q = Q;
     rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
     bloom.enabled = Q.bloom;
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
@@ -1528,7 +1525,7 @@ void main(){
     const nc = !P.car && !P.mech && !nm && !here && !leisure.busy && !inRail ? nearestCar() : null;
     const pm = P.mech;
     const air = P.car && P.car.air ? P.car : null;
-    const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.plane ? `スロットル ${Math.round(air.thr * 100)}%　` : ''}${air.heli && air.rotorK < 0.99 ? `ローター ${Math.round(air.rotorK * 100)}%　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
+    const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `ローター ${Math.round(air.rotorK * 100)}%　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
     const chuteTxt = !P.car && !P.mech && P.canChute ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを開く` : null;
     ui.prompt(P.dead ? null : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
     if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && P.car.tank)); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }

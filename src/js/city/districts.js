@@ -3,6 +3,7 @@
 import { smoothHeightAt, CURB } from './world.js';
 import { TILE, roadU } from './textures.js';
 import { makeStatic, l2w, n2w, setTile, walls, roofTop, boxPart, gable, minGround } from './chunks.js';
+import { heliportOf, buildHeliport } from './heliport.js';
 
 const TAU = Math.PI * 2;
 const WHITE = [1, 1, 1];
@@ -668,6 +669,12 @@ export const DistrictMethods = {
           cbox(B.walk, p, yb, yb + 30, [0.6, 0.6, 0.62]); B.statics.push(makeStatic(p.x, yb + 15, p.z, 0.4, 15, 0.4, 0, { building: true }));
           cbox(B.neon, { ...p, hx: 2.2, hz: 2.2, yaw: Math.PI / 4 }, yb + 30, yb + 32, [1, 1, 0.92]);
         }
+        return true;
+      }
+      case 'heliport': {
+        const hp = heliportOf(info.cx, info.cz);
+        if (!hp) return false;
+        buildHeliport(this, B, hp);
         return true;
       }
       case 'hospital': {

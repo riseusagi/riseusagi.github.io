@@ -262,8 +262,8 @@ export class UI {
     }
     for (const m of GM.police.mechs) if (!m.dead) this.blip(c, m.pos.x, m.pos.z, m.isDom ? '#a35cff' : '#ff5ad2', 7, s);
     if (GM.police.heli) this.blip(c, GM.police.heli.pos.x, GM.police.heli.pos.z, '#ffffff', 5, s);
-    // 止まっているヘリ・飛行機
-    if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, r.heli ? 'H' : '✈');
+    // 止まっているヘリ（屋上）
+    if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, 'H');
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
     // 目的地
     const t = pl.target;
@@ -424,7 +424,27 @@ export class UI {
   optTab(body) {
     const GM = this.GM, O = GM.CS.opt;
     const seg = (key, list) => `<div class="oc-seg" data-k="${key}">${list.map(([v, t]) => `<button type="button" data-v="${v}" class="${String(O[key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
-    body.innerHTML = `<h4>画質</h4>${seg(GM.qKey, [['min', '最低'], ['low', '低'], ['mid', '中'], ['high', '高']])}
+    // 画質: プリセット（最低〜高）と、その上に上書きする細かい項目
+    const QC = O[GM.qcKey] || {}, custom = Object.keys(QC).length > 0, Q = GM.Q;
+    const preset = `<div class="oc-seg" data-preset>${[['min', '最低'], ['low', '低'], ['mid', '中'], ['high', '高']].map(([v, t]) => `<button type="button" data-v="${v}" class="${!custom && O[GM.qKey] === v ? 'on' : ''}">${t}</button>`).join('')}${custom ? '<button type="button" class="on" disabled>カスタム</button>' : ''}</div>`;
+    const QI = [
+      ['pr', '解像度', [[0.5, '50%'], [0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150%'], [2, '200%']]],
+      ['shadow', '影', [[0, 'なし'], [1024, '低'], [2048, '中'], [4096, '高']]],
+      ['shadowR', '影を描く範囲', [[30, '30m'], [45, '45m'], [60, '60m'], [80, '80m']]],
+      ['radius', '街を描く距離', [[250, '250m'], [300, '300m'], [460, '460m'], [620, '620m'], [800, '800m']]],
+      ['msaa', 'アンチエイリアス', [[0, 'なし'], [2, '2x'], [4, '4x']]],
+      ['bloom', '光のにじみ', [[false, 'なし'], [true, 'あり']]],
+      ['propVis', '小物（街灯など）', [[110, '110m'], [150, '150m'], [220, '220m'], [270, '270m']]],
+      ['treeHiR', '細かい木', [[80, '80m'], [130, '130m'], [200, '200m'], [250, '250m']]],
+      ['detailVis', '植え込み・路面の線', [[140, '140m'], [200, '200m'], [280, '280m'], [340, '340m']]],
+      ['pedVis', '人を描く距離', [[60, '60m'], [90, '90m'], [150, '150m'], [170, '170m']]],
+      ['peds', '歩く人の数', [[30, '30'], [45, '45'], [90, '90'], [120, '120']]],
+      ['cars', '車の数', [[0.55, '少'], [0.8, '中'], [1, '多']]],
+      ['impD', '遠くの車をまとめる距離', [[40, '40m'], [55, '55m'], [85, '85m'], [100, '100m']]],
+    ];
+    const qrow = ([k, t, list]) => `<div class="oc-qrow"><span>${t}</span><div class="oc-seg" data-qc="${k}">${list.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(Q[k] ?? (k === 'shadowEvery' ? 0 : '')) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+    body.innerHTML = `<h4>画質（プリセット）</h4>${preset}
+      <details class="oc-qd"${custom || this.qdOpen ? ' open' : ''}><summary>細かい設定</summary>${QI.map(qrow).join('')}${custom ? '<div class="oc-row"><button type="button" data-qreset>プリセットに戻す</button></div>' : ''}</details>
       <h4>重いとき解像度を自動で下げる</h4>${seg('autoRes', [['1', '下げる'], ['0', '下げない']])}
       <h4>建物や山に隠れた物を描かない</h4>${seg('occ', [['1', '描かない'], ['0', '描く']])}
       <h4>人と車の数</h4>${seg('density', [['0.5', '少ない'], ['1', 'ふつう'], ['1.4', '多い']])}
@@ -437,7 +457,17 @@ export class UI {
       <tr><td>1〜5 / ホイール</td><td>武器を変える</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
       <tr><td>V</td><td>車の視点</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
-    body.querySelectorAll('.oc-seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
+    body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
+    const qd = body.querySelector('.oc-qd'); qd.ontoggle = () => { this.qdOpen = qd.open; };
+    body.querySelectorAll('[data-qc]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => {
+      const k = sg.dataset.qc, v = b.dataset.v, val = v === 'true' ? true : v === 'false' ? false : Number(v);
+      const c = O[GM.qcKey] || (O[GM.qcKey] = {});
+      if (GM.QUALITY[O[GM.qKey]] && GM.QUALITY[O[GM.qKey]][k] === val) delete c[k]; else c[k] = val; // プリセットと同じなら上書きしない
+      if (!Object.keys(c).length) delete O[GM.qcKey];
+      this.qdOpen = true; GM.applyOpt(); GM.save(); this.openPhone('opt');
+    }; }));
+    const qr = body.querySelector('[data-qreset]'); if (qr) qr.onclick = () => { delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); };
+    body.querySelectorAll('.oc-seg[data-k]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
     body.querySelector('[data-vol]').oninput = (ev) => { O.volume = Number(ev.target.value) / 100; GM.applyOpt(); GM.save(); };
     body.querySelector('[data-sens]').oninput = (ev) => { O.sens = Number(ev.target.value) / 100; GM.save(); };
     this.bindCheat(body);

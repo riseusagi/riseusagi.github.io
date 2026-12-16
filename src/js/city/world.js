@@ -315,7 +315,7 @@ function districtWealth(kind, s) {
   return kind === 'rich' || kind === 'resort' ? 0.75 + w * 0.25 : kind === 'dense' || kind === 'ind' || kind === 'port' ? w * 0.35 : kind === 'cbd' ? 0.55 + w * 0.45 : 0.25 + w * 0.55;
 }
 // 施設（街区まるごと）
-export const FAC_NAME = { gas: 'ガソリンスタンド', school: '学校', church: '教会', super: 'スーパー', parking: '駐車場', police: '警察署', fire: '消防署', mall: 'ショッピングモール', stadium: 'スタジアム', hospital: '病院' };
+export const FAC_NAME = { gas: 'ガソリンスタンド', school: '学校', church: '教会', super: 'スーパー', parking: '駐車場', police: '警察署', fire: '消防署', mall: 'ショッピングモール', stadium: 'スタジアム', hospital: '病院', heliport: 'ヘリポート' };
 function facilityOf(cx, cz, type, kind, b) {
   const hs = hash01(cx, cz, 555);
   // places.js の店（病院）と合わせる
@@ -333,6 +333,7 @@ function facilityOf(cx, cz, type, kind, b) {
   if (type >= 1 && f >= 0.162 && f < 0.169) return 'fire';
   if (type === 2 && f >= 0.169 && f < 0.18 && kind !== 'old') return 'mall';
   if (type === 2 && f >= 0.18 && f < 0.185) return 'stadium';
+  if (type >= 2 && f >= 0.185 && f < 0.205 && kind !== 'ind' && kind !== 'port') return 'heliport'; // 屋上ヘリポートのビル（heliport.js）
   return null;
 }
 // 足もとの高さを上書きするもの（地下鉄の駅など）: f(x, z, y) が数値を返せばそれが床

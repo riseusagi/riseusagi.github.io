@@ -1,7 +1,8 @@
-// ヘリ・飛行機・バイク・自転車を街に置く（近くに数台ずつ、遠くなったら片づける）。ヘリの音と砂ぼこり、パラシュートの傘
+// ヘリ（ヘリポートのビルの屋上）・バイク・自転車（歩道）を街に置き、遠くなったら片づける。ヘリの音と砂ぼこり、パラシュートの傘
 import * as THREE from 'three';
-import { Heli, Plane, Bike } from './aircraft.js';
-import { heightAt, waterAt, roadQuery } from './world.js';
+import { Heli, Bike } from './aircraft.js';
+import { heliportOf } from './heliport.js';
+import { G, heightAt, waterAt, roadQuery } from './world.js';
 import { clamp } from './noise.js';
 
 const TAU = Math.PI * 2;
@@ -9,14 +10,13 @@ const V = THREE.Vector3;
 const MOTO_COLORS = [0xc81e1e, 0x101114, 0x1f5fd0, 0xf2f2f0, 0xf0b400, 0x1f9a4a];
 const BIKE_COLORS = [0x2a7aff, 0xd23a3a, 0x2b2f36, 0xf4f4f0, 0x27b36a, 0xff8a1e, 0x9a5adf];
 const HELI_COLORS = [0xf2f2f0, 0x1d2a44, 0xc81e1e, 0xf0b400, 0x2b2f36];
-const PLANE_COLORS = [0xc81e1e, 0x1f4f8a, 0x2b2f36, 0x1f9a4a, 0xf0b400];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 export class Rides {
   constructor(GM, world, chunks) {
     this.GM = GM; this.world = world; this.chunks = chunks;
     this.list = [];
-    this.bikeT = 1.5; this.airT = 3; this.airTold = false;
+    this.bikeT = 1.5; this.airT = 1; this.airTold = false; this.pads = new Map();
     // パラシュートの傘（ラムエア型: 少し曲がった横長の翼）と、ひも
     const g = new THREE.Group();
     const cells = 7, span = 7.6, chord = 2.6;
@@ -41,7 +41,7 @@ export class Rides {
 
   add(kind, x, z, yaw, opt = {}) {
     const GM = this.GM, sc = GM.scene;
-    const c = kind === 'heli' ? new Heli(pick(HELI_COLORS), sc) : kind === 'plane' ? new Plane(pick(PLANE_COLORS), sc)
+    const c = kind === 'heli' ? new Heli(pick(HELI_COLORS), sc)
       : new Bike(kind, pick(kind === 'moto' ? MOTO_COLORS : BIKE_COLORS), sc);
     c.GM = GM;
     c.spawn(x, opt.y ?? heightAt(x, z), z, yaw, opt.speed || 0);
@@ -56,52 +56,29 @@ export class Rides {
   }
   near(pred, x, z, r) { return this.list.filter((c) => pred(c) && Math.hypot(c.body.pos.x - x, c.body.pos.z - z) < r).length; }
 
-  // 地面が平らで、建物・木・柱・水がない（x0..x1, z0..z1 の四角、高さ h0 から top まで）
-  clearBox(x0, x1, z0, z1, h0, top) {
-    let n = 0;
-    this.chunks.queryStatics(x0, h0 + 0.25, z0, x1, h0 + top, z1, () => { n++; });
-    return n === 0;
-  }
-  flatAt(x, z, h0, tol) {
-    const h = heightAt(x, z);
-    if (Math.abs(h - h0) > tol) return false;
-    const w = waterAt(x, z); if (w && w.level > h - 0.3) return false;
-    const mf = this.GM.mechFloor; if (mf && mf(x, z) > h + 0.5) return false;
-    return true;
-  }
-  // ヘリを置ける所: 12m 四方が平らで何もない、道から少し離れている
-  heliSpot(x, z) {
-    const h0 = heightAt(x, z);
-    for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) if (!this.flatAt(x + i * 6, z + k * 6, h0, 0.9)) return null;
-    const rq = roadQuery(x, z, 30); if (rq && rq.perp < rq.hw + 4) return null;
-    if (!this.clearBox(x - 6.5, x + 6.5, z - 6.5, z + 6.5, h0, 5)) return null;
-    return { x, z, h: h0 };
-  }
-  // 飛行機を置ける所: 東西南北のどれかに 360m まっすぐ平らで、胴体（幅 2.4m）と翼（幅 12m、高さ 1.9〜2.8m）に当たる物がない
-  runwaySpot(x, z) {
-    const h0 = heightAt(x, z);
-    if (!this.flatAt(x, z, h0, 0.6)) return null;
-    const dirs = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
-    for (const d of dirs) {
-      const dx = [0, 1, 0, -1][d], dz = [1, 0, -1, 0][d];
-      let ok = true, ph = h0;
-      for (let s = -10; s <= 360 && ok; s += 10) {
-        const px = x + dx * s, pz = z + dz * s, h = heightAt(px, pz);
-        if (Math.abs(h - ph) > 1.0 || Math.abs(h - h0) > 4 || !this.flatAt(px, pz, h, 0.6)) ok = false;
-        ph = h;
-      }
-      if (!ok) continue;
-      // 当たる物（10m ごとの区間）
-      for (let s = -10; s < 360 && ok; s += 10) {
-        const ax = x + dx * s, az = z + dz * s, bx = ax + dx * 10, bz = az + dz * 10;
-        const hx = dx ? 0 : 1, hz = dz ? 0 : 1; // 横の向き
-        const h = heightAt(ax, az);
-        if (!this.clearBox(Math.min(ax, bx) - hx * 1.2, Math.max(ax, bx) + hx * 1.2, Math.min(az, bz) - hz * 1.2, Math.max(az, bz) + hz * 1.2, h, 3.2)) ok = false;
-        else if (!this.clearBox(Math.min(ax, bx) - hx * 6.2, Math.max(ax, bx) + hx * 6.2, Math.min(az, bz) - hz * 6.2, Math.max(az, bz) + hz * 6.2, h + 1.6, 1.4)) ok = false;
-      }
-      if (ok) return { x, z, h: h0, yaw: Math.atan2(dx, dz) };
+  // 近くのヘリポートのビル（屋上にヘリを 1 機ずつ。持っていかれたら、いちど離れてから戻ると新しいのが来る）
+  updatePads(fp) {
+    const cm = this.chunks, P = this.GM.P, c0x = Math.floor(fp.x / G), c0z = Math.floor(fp.z / G), RR = 7;
+    for (let j = -RR; j <= RR; j++) for (let i = -RR; i <= RR; i++) {
+      const cx = c0x + i, cz = c0z + j, key = cx + ',' + cz;
+      if (this.pads.has(key)) continue;
+      const hp = heliportOf(cx, cz);
+      if (hp) this.pads.set(key, { hp, cx, cz, heli: null, away: true });
     }
-    return null;
+    const far = Math.min(640, (cm.radius || 620) - 15); // 屋上のチャンクが消える前に片づける（画質で描く距離が変わる）
+    for (const [key, e] of this.pads) {
+      const pad = e.hp.pad, d = Math.hypot(pad.x - fp.x, pad.z - fp.z);
+      if (e.heli && (!this.list.includes(e.heli) || e.heli === P.car || Math.hypot(e.heli.body.pos.x - pad.x, e.heli.body.pos.z - pad.z) > 15)) { if (e.heli.padKey === key) e.heli.padKey = null; e.heli = null; }
+      if (d > far) {
+        e.away = true;
+        if (e.heli) { this.remove(e.heli); e.heli = null; } // 読みこみの外になると屋上が消えて落ちるので、置いたままのは片づける
+        if (d > 1200) this.pads.delete(key);
+      } else if (!e.heli && e.away && d < far - 30 && cm.get && cm.get(e.cx, e.cz)) { // 屋上の当たり箱があるときだけ置く
+        e.heli = this.add('heli', pad.x, pad.z, pad.yaw, { y: pad.y + 0.03 });
+        e.heli.padKey = key; e.away = false;
+        if (!this.airTold && !P.car && d < 450) { this.airTold = true; this.GM.toast('近くのビルの屋上にヘリがある（地図の H）。中の階段で屋上へ', 4); }
+      }
+    }
   }
 
   update(dt) {
@@ -110,7 +87,7 @@ export class Rides {
     if ((P.car || P.mech) && (P.chute || this.chuteK > 0)) { P.chute = false; this.drawCanopy(false, 0, 0, 0, 0, 0, 1); }
     // 遠くの物を片づける（乗っている物・目印にした物は別）
     for (const c of [...this.list]) {
-      if (c === P.car) continue;
+      if (c === P.car || c.padKey) continue; // 屋上に置いたままのヘリは updatePads が片づける
       const d = Math.hypot(c.body.pos.x - fp.x, c.body.pos.z - fp.z);
       if (d > (c.air ? 1500 : 450) || (c.exploded && d > 200)) this.remove(c);
     }
@@ -127,27 +104,14 @@ export class Rides {
         this.add(kind, s.x, s.z, yaw);
       }
     }
-    // ヘリ・飛行機: 開けた平らな所に 1 機ずつ（地図に出す）
+    // ヘリ: ヘリポートのビルの屋上
     this.airT -= dt;
-    if (this.airT <= 0) {
-      this.airT = 4;
-      for (const kind of ['heli', 'plane']) {
-        if (this.near((c) => c.type === kind && !c.exploded, fp.x, fp.z, 1300) >= 1) continue;
-        for (let t = 0; t < 14; t++) {
-          const a = Math.random() * TAU, r = 140 + Math.random() * 200, x = fp.x + Math.cos(a) * r, z = fp.z + Math.sin(a) * r;
-          const s = kind === 'heli' ? this.heliSpot(x, z) : this.runwaySpot(x, z);
-          if (!s) continue;
-          this.add(kind, s.x, s.z, s.yaw ?? Math.random() * TAU, { y: s.h });
-          if (!this.airTold && !P.car) { this.airTold = true; GM.toast(`近くに${kind === 'heli' ? 'ヘリ' : '飛行機'}が止まっている（地図の ${kind === 'heli' ? 'H' : '✈'}）`, 3.5); }
-          break;
-        }
-      }
-    }
+    if (this.airT <= 0) { this.airT = 2; this.updatePads(fp); }
     // ヘリの砂ぼこり（地面・水の近くでローターが回っている）
     const fx = GM.effects;
     for (const c of this.list) {
       if (!c.heli || c.rotorK < 0.6 || c.alt > 18) continue;
-      const b = c.body, gh = b.groundH, w = waterAt(b.pos.x, b.pos.z), wl = w && w.level > gh ? w.level : gh;
+      const b = c.body, gh = Math.max(b.groundH, c.floorH ?? -1e9), w = waterAt(b.pos.x, b.pos.z), wl = w && w.level > gh ? w.level : gh;
       const k = clamp(1 - (b.pos.y - wl) / 20, 0, 1) * c.rotorK, n = k * 40 * dt;
       for (let i = 0; i < n + Math.random() - 0.5; i++) {
         const a = Math.random() * TAU, r = 2 + Math.random() * 3, ox = Math.cos(a), oz = Math.sin(a);

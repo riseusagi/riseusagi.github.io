@@ -81,42 +81,6 @@ function heliModel(color) {
 }
 
 // 小型飛行機（高翼の単発機）。原点は車輪の下、+Z が前
-function planeModel(color) {
-  const M = mats(color), g = new THREE.Group(), det = [];
-  put(g, new THREE.BoxGeometry(1.15, 1.2, 2.7), M.white, 0, 1.5, 0.55);                // 客室
-  put(g, new THREE.BoxGeometry(1.17, 0.18, 2.72), M.paint, 0, 1.18, 0.55);             // 帯
-  put(g, new THREE.BoxGeometry(1.18, 0.48, 1.55), M.glass, 0, 1.82, 0.62);             // 横の窓
-  put(g, new THREE.BoxGeometry(1.02, 0.55, 0.06), M.glass, 0, 1.86, 1.85, -0.95);     // 前の窓
-  put(g, new THREE.CylinderGeometry(0.44, 0.58, 1.05, 16), M.white, 0, 1.42, 2.4, Math.PI / 2); // エンジン
-  put(g, new THREE.ConeGeometry(0.17, 0.38, 12), M.paint, 0, 1.42, 3.08, Math.PI / 2); // スピナー
-  const prop = new THREE.Group(); prop.position.set(0, 1.42, 3.02); g.add(prop);
-  put(prop, new THREE.BoxGeometry(0.13, 1.9, 0.05), M.dark);
-  const pdMat = new THREE.MeshBasicMaterial({ color: 0x202020, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
-  const pdisc = new THREE.Mesh(new THREE.CircleGeometry(0.96, 28), pdMat); pdisc.position.set(0, 1.42, 3.0); g.add(pdisc);
-  put(g, new THREE.CylinderGeometry(0.58, 0.16, 4.4, 14), M.white, 0, 1.6, -2.95, Math.PI / 2 - 0.04); // 胴体の後ろ
-  put(g, new THREE.BoxGeometry(0.3, 0.14, 4.0), M.paint, 0, 1.25, -2.6, -0.06);
-  for (const s of [1, -1]) {
-    put(g, new THREE.BoxGeometry(5.5, 0.13, 1.5), M.white, s * 2.8, 2.2 + 0.05, 0.45, 0, 0, s * 0.035); // 主翼
-    put(g, new THREE.BoxGeometry(0.4, 0.15, 1.5), M.paint, s * 5.45, 2.36, 0.45, 0, 0, s * 0.035);
-    detail(det, () => {
-      tube(g, s * 0.55, 1.05, 0.5, s * 2.7, 2.12, 0.5, 0.045, M.white);                    // 支柱
-      tube(g, s * 0.45, 0.95, -0.3, s * 1.2, 0.3, -0.4, 0.05, M.white);                     // 主脚
-    });
-    put(g, new THREE.CylinderGeometry(0.3, 0.3, 0.17, 14), M.rubber, s * 1.22, 0.3, -0.4, 0, 0, Math.PI / 2);
-  }
-  put(g, new THREE.BoxGeometry(3.6, 0.08, 0.85), M.white, 0, 1.68, -4.85);             // 水平尾翼
-  put(g, new THREE.BoxGeometry(0.08, 1.45, 1.1), M.paint, 0, 2.35, -4.95, 0.38);       // 垂直尾翼
-  put(g, new THREE.CylinderGeometry(0.27, 0.27, 0.14, 14), M.rubber, 0, 0.27, 2.3, 0, 0, Math.PI / 2);
-  detail(det, () => {
-    tube(g, 0, 1.0, 2.3, 0, 0.3, 2.3, 0.05, M.metal);                                   // 前脚
-    put(g, new THREE.SphereGeometry(0.07, 8, 6), M.tailMat, 5.62, 2.42, 0.45);         // 左の翼端（赤）
-    put(g, new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: 0x33ff66 }), -5.62, 2.42, 0.45);
-    put(g, new THREE.BoxGeometry(0.2, 0.08, 0.06), M.headMat, 0, 1.08, 2.85);
-  });
-  return model(g, M, { prop, pdisc }, 3.25, -5.5, det);
-}
-
-// 車輪（輪と中心）。X 軸まわりに回す
 function wheel(parent, R, w, M, bicycle) {
   const grp = new THREE.Group(); parent.add(grp);
   put(grp, new THREE.TorusGeometry(R - (bicycle ? 0.02 : 0.06), bicycle ? 0.022 : 0.065, 8, 26), M.rubber, 0, 0, 0, 0, Math.PI / 2);
@@ -184,14 +148,12 @@ const geo = (o) => Object.assign({ wb: 2, clear: 0.2, yNose: 0.8, yCowl: 1.2, yB
 export const RIDES = {
   heli: Object.assign({}, BASE, { name: 'ヘリ', air: true, mass: 1400, cgH: 1.25, idle: 2600, redline: 6200, cyl: 8, tone: 1.5, torque: [[800, 200], [6000, 260]],
     geo: geo({ L: 9.2, W: 2.0, roofH: 2.9, yCowl: 1.3, zB: 0.75, yNose: 0.8 }) }),
-  plane: Object.assign({}, BASE, { name: '飛行機', air: true, mass: 1100, cgH: 1.25, idle: 900, redline: 2700, cyl: 4, tone: 0.7, torque: [[800, 200], [3000, 260]], thrust: 4.3,
-    geo: geo({ L: 8.7, W: 1.6, roofH: 2.4, yCowl: 1.45, zB: 0.95, yNose: 1.1 }) }),
   moto: Object.assign({}, BASE, { name: 'バイク', bike: true, mass: 240, cgH: 0.62, idle: 1300, redline: 11000, cyl: 2, tone: 1.35, torque: [[800, 60], [9000, 90]], power: 62000, drive: 2600, maxV: 62,
     geo: geo({ L: 2.1, W: 0.8, wb: 1.42, wheelR: 0.32, roofH: 1.25, yCowl: 1.0, zB: -0.2, yNose: 0.9, seatY: 0.86, seatZ: -0.3, boxY: 0.62, boxH: 0.24 }) }),
   bicycle: Object.assign({}, BASE, { name: '自転車', bike: true, silent: true, mass: 95, cgH: 0.7, idle: 600, redline: 2000, cyl: 1, tone: 1, torque: [[800, 10], [2000, 10]], power: 1600, drive: 300, maxV: 10.5,
     geo: geo({ L: 1.8, W: 0.6, wb: 1.04, wheelR: 0.34, roofH: 1.3, yCowl: 1.05, zB: -0.3, yNose: 0.7, seatY: 0.93, seatZ: -0.22, boxY: 0.68, boxH: 0.22 }) }),
 };
-RIDES.heli.buildModel = heliModel; RIDES.plane.buildModel = planeModel; RIDES.moto.buildModel = motoModel; RIDES.bicycle.buildModel = bicycleModel;
+RIDES.heli.buildModel = heliModel; RIDES.moto.buildModel = motoModel; RIDES.bicycle.buildModel = bicycleModel;
 
 // 車輪 1 つ: 体に固定した点から真下の地面を見て、ばねで押し返す。横すべりは摩擦で止め、前後は駆動・ブレーキ・転がり抵抗
 // steer: + で右へ切る。戻り値: 地面についているか
@@ -228,7 +190,7 @@ class Craft extends Vehicle {
   constructor(type, color, scene) {
     super(type, RIDES[type], { color, scene });
     this.special = true; this.wheels = []; this.occupied = false; this.boom = false;
-    this.cullR = type === 'plane' ? 6 : type === 'heli' ? 5 : 1.4; // 隠れているかを調べる箱の半径（翼・ローターまで）
+    this.cullR = type === 'heli' ? 5 : 1.4; // 隠れているかを調べる箱の半径（翼・ローターまで）
   }
   makeBody(shapes, inertia, friction, restitution) {
     this.body = new Body({ mass: this.spec.mass, shapes, inertia, friction, restitution, kind: 'vehicle' });
@@ -259,7 +221,7 @@ class Craft extends Vehicle {
     return dv;
   }
   // 地面からの高さ（いちばん低い所）
-  get alt() { return this.body.min.y - this.body.groundH; }
+  get alt() { return this.body.min.y - Math.max(this.body.groundH, this.floorH ?? -1e9); }
 }
 
 // ---------------------------------------------------------------- ヘリ
@@ -283,6 +245,9 @@ export class Heli extends Craft {
     this.vf = b.v.dot(fwd); this.speed = b.v.length();
     const on = this.occupied && !this.engineDead;
     this.rotorK = clamp(this.rotorK + (on ? 0.4 : -0.2) * dt, 0, 1);
+    // 下の屋根（屋上のヘリポート）の高さ。0.15 秒ごと
+    this.roofT = (this.roofT || 0) - dt;
+    if (this.roofT <= 0 && this.GM && this.GM.roofAt) { this.roofT = 0.15; this.floorH = this.GM.roofAt(b.pos.x, b.pos.z, b.min.y + 0.6); }
     const R = this.rotorK, eff = clamp((R - 0.55) / 0.45, 0, 1); // 回りきるまで浮かない
     const ground = this.alt < 0.35;
     const fw = on ? I.up - I.down : 0, yawIn = on ? I.steer : 0, lift = on ? I.lift || 0 : 0;
@@ -344,86 +309,6 @@ export class Heli extends Craft {
 // ---------------------------------------------------------------- 飛行機
 // W/S でスロットルを上げ下げ（離すとそのまま）、Space/Shift で機首を上げ下げ、A/D で傾けて曲がる。
 // 揚力は速さの 2 乗×迎え角（大きすぎると失速）、何もしなければ迎え角 0.04 を保つ（速さが足りれば水平に飛ぶ）
-export class Plane extends Craft {
-  constructor(color, scene) {
-    super('plane', color, scene);
-    this.air = true; this.plane = true;
-    const cg = this.cgH, m = this.spec.mass;
-    this.makeBody([
-      { c: new V(0, 1.48 - cg, 0.5), h: new V(0.58, 0.55, 2.55) },
-      { c: new V(0, 1.6 - cg, -3.3), h: new V(0.3, 0.36, 1.8) },
-      { c: new V(0, 2.22 - cg, 0.45), h: new V(5.55, 0.08, 0.75) },
-      { c: new V(0, 2.2 - cg, -4.9), h: new V(0.12, 0.62, 0.5) },
-    ], new V(1900, 2800, 1300), 0.5, 0.05);
-    // 前脚 2.3m・主脚 -0.4m（重心より後ろ）。重さの分担は てこの比
-    const fn = 0.4 / 2.7;
-    this.legs = [leg(0, 0.27 - cg, 2.3, 0.27, m * fn, 0.07), leg(1.22, 0.3 - cg, -0.4, 0.3, m * (1 - fn) / 2, 0.07), leg(-1.22, 0.3 - cg, -0.4, 0.3, m * (1 - fn) / 2, 0.07)];
-    this.legs[0].steer = true;
-    this.thr = 0; this.propA = 0; this.stall = false; this.grounded = true;
-  }
-  step(dt) {
-    this.time += dt;
-    const b = this.body, I = this.input, sp = this.spec, m = sp.mass;
-    const left = b.ax[0], up = b.ax[1], fwd = b.ax[2];
-    const on = this.occupied && !this.engineDead;
-    this.vf = b.v.dot(fwd); this.speed = b.v.length();
-    if (on) this.thr = clamp(this.thr + (I.up - I.down) * 0.55 * dt, 0, 1); else this.thr = Math.max(0, this.thr - dt * 0.4);
-    const pitchIn = on ? I.lift || 0 : 0, steer = on ? I.steer : 0;
-    // 車輪（S を押したまま、スロットル 0 でブレーキ）
-    const brake = !this.occupied || (on && I.down > 0 && this.thr < 0.02) ? 1 : 0.02;
-    let nG = 0;
-    for (const w of this.legs) if (wheelStep(this, w, dt, 0, brake * w.m * 6, w.steer ? steer * 0.45 * clamp(1 - this.vf / 30, 0.15, 1) : 0)) nG++;
-    this.grounded = nG > 0;
-    // 推力
-    b.f.addScaledVector(fwd, this.thr * sp.thrust * m * (on ? 1 : 0));
-    const s = this.speed;
-    let auth = 0, alpha = 0;
-    if (s > 1) {
-      const vf = this.vf, vu = b.v.dot(up), vl = b.v.dot(left);
-      alpha = Math.atan2(-vu, Math.max(1, vf));
-      let cl = (alpha + 0.06) * 5.7;
-      if (alpha > 0.27) cl = Math.max(0.45, 1.88 - (alpha - 0.27) * 6); // 失速
-      cl = clamp(cl, -1.2, 1.9);
-      this.stall = !this.grounded && alpha > 0.27 && s > 8;
-      _n.copy(b.v).multiplyScalar(1 / s);
-      _a.copy(up).addScaledVector(_n, -up.dot(_n)).normalize();
-      b.f.addScaledVector(_a, 0.011 * Math.max(0, vf) ** 2 * cl * m);
-      b.f.addScaledVector(_n, -(0.0008 + 0.0003 * cl * cl) * s * s * m);
-      b.f.addScaledVector(left, -vl * m * 1.2 * clamp(s / 20, 0.2, 1));
-      auth = clamp((s - 6) / 24, 0, 1);
-      // 操縦（舵の効きは速さしだい）
-      if (!this.grounded || auth > 0.25 || pitchIn) {
-        const roll = Math.atan2(left.y, up.y), pitchNow = Math.asin(clamp(-fwd.y, -1, 1)); // 背面でもわかる傾き
-        const a2 = clamp(alpha, -0.9, 0.9);
-        // 手を離すと水平へ戻る（宙返りのあと・急降下からも立て直す）
-        const level = pitchIn || up.y < 0.3 ? 0 : -pitchNow * 0.6;
-        const wpT = (-pitchIn * 1.05 + (a2 - 0.04) * 1.6 - Math.abs(Math.sin(roll)) * 0.45 + level) * auth;
-        const wrT = (steer * 0.85 - roll) * 2.4 * auth; // A/D: その角度まで傾ける（離すと水平に戻る）
-        const wyT = ((vl / Math.max(s, 1)) * 3 - steer * 0.12) * auth;
-        const k = (1 - Math.exp(-4 * dt)) * Math.max(auth, 0.2);
-        const cp = b.w.dot(left), cr = b.w.dot(fwd), cy = b.w.dot(up);
-        b.w.addScaledVector(left, (wpT - cp) * k).addScaledVector(fwd, (wrT - cr) * k).addScaledVector(up, (wyT - cy) * k);
-      }
-    }
-    this.alpha = alpha;
-    this.propA += ((on ? 14 : 0) + this.thr * 60) * dt;
-    this.rpm = sp.idle + (sp.redline - sp.idle) * (on ? 0.15 + 0.85 * this.thr : 0);
-    this.throttle = this.thr; this.gear = 1;
-  }
-  handleImpact() { return this.impactDamage(5, 75, 15); }
-  syncVisual(alpha) {
-    this.syncBase(alpha);
-    const M = this.model, sp = this.occupied ? 14 + this.thr * 60 : 0;
-    M.prop.rotation.z = this.propA; M.prop.visible = sp < 30;
-    M.pdisc.material.opacity = clamp((sp - 20) / 120, 0, 0.3);
-    M.headMat.emissiveIntensity = this.lights ? 3 : 0;
-    M.tailMat.emissiveIntensity = this.occupied ? 2 : 0.3;
-  }
-}
-
-// ---------------------------------------------------------------- バイク・自転車
-// 前後 2 つの車輪（ばね）で走り、倒れないように支える（曲がるときの傾きは見た目だけ）。
-// ハンドルの切れ角から二輪の幾何で向きが変わる。バイクは Shift でウィリー、自転車は Shift で立ちこぎ
 const GEAR_TOP = [11, 19, 27, 36, 46, 62];
 export class Bike extends Craft {
   constructor(type, color, scene) {
