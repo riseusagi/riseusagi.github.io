@@ -63,16 +63,21 @@ if (abs(vFN.y) < 0.5) {
   float al = abs(vFN.x) > 0.5 ? vFW.z : vFW.x;
   vec2 g = vec2(al / 2.8, vFW.y / 3.4);
   vec2 f = fract(g);
-  float w = step(0.18, f.x) * step(f.x, 0.82) * step(0.3, f.y) * step(f.y, 0.8);
+  // 窓の縁を 1 ピクセルぶんぼかす（くっきりした縁は遠くでちらつく）
+  vec2 fw = max(fwidth(g), vec2(1e-4));
+  const vec2 lo = vec2(0.18, 0.3), hi = vec2(0.82, 0.8);
+  vec2 a = smoothstep(lo - fw, lo + fw, f) * (1.0 - smoothstep(hi - fw, hi + fw, f));
+  float w = a.x * a.y;
   float lit = step(fcHash(vec3(floor(g), vSeed)), 0.32);
-  // 遠すぎて窓が 1 ピクセルより小さいときは平均にする（ちらつかない）
-  float k = clamp(max(fwidth(g.x), fwidth(g.y)) * 1.5 - 0.3, 0.0, 1.0);
-  fcWin = mix(w, 0.34, k); fcLit = mix(w * lit, 0.11, k);
+  // 窓が 8 ピクセルより小さくなったら、だんだん平均の明るさにする（2.5 ピクセルで完全に平均）
+  float k = smoothstep(0.12, 0.4, max(fw.x, fw.y));
+  float avg = (hi.x - lo.x) * (hi.y - lo.y);
+  fcWin = mix(w, avg, k); fcLit = mix(w * lit, avg * 0.32, k);
   diffuseColor.rgb *= 1.0 - fcWin * 0.32;
 }`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.48) * fcLit * uNight * 1.8;');
     };
-    mat.customProgramCacheKey = () => 'farcity1';
+    mat.customProgramCacheKey = () => 'farcity2';
     this.mat = mat;
     this.job = null;
   }
@@ -87,6 +92,7 @@ if (abs(vFN.y) < 0.5) {
       const yaw = Math.atan2(s.ax[2].x, s.ax[2].z);
       L.push([s.c.x, s.c.z, s.h[0], s.h[2], yaw, s.minY, s.maxY]);
     }
+    for (let i = L.length - 1; i >= 0; i--) if (L.some((o, j) => j !== i && inside(L[i], o))) L.splice(i, 1);
     const k = this.key(cx, cz), old = this.cache.get(k);
     if (old && old.length === L.length) return;
     if (this.cache.size > 30000) this.cache.clear();
@@ -105,7 +111,19 @@ if (abs(vFN.y) < 0.5) {
     const real = this.cache.get(this.key(cx, cz));
     const colOf = () => { const c = pal[Math.floor(R() * pal.length)], t = 0.9 + R() * 0.2; return [c[0] * t, c[1] * t, c[2] * t]; };
     if (real && real.length) {
-      for (const b of real) out.push({ x: b[0], z: b[1], hx: b[2], hz: b[3], yaw: b[4], y0: b[5], y1: b[6], col: colOf(), seed: R() * 100 });
+      // 重なっている箱は同じ色・同じ窓にする（同じ面どうしが前後を取りあっても見た目が変わらない＝ちらつかない）
+      const grp = real.map((_, i) => i), root = (i) => (grp[i] === i ? i : (grp[i] = root(grp[i])));
+      const rad = (q) => Math.hypot(q[2], q[3]);
+      for (let i = 0; i < real.length; i++) for (let j = i + 1; j < real.length; j++) {
+        const A = real[i], B = real[j];
+        if (Math.hypot(A[0] - B[0], A[1] - B[1]) < rad(A) + rad(B) + 0.5) grp[root(j)] = root(i);
+      }
+      const look = new Map();
+      for (let i = 0; i < real.length; i++) {
+        const r = root(i); if (!look.has(r)) look.set(r, { col: colOf(), seed: R() * 100 });
+        const b = real[i], L = look.get(r);
+        out.push({ x: b[0], z: b[1], hx: b[2], hz: b[3], yaw: b[4], y0: b[5], y1: b[6], col: L.col, seed: L.seed });
+      }
       return;
     }
     const b = info.block, sw = b.sw + 1;
@@ -135,6 +153,7 @@ if (abs(vFN.y) < 0.5) {
     let ymin = Infinity, ymax = -Infinity;
     for (const b of boxes) {
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+      b.hx = Math.max(1, b.hx - 0.5); b.hz = Math.max(1, b.hz - 0.5); b.y1 -= 0.5; // 本物の建物よりわずかに小さく（近くで重なっても本物が前に出る）
       // 角（上から見て反時計回り）
       const ax = [c * b.hx, -s * b.hx], az = [s * b.hz, c * b.hz];
       const K = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => [b.x + ax[0] * p + az[0] * q, b.z + ax[1] * p + az[1] * q]);
@@ -207,6 +226,17 @@ if (abs(vFN.y) < 0.5) {
     }
   }
   clear() { for (const t of this.tiles.values()) { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); } this.tiles.clear(); }
+}
+
+// 箱 A [x, z, hx, hz, yaw, y0, y1] が箱 B の中にすっぽり入るか
+function inside(A, B) {
+  if (A[5] < B[5] - 0.2 || A[6] > B[6] + 0.2) return false;
+  const c = Math.cos(B[4]), s = Math.sin(B[4]), ca = Math.cos(A[4]), sa = Math.sin(A[4]);
+  for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const x = A[0] + ca * A[2] * p + sa * A[3] * q - B[0], z = A[1] - sa * A[2] * p + ca * A[3] * q - B[1];
+    if (Math.abs(x * c - z * s) > B[2] + 0.2 || Math.abs(x * s + z * c) > B[3] + 0.2) return false;
+  }
+  return true;
 }
 
 // 三角形の回りを法線の向きにそろえる（表だけ描くので）
