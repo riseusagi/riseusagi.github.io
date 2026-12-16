@@ -105,6 +105,8 @@ export class Arms {
     }
     // ジム
     for (const MK of GM.police.mechs) { const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
+    // オンラインの相手
+    if (GM.net && GM.net.on) { const h2 = GM.net.rayHit(o, d, best, tmin); if (h2) { best = h2.t; hit = h2; } }
     hit.t = best;
     return hit;
   }
@@ -131,6 +133,7 @@ export class Arms {
     }
     this.muzzleFx(muzzle, camDir);
     this.sound(w, muzzle, 1);
+    if (GM.net && GM.net.on) GM.net.shot(w, muzzle, _p);
     GM.peds.alarm(muzzle, 48, 1);
     GM.crime(0, muzzle, 'gun');
     return { hit: hitAny, killed };
@@ -146,6 +149,11 @@ export class Arms {
       E.smoke.emit(point.x, point.y, point.z, dir.x * 1.5, 0.6, dir.z * 1.5, 0.5, 0.15, 0.6, 0.45, 0.42, 0.4, 0.35, 1.5, 0);
       if (byPlayer && p.role === 'cop') GM.P.shotCop = true;
       return dead ? 2 : 1;
+    }
+    if (h.kind === 'remote') {
+      if (byPlayer) GM.net.hit(h.obj, dmg, { head: h.head, car: h.car });
+      if (h.car) this.ping(point, 1); else E.smoke.emit(point.x, point.y, point.z, dir.x * 1.5, 0.6, dir.z * 1.5, 0.5, 0.15, 0.6, 0.45, 0.42, 0.4, 0.35, 1.5, 0);
+      return 1;
     }
     if (h.kind === 'player') { GM.damagePlayer(dmg, { from: point.clone().addScaledVector(dir, -5) }); return 1; }
     if (h.kind === 'car') {

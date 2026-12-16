@@ -24,6 +24,7 @@ import { clamp, damp, smooth, lerp } from './noise.js';
 import { Leisure } from './leisure.js';
 import { Rail } from './rail.js';
 import { Rides } from './rides.js';
+import { Net } from './net.js';
 import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
@@ -81,6 +82,7 @@ async function boot() {
       <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
       <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。ドアが開いたらホーム側へ歩いて降りる。地下鉄の駅へは歩道の入口から階段を歩いて下りる</li>
       <li><b>ヘリ・バイク</b>ときどき屋上にヘリポートがあるビルがある（地図の H）。入口から入って中の階段で屋上へ上がり、F でヘリに乗る。Space 上昇・Shift 下降・W/S 前後・A/D 向き。歩道にはバイクと自転車（Shift でウィリー）。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
+      <li><b>オンライン</b>スマホ（Tab）の「オンライン」で部屋を作るか、友だちの部屋コード（4 文字）で入ると、最大 8 人で同じ街を走り回れる。撃ち合い・チャットもできる（車の流れや街の人はそれぞれ別）</li>
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
@@ -259,6 +261,9 @@ void main(){
   const leisure = (GM.leisure = new Leisure(GM, world));
   const rail = (GM.rail = new Rail(GM));
   rides = GM.rides = new Rides(GM, world, chunks);
+  const net = GM.net = new Net(GM); // オンラインモード（net.js）
+  CS.netName ||= 'プレイヤー' + Math.floor(100 + Math.random() * 900);
+  addEventListener('pagehide', () => net.leave(true));
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
@@ -1363,6 +1368,14 @@ void main(){
           GM.thud(p.pos, 6);
           break;
         }
+        // オンラインの相手
+        if (net.on) for (const r of net.remotes.values()) {
+          if (!r.st || r.st.car) continue;
+          const dx = r.pos.x - P.pos.x, dz = r.pos.z - P.pos.z, d = Math.hypot(dx, dz);
+          if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4 || Math.abs(r.pos.y - P.pos.y) > 1.3) continue;
+          net.hit(r, W.dmg + Math.random() * 6, { melee: true }); GM.thud(r.pos, 6);
+          break;
+        }
       }, 140);
       return;
     }
@@ -1487,7 +1500,7 @@ void main(){
     if (started) autoRes(dt);
     dt = Math.min(dt, 0.1);
     if (GM.cheats.slow && started) dt *= 0.4;
-    if (GM.paused) { if (!started) { realT += dt; titleCam(dt); render(); } return; }
+    if (GM.paused) { if (!started) { realT += dt; titleCam(dt); render(); } else net.update(dt); return; } // スマホを開いていてもオンラインはつないだまま
     realT += dt;
     GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1)) % 24;
     if (P.car) {
@@ -1634,6 +1647,7 @@ void main(){
     places.update(dt);
     leisure.update(dt);
     rides.update(dt);
+    net.update(dt);
     rail.update(dt, camera.position, GM.night);
     arms.update(dt);
 
@@ -1704,6 +1718,7 @@ void main(){
       crowd.add(p.person);
     }
     rail.drawPassengers(crowd, camera.position);
+    net.draw(crowd, dt, camera, box);
     crowd.end();
     // 影
     {

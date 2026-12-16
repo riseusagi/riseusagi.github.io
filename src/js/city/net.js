@@ -1,0 +1,431 @@
+// オンラインモード: 部屋を作った人（ホスト）に、ほかの人がブラウザどうし（WebRTC の DataChannel）でつながる。
+// ホストがみんなの位置・出来事を中継する（星形。最大 8 人）。最初につなぐときの SDP だけ market の /api/net が受け渡す。
+// 同じにするのは「人（位置・姿勢・見た目）・乗っている乗り物・撃ち合い・チャット・時刻」。車の流れ・人・警察はそれぞれの画面で別々。
+import * as THREE from 'three';
+import { makePerson, stepAnim } from './human.js';
+import { Vehicle } from './vehicle.js';
+import { CARS } from './cars.js';
+import { RIDES, Heli, Bike } from './aircraft.js';
+import { clamp } from './noise.js';
+import { WEAPONS } from './weapons.js';
+
+const API = 'https://jg2-market.vercel.app/api/net';
+const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
+const SEND_HZ = 12;
+const V = THREE.Vector3;
+const rid = () => Math.random().toString(36).slice(2, 8);
+const LOOK_KEYS = { s: 'n', w: 'n', fem: 'b', skin: 'n', hairC: 'n', shirt: 'n', pants: 'n', shoes: 'n', hair: 'n', sleeve: 'n', capC: 'n', jacket: 'b' };
+function safeLook(l) {
+  const o = { s: 1, w: 1, fem: false, skin: 0xc89070, hairC: 0x222222, shirt: 0x3355aa, pants: 0x222233, shoes: 0x111111, hair: 0, sleeve: 1, capC: 0x222222, jacket: false };
+  if (l && typeof l === 'object') for (const [k, t] of Object.entries(LOOK_KEYS)) { const v = l[k]; if (t === 'n' && Number.isFinite(v)) o[k] = v; if (t === 'b' && typeof v === 'boolean') o[k] = v; }
+  o.s = clamp(o.s, 0.8, 1.2); o.w = clamp(o.w, 0.8, 1.25);
+  return o;
+}
+const cleanName = (s) => String(s || '').replace(/[\u0000-\u001f<>&"'`]/g, '').trim().slice(0, 16) || 'だれか';
+function waitIce(pc, ms = 3000) {
+  return new Promise((ok) => {
+    if (pc.iceGatheringState === 'complete') return ok();
+    const t = setTimeout(ok, ms);
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } });
+  });
+}
+
+export class Net {
+  constructor(GM) {
+    this.GM = GM;
+    this.id = rid();
+    this.role = null;          // null | 'host' | 'guest'
+    this.code = null; this.token = null;
+    this.peers = new Map();    // ピアID → { pc, dc（速さ優先）, dr（確実）, id（相手のプレイヤーID） }
+    this.remotes = new Map();  // プレイヤーID → 相手の状態と見た目
+    this.log = [];             // チャットと出来事（スマホのタブに出す）
+    this.sendT = 0; this.pollT = 0; this.worldT = 0; this.status = '';
+    this.lastHit = null;       // 最後に撃ってきた相手（たおされたときに知らせる）
+    this.tags = null;
+    this.onChange = null;
+  }
+  get on() { return !!this.role; }
+  get count() { return 1 + this.remotes.size; }
+  async api(op, body = {}) {
+    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...body }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || String(r.status));
+    return j;
+  }
+  say(text) { this.log.push(text); if (this.log.length > 30) this.log.shift(); if (this.onChange) this.onChange(); }
+  name() { return cleanName(this.GM.CS.netName); }
+
+  // ---------------------------------------------------------------- 部屋
+  async host(pub = true) {
+    if (this.role) return;
+    this.status = '部屋を作っています…';
+    const r = await this.api('host', { name: this.name(), pub });
+    this.role = 'host'; this.code = r.code; this.token = r.token; this.pub = pub;
+    this.status = `部屋 ${r.code}（あなたがホスト）`;
+    this.say(`部屋 ${r.code} を作った。友だちに部屋コードを教えよう`);
+  }
+  async list() { const r = await this.api('list'); return r.rooms || []; }
+  async join(code) {
+    if (this.role) return;
+    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    if (code.length !== 4) throw new Error('部屋コードは 4 文字');
+    this.status = `部屋 ${code} につないでいます…`; if (this.onChange) this.onChange();
+    const pc = new RTCPeerConnection({ iceServers: ICE });
+    const peer = this.addPeer('host', pc);
+    peer.dc = pc.createDataChannel('s', { ordered: false, maxRetransmits: 0 });
+    peer.dr = pc.createDataChannel('r', { ordered: true });
+    this.wire(peer);
+    await pc.setLocalDescription(await pc.createOffer());
+    await waitIce(pc);
+    let gid;
+    try { gid = (await this.api('join', { code, offer: JSON.stringify(pc.localDescription), name: this.name() })).gid; }
+    catch (e) { this.dropPeer('host'); this.status = ''; throw new Error(e.message === 'room' ? 'その部屋はない' : e.message === 'full' ? '満員' : 'つなげなかった'); }
+    this.role = 'guest'; this.code = code;
+    // ホストの返事を待つ（最大 40 秒）
+    for (let k = 0; k < 40 && this.role === 'guest'; k++) {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      const a = await this.api('get', { code, gid }).catch(() => ({}));
+      if (a.sdp) { await pc.setRemoteDescription(JSON.parse(a.sdp)); this.status = `部屋 ${code} につないでいます…（あと少し）`; if (this.onChange) this.onChange(); break; }
+    }
+    // つながるまで待つ（最大 15 秒）
+    for (let k = 0; k < 30; k++) {
+      if (peer.dr.readyState === 'open') { this.status = `部屋 ${code}`; this.say(`部屋 ${code} に入った`); if (this.onChange) this.onChange(); return; }
+      await new Promise((ok) => setTimeout(ok, 500));
+    }
+    this.leave(true);
+    throw new Error('つなげなかった（回線の種類によってはつながらないことがある）');
+  }
+  leave(quiet) {
+    if (!this.role) return;
+    this.broadcast({ t: 'bye', id: this.id }, true);
+    if (this.role === 'host' && this.token) this.api('close', { code: this.code, token: this.token }).catch(() => {});
+    for (const k of [...this.peers.keys()]) this.dropPeer(k);
+    for (const id of [...this.remotes.keys()]) this.removeRemote(id);
+    this.role = null; this.code = null; this.token = null; this.status = '';
+    if (!quiet) this.say('オンラインを抜けた');
+  }
+
+  // ---------------------------------------------------------------- ピア
+  addPeer(key, pc) {
+    const peer = { key, pc, dc: null, dr: null, id: null };
+    this.peers.set(key, peer);
+    pc.addEventListener('connectionstatechange', () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed' || pc.connectionState === 'disconnected') {
+        setTimeout(() => { if (pc.connectionState !== 'connected') this.peerGone(key); }, pc.connectionState === 'disconnected' ? 4000 : 0);
+      }
+    });
+    return peer;
+  }
+  wire(peer) {
+    const hook = (ch) => {
+      ch.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } this.recv(peer, m); };
+      if (ch.label === 'r') ch.onopen = () => this.sendTo(peer, this.hello(), true);
+    };
+    if (peer.dc) hook(peer.dc);
+    if (peer.dr) hook(peer.dr);
+    peer.pc.ondatachannel = (ev) => { if (ev.channel.label === 's') peer.dc = ev.channel; else peer.dr = ev.channel; hook(ev.channel); };
+  }
+  dropPeer(key) {
+    const p = this.peers.get(key);
+    if (!p) return;
+    try { p.pc.close(); } catch { /* 閉じている */ }
+    this.peers.delete(key);
+  }
+  peerGone(key) {
+    const p = this.peers.get(key);
+    if (!p) return;
+    this.dropPeer(key);
+    if (this.role === 'guest') { this.say('ホストとの接続が切れた'); this.leave(true); this.GM.toast('オンライン: ホストとの接続が切れた', 3); return; }
+    if (p.id) { this.relay(p, { t: 'bye', id: p.id }); this.removeRemote(p.id); }
+  }
+  hello() { return { t: 'h', id: this.id, name: this.name(), look: this.GM.CS.look }; }
+  sendTo(peer, m, reliable) {
+    const ch = reliable ? peer.dr : peer.dc || peer.dr;
+    if (ch && ch.readyState === 'open') { try { ch.send(JSON.stringify(m)); } catch { /* いっぱい */ } }
+  }
+  broadcast(m, reliable) { for (const p of this.peers.values()) this.sendTo(p, m, reliable); }
+  // ホスト: ある人から来たものを、ほかの人へ
+  relay(from, m, reliable = true) { if (this.role === 'host') for (const p of this.peers.values()) if (p !== from) this.sendTo(p, m, reliable); }
+
+  // ---------------------------------------------------------------- ホストの見回り（新しく来た人に答える）
+  async pollHost() {
+    if (this.role !== 'host' || this.polling) return;
+    this.polling = true;
+    try {
+      const r = await this.api('poll', { code: this.code, token: this.token, n: this.count });
+      for (const o of r.offers || []) this.answer(o).catch(() => {});
+    } catch (e) { if (e.message === 'room') { this.say('部屋が消えた'); this.leave(true); } }
+    this.polling = false;
+  }
+  async answer(o) {
+    if (this.peers.size >= 7) return;
+    const pc = new RTCPeerConnection({ iceServers: ICE });
+    const peer = this.addPeer(o.g, pc);
+    this.wire(peer);
+    await pc.setRemoteDescription(JSON.parse(o.o));
+    await pc.setLocalDescription(await pc.createAnswer());
+    await waitIce(pc);
+    await this.api('answer', { code: this.code, token: this.token, gid: o.g, sdp: JSON.stringify(pc.localDescription) });
+    setTimeout(() => { if (this.peers.get(o.g) === peer && !peer.id) this.dropPeer(o.g); }, 30000); // つながらなかった
+  }
+
+  // ---------------------------------------------------------------- 受け取り
+  recv(peer, m) {
+    const GM = this.GM;
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'h') {
+      if (typeof m.id !== 'string') return;
+      if (this.role === 'host' && !peer.id) {
+        peer.id = m.id;
+        // 新しい人に、いまいる人たちと時刻を教える
+        this.sendTo(peer, this.hello(), true);
+        for (const r of this.remotes.values()) this.sendTo(peer, { t: 'h', id: r.id, name: r.name, look: r.look }, true);
+        this.sendTo(peer, { t: 'w', hour: GM.hour }, true);
+      }
+      const known = this.remotes.has(m.id);
+      const r = this.remote(m.id);
+      r.name = cleanName(m.name); r.look = safeLook(m.look);
+      r.person = makePerson(r.look); r.person.look = r.look;
+      if (r.tag) r.tag.textContent = r.name;
+      if (!known) { this.say(`${r.name} が来た`); GM.toast(`オンライン: ${r.name} が来た`, 2.5); }
+      this.relay(peer, m);
+      return;
+    }
+    if (m.t === 's') { const r = this.remotes.get(m.id); if (r) this.applyState(r, m); this.relay(peer, m, false); return; }
+    if (m.t === 'bye') { const r = this.remotes.get(m.id); if (r) { this.say(`${r.name} が抜けた`); GM.toast(`オンライン: ${r.name} が抜けた`, 2.5); this.removeRemote(m.id); } this.relay(peer, m); return; }
+    if (m.t === 'c') { const r = this.remotes.get(m.id); const text = String(m.text || '').slice(0, 80); if (r && text) { this.say(`${r.name}: ${text}`); GM.toast(`${r.name}: ${text}`, 4); } this.relay(peer, m); return; }
+    if (m.t === 'f') { // 撃った（弾の線・発砲炎・音だけ）
+      const a = m.a, b = m.b, A = GM.arms;
+      if (Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3 && [...a, ...b].every(Number.isFinite) && this.remotes.has(m.id)) {
+        const va = new V(a[0], a[1], a[2]), vb = new V(b[0], b[1], b[2]);
+        if (va.distanceTo(GM.focusPos()) < 260) { A.tracer(va, vb, 1); A.muzzleFx(va, vb.clone().sub(va).normalize()); A.sound(typeof m.w === 'string' && WEAPONS[m.w] && WEAPONS[m.w].gun ? m.w : 'pistol', va, 0.8); }
+      }
+      this.relay(peer, m, false);
+      return;
+    }
+    if (m.t === 'x') { // 撃たれた・殴られた
+      if (m.to === this.id) this.gotHit(m);
+      else this.relay(peer, m);
+      return;
+    }
+    if (m.t === 'k') { // だれかがたおされた
+      const a = m.by === this.id ? this.name() : this.remotes.get(m.by)?.name, b = this.remotes.get(m.id)?.name;
+      if (b) { this.say(`${a || '?'} が ${b} をたおした`); GM.toast(`${a || '?'} が ${b} をたおした`, 3); }
+      if (m.by === this.id) GM.reward(300, `${b || '相手'}をたおした`);
+      this.relay(peer, m);
+      return;
+    }
+    if (m.t === 'w' && this.role === 'guest' && Number.isFinite(m.hour)) {
+      if (Math.abs(((GM.hour - m.hour + 36) % 24) - 12) > 0.25) { GM.hour = m.hour % 24; GM.envDirty(); } // 15 分以上ずれていたらホストに合わせる
+    }
+  }
+  gotHit(m) {
+    const GM = this.GM, P = GM.P, r = this.remotes.get(m.from);
+    if (!r || P.dead) return;
+    const dmg = clamp(Number(m.dmg) || 0, 0, 200);
+    this.lastHit = { id: m.from, t: GM.time };
+    if (m.car && P.car) GM.hurtCar(P.car, dmg * 1.6, false);
+    else if (!P.car) {
+      GM.damagePlayer(dmg, { from: r.pos.clone() });
+      if (m.melee && P.ragT <= 0) GM.knockPlayer(new V(P.pos.x - r.pos.x, 0, P.pos.z - r.pos.z).normalize(), 2.5, 1);
+    }
+  }
+  remote(id) {
+    let r = this.remotes.get(id);
+    if (r) return r;
+    r = { id, name: '…', look: safeLook(null), person: null, pos: new V(), tgt: new V(), vel: new V(), yaw: 0, tyaw: 0, st: null, seen: 0, car: null, carKey: '', tag: null, blip: true };
+    r.person = makePerson(r.look);
+    this.remotes.set(id, r);
+    return r;
+  }
+  removeRemote(id) {
+    const r = this.remotes.get(id);
+    if (!r) return;
+    this.dropCar(r);
+    if (r.tag) r.tag.remove();
+    this.remotes.delete(id);
+    if (this.onChange) this.onChange();
+  }
+  applyState(r, m) {
+    const ok = [m.x, m.y, m.z, m.yaw].every(Number.isFinite);
+    if (!ok) return;
+    const first = r.seen === 0;
+    r.tgt.set(m.x, m.y, m.z); r.tyaw = m.yaw;
+    r.vel.set(Number(m.vx) || 0, Number(m.vy) || 0, Number(m.vz) || 0);
+    if (first || r.pos.distanceTo(r.tgt) > 25) { r.pos.copy(r.tgt); r.yaw = r.tyaw; }
+    r.st = m; r.seen = this.GM.time; r.age = 0;
+  }
+
+  // ---------------------------------------------------------------- 毎フレーム
+  update(dt) {
+    if (!this.role) return;
+    const GM = this.GM, P = GM.P;
+    // 自分の状態を送る
+    this.sendT -= dt;
+    if (this.sendT <= 0) {
+      this.sendT = 1 / SEND_HZ;
+      const s = this.myState();
+      if (this.role === 'host') this.broadcast(s, false); else { const h = this.peers.get('host'); if (h) this.sendTo(h, s, false); }
+    }
+    if (this.role === 'host') {
+      this.pollT -= dt; if (this.pollT <= 0) { this.pollT = 2.5; this.pollHost(); }
+      this.worldT -= dt; if (this.worldT <= 0) { this.worldT = 10; this.broadcast({ t: 'w', hour: GM.hour }, true); }
+    }
+    // たおされた: 最後に撃ってきた相手（5 秒以内）を知らせる
+    if (P.dead && !this.deadSent) {
+      this.deadSent = true;
+      if (this.lastHit && GM.time - this.lastHit.t < 5) this.broadcast({ t: 'k', id: this.id, by: this.lastHit.id }, true);
+    }
+    if (!P.dead) this.deadSent = false;
+    // 相手を動かす（届いた位置へなめらかに。少し先を読む）
+    for (const r of this.remotes.values()) {
+      r.age = (r.age || 0) + dt;
+      if (!r.st) continue;
+      if (GM.time - r.seen > 8) continue;
+      const ex = Math.min(r.age, 0.25);
+      const tx = r.tgt.x + r.vel.x * ex, ty = r.tgt.y + r.vel.y * ex, tz = r.tgt.z + r.vel.z * ex;
+      const k = 1 - Math.exp(-14 * dt);
+      r.pos.x += (tx - r.pos.x) * k; r.pos.y += (ty - r.pos.y) * k; r.pos.z += (tz - r.pos.z) * k;
+      let dy = r.tyaw - r.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); r.yaw += dy * k;
+      this.syncCar(r, dt);
+    }
+  }
+  myState() {
+    const GM = this.GM, P = GM.P, ps = P.person;
+    const m = { t: 's', id: this.id };
+    const c = P.car;
+    if (c) {
+      const b = c.body;
+      m.x = b.pos.x; m.y = b.pos.y; m.z = b.pos.z; m.vx = b.v.x; m.vy = b.v.y; m.vz = b.v.z;
+      m.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
+      m.car = c.type; m.col = c.color; m.q = [b.q.x, b.q.y, b.q.z, b.q.w].map((v) => Math.round(v * 1e4) / 1e4);
+      if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
+    } else {
+      const p = P.mech ? P.mech.pos : P.pos;
+      m.x = p.x; m.y = p.y; m.z = p.z; m.vx = P.vel.x; m.vy = P.vel.y; m.vz = P.vel.z; m.yaw = P.yaw;
+      m.sp = Math.round((ps.speed || 0) * 100) / 100; m.air = ps.air ? 1 : 0; m.cr = Math.round((ps.crouch || 0) * 100) / 100;
+      m.aim = Math.round((ps.aim || 0) * 100) / 100; m.gun = ps.gun || 0; m.ap = Math.round((ps.aimPitch || 0) * 100) / 100;
+      m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0;
+    }
+    for (const k of ['x', 'y', 'z']) m[k] = Math.round(m[k] * 100) / 100;
+    for (const k of ['vx', 'vy', 'vz']) m[k] = Math.round(m[k] * 10) / 10;
+    m.yaw = Math.round(m.yaw * 1000) / 1000;
+    return m;
+  }
+  // 相手の乗り物（物理なしの見た目だけ）
+  syncCar(r, dt) {
+    const s = r.st, key = s.car ? `${s.car}:${s.col}` : '';
+    if (key !== r.carKey) {
+      this.dropCar(r);
+      r.carKey = key;
+      if (s.car) {
+        const GM = this.GM, col = Number.isFinite(s.col) ? s.col : 0x888888;
+        try {
+          if (RIDES[s.car]) r.car = s.car === 'heli' ? new Heli(col, GM.scene) : new Bike(s.car, col, GM.scene);
+          else if (CARS[s.car]) r.car = new Vehicle(s.car, CARS[s.car], { color: col, scene: GM.scene, plateTex: GM.M.plateTex });
+        } catch { r.car = null; }
+        if (r.car) { r.car.remote = true; r.car.netOwner = r; }
+      }
+    }
+    const c = r.car;
+    if (!c) return;
+    const b = c.body;
+    b.pos.copy(r.pos);
+    if (Array.isArray(s.q) && s.q.every(Number.isFinite)) { const q = new THREE.Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).normalize(); b.q.slerp(q, 1 - Math.exp(-14 * dt)); }
+    b.prevPos.copy(b.pos); b.prevQ.copy(b.q); b.updateDerived();
+    b.v.copy(r.vel);
+    c.speed = r.vel.length();
+    if (c.heli) { c.rotorK = 1; c.rotA = (c.rotA || 0) + 44 * dt; c.tailA = (c.tailA || 0) + 130 * dt; }
+    if (c.bike) { c.lean = Number(s.lean) || 0; c.spinA = (c.spinA || 0) + c.speed / 0.33 * dt; c.pedalA = (c.pedalA || 0) + c.speed * dt * 0.9; }
+    for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.spin = (w.spin || 0) + w.omega * dt; }
+    try { c.syncVisual(1); } catch { /* 見た目だけ */ }
+  }
+  dropCar(r) { if (r.car) { try { r.car.dispose(); } catch { /* 消えている */ } r.car = null; } r.carKey = ''; }
+
+  // 人を描く（main.js の crowd に足す）。乗り物に乗っているときは描かない（バイクは乗り手を出す）
+  draw(crowd, dt, camera, box) {
+    if (!this.role) return;
+    if (!this.tags) { this.tags = document.createElement('div'); this.tags.className = 'oc-nettags'; box.appendChild(this.tags); }
+    const W = box.clientWidth, H = box.clientHeight, _v = this._v || (this._v = new V());
+    for (const r of this.remotes.values()) {
+      const s = r.st;
+      let show = !!s && this.GM.time - r.seen < 8;
+      const ps = r.person;
+      if (show && (!s.car || (r.car && r.car.bike))) {
+        if (s.car && r.car && r.car.bike) { r.car.riderPose(ps); }
+        else {
+          ps.x = r.pos.x; ps.y = r.pos.y; ps.z = r.pos.z; ps.yaw = r.yaw;
+          ps.sit = 0; ps.bike = 0; ps.chute = s.ch ? 1 : 0; ps._roll = 0;
+          ps.speed = Number(s.sp) || 0; ps.air = s.air ? 1 : 0; ps.crouch = Number(s.cr) || 0;
+          ps.aim = Number(s.aim) || 0; ps.gun = Number(s.gun) || 0; ps.aimPitch = Number(s.ap) || 0;
+          ps.lie = Number(s.lie) || 0; ps.punch = Number(s.pu) || 0;
+        }
+        stepAnim(ps, dt);
+        crowd.add(ps);
+      }
+      if (r.car) r.car.model.group.visible = show && !!s.car;
+      // 名前（頭の上）
+      if (!r.tag) { r.tag = document.createElement('div'); r.tag.className = 'oc-nettag'; r.tag.textContent = r.name; this.tags.appendChild(r.tag); }
+      let vis = false;
+      if (show) {
+        _v.set(r.pos.x, r.pos.y + (s.car ? 2.6 : 2.15), r.pos.z);
+        const d = _v.distanceTo(camera.position);
+        _v.project(camera);
+        if (_v.z < 1 && d < 220 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1) {
+          vis = true;
+          r.tag.style.transform = `translate(${((_v.x + 1) / 2 * W).toFixed(1)}px, ${((1 - _v.y) / 2 * H).toFixed(1)}px) translate(-50%, -100%)`;
+          r.tag.style.opacity = String(clamp(1.3 - d / 180, 0.35, 1));
+        }
+      }
+      r.tag.style.display = vis ? '' : 'none';
+    }
+    if (this.tags) this.tags.style.display = '';
+  }
+
+  // ---------------------------------------------------------------- 当たり（weapons.js の ray から）
+  // 線分 o + d*t で当たる相手（歩いている人は円柱、乗り物は球）
+  rayHit(o, d, best, tmin) {
+    let hit = null;
+    const dxz = d.x * d.x + d.z * d.z;
+    for (const r of this.remotes.values()) {
+      const s = r.st;
+      if (!s || this.GM.time - r.seen > 3) continue;
+      if (s.car) {
+        const rad = s.car === 'heli' ? 2.6 : RIDES[s.car] ? 1 : 2.1;
+        const qx = r.pos.x - o.x, qy = r.pos.y - o.y, qz = r.pos.z - o.z, along = qx * d.x + qy * d.y + qz * d.z;
+        if (along < tmin || along > best) continue;
+        const perp2 = qx * qx + qy * qy + qz * qz - along * along;
+        if (perp2 > rad * rad) continue;
+        const t = along - Math.sqrt(rad * rad - perp2);
+        if (t > tmin && t < best) { best = t; hit = { kind: 'remote', t, obj: r, car: !RIDES[s.car] || s.car === 'heli' }; }
+        continue;
+      }
+      if (dxz < 1e-6) continue;
+      const lying = (Number(s.lie) || 0) > 0.5;
+      const t0 = ((r.pos.x - o.x) * d.x + (r.pos.z - o.z) * d.z) / dxz;
+      if (t0 < tmin || t0 > best + 1) continue;
+      const cx = o.x + d.x * t0 - r.pos.x, cz = o.z + d.z * t0 - r.pos.z, h2 = cx * cx + cz * cz, rr = lying ? 0.7 : 0.35;
+      if (h2 > rr * rr) continue;
+      const t = t0 - Math.sqrt(rr * rr - h2) / Math.sqrt(dxz);
+      const y = o.y + d.y * Math.max(t, t0 * 0.5 + t * 0.5) - r.pos.y;
+      if (lying ? (y < -0.1 || y > 0.6) : (y < 0 || y > 1.85)) continue;
+      if (t < best && t > tmin) { best = t; hit = { kind: 'remote', t, obj: r, head: !lying && y > 1.52 }; }
+    }
+    return hit;
+  }
+  hit(r, dmg, opt = {}) {
+    const m = { t: 'x', to: r.id, from: this.id, dmg: Math.round(dmg * (opt.head ? 2.2 : 1)), car: opt.car ? 1 : 0, melee: opt.melee ? 1 : 0 };
+    if (this.role === 'host') { for (const p of this.peers.values()) if (p.id === r.id) this.sendTo(p, m, true); }
+    else { const h = this.peers.get('host'); if (h) this.sendTo(h, m, true); }
+  }
+  shot(w, a, b) {
+    const r2 = (v) => Math.round(v * 100) / 100;
+    this.broadcast({ t: 'f', id: this.id, w, a: [r2(a.x), r2(a.y), r2(a.z)], b: [r2(b.x), r2(b.y), r2(b.z)] }, false);
+  }
+  chat(text) {
+    text = String(text || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80);
+    if (!text || !this.role) return;
+    this.broadcast({ t: 'c', id: this.id, text }, true);
+    this.say(`${this.name()}: ${text}`);
+  }
+}

@@ -947,3 +947,19 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .tw-score b { font: 700 64px/1 var(--pixel); }
 .tw-banner { top: 22%; font-size: 40px; }
 .game-wrap:has(.oc-box) { touch-action: manipulation; }
+
+/* オンライン（net.js） */
+.oc-net input[type=text] { border: 0; border-radius: 10px; padding: 8px 12px; background: rgba(255,255,255,.1); color: #fff; font: 700 14px var(--sans); min-width: 0; }
+.oc-netname { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-weight: 700; }
+.oc-netjoin, .oc-netchat { display: flex; gap: 8px; margin: 12px 0 6px; }
+.oc-netjoin input, .oc-netchat input { flex: 1; }
+.oc-netjoin input { text-transform: uppercase; letter-spacing: .2em; font-family: 'Chakra Petch', var(--sans); }
+.oc-netjoin button, .oc-netchat button { border: 0; border-radius: 10px; padding: 8px 16px; background: var(--blue, #3347ff); color: #fff; font: 700 14px var(--sans); cursor: pointer; }
+.oc-netcode { font-size: 15px; margin: 10px 0 2px; }
+.oc-netcode b { font: 700 30px 'Chakra Petch', var(--sans); letter-spacing: .25em; margin-left: 8px; color: #5dff8a; user-select: all; }
+.oc-netppl { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.oc-netppl li { background: rgba(93,255,138,.12); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.oc-netlog { max-height: 160px; overflow-y: auto; background: rgba(0,0,0,.25); border-radius: 10px; padding: 8px 12px; font-size: 13px; line-height: 1.6; }
+.oc-netrooms { margin-top: 10px; }
+.oc-nettags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
+.oc-nettag { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.5); color: #5dff8a; font: 700 12px var(--sans); white-space: nowrap; }

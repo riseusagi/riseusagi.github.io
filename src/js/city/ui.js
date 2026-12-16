@@ -265,6 +265,8 @@ export class UI {
     // 止まっているヘリ（屋上）
     if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, 'H');
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
+    // オンラインのほかの人
+    if (GM.net && GM.net.on) for (const r of GM.net.remotes.values()) if (r.st) this.blip(c, r.pos.x, r.pos.z, '#5dff8a', 5.5, s);
     // 目的地
     const t = pl.target;
     if (t) this.blip(c, t.x, t.z, t === pl.waypoint ? '#ff5ad8' : t.col === 0xff4a4a ? '#ff4a4a' : t.col === 0xb06aff ? '#c48aff' : '#ffd24a', 6.5, s);
@@ -319,14 +321,55 @@ export class UI {
   get isOpen() { return !this.el.panel.hidden; }
 
   openPhone(tab = 'map') {
-    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['opt', '設定']];
+    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['net', 'オンライン'], ['opt', '設定']];
+    this.phoneTab = tab;
     const e = this.open(`<div class="oc-tabs">${tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><div class="oc-body"></div>`, 'phone');
     e.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => this.openPhone(b.dataset.tab); });
     const body = e.querySelector('.oc-body');
     if (tab === 'map') this.mapTab(body);
     else if (tab === 'jobs') this.jobsTab(body);
     else if (tab === 'cars') this.carsTab(body);
+    else if (tab === 'net') this.netTab(body);
     else this.optTab(body);
+  }
+  // オンライン（net.js）: 部屋を作る・部屋コードで入る・公開の部屋の一覧・チャット
+  netTab(body) {
+    const GM = this.GM, N = GM.net, CS = GM.CS;
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const again = () => { if (this.isOpen && this.phoneTab === 'net') { const a = document.activeElement; if (a && a.dataset && a.dataset.keep) return; this.openPhone('net'); } };
+    N.onChange = again;
+    const people = N.on ? [`<li><b>${esc(N.name())}</b>（あなた${N.role === 'host' ? '・ホスト' : ''}）</li>`, ...[...N.remotes.values()].map((r) => `<li>${esc(r.name)}</li>`)].join('') : '';
+    body.innerHTML = `<div class="oc-net">
+      <label class="oc-netname">名前 <input type="text" maxlength="16" data-name data-keep="1" value="${esc(CS.netName || '')}"></label>
+      ${N.on ? `
+        <div class="oc-cur">${esc(N.status)} <button type="button" data-leave>抜ける</button></div>
+        ${N.role === 'host' ? `<p class="oc-netcode">部屋コード <b>${esc(N.code)}</b></p><p class="oc-note">友だちに教えると、オンラインのタブから入れる（最大 8 人）</p>` : ''}
+        <ul class="oc-netppl">${people}</ul>
+        <div class="oc-netlog">${N.log.slice(-12).map((t) => `<div>${esc(t)}</div>`).join('')}</div>
+        <form class="oc-netchat" data-chat><input type="text" maxlength="80" placeholder="チャット" data-keep="1"><button type="submit">送る</button></form>`
+      : `
+        <div class="oc-row"><button type="button" data-host="1">部屋を作る（一覧に出す）</button><button type="button" data-host="0">部屋を作る（コードを知る人だけ）</button></div>
+        <form class="oc-netjoin" data-join><input type="text" maxlength="4" placeholder="部屋コード（4 文字）" data-keep="1" autocapitalize="characters"><button type="submit">入る</button></form>
+        <p class="oc-note" data-msg>${esc(N.status || '')}</p>
+        <div class="oc-netrooms" data-rooms><p class="oc-note">公開の部屋を探しています…</p></div>
+        <p class="oc-note">いっしょに遊べるのは、人・乗り物の動きと撃ち合い・チャット・時刻。車の流れや街の人・警察はそれぞれの画面で別々に動く。つながるのはブラウザどうしの直接通信で、回線の種類によってはつながらないことがある</p>`}
+    </div>`;
+    const nm = body.querySelector('[data-name]');
+    nm.onchange = () => { const v = nm.value.replace(/[\u0000-\u001f<>&"'`]/g, '').trim().slice(0, 16); if (v) { CS.netName = v; GM.save(); } };
+    const msg = (t) => { const m = body.querySelector('[data-msg]'); if (m) m.textContent = t; };
+    const lv = body.querySelector('[data-leave]'); if (lv) lv.onclick = () => { N.leave(); this.openPhone('net'); };
+    body.querySelectorAll('[data-host]').forEach((b) => { b.onclick = () => { msg('部屋を作っています…'); N.host(b.dataset.host === '1').then(() => this.openPhone('net'), () => msg('部屋を作れなかった（あとでもう一度）')); }; });
+    const jf = body.querySelector('[data-join]');
+    if (jf) jf.onsubmit = (e) => { e.preventDefault(); const c = jf.querySelector('input').value; msg('つないでいます…'); N.join(c).then(() => this.openPhone('net'), (er) => { N.status = ''; msg(er.message || 'つなげなかった'); }); };
+    const cf = body.querySelector('[data-chat]');
+    if (cf) { const ip = cf.querySelector('input'); cf.onsubmit = (e) => { e.preventDefault(); N.chat(ip.value); ip.value = ''; this.openPhone('net'); setTimeout(() => { const i2 = this.el.panel.querySelector('[data-chat] input'); if (i2) i2.focus(); }, 0); }; }
+    const lg = body.querySelector('.oc-netlog'); if (lg) lg.scrollTop = lg.scrollHeight;
+    const rm = body.querySelector('[data-rooms]');
+    if (rm) N.list().then((rs) => {
+      if (!rm.isConnected) return;
+      rm.innerHTML = rs.length ? `<div class="oc-list">${rs.map((r) => `<button type="button" class="oc-item" data-room="${esc(r.code)}"><b>${esc(r.name)} の部屋</b><span>${esc(r.code)}・${r.n} 人</span></button>`).join('')}</div>` : '<p class="oc-note">いま公開の部屋はない。部屋を作って友だちを呼ぼう</p>';
+      rm.querySelectorAll('[data-room]').forEach((b) => { b.onclick = () => { msg('つないでいます…'); N.join(b.dataset.room).then(() => this.openPhone('net'), (er) => { N.status = ''; msg(er.message || 'つなげなかった'); }); }; });
+    }, () => { if (rm.isConnected) rm.innerHTML = '<p class="oc-note">部屋の一覧を読めなかった</p>'; });
   }
   mapTab(body) {
     const GM = this.GM, B = this.bigMap, fp = GM.focusPos();
