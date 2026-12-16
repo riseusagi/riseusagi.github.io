@@ -125,8 +125,9 @@ export class Mech {
     this.pilot = true; this.empty = false; this.leave = false; this.lv = null; this.tilt = 0;
     if (this.state !== 'fall') this.state = 'walk';
     this.pslash = null; this.boostE = 1; this.fireT = 0; this.vel = this.vel || new V(); this.vel.set(0, 0, 0);
-    // 耐久は最大 6000（奪ったときに 2000 だけ直す）
-    this.maxHp = 4200; this.hp = Math.min(this.maxHp, Math.max(this.hp, 700) + 1400);
+    // 奪った最初の 1 回だけ 1400 直す（乗り降りをくり返して回復できないように）
+    this.maxHp = 4200;
+    if (!this.healed) { this.healed = true; this.hp = Math.min(this.maxHp, Math.max(this.hp, 700) + 1400); }
     B.saber.visible = false; B.beamgun.visible = true;
     this.boot = 1; this.GM.audio.servo(this.pos, 1.5);
   }

@@ -53,7 +53,7 @@ export class Arms {
     const dxz = d.x * d.x + d.z * d.z;
     const people = GM.peds.list;
     for (let i = -1; i < people.length; i++) {
-      const p = i < 0 ? (GM.P.car || GM.P.dead ? null : GM.P) : people[i];
+      const p = i < 0 ? (GM.P.car || GM.P.mech || GM.P.dead ? null : GM.P) : people[i];
       if (!p || p === ignore || (i >= 0 && p.state === 'dead' && p.person.lie > 0.9)) continue;
       const px = p.pos.x, pz = p.pos.z;
       const lying = i >= 0 && p.person.lie > 0.5;
@@ -104,7 +104,7 @@ export class Arms {
       }
     }
     // ジム
-    for (const MK of GM.police.mechs) { const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
+    for (const MK of GM.police.mechs) { if (MK === ignore) continue; const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
     // 電車の乗客
     if (GM.rail) { const hp = GM.rail.rayPassengers(o, d, best, tmin); if (hp) { best = hp.t; hit = hp; } }
     // オンラインの相手

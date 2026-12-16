@@ -776,10 +776,11 @@ void main(){
     C.fire = can && (ms.l || !!(tb.fire && tb.fire.on));
     C.aiming = can && (ms.r || (touch && !!P.touchAim));
     C.slash = can && pressed.has('KeyE');
-    // 照準: 画面のまん中の先（建物に当たればそこ）
-    const o = GM.aimRay.o, d = GM.aimRay.d, L = 450;
-    const t = chunks.segmentHit(o.x, o.y, o.z, o.x + d.x * L, o.y + d.y * L, o.z + d.z * L);
-    C.aim.set(o.x + d.x * L * t, o.y + d.y * L * t, o.z + d.z * L * t);
+    // 照準: 画面のまん中の先。建物・地面だけでなく、ジム・ドム・車・人・ヘリにも当てて、その点をねらう
+    // （建物だけだと、敵を狙っても奥の 450m 先をねらってしまい、手のライフルから撃つビームが敵の横を抜けていた）
+    const o = GM.aimRay.o, d = GM.aimRay.d;
+    const h = arms.ray(o, d, 1500, m, 6);
+    C.aim.set(o.x + d.x * h.t, o.y + d.y * h.t, o.z + d.z * h.t);
     // 足もとの人は逃げる
     mechAlarmT -= dt;
     if (mechAlarmT <= 0) { mechAlarmT = 0.6; peds.alarm(m.pos, 45, 1); }
