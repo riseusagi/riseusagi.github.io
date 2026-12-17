@@ -1050,11 +1050,18 @@ void main(){
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => { keys.clear(); ms.l = ms.r = false; });
-  const lockPointer = () => { if (touch || !started) return; try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 使えない */ } };
+  // マウスを固定する。Windows の Chrome は固定中にたまに飛んだ移動量（数百 px）を出して視点が急に別の向きへ飛ぶので、
+  // OS の加速を通さない生の移動量（unadjustedMovement）で固定する。使えないブラウザはふつうに固定
+  const plainLock = () => { try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 使えない */ } };
+  const lockPointer = () => {
+    if (touch || !started) return;
+    try { const r = cv.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch((e) => { if (e && e.name === 'NotSupportedError') plainLock(); }); } catch (e) { plainLock(); }
+  };
   const unlock = () => { if (document.pointerLockElement) document.exitPointerLock(); };
   GM.lockPointer = lockPointer;
+  let lockT = 0, mAvg = 0; // 固定した時刻・ふだんの 1 回の移動量
   document.addEventListener('pointerlockchange', () => {
-    GM.mouseLocked = document.pointerLockElement === cv;
+    GM.mouseLocked = document.pointerLockElement === cv; lockT = performance.now();
     if (!GM.mouseLocked && started && !GM.paused && !ui.isOpen) ui.pause();
   });
   cv.addEventListener('mousedown', (e) => {
@@ -1079,10 +1086,15 @@ void main(){
   for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) box.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
   addEventListener('mousemove', (e) => {
     if (!GM.mouseLocked || GM.paused) return;
+    // 飛んだ値を捨てる: 固定した直後 0.1 秒と、ふだんよりけた外れに大きい 1 回（本当に速く振っても 1 回は 200 前後まで）
+    const mx = e.movementX || 0, my = e.movementY || 0, m = Math.hypot(mx, my);
+    if (performance.now() - lockT < 100) return;
+    if (m > 300 && m > mAvg * 5 + 80) return;
+    mAvg += (m - mAvg) * 0.2;
     const k = 0.0022 * CS.opt.sens;
-    if (freeCam) { freeCam.yaw -= e.movementX * k; freeCam.pitch = clamp(freeCam.pitch + e.movementY * k, -1.5, 1.5); }
-    else if (P.car) { camState.oy -= e.movementX * k; camState.op = clamp(camState.op + e.movementY * k * 0.8, -0.25, 1.1); camState.idle = 0; }
-    else { camS.yaw -= e.movementX * k * (P.aim ? 0.6 : 1); camS.pitch = clamp(camS.pitch + e.movementY * k * (P.aim ? 0.6 : 1), -1.25, 1.3); }
+    if (freeCam) { freeCam.yaw -= mx * k; freeCam.pitch = clamp(freeCam.pitch + my * k, -1.5, 1.5); }
+    else if (P.car) { camState.oy -= mx * k; camState.op = clamp(camState.op + my * k * 0.8, -0.25, 1.1); camState.idle = 0; }
+    else { camS.yaw -= mx * k * (P.aim ? 0.6 : 1); camS.pitch = clamp(camS.pitch + my * k * (P.aim ? 0.6 : 1), -1.25, 1.3); }
   });
   cv.addEventListener('wheel', (e) => {
     if (!started || GM.paused) return;
