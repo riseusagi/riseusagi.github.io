@@ -727,7 +727,8 @@ export class Police {
     if (fire && T.fireT <= 0) { T.fireT = 1.6; this.fireTank(c, true); }
   }
   addShell(pos, vel, o) {
-    const mesh = new THREE.Mesh(o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
+    if (o.meteor && !this.meteorGeo) { this.meteorGeo = new THREE.IcosahedronGeometry(1.6, 1); this.meteorMat = new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.95, emissive: 0xff5a10, emissiveIntensity: 1.2, flatShading: true }); }
+    const mesh = o.meteor ? new THREE.Mesh(this.meteorGeo, this.meteorMat) : new THREE.Mesh(o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
     mesh.position.copy(pos); mesh.lookAt(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
     this.GM.scene.add(mesh);
     const s = { pos: pos.clone(), vel, t: 0, mesh, ...o };
@@ -735,6 +736,13 @@ export class Police {
     // オンライン: 撃った人の画面だけで当たりを決め、ほかの人には見た目だけの弾（ghost）を飛ばす
     if (!o.ghost && this.GM.net && this.GM.net.on) this.GM.net.sync.shellOut(s);
     return s;
+  }
+  // 隕石（チート）の炎と煙の尾
+  meteorTrail(s, n, dt) {
+    const fx = this.GM.effects;
+    s.mesh.rotation.x += dt * 3; s.mesh.rotation.y += dt * 2;
+    for (let k = 0; k < 3; k++) fx.glow.emit(n.x + (Math.random() - 0.5) * 2, n.y + (Math.random() - 0.5) * 2, n.z + (Math.random() - 0.5) * 2, -s.vel.x * 0.08, -s.vel.y * 0.08, -s.vel.z * 0.08, 0.45, 3, 0.6, 3, 1.2, 0.3, 0.9, 1, 0);
+    fx.smoke.emit(n.x, n.y, n.z, -s.vel.x * 0.03, 1, -s.vel.z * 0.03, 3, 2.5, 7, 0.25, 0.22, 0.2, 0.6, 0.5, 0.4);
   }
   // オンライン: 見た目だけの弾を、持ち主の画面で当たったときに消す
   dropGhost(key) {
@@ -759,6 +767,7 @@ export class Police {
         if (hit || s.t > 3.2) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }
         a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
         if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
+        else if (s.meteor) this.meteorTrail(s, n, dt);
         else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
         continue;
       }
@@ -783,7 +792,7 @@ export class Police {
           for (const m of mechs) if (canHit(m) && m.near(_v, s.rocket ? 0.8 : 0.4)) { hit = _h.copy(_v); hitMech = m; break outer; }
         }
       }
-      if (hit || s.t > 2.8) {
+      if (hit || s.t > (s.life || 2.8)) {
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech });
           for (const m of mechs) if (!m.netProxy && canHit(m) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
@@ -793,6 +802,7 @@ export class Police {
       }
       a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
       if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
+      else if (s.meteor) this.meteorTrail(s, n, dt);
       else if (s.rocket) {
         // うしろの噴射と煙の尾
         const vl = s.vel.length() || 1, bx = n.x - s.vel.x / vl * 1.6, by = n.y - s.vel.y / vl * 1.6, bz = n.z - s.vel.z / vl * 1.6;

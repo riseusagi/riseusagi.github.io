@@ -243,6 +243,7 @@ export class World {
     this.onBreak = null;            // (static, body, relSpeed) => true なら壊れた
     this.groundMu = 0.65;
     this.time = 0;
+    this.gravK = 1;                 // 重力の倍率（チートのふわふわ）
   }
   add(b) { b.updateDerived(); this.bodies.push(b); }
   remove(b) { const i = this.bodies.indexOf(b); if (i >= 0) this.bodies.splice(i, 1); }
@@ -263,7 +264,7 @@ export class World {
       if (b.netImp) { b.impact = b.netImp; b.impactP.copy(b.netImpP); b.impactN.set(0, 0, 0); b.netImp = 0; }
       if (b.ignore && (b.ignoreT -= dt) <= 0) b.ignore = null;
       if (b.sleeping || b.kinematic) { b.f.set(0, 0, 0); b.t.set(0, 0, 0); continue; }
-      b.v.x += b.f.x * b.invMass * dt; b.v.y += (b.f.y * b.invMass + GRAV) * dt; b.v.z += b.f.z * b.invMass * dt;
+      b.v.x += b.f.x * b.invMass * dt; b.v.y += (b.f.y * b.invMass + GRAV * this.gravK) * dt; b.v.z += b.f.z * b.invMass * dt;
       b.mulIw(b.t.x, b.t.y, b.t.z, _tmp);
       b.w.addScaledVector(_tmp, dt);
       b.f.set(0, 0, 0); b.t.set(0, 0, 0);

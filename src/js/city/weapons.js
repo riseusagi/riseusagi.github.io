@@ -132,6 +132,7 @@ export class Arms {
       this.tracer(muzzle, _p, k === 0 ? 1 : 0.5);
       const r = this.impact(h, _p, _d, W.dmg, true);
       if (r) { hitAny = true; if (r === 2) killed = true; }
+      if (k === 0 && GM.cheats && GM.cheats.bakudan && h.kind && h.t > 6 && h.t < W.range - 0.5) GM.boom(_p.clone(), 5, true, 0.6); // チート: 当たると爆発する弾
     }
     this.muzzleFx(muzzle, camDir);
     this.sound(w, muzzle, 1);

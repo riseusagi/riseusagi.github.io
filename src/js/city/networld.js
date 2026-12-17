@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
-import { RIDES, Heli, Bike } from './aircraft.js';
+import { RIDES, makeRide } from './aircraft.js';
 import { BOATS, Boat } from './boat.js';
 import { tankPose } from './net.js';
 import { makePerson, stepAnim } from './human.js';
@@ -170,8 +170,7 @@ export class NetWorld {
     const GM = this.GM;
     let c;
     try {
-      if (x.type === 'heli') c = new Heli(x.color, GM.scene);
-      else if (RIDES[x.type]) c = new Bike(x.type, x.color, GM.scene);
+      if (RIDES[x.type]) c = makeRide(x.type, x.color, GM.scene);
       else if (BOATS[x.type]) c = new Boat(x.type, x.color, GM.scene);
       else c = new Vehicle(x.type, CARS[x.type], { color: x.color, scene: GM.scene, plateTex: GM.M.plateTex, darkRims: !!CARS[x.type].geo.sporty });
     } catch { return; }

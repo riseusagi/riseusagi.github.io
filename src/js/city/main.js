@@ -16,7 +16,7 @@ import { ChunkManager } from './chunks.js';
 import { World, boxBox } from './physics.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
 import { Vehicle } from './vehicle.js';
-import { CARS, SPORT_COLORS } from './cars.js';
+import { CARS, SPORT_COLORS, CAR_COLORS } from './cars.js';
 import { Ambulance } from './ambulance.js';
 import { Traffic } from './traffic.js';
 import { Effects, BREAK_SPEED } from './effects.js';
@@ -26,6 +26,7 @@ import { Leisure } from './leisure.js';
 import { Rail } from './rail.js';
 import { Rides } from './rides.js';
 import { Net } from './net.js';
+import { Toys } from './toys.js';
 import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
@@ -541,7 +542,13 @@ void main(){
     camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
   };
   // ---------------------------------------------------------------- チートコード（一時停止メニューから入力）
-  GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: false, peace: false, fast: false, punch: false, rainbow: false };
+  GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: false, peace: false, fast: false, punch: false, rainbow: false, bakudan: false, boyon: false, fuwa: false, jet: false, teage: false, carjump: false };
+  // チートでしか出せないおもちゃ・乗り物（toys.js・funcars.js）
+  const toys = GM.toys = new Toys(GM, {
+    makeCar: (type, x, z, yaw) => { try { const c = makeCar(type, CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, yaw, 0); traffic.adopt(c); return c; } catch { return null; } },
+    key: (c) => !GM.paused && keys.has(c),
+    touch,
+  });
   const beside = (d) => {
     const yaw = P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw;
     return { x: P.pos.x + Math.sin(yaw) * d, z: P.pos.z + Math.cos(yaw) * d, yaw };
@@ -609,6 +616,43 @@ void main(){
       return '目印へワープした';
     },
     KIRI: () => { setWeather('fog'); return '霧が出た'; },
+    // ---- チートでしか出せない乗り物（funcars.js・aircraft.js の UFO）
+    KAATO: () => { giveCar('kart', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ゴーカートが出てきた'; },
+    OFURO: () => { giveCar('furo', 0xffffff); return 'お風呂カーが出てきた'; },
+    SOFA: () => { giveCar('sofa', [0x8a3b2a, 0x2f4a6b, 0x5a6b3a, 0xc9a26a][Math.floor(Math.random() * 4)]); return 'ソファカーが出てきた'; },
+    BASU: () => { giveCar('bus', [0x2f8f4e, 0x2a62c4, 0xe2a21a][Math.floor(Math.random() * 3)]); return 'バスが出てきた'; },
+    BURUDOOZAA: () => { giveCar('dozer', 0xf2b400); return 'ブルドーザーが出てきた（ブレードで押せる）'; },
+    SHOUBOUSHA: () => { giveCar('shoubou', 0xc81818); return touch ? '消防車が出てきた（砲撃ボタンで放水）' : '消防車が出てきた（左クリックで放水）'; },
+    RIMUJIN: () => { giveCar('limo', 0x0b0c0e); return 'リムジンが出てきた'; },
+    MONSUTAA: () => { giveCar('monster', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'モンスタートラックが出てきた'; },
+    ROKETTO: () => { giveCar('rocket', 0xe0560f); return 'ロケットカーが出てきた（アクセルで噴射）'; },
+    HAIPAA: () => { giveCar('hyper', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ハイパーカーが出てきた'; },
+    UFO: () => { const s = beside(P.car ? 14 : 12); rides.add('ufo', s.x, s.z, s.yaw); return touch ? 'UFO が出てきた（砲撃ボタンで牽引ビーム）' : 'UFO が出てきた（左クリックで牽引ビーム）'; },
+    // ---- 置く物（目の前に。オンラインならみんなの画面にも）
+    JANPUDAI: () => { toys.cast('ramp', P.car ? 14 : 6); return 'ジャンプ台を置いた'; },
+    MEGAJANPU: () => { toys.cast('mega', P.car ? 18 : 8); return 'メガジャンプ台を置いた'; },
+    TORANPORIN: () => { toys.cast('tramp', 6); return 'トランポリンを置いた'; },
+    KASOKU: () => { toys.cast('boost', P.car ? 16 : 7); return '加速板を置いた（上を走ると一気に加速）'; },
+    TAIHOU: () => { toys.cast('cannon', 6); return '人間大砲を置いた（入ると飛んでいく。車も）'; },
+    SAIKORO: () => { toys.cast('dice', 8); return '巨大サイコロを置いた'; },
+    BOURINGU: () => { toys.cast('pins', 30); return 'ボウリングのピンを並べた（車でたおそう）'; },
+    DOMINO: () => { toys.cast('domino', 6); return 'ドミノを並べた（最初の 1 枚を押そう）'; },
+    TSUMIKI: () => { toys.cast('tower', 10); return '積み木を積んだ'; },
+    OMOCHAKESU: () => { toys.cast('clear'); return '置いた物と出来事を片づけた'; },
+    // ---- 出来事
+    HANABI: () => { toys.cast('hanabi', 60); return GM.night > 0.45 ? '花火が上がった' : '花火が上がった（夜がきれい）'; },
+    INSEKI: () => { toys.cast('meteor'); return '隕石が降ってくる！'; },
+    TATSUMAKI: () => { toys.cast('tornado', 60); return '竜巻が来た！'; },
+    BURAKKUHOORU: () => { toys.cast('hole', 45); return 'ブラックホールが開いた！'; },
+    KURUMAAME: () => { toys.cast('carrain'); return '車が降ってくる！'; },
+    OKANEAME: () => { toys.cast('money'); return 'お金が降ってきた'; },
+    // ---- モード
+    BAKUDAN: () => toggle('bakudan', '当たると爆発する弾 ON', '当たると爆発する弾 OFF'),
+    BOYON: () => toggle('boyon', 'はずむ車 ON', 'はずむ車 OFF'),
+    FUWAFUWA: () => toggle('fuwa', '車と物がふわふわ（重力 1/6）ON', '車と物のふわふわ OFF'),
+    JETTOPAKKU: () => toggle('jet', touch ? 'ジェットパック ON（ジャンプを押し続けると上がる）' : 'ジェットパック ON（Space を押し続けると上がる）', 'ジェットパック OFF'),
+    TEAGERO: () => toggle('teage', 'みんな手を上げた ON', '手を上げろ OFF'),
+    KURUMAJANPU: () => toggle('carjump', '車ジャンプ ON（運転中に J）', '車ジャンプ OFF'),
     KUMORI: () => { setWeather('cloudy'); return 'くもった'; },
   };
   GM.cheat = (raw) => {
@@ -1271,13 +1315,13 @@ void main(){
     if (P.aim) sp = Math.min(sp, 2.4);
     if (run) P.crouch = false;
     const tvx = dx * sp * mag, tvz = dz * sp * mag;
-    const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-1.5 * dt);
+    const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-(GM.cheats.jet ? 5 : 1.5) * dt);
     if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
     else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
     if (can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = GM.cheats.jump ? 15 : 4.8; P.onGround = false; }
     // パラシュート: 高い所から落ちているとき Space で開く。開くと前へ滑空し、A/D で曲がる・W で速く降りる・S でゆっくり
     const gAlt = P.pos.y - Math.max(GM.mechFloor(P.pos.x, P.pos.z), wl);
-    P.canChute = can && !P.chute && !P.onGround && !P.swim && gAlt > 9 && P.vel.y < -3;
+    P.canChute = can && !GM.cheats.jet && !P.chute && !P.onGround && !P.swim && gAlt > 9 && P.vel.y < -3;
     if (P.canChute && pressed.has('Space')) { P.chute = true; P.chuteT = 0; if (audio.ctx && audio.ctx.state === 'running') audio.noiseBurst(audio.out(P.pos), audio.ctx.currentTime, 0.35, 'bandpass', 700, 300, 1.2, 0.5); }
     if (P.chute && (P.onGround || P.swim || P.ragT > 0 || P.dead)) P.chute = false;
     if (P.chute) {
@@ -1295,6 +1339,7 @@ void main(){
     if (P.chute) { /* 上で決めた */ } else if (P.aim || P.aimT > 0) P.yaw = angDamp(P.yaw, cy, 18, dt);
     else if (mag > 0 && can) P.yaw = angDamp(P.yaw, Math.atan2(dx, dz), 10, dt);
     if (GM.cheats.moon && !P.onGround && !P.swim) P.vel.y += 9.81 * 0.75 * dt; // 月の重力（地球の 1/4）
+    if (GM.cheats.jet && can && !P.chute && P.ragT <= 0 && !P.dead) toys.jet(dt, k('Space') || !!(touch && tb.jump && tb.jump.on)); // ジェットパック
     const vyBefore = P.vel.y;
     const hit = moveHuman(chunks, P, dt, cars);
     if (P.swim && P.pos.y < wl - 1.25) { P.pos.y = wl - 1.25; if (P.vel.y < 0) P.vel.y = 0; P.onGround = true; }
@@ -1316,7 +1361,7 @@ void main(){
       GM.thud(P.pos, sp2);
     }
     // 着地の衝撃
-    if (P.onGround && vyBefore < -10.5) { GM.damagePlayer((-vyBefore - 10.5) * 9); if (vyBefore < -14) knockPlayer(new V(Math.sin(P.yaw), 0, Math.cos(P.yaw)), 0.5, 1.2); }
+    if (P.onGround && vyBefore < -10.5 && !(P.softT > 0)) { GM.damagePlayer((-vyBefore - 10.5) * 9); if (vyBefore < -14) knockPlayer(new V(Math.sin(P.yaw), 0, Math.cos(P.yaw)), 0.5, 1.2); }
     if (P.pos.y < -200) { const s = places.sidewalkSpot(5, 30); placePlayer(s.x, s.z); }
     // 倒れている
     if (P.ragT > 0 && !P.dead) { P.ragT -= dt; if (P.ragT <= 0) { P.upT = 2.5; P.inv = Math.max(P.inv, 1.2); } } // 起きた直後は少しのあいだ無敵、戦車などは撃ってこない
@@ -1525,6 +1570,7 @@ void main(){
     if (P.car) {
       readCar(dt); P.car.lights = !P.car.exploded && night;
       if (P.car.tank) police.playerTank(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
+      else if (P.car.ufo || P.car.spec.fire) toys.vehicleFire(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
       if (pressed.has('KeyF') && !P.freeze) { if (P.car.speed < 25 || P.car.air) exitCar(false); else ui.toast('速すぎて降りられない', 1.2); }
     } else if (P.mech) {
       readMech(dt);
@@ -1548,7 +1594,7 @@ void main(){
     const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `ローター ${Math.round(air.rotorK * 100)}%　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
     const chuteTxt = !P.car && !P.mech && P.canChute ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを開く` : null;
     ui.prompt(P.dead ? null : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && P.car.tank)); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
@@ -1563,6 +1609,7 @@ void main(){
     if (net.on) for (const c of net.cars()) obstacles.push(c);
     traffic.update(dt, focus, camera, simTime, night, obstacles);
     police.update(dt);
+    toys.update(dt);
     amb.update(dt);
     { const sc = amb.sirenCars(); if (sc.length) traffic.sirens = (traffic.sirens || []).concat(sc); }
 

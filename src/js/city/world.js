@@ -338,6 +338,8 @@ function facilityOf(cx, cz, type, kind, b) {
 }
 // 足もとの高さを上書きするもの（地下鉄の駅など）: f(x, z, y) が数値を返せばそれが床
 export const floorHooks = [];
+// 車・物の地面にも足す面（チートで置くジャンプ台など: toys.js）。(x, z, y) → 地面の情報 か null
+export const groundHooks = [];
 // 地面（街区の歩道・広場）をあける四角（地下鉄の入口など）。{ x0, x1, z0, z1 }
 export const groundHoles = [];
 export function cellInfo(cx, cz) {
@@ -626,6 +628,7 @@ export function heightAt(x, z) { return groundInfo(x, z, false).h; }
 // 物理用: y が道（橋）より 1.2m 以上低いなら橋の下の地面（川に落ちた車・橋をくぐるボート）
 const UG = { h: 0, surf: SURF.DIRT, onRoad: false, roadM: 99, u: 0, wild: 0, nx: 0, ny: 1, nz: 0 };
 export function groundAt(x, z, y, normal = true) {
+  for (let i = 0; i < groundHooks.length; i++) { const r = groundHooks[i](x, z, y, normal); if (r) return r; }
   const g = groundInfo(x, z, normal);
   if (y === undefined || !g.onRoad || y > g.h - 1.2) return g;
   const h = smoothHeightAt(x, z, true);

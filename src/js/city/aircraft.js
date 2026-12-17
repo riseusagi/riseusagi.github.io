@@ -142,6 +142,23 @@ function bicycleModel(color) {
   return model(g, M, { rear, front, steer, crank }, 0.95, -0.9, det);
 }
 
+// UFO（チートでしか出せない）: 銀の円盤・ガラスのドーム・回る光の輪・下の牽引ビーム（toys.js が出す）。原点は脚の下
+function ufoModel(color) {
+  const M = mats(color), g = new THREE.Group();
+  const disc = put(g, new THREE.SphereGeometry(1, 36, 14), M.paint, 0, 1.25, 0); disc.scale.set(4.2, 0.55, 4.2);
+  put(g, new THREE.CylinderGeometry(4.35, 4.35, 0.12, 40), M.metal, 0, 1.25, 0);
+  const dome = put(g, new THREE.SphereGeometry(1.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.glass, 0, 1.6, 0); dome.scale.y = 0.9;
+  put(g, new THREE.CylinderGeometry(1.2, 1.6, 0.35, 24), M.dark, 0, 0.62, 0);
+  const lightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 2.4, 1.2), toneMapped: false });
+  const ring = new THREE.Group(); ring.position.y = 1.25; g.add(ring);
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; put(ring, new THREE.SphereGeometry(0.16, 8, 6), lightMat, Math.cos(a) * 4.05, 0, Math.sin(a) * 4.05); }
+  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.5; tube(g, Math.cos(a) * 2.2, 1.0, Math.sin(a) * 2.2, Math.cos(a) * 2.9, 0.05, Math.sin(a) * 2.9, 0.07, M.metal); }
+  const beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2, 1), toneMapped: false, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 7, 40, 24, 1, true).translate(0, -20, 0), beamMat); beam.position.y = 0.5; beam.visible = false; g.add(beam);
+  for (const s of [1, -1]) put(g, new THREE.BoxGeometry(0.3, 0.12, 0.08), M.headMat, s * 1.2, 1.2, 4.1);
+  return model(g, M, { rotor: new THREE.Group(), disc: { material: {} }, tailRotor: new THREE.Group(), ring, beam, beamMat, lightMat }, 4.2, -4.2);
+}
+
 // ---------------------------------------------------------------- 性能
 const BASE = { frontW: 0.5, k: [30000, 30000], c: [2000, 2000], rest: 0.2, arb: [0, 0], mu: 1, gears: [1], final: 1, drive: 0, ieng: 0.1, brake: [0, 0], hand: 0, cda: 0.5, cl: 0, steer: 0.5, roll: 1 };
 const geo = (o) => Object.assign({ wb: 2, clear: 0.2, yNose: 0.8, yCowl: 1.2, yBelt: 0.9, roofH: 1.6, zA: 0.5, zB: -0.3, zC: -0.8, zD: -1.2, tumble: 0.8, track: 1.2, wheelR: 0.3, wheelW: 0.2 }, o);
@@ -153,7 +170,8 @@ export const RIDES = {
   bicycle: Object.assign({}, BASE, { name: '自転車', bike: true, silent: true, mass: 95, cgH: 0.7, idle: 600, redline: 2000, cyl: 1, tone: 1, torque: [[800, 10], [2000, 10]], power: 1600, drive: 300, maxV: 10.5,
     geo: geo({ L: 1.8, W: 0.6, wb: 1.04, wheelR: 0.34, roofH: 1.3, yCowl: 1.05, zB: -0.3, yNose: 0.7, seatY: 0.93, seatZ: -0.22, boxY: 0.68, boxH: 0.22 }) }),
 };
-RIDES.heli.buildModel = heliModel; RIDES.moto.buildModel = motoModel; RIDES.bicycle.buildModel = bicycleModel;
+RIDES.ufo = Object.assign({}, RIDES.heli, { name: 'UFO', ufo: true, mass: 2200, idle: 3000, redline: 7000, tone: 2.2, geo: geo({ L: 8.4, W: 8.4, roofH: 2.6, yCowl: 1.6, zB: 0.2, yNose: 0.8 }) });
+RIDES.heli.buildModel = heliModel; RIDES.ufo.buildModel = ufoModel; RIDES.moto.buildModel = motoModel; RIDES.bicycle.buildModel = bicycleModel;
 
 // 車輪 1 つ: 体に固定した点から真下の地面を見て、ばねで押し返す。横すべりは摩擦で止め、前後は駆動・ブレーキ・転がり抵抗
 // steer: + で右へ切る。戻り値: 地面についているか
@@ -227,8 +245,8 @@ class Craft extends Vehicle {
 // ---------------------------------------------------------------- ヘリ
 // 上下は上昇・下降の速さをねらう（何もしなければその高さで止まる）。前後に傾けて進み、A/D で向きを変える
 export class Heli extends Craft {
-  constructor(color, scene) {
-    super('heli', color, scene);
+  constructor(color, scene, type = 'heli') {
+    super(type, color, scene);
     this.air = true; this.heli = true;
     const cg = this.cgH;
     this.makeBody([
@@ -276,7 +294,7 @@ export class Heli extends Craft {
     this.rotA += R * 44 * dt; this.tailA += R * 130 * dt;
     // ローターが建物・木・地面に当たる
     this.strikeT -= dt;
-    if (R > 0.45 && this.strikeT <= 0 && this.GM) {
+    if (R > 0.45 && this.strikeT <= 0 && this.GM && !this.ufo) {
       this.strikeT = 0.1;
       b.localToWorld(0, 2.9 - this.cgH, 0, _a);
       for (let k = 0; k < 6; k++) {
@@ -304,6 +322,48 @@ export class Heli extends Craft {
     M.tailMat.emissiveIntensity = R > 0.05 && (this.time % 1.1) < 0.12 ? 5 : 0.3;
     M.headMat.emissiveIntensity = this.lights ? 3 : 0;
   }
+}
+
+// UFO: ヘリと同じ操作で、ずっと速く・まっすぐ飛ぶ（傾けずに進む）。攻撃で下の牽引ビーム（toys.js）
+export class Ufo extends Heli {
+  constructor(color, scene) {
+    super(color, scene, 'ufo');
+    this.ufo = true; this.cullR = 5;
+    const cg = this.cgH;
+    this.makeBody([
+      { c: new V(0, 1.25 - cg, 0), h: new V(3.6, 0.35, 3.6) },
+      { c: new V(0, 1.7 - cg, 0), h: new V(1.4, 0.5, 1.4) },
+      { c: new V(0, 0.5 - cg, 0), h: new V(1.5, 0.45, 1.5) },
+    ], new V(9000, 16000, 9000), 0.5, 0.1);
+    this.spinA = 0; this.beamOn = 0;
+  }
+  step(dt) {
+    super.step(dt);
+    const b = this.body, I = this.input, on = this.occupied && !this.engineDead;
+    if (!on || this.rotorK < 0.6) return;
+    // 傾きを戻して、向いている方へ水平に押す
+    const fw = I.up - I.down, f = b.ax[2];
+    const hx = f.x, hz = f.z, hl = Math.hypot(hx, hz) || 1;
+    const m = this.spec.mass;
+    b.f.x += hx / hl * fw * m * 22; b.f.z += hz / hl * fw * m * 22;
+    const left = b.ax[0], pitch = Math.asin(clamp(-f.y, -1, 1)), roll = Math.asin(clamp(left.y, -1, 1));
+    b.w.addScaledVector(left, -pitch * 6 * dt).addScaledVector(f, -roll * 6 * dt);
+  }
+  syncVisual(alpha) {
+    this.syncBase(alpha);
+    const M = this.model, R = this.rotorK;
+    this.spinA += (0.6 + R * 4) * (1 / 60);
+    M.ring.rotation.y = this.spinA;
+    M.lightMat.color.setRGB(0.4 + 0.6 * Math.sin(this.spinA * 3) ** 2, 1 + 1.4 * R, 0.6 + 0.8 * R);
+    M.headMat.emissiveIntensity = this.lights ? 3 : 0;
+    M.beam.visible = this.beamOn > 0.02; M.beamMat.opacity = 0.22 * this.beamOn;
+  }
+}
+// 乗り物を種類から作る（rides.js・オンラインの影）
+export function makeRide(type, color, scene) {
+  if (type === 'heli') return new Heli(color, scene);
+  if (type === 'ufo') return new Ufo(color, scene);
+  return new Bike(type, color, scene);
 }
 
 // ---------------------------------------------------------------- 飛行機

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { makePerson, stepAnim } from './human.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
-import { RIDES, Heli, Bike } from './aircraft.js';
+import { RIDES, makeRide } from './aircraft.js';
 import { clamp } from './noise.js';
 import { WEAPONS } from './weapons.js';
 import { NetWorld, safeLook } from './networld.js';
@@ -350,7 +350,7 @@ export class Net {
       if (s.car) {
         const GM = this.GM, col = Number.isFinite(s.col) ? s.col : 0x888888;
         try {
-          if (RIDES[s.car]) r.car = s.car === 'heli' ? new Heli(col, GM.scene) : new Bike(s.car, col, GM.scene);
+          if (RIDES[s.car]) r.car = makeRide(s.car, col, GM.scene);
           else if (BOATS[s.car]) r.car = new Boat(s.car, col, GM.scene);
           else if (CARS[s.car]) r.car = new Vehicle(s.car, CARS[s.car], { color: col, scene: GM.scene, plateTex: GM.M.plateTex });
         } catch { r.car = null; }

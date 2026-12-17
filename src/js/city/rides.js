@@ -1,6 +1,6 @@
 // ヘリ（ヘリポートのビルの屋上）・バイク・自転車（歩道）を街に置き、遠くなったら片づける。ヘリの音と砂ぼこり、パラシュートの傘
 import * as THREE from 'three';
-import { Heli, Bike } from './aircraft.js';
+import { makeRide } from './aircraft.js';
 import { heliportOf } from './heliport.js';
 import { G, heightAt, waterAt, roadQuery } from './world.js';
 import { clamp } from './noise.js';
@@ -41,8 +41,7 @@ export class Rides {
 
   add(kind, x, z, yaw, opt = {}) {
     const GM = this.GM, sc = GM.scene;
-    const c = kind === 'heli' ? new Heli(pick(HELI_COLORS), sc)
-      : new Bike(kind, pick(kind === 'moto' ? MOTO_COLORS : BIKE_COLORS), sc);
+    const c = makeRide(kind, opt.color ?? pick(kind === 'heli' ? HELI_COLORS : kind === 'ufo' ? [0xb9c1ca] : kind === 'moto' ? MOTO_COLORS : BIKE_COLORS), sc);
     c.GM = GM;
     c.spawn(x, opt.y ?? heightAt(x, z), z, yaw, opt.speed || 0);
     this.world.add(c.body);

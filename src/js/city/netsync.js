@@ -22,7 +22,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000;
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -186,14 +186,14 @@ export class NetSync {
   shellOut(s) {
     s.key = this.me + ':' + (++this.serial);
     const p = s.pos, v = s.vel;
-    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0), snd: s.snd || '' }, true);
+    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0), snd: s.snd || '' }, true);
   }
   shellIn(m) {
     const GM = this.GM;
     if (!vec3(m.p) || !vec3(m.v) || !num(m.g) || typeof m.k !== 'string') return;
     const p = new V(m.p[0], m.p[1], m.p[2]), v = new V(m.v[0], m.v[1], m.v[2]);
     if (p.distanceTo(GM.camera.position) > 3000) return;
-    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), g: clamp(m.g, 0, 30) });
+    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), g: clamp(m.g, 0, 30) });
     if (m.snd === 'cannon') GM.audio.cannon(p); else if (m.snd === 'beam') GM.audio.beam(p);
     const d = v.clone().normalize(), fx = GM.effects;
     for (let k = 0; k < 12; k++) fx.glow.emit(p.x, p.y, p.z, d.x * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, d.y * 6 + (Math.random() - 0.5) * 4, d.z * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, 0.15, 1.2, 0.3, 6, 3, 1.2, 1);
@@ -402,6 +402,12 @@ export class NetSync {
       case 'ci': this.impulseIn(m); break;
       case 'dp': this.dropIn(m); break;
       case 'dx': this.dropGoneIn(m); break;
+      case 'cx': // ほかの人のチートのおもちゃ・出来事（toys.js）
+        if (typeof m.c === 'string' && [m.x, m.z, m.yaw, m.s].every(num) && this.GM.toys) {
+          const fp = this.GM.focusPos();
+          if (m.c === 'clear' || (m.x - fp.x) ** 2 + (m.z - fp.z) ** 2 < 2500 * 2500) this.GM.toys.run(m.c, { x: m.x, z: m.z, yaw: m.yaw, s: m.s }, true);
+        }
+        break;
     }
   }
   dropOwner(id) { for (const [k, x] of this.mp) if (x.owner === id) { this.dropMech(x); this.mp.delete(k); } }
