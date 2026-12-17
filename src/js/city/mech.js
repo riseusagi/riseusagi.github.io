@@ -22,6 +22,8 @@ function loadAsset() {
   return asset;
 }
 
+export { loadAsset as loadMechAsset };
+
 export function buildMech([data, map, emit]) {
   const mat = new THREE.MeshStandardMaterial({ map, emissiveMap: emit, emissive: 0xffffff, emissiveIntensity: 1.6, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xff9ae8, toneMapped: false, side: THREE.DoubleSide });
@@ -141,7 +143,7 @@ export class Mech {
     this.m.root.updateMatrixWorld(true);
     const mz = this.m.bones.beamgun.localToWorld(_m.set(0, -14, -18));
     _n.copy(aim).sub(mz).normalize();
-    GM.police.addShell(mz, _n.clone().multiplyScalar(200), { from: this, beam: true, g: 0, r: 7.5, byPlayer: true, dmg: 1400 });
+    GM.police.addShell(mz, _n.clone().multiplyScalar(200), { from: this, beam: true, g: 0, r: 7.5, byPlayer: true, dmg: 1400, snd: 'beam' });
     for (let k = 0; k < 16; k++) GM.effects.glow.emit(mz.x, mz.y, mz.z, _n.x * 9 + (Math.random() - 0.5) * 5, _n.y * 9 + (Math.random() - 0.5) * 5, _n.z * 9 + (Math.random() - 0.5) * 5, 0.18, 2.4, 0.4, 4.5, 1.2, 3.6, 1, 1.5, 0);
     GM.audio.beam(mz); GM.camShake(0.35);
     this.recoil = 1;
@@ -284,7 +286,7 @@ export class Mech {
           GM.boom(_h.clone(), 8, true); shake(1.1); this.kick('dip', 4);
           for (let k = 0; k < 40; k++) GM.effects.glow.emit(_h.x, _h.y + 1, _h.z, (Math.random() - 0.5) * 20, Math.random() * 10, (Math.random() - 0.5) * 20, 0.3, 1.4, 0.3, 4.5, 1.2, 3.6, 1, 1.4, -6);
           // 前にいるジムを斬る
-          for (const o of GM.police.mechs) {
+          for (const o of GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs) {
             if (o === this || o.dead) continue;
             const ox = o.pos.x - this.pos.x, oz = o.pos.z - this.pos.z, od = Math.hypot(ox, oz);
             if (od < 17 && (ox * Math.sin(this.yaw) + oz * Math.cos(this.yaw)) > -2) o.hurt(1800, true, _w.set(o.pos.x, o.pos.y + 9, o.pos.z));
@@ -490,7 +492,7 @@ export class Mech {
     const pm = P.mech, ty = pm ? 9 : 1;
     const vx = pm ? (pm.vel ? pm.vel.x : 0) : tv.x, vz = pm ? (pm.vel ? pm.vel.z : 0) : tv.z;
     _n.set(fp.x + vx * tof - mz.x, fp.y + ty - mz.y, fp.z + vz * tof - mz.z).normalize();
-    GM.police.addShell(mz, _n.clone().multiplyScalar(160), { from: this, beam: true, g: 0, r: 7.5, byPlayer: false });
+    GM.police.addShell(mz, _n.clone().multiplyScalar(160), { from: this, beam: true, g: 0, r: 7.5, byPlayer: false, snd: 'beam' });
     for (let k = 0; k < 16; k++) GM.effects.glow.emit(mz.x, mz.y, mz.z, _n.x * 9 + (Math.random() - 0.5) * 5, _n.y * 9 + (Math.random() - 0.5) * 5, _n.z * 9 + (Math.random() - 0.5) * 5, 0.18, 2.4, 0.4, 4.5, 1.2, 3.6, 1, 1.5, 0);
     GM.audio.beam(mz);
     this.recoil = 1;

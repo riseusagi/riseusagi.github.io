@@ -570,7 +570,7 @@ export class Police {
       H.vel.y -= 9.8 * dt; H.pos.addScaledVector(H.vel, dt); H.yaw += dt * 3;
       if (Math.random() < 0.6) GM.effects.smoke.emit(H.pos.x, H.pos.y, H.pos.z, 0, 1, 0, 2.5, 1.5, 5, 0.1, 0.1, 0.1, 0.6, 0.8, 0.3);
       const gh = heightAt(H.pos.x, H.pos.z);
-      if (H.pos.y < gh + 1) { GM.effects.explode(H.pos, _v.set(0, 0, 0)); GM.audio.explosion(H.pos); GM.blast(H.pos, 14, false); this.killHeli(); return; }
+      if (H.pos.y < gh + 1) { GM.effects.explode(H.pos, _v.set(0, 0, 0)); GM.audio.explosion(H.pos); GM.blast(H.pos, 14, false); if (GM.net && GM.net.on) GM.net.sync.blastOut(H.pos, 14, 'heli'); this.killHeli(); return; }
     } else {
       // 目標: プレイヤーの上空をゆっくり回る
       const gh = heightAt(fp.x, fp.z);
@@ -700,7 +700,7 @@ export class Police {
     M.group.updateMatrixWorld(true);
     const mz = M.barrel.localToWorld(_mz.set(0, 0, M.muzzleZ));
     const dir = M.barrel.getWorldDirection(_dir);
-    this.addShell(mz, dir.clone().multiplyScalar(SHELL_V), { from: c, byPlayer, g: SHELL_G, r: 8.5, dmg: 750 });
+    this.addShell(mz, dir.clone().multiplyScalar(SHELL_V), { from: c, byPlayer, g: SHELL_G, r: 8.5, dmg: 750, snd: 'cannon' });
     GM.audio.cannon(mz);
     const fx = GM.effects;
     for (let k = 0; k < 14; k++) fx.glow.emit(mz.x, mz.y, mz.z, dir.x * (6 + Math.random() * 10) + (Math.random() - 0.5) * 3, dir.y * 8 + (Math.random() - 0.5) * 3, dir.z * (6 + Math.random() * 10) + (Math.random() - 0.5) * 3, 0.08 + Math.random() * 0.1, 1.6, 0.4, 6, 3, 1, 1, 2, 0);
@@ -730,10 +730,22 @@ export class Police {
     const mesh = new THREE.Mesh(o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
     mesh.position.copy(pos); mesh.lookAt(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
     this.GM.scene.add(mesh);
-    this.shells.push({ pos: pos.clone(), vel, t: 0, mesh, ...o });
+    const s = { pos: pos.clone(), vel, t: 0, mesh, ...o };
+    this.shells.push(s);
+    // オンライン: 撃った人の画面だけで当たりを決め、ほかの人には見た目だけの弾（ghost）を飛ばす
+    if (!o.ghost && this.GM.net && this.GM.net.on) this.GM.net.sync.shellOut(s);
+    return s;
+  }
+  // オンライン: 見た目だけの弾を、持ち主の画面で当たったときに消す
+  dropGhost(key) {
+    const i = this.shells.findIndex((s) => s.ghost && s.key === key);
+    if (i >= 0) { this.GM.scene.remove(this.shells[i].mesh); this.shells.splice(i, 1); }
   }
   updateShells(dt) {
-    const GM = this.GM, P = GM.P, fx = GM.effects, mechs = this.mechs;
+    const GM = this.GM, P = GM.P, fx = GM.effects, net = GM.net && GM.net.on ? GM.net : null;
+    // オンライン: ほかの人の画面のジム・ドム（影）にも当てる（傷は爆発の知らせで持ち主がつける）
+    const mechs = net ? this.mechs.concat(net.sync.mechList()) : this.mechs;
+    const cars = net ? GM.allCars().concat(net.cars()) : GM.allCars();
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i]; s.t += dt;
       s.vel.y -= (s.g || 0) * dt;
@@ -742,11 +754,24 @@ export class Police {
       const f = GM.segHit(a.x, a.y, a.z, n.x, n.y, n.z);
       if (f < 0.999) hit = _h.lerpVectors(a, n, Math.max(0, f - 0.02));
       if (!hit) { const gh = groundInfo(n.x, n.z, false).h; if (n.y < gh + 0.05) hit = _h.set(n.x, gh + 0.2, n.z); }
-      if (!hit) for (const c of GM.allCars()) {
+      // 見た目だけの弾: 建物・地面で消えるだけ（爆発は持ち主の知らせで起きる）
+      if (s.ghost) {
+        if (hit || s.t > 3.2) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }
+        a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
+        if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
+        else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
+        continue;
+      }
+      if (!hit) for (const c of cars) {
         if (c === s.from || c.exploded) continue;
         if (segDist2(a, n, c.body.pos, _sd) < (c.spec.tank ? 2.6 : 1.9) ** 2) { hit = _h.lerpVectors(a, n, _sd.t); break; }
       }
       if (!hit && !s.byPlayer && !P.car && !P.mech && !P.dead && segDist2(a, n, _v.set(P.pos.x, P.pos.y + 1, P.pos.z), _sd) < 1.1 * 1.1) hit = _h.lerpVectors(a, n, _sd.t);
+      // ほかの人（歩いている）にも当たる
+      if (!hit && net) for (const r of net.remotes.values()) {
+        const st = r.st; if (!st || st.car || st.mech || GM.time - r.seen > 3) continue;
+        if (segDist2(a, n, _v.set(r.pos.x, r.pos.y + 1, r.pos.z), _sd) < 1.1 * 1.1) { hit = _h.lerpVectors(a, n, _sd.t); break; }
+      }
       // ジムの弾は味方のジムに当たらない（警察のジムどうし／プレイヤーが乗ったジムは自分の弾）
       const fromMech = !!(s.from && s.from.isMech);
       const canHit = (m) => m !== s.from && (!fromMech || !!m.pilot !== !!s.from.pilot);
@@ -760,8 +785,8 @@ export class Police {
       }
       if (hit || s.t > 2.8) {
         if (hit) {
-          GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1);
-          for (const m of mechs) if (canHit(m) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
+          GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech });
+          for (const m of mechs) if (!m.netProxy && canHit(m) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);
         continue;

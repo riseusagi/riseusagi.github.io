@@ -104,7 +104,7 @@ export class Arms {
       }
     }
     // ジム
-    for (const MK of GM.police.mechs) { if (MK === ignore) continue; const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
+    for (const MK of GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs) { if (MK === ignore) continue; const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
     // 電車の乗客
     if (GM.rail) { const hp = GM.rail.rayPassengers(o, d, best, tmin); if (hp) { best = hp.t; hit = hp; } }
     // オンラインの相手

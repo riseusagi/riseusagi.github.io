@@ -437,7 +437,7 @@ export class Peds {
       d.m.rotation.y += dt * 2;
       d.m.position.y += Math.sin(d.t * 3) * 0.002;
       const dx = d.m.position.x - pp.x, dz = d.m.position.z - pp.z, dist2 = dx * dx + dz * dz;
-      if (dist2 < (P.car ? 6.5 : 1.4)) { GM.pickup(d.kind, d.amount, d.m.position); this.killDrop(d); }
+      if (dist2 < (P.car ? 6.5 : 1.4)) { GM.pickup(d.kind, d.amount, d.m.position); if (d.nk && GM.net) GM.net.sync.dropTaken(d); this.killDrop(d); }
       else if (d.t > 70 || dist2 > 250 * 250) this.killDrop(d);
     }
   }

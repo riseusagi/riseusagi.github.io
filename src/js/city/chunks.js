@@ -129,6 +129,7 @@ export class ChunkManager {
     this.radius = opts.radius || 620;
     this.stamp = 1;
     this.signalChunks = new Set();
+    this.broken = new Set(); // 壊れた物（オンラインで元に戻すため）
     this.genTime = 0;
     this.foreign = new Map(); // 自分のチャンクの外にはみ出した当たり判定（曲がった道の壁・橋の欄干）
     // 軽量化: 画質ごとに、小物・細かい木・植え込みと路面の線を見せる距離
@@ -206,6 +207,7 @@ export class ChunkManager {
     this.chunks.delete(this.key(ch.cx, ch.cz));
   }
   dropProps(ch) {
+    for (const st of this.broken) if (st.chunk === ch) this.broken.delete(st);
     if (!ch.props) return;
     this.scene.remove(ch.props);
     ch.props.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.userData.own) o.geometry.dispose(); });
@@ -1357,6 +1359,8 @@ export class ChunkManager {
     }
     ch.pindex = new StaticIndex(x0, z0);
     for (const s of statics) ch.pindex.add(s);
+    // オンライン: ほかの人が壊した物は、読みこんだときから壊れている
+    if (this.isBroken) { const ob = this.onBreak; this.onBreak = null; for (const s of statics) if (this.isBroken(s)) this.breakStatic(s); this.onBreak = ob; }
     ch.props = grp;
     this.scene.add(grp);
     this.propsY(ch);
@@ -1383,11 +1387,23 @@ export class ChunkManager {
     s.dead = true;
     for (const p of s.inst.parts) {
       p.mesh.getMatrixAt(p.index, _m);
+      p.m0 = _m.clone(); // 元の形（オンラインで元に戻すとき）
       p.mesh.setMatrixAt(p.index, _m.makeScale(0, 0, 0));
       p.mesh.instanceMatrix.needsUpdate = true;
     }
+    this.broken.add(s);
+    if (this.onBreak) this.onBreak(s); // オンライン: 壊れたことをみんなへ
     return s;
   }
+  // 壊れた物を元に戻す（オンラインに入ったとき、ホストの世界に合わせる）
+  restoreStatic(s) {
+    if (!s.dead) return;
+    s.dead = false;
+    for (const p of s.inst.parts) if (p.m0) { p.mesh.setMatrixAt(p.index, p.m0); p.mesh.instanceMatrix.needsUpdate = true; }
+    this.broken.delete(s);
+  }
+  // 壊れる物の場所のキー（どの画面でも同じ）
+  static staticKey(s) { return Math.round(s.c.x * 4) + ',' + Math.round(s.c.z * 4); }
 }
 
 Object.assign(ChunkManager.prototype, DistrictMethods);

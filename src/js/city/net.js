@@ -1,6 +1,7 @@
 // オンラインモード: 部屋を作った人（ホスト）に、ほかの人がブラウザどうし（WebRTC の DataChannel）でつながる。
 // ホストがみんなの位置・出来事を中継する（星形。最大 8 人）。最初につなぐときの SDP だけ market の /api/net が受け渡す。
-// 同じにするのは「人（位置・姿勢・見た目）・乗っている乗り物・撃ち合い・チャット・時刻」。車の流れ・人・警察はそれぞれの画面で別々。
+// 同じにするのは「人（位置・姿勢・見た目）・乗っている乗り物・撃ち合い・チャット」。街の車・人・警察は networld.js、
+// 時刻・天気・電車・壊れた物・爆発・砲弾・ジム・ドム・車どうしの当たり・落とし物と、参加したときの世界の合わせは netsync.js。
 import * as THREE from 'three';
 import { makePerson, stepAnim } from './human.js';
 import { Vehicle } from './vehicle.js';
@@ -9,6 +10,8 @@ import { RIDES, Heli, Bike } from './aircraft.js';
 import { clamp } from './noise.js';
 import { WEAPONS } from './weapons.js';
 import { NetWorld, safeLook } from './networld.js';
+import { NetSync } from './netsync.js';
+import { BOATS, Boat } from './boat.js';
 
 const API = 'https://jg2-market.vercel.app/api/net';
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
@@ -16,6 +19,17 @@ const SEND_HZ = 12;
 const V = THREE.Vector3;
 const rid = () => Math.random().toString(36).slice(2, 8);
 const cleanName = (s) => String(s || '').replace(/[\u0000-\u001f<>&"'`]/g, '').trim().slice(0, 16) || 'だれか';
+// 戦車の砲塔・砲身（影の戦車に、持ち主の向きを写す）
+export function tankPose(c, tk, dt) {
+  const M = c.model;
+  if (!M || !M.turret) return;
+  if (Array.isArray(tk) && tk.length === 3 && tk.every(Number.isFinite)) {
+    const k = 1 - Math.exp(-14 * dt);
+    let d = tk[0] - M.turret.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
+    M.turret.rotation.y += d * k; M.gun.rotation.x += (tk[1] - M.gun.rotation.x) * k; M.barrel.position.z = clamp(tk[2], -1, 0.2);
+  }
+  if (M.roadSpin && c.wheels && c.wheels[0]) for (const w of M.roadSpin) w.rotation.x = c.wheels[0].angle || 0;
+}
 function waitIce(pc, ms = 3000) {
   return new Promise((ok) => {
     if (pc.iceGatheringState === 'complete') return ok();
@@ -38,6 +52,7 @@ export class Net {
     this.tags = null;
     this.onChange = null;
     this.world = new NetWorld(this); // 街の車・人・警察（networld.js）
+    this.sync = new NetSync(this);   // 世界まるごと（netsync.js）
   }
   // ホストならみんなへ、参加者ならホストへ
   out(m, reliable) { if (this.role === 'host') this.broadcast(m, reliable); else { const h = this.peers.get('host'); if (h) this.sendTo(h, m, reliable); } }
@@ -100,7 +115,7 @@ export class Net {
     if (this.role === 'host' && this.token) this.api('close', { code: this.code, token: this.token }).catch(() => {});
     for (const k of [...this.peers.keys()]) this.dropPeer(k);
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
-    this.world.clear();
+    this.world.clear(); this.sync.clear();
     this.role = null; this.code = null; this.token = null; this.status = '';
     if (!quiet) this.say('オンラインを抜けた');
   }
@@ -181,6 +196,7 @@ export class Net {
         this.sendTo(peer, this.hello(), true);
         for (const r of this.remotes.values()) this.sendTo(peer, { t: 'h', id: r.id, name: r.name, look: r.look }, true);
         this.sendTo(peer, { t: 'w', hour: GM.hour }, true);
+        this.sync.welcome(peer); // 時刻・天気・電車・壊れた物（参加者は自分の世界を片づけてから合わせる）
       }
       const known = this.remotes.has(m.id);
       const r = this.remote(m.id);
@@ -205,6 +221,11 @@ export class Net {
       return;
     }
     if (m.t === 'n') { this.world.onState(m); this.relay(peer, m, false); return; }
+    if (NetSync.TYPES.has(m.t)) {
+      if (!m.to || m.to === this.id) this.sync.onMsg(m);
+      if (m.to !== this.id && m.t !== 'wj' && m.t !== 'bkl' && m.t !== 'ws') this.relay(peer, m, m.t !== 'm');
+      return;
+    }
     if (m.t === 'g' || m.t === 'nh' || m.t === 'nk' || m.t === 'ch' || m.t === 'hh' || m.t === 'tk') { this.world.onMsg(m); if (m.t === 'g' || m.to !== this.id) this.relay(peer, m); return; }
     if (m.t === 'x') { // 撃たれた・殴られた
       if (m.to === this.id) this.gotHit(m);
@@ -245,7 +266,7 @@ export class Net {
     const r = this.remotes.get(id);
     if (!r) return;
     this.dropCar(r);
-    this.world.dropOwner(id);
+    this.world.dropOwner(id); this.sync.dropOwner(id);
     if (r.tag) r.tag.remove();
     this.remotes.delete(id);
     if (this.onChange) this.onChange();
@@ -273,7 +294,7 @@ export class Net {
     }
     if (this.role === 'host') {
       this.pollT -= dt; if (this.pollT <= 0) { this.pollT = 2.5; this.pollHost(); }
-      this.worldT -= dt; if (this.worldT <= 0) { this.worldT = 10; this.broadcast({ t: 'w', hour: GM.hour }, true); }
+      // 時刻・天気・電車は netsync.js が 2 秒ごとに配る
     }
     // たおされた: 最後に撃ってきた相手（5 秒以内）を知らせる
     if (P.dead && !this.deadSent) {
@@ -294,6 +315,7 @@ export class Net {
       this.syncCar(r, dt);
     }
     this.world.update(dt);
+    this.sync.update(dt);
   }
   myState() {
     const GM = this.GM, P = GM.P, ps = P.person;
@@ -305,12 +327,14 @@ export class Net {
       m.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       m.car = c.type; m.col = c.color; m.q = [b.q.x, b.q.y, b.q.z, b.q.w].map((v) => Math.round(v * 1e4) / 1e4);
       if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
+      const M = c.model; if (M && M.turret) m.tk = [Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, Math.round(M.barrel.position.z * 100) / 100];
     } else {
       const p = P.mech ? P.mech.pos : P.pos;
       m.x = p.x; m.y = p.y; m.z = p.z; m.vx = P.vel.x; m.vy = P.vel.y; m.vz = P.vel.z; m.yaw = P.yaw;
       m.sp = Math.round((ps.speed || 0) * 100) / 100; m.air = ps.air ? 1 : 0; m.cr = Math.round((ps.crouch || 0) * 100) / 100;
       m.aim = Math.round((ps.aim || 0) * 100) / 100; m.gun = ps.gun || 0; m.ap = Math.round((ps.aimPitch || 0) * 100) / 100;
       m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0;
+      if (P.mech) m.mech = 1; // ジムに乗っている（人は描かない。ジムは netsync.js が送る）
     }
     for (const k of ['x', 'y', 'z']) m[k] = Math.round(m[k] * 100) / 100;
     for (const k of ['vx', 'vy', 'vz']) m[k] = Math.round(m[k] * 10) / 10;
@@ -327,9 +351,11 @@ export class Net {
         const GM = this.GM, col = Number.isFinite(s.col) ? s.col : 0x888888;
         try {
           if (RIDES[s.car]) r.car = s.car === 'heli' ? new Heli(col, GM.scene) : new Bike(s.car, col, GM.scene);
+          else if (BOATS[s.car]) r.car = new Boat(s.car, col, GM.scene);
           else if (CARS[s.car]) r.car = new Vehicle(s.car, CARS[s.car], { color: col, scene: GM.scene, plateTex: GM.M.plateTex });
         } catch { r.car = null; }
-        if (r.car) { r.car.remote = true; r.car.netOwner = r; r.car.body.setKinematic(); GM.world.add(r.car.body); } // 動かない箱として物理に入れる（ぶつかると押し返される）
+        // 物理に入れる: 自分では動かないが、当たりは本物の重さで解く（受けた力は持ち主へ送る: netsync.js）
+        if (r.car) { r.car.remote = true; r.car.netOwner = r; r.car.body.setKinematic(true); r.car.body.netOwnerId = r.id; GM.world.add(r.car.body); }
       }
     }
     const c = r.car;
@@ -343,6 +369,7 @@ export class Net {
     if (c.heli) { c.rotorK = 1; c.rotA = (c.rotA || 0) + 44 * dt; c.tailA = (c.tailA || 0) + 130 * dt; }
     if (c.bike) { c.lean = Number(s.lean) || 0; c.spinA = (c.spinA || 0) + c.speed / 0.33 * dt; c.pedalA = (c.pedalA || 0) + c.speed * dt * 0.9; }
     for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
+    tankPose(c, s.tk, dt);
     try { c.syncVisual(1); } catch { /* 見た目だけ */ }
   }
   dropCar(r) { if (r.car) { this.GM.world.remove(r.car.body); try { r.car.dispose(); } catch { /* 消えている */ } r.car = null; } r.carKey = ''; }
@@ -356,7 +383,7 @@ export class Net {
       const s = r.st;
       let show = !!s && this.GM.time - r.seen < 8;
       const ps = r.person;
-      if (show && (!s.car || (r.car && r.car.bike))) {
+      if (show && !s.mech && (!s.car || (r.car && r.car.bike))) {
         if (s.car && r.car && r.car.bike) { r.car.riderPose(ps); }
         else {
           ps.x = r.pos.x; ps.y = r.pos.y; ps.z = r.pos.z; ps.yaw = r.yaw;
@@ -373,7 +400,7 @@ export class Net {
       if (!r.tag) { r.tag = document.createElement('div'); r.tag.className = 'oc-nettag'; r.tag.textContent = r.name; this.tags.appendChild(r.tag); }
       let vis = false;
       if (show) {
-        _v.set(r.pos.x, r.pos.y + (s.car ? 2.6 : 2.15), r.pos.z);
+        _v.set(r.pos.x, r.pos.y + (s.mech ? 19.5 : s.car ? 2.6 : 2.15), r.pos.z);
         const d = _v.distanceTo(camera.position);
         _v.project(camera);
         if (_v.z < 1 && d < 220 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1) {
@@ -395,7 +422,7 @@ export class Net {
     const dxz = d.x * d.x + d.z * d.z;
     for (const r of this.remotes.values()) {
       const s = r.st;
-      if (!s || this.GM.time - r.seen > 3) continue;
+      if (!s || s.mech || this.GM.time - r.seen > 3) continue; // ジムに乗っている人はジム（netsync.js）で当たる
       if (s.car) {
         const rad = s.car === 'heli' ? 2.6 : RIDES[s.car] ? 1 : 2.1;
         const qx = r.pos.x - o.x, qy = r.pos.y - o.y, qz = r.pos.z - o.z, along = qx * d.x + qy * d.y + qz * d.z;

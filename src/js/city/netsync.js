@@ -1,0 +1,414 @@
+// オンライン: net.js・networld.js に足りない「世界まるごと」の連携
+//
+// ・参加したとき: 自分の画面の車・人・警察・ジム・ドム・落とし物・がれき・壊れた物をいったん全部消し、
+//   ホストの時刻・天気・電車・壊れた物の一覧に合わせる（参加前に出したものが残らない）。その後もホストが 2 秒ごとに時刻・天気・電車を配る
+// ・壊れた物（街灯・信号・消火栓など）: 壊した人がみんなへ知らせる。ホストは一覧を持ち、あとから来た人・あとで読みこんだ場所にも効く
+// ・砲弾・ビーム・バズーカ: 撃った人の画面だけで当たりを決め、ほかの人には見た目だけの弾を飛ばす。当たったら爆発をみんなへ
+// ・爆発: 受け取った人は自分の画面の車・人・自分・ジムにだけ効かせる（それぞれの持ち主が自分のものを動かす）
+// ・ジム・ドム（警察のもの・自分が乗っているもの）: 持ち主が骨の角度を送り、ほかの人は同じ形を描く（撃つ・斬ると持ち主に知らせる）
+// ・車どうしの当たり: 影の車は本物の重さで当たりを解く。影が受けた力は持ち主に送り、持ち主の画面で見えていなかった当たりだけ本物に効かせる
+// ・落とし物（お金・弾）: 出た・拾われたをみんなへ
+import * as THREE from 'three';
+import { Mech, buildMech, loadMechAsset } from './mech.js';
+import { Dom, buildDom, loadDomAsset } from './dom.js';
+import { clamp } from './noise.js';
+
+const V = THREE.Vector3;
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
+const skey = (x, z) => Math.round(x * 4) + ',' + Math.round(z * 4);
+const vec3 = (a) => Array.isArray(a) && a.length === 3 && a.every(num);
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const MAX_BROKEN = 6000;
+
+export class NetSync {
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx']);
+  constructor(net) {
+    this.net = net; this.GM = net.GM;
+    this.serial = 0;
+    this.broken = new Map(); // 壊れた物のキー → [x, y, z]
+    this.mp = new Map();     // ジム・ドムの影（持ち主:番号 → ...）
+    this.mute = false;       // 受け取った知らせで壊すときは、また知らせない
+    this.wsT = 0; this.mT = 0; this.mFar = 0;
+    this.hooked = false;
+    this._v = new V(); this._q = new THREE.Quaternion();
+  }
+  get me() { return this.net.id; }
+
+  // ---------------------------------------------------------------- フック（最初の 1 回）
+  hook() {
+    if (this.hooked) return;
+    this.hooked = true;
+    const GM = this.GM, ch = GM.chunks, peds = GM.peds;
+    ch.onBreak = (s) => this.breakOut(s);
+    ch.isBroken = (s) => this.net.on && this.broken.has(skey(s.c.x, s.c.z));
+    // 落とし物
+    const drop0 = peds.drop.bind(peds);
+    peds.drop = (pos, amount, kind, nk) => {
+      drop0(pos, amount, kind);
+      const d = peds.drops[peds.drops.length - 1];
+      if (!d) return;
+      if (nk) { d.nk = nk; d.m.position.set(pos.x, d.m.position.y, pos.z); return; }
+      if (!this.net.on) return;
+      d.nk = this.me + ':' + (++this.serial);
+      const p = d.m.position;
+      this.net.out({ t: 'dp', k: d.nk, p: [r2(p.x), r2(p.y), r2(p.z)], a: amount, kd: kind === 'ammo' ? 'ammo' : 'cash' }, true);
+    };
+  }
+
+  // ---------------------------------------------------------------- 毎フレーム（物理のあと）
+  update(dt) {
+    const net = this.net, GM = this.GM;
+    this.hook();
+    if (!net.on) return;
+    // 参加者: 天気はホストが決める
+    if (net.role === 'guest') GM.weather.nextT = 1e9;
+    // ホスト: 時刻・天気・電車を配る
+    if (net.role === 'host') {
+      this.wsT -= dt;
+      if (this.wsT <= 0) { this.wsT = 2; net.broadcast(this.worldState('ws'), true); }
+    }
+    this.sendImpulses();
+    // ジム・ドム
+    this.mT -= dt; this.mFar -= dt;
+    if (this.mT <= 0) { this.mT = 0.1; const far = this.mFar <= 0; if (far) this.mFar = 0.5; this.sendMechs(far); }
+    const now = performance.now() / 1000;
+    for (const [k, x] of this.mp) {
+      if (now - x.seen > 1.2) { this.dropMech(x); this.mp.delete(k); continue; }
+      this.moveMech(x, dt);
+    }
+  }
+
+  // ---------------------------------------------------------------- 時刻・天気・電車
+  worldState(t) {
+    const GM = this.GM, W = GM.weather;
+    const m = { t, hr: r3(GM.hour), wx: [W.kind, W.target.rain, W.target.fog, W.target.cloud, r3(W.rain), r3(W.fog), r3(W.cloud)] };
+    const R = GM.rail;
+    if (R && R.trains) m.tn = R.trains.map((tr) => [r2(tr.s), r2(tr.v), tr.dir, tr.j, tr.next ?? tr.j, tr.state === 'dwell' ? 1 : 0, r2(tr.t || 0)]);
+    return m;
+  }
+  applyWorld(m, snap) {
+    const GM = this.GM, W = GM.weather;
+    if (num(m.hr)) {
+      const d = ((GM.hour - m.hr + 36) % 24) - 12;
+      if (snap || Math.abs(d) > 0.01) { GM.hour = ((m.hr % 24) + 24) % 24; if (snap || Math.abs(d) > 0.2) GM.envDirty(); }
+    }
+    const wx = m.wx;
+    if (Array.isArray(wx) && wx.length === 7 && typeof wx[0] === 'string' && wx.slice(1).every(num)) {
+      if (W.kind !== wx[0]) W.changed = true;
+      W.kind = wx[0]; W.target = { rain: wx[1], fog: wx[2], cloud: wx[3] };
+      if (snap || Math.abs(W.rain - wx[4]) > 0.12) W.rain = wx[4];
+      if (snap || Math.abs(W.fog - wx[5]) > 0.12) W.fog = wx[5];
+      if (snap || Math.abs(W.cloud - wx[6]) > 0.12) W.cloud = wx[6];
+      if (snap) W.changed = true;
+    }
+    const R = GM.rail;
+    if (R && R.trains && Array.isArray(m.tn) && m.tn.length === R.trains.length) {
+      R.trains.forEach((tr, i) => {
+        const e = m.tn[i];
+        if (!Array.isArray(e) || e.length < 7 || !e.every(num)) return;
+        const L = tr.L.st.length, j = clamp(e[3] | 0, 0, L - 1), nx = clamp(e[4] | 0, 0, L - 1);
+        const st = e[5] === 1 ? 'dwell' : 'run';
+        if (snap || st !== tr.state || j !== tr.j || (e[2] > 0 ? 1 : -1) !== tr.dir || Math.abs(e[0] - tr.s) > 6) {
+          tr.s = e[0]; tr.v = e[1]; tr.dir = e[2] > 0 ? 1 : -1; tr.j = j; tr.next = nx; tr.state = st; tr.t = e[6];
+          if (st === 'run') tr.door = 0;
+        } else { tr.s += (e[0] - tr.s) * 0.3; tr.v = e[1]; if (st === 'dwell') tr.t += (e[6] - tr.t) * 0.5; }
+      });
+    }
+  }
+  // ホスト: 新しく来た人に世界をまるごと送る
+  welcome(peer) {
+    const net = this.net, GM = this.GM;
+    for (const s of GM.chunks.broken) { const k = skey(s.c.x, s.c.z); if (!this.broken.has(k)) this.broken.set(k, [r2(s.c.x), r2(s.c.y), r2(s.c.z)]); }
+    net.sendTo(peer, this.worldState('wj'), true);
+    const L = [...this.broken.values()];
+    for (let i = 0; i < L.length; i += 300) net.sendTo(peer, { t: 'bkl', L: L.slice(i, i + 300) }, true);
+  }
+  // 参加者: 参加前の自分の世界を片づける
+  resetWorld() {
+    const GM = this.GM, P = GM.P, T = GM.traffic, po = GM.police;
+    const keep = (c) => c === P.car || c.owned;
+    const tryDo = (f) => { try { f(); } catch (e) { console.warn('net reset', e); } };
+    tryDo(() => { if (GM.places.job) GM.places.endJob(false, null, true); });
+    tryDo(() => {
+      po.clear(null);
+      for (const c of [...po.cars]) if (!keep(c)) po.removeCar(c);
+      po.tankC = null; po.tankT = 0;
+      if (po.heli) po.killHeli();
+      for (const m of [...po.mechs]) if (m !== P.mech) m.dispose();
+      po.mechs = po.mechs.filter((m) => m === P.mech);
+      po.zeon = null; po.zeonT = 0; po.zeonDone = false; po.mechMode = false;
+      for (const s of po.shells) GM.scene.remove(s.mesh);
+      po.shells.length = 0;
+    });
+    tryDo(() => { for (const c of [...T.cars]) if (!keep(c)) T.remove(c); });
+    tryDo(() => { for (const c of [...GM.amb.list]) if (!keep(c)) GM.amb.remove(c); });
+    tryDo(() => { for (const b of [...GM.boats]) if (!keep(b)) GM.leisure.removeBoat(b); });
+    tryDo(() => { for (const p of [...GM.peds.list]) GM.peds.remove(p); for (const d of [...GM.peds.drops]) GM.peds.killDrop(d); });
+    tryDo(() => GM.effects.clearDebris());
+    tryDo(() => { for (const s of [...GM.chunks.broken]) GM.chunks.restoreStatic(s); });
+    tryDo(() => { if (GM.rail) for (const tr of GM.rail.trains) for (const c of tr.cars) c.pas = null; });
+    this.broken.clear();
+  }
+
+  // ---------------------------------------------------------------- 壊れた物
+  breakOut(s) {
+    if (!this.net.on) return;
+    const k = skey(s.c.x, s.c.z);
+    if (this.broken.has(k)) return;
+    const p = [r2(s.c.x), r2(s.c.y), r2(s.c.z)];
+    this.remember(k, p);
+    if (!this.mute) this.net.out({ t: 'bk', p }, true);
+  }
+  remember(k, p) {
+    this.broken.set(k, p);
+    if (this.broken.size > MAX_BROKEN) this.broken.delete(this.broken.keys().next().value);
+  }
+  breakIn(p, fx) {
+    if (!vec3(p)) return;
+    const k = skey(p[0], p[2]);
+    if (this.broken.has(k)) return;
+    this.remember(k, p);
+    const GM = this.GM;
+    let found = null;
+    GM.chunks.queryStatics(p[0] - 0.6, p[1] - 30, p[2] - 0.6, p[0] + 0.6, p[1] + 30, p[2] + 0.6, (s) => { if (!found && s.breakable && !s.dead && skey(s.c.x, s.c.z) === k) found = s; });
+    if (!found) return;
+    this.mute = true;
+    GM.chunks.breakStatic(found);
+    this.mute = false;
+    if (fx && found.c.distanceTo(GM.camera.position) < 160) {
+      const a = Math.random() * 6.28;
+      GM.effects.spawnDebris(found, null, new V(Math.cos(a) * 5, 0, Math.sin(a) * 5), found.c);
+    }
+  }
+
+  // ---------------------------------------------------------------- 砲弾・爆発
+  shellOut(s) {
+    s.key = this.me + ':' + (++this.serial);
+    const p = s.pos, v = s.vel;
+    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0), snd: s.snd || '' }, true);
+  }
+  shellIn(m) {
+    const GM = this.GM;
+    if (!vec3(m.p) || !vec3(m.v) || !num(m.g) || typeof m.k !== 'string') return;
+    const p = new V(m.p[0], m.p[1], m.p[2]), v = new V(m.v[0], m.v[1], m.v[2]);
+    if (p.distanceTo(GM.camera.position) > 3000) return;
+    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), g: clamp(m.g, 0, 30) });
+    if (m.snd === 'cannon') GM.audio.cannon(p); else if (m.snd === 'beam') GM.audio.beam(p);
+    const d = v.clone().normalize(), fx = GM.effects;
+    for (let k = 0; k < 12; k++) fx.glow.emit(p.x, p.y, p.z, d.x * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, d.y * 6 + (Math.random() - 0.5) * 4, d.z * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, 0.15, 1.2, 0.3, 6, 3, 1.2, 1);
+  }
+  // 爆発（main.js の GM.boom から）
+  boomOut(p, r, pow, opt = {}) {
+    const s = opt.shell, mk = opt.mech;
+    const m = { t: 'bo', p: [r2(p.x), r2(p.y), r2(p.z)], r: r2(r), pw: r2(pow || 1), fx: opt.noFx ? 0 : 1 };
+    if (s) {
+      m.sk = s.key || ''; m.dm = Math.round(s.dmg || 700);
+      m.fm = s.from && s.from.isMech ? (s.from.pilot ? 2 : 1) : 0;
+      if (mk && mk.netProxy) m.hm = [mk.netProxy.owner, mk.netProxy.n];
+    }
+    this.net.out(m, true);
+  }
+  // 車の爆発・ヘリの墜落（GM.blast だけのもの）
+  blastOut(p, r, kind) { this.net.out({ t: 'bo', p: [r2(p.x), r2(p.y), r2(p.z)], r: r2(r), pw: 1, fx: kind === 'car' ? 0 : 1 }, true); }
+  boomIn(m) {
+    const GM = this.GM, po = GM.police;
+    if (!vec3(m.p) || !num(m.r)) return;
+    if (typeof m.sk === 'string' && m.sk) po.dropGhost(m.sk);
+    const p = new V(m.p[0], m.p[1], m.p[2]);
+    if (p.distanceTo(GM.focusPos()) > 1500) return;
+    const r = clamp(m.r, 0, 20), pw = clamp(num(m.pw) ? m.pw : 1, 0, 4);
+    this.mute = true;
+    try { GM.boom(p, r, false, pw, { remote: true, noFx: m.fx === 0 }); } finally { this.mute = false; }
+    // ジム・ドム（自分の画面のもの）
+    const dm = clamp(Number(m.dm) || 0, 0, 3000);
+    if (!dm) return;
+    let direct = null;
+    if (Array.isArray(m.hm) && m.hm[0] === this.me) direct = po.mechs.find((q) => q.nid === m.hm[1]);
+    if (direct) direct.hurt(dm, false, p);
+    for (const q of po.mechs) {
+      if (q === direct || !q.near(p, 2)) continue;
+      if (m.fm === 1 && !q.pilot) continue; // 警察のジムの弾は警察のジムに当たらない
+      q.hurt(dm, false, p);
+    }
+  }
+
+  // ---------------------------------------------------------------- 車どうしの当たり
+  // 影が受けた力を持ち主へ（物理のあと 1 フレームに 1 回）
+  sendImpulses() {
+    const net = this.net;
+    const send = (b, to, n) => {
+      if (!b || !b.netRec || b.netW <= 0) return;
+      const J = b.netJ;
+      if (J.lengthSq() > 40 * 40) {
+        const w = b.netW, p = b.netP;
+        net.out({ t: 'ci', to, from: this.me, n, j: [r1(J.x), r1(J.y), r1(J.z)], p: [r2(p.x / w), r2(p.y / w), r2(p.z / w)] }, true);
+      }
+      J.set(0, 0, 0); b.netP.set(0, 0, 0); b.netW = 0;
+    };
+    for (const x of net.world.pc.values()) if (x.car) send(x.car.body, x.owner, x.n);
+    for (const r of net.remotes.values()) if (r.car) send(r.car.body, r.id, 0);
+  }
+  impulseIn(m) {
+    const GM = this.GM, P = GM.P;
+    if (!vec3(m.j) || !vec3(m.p)) return;
+    const c = m.n === 0 ? P.car : GM.allCars().find((q) => q.nid === m.n);
+    if (!c || c.netProxy) return;
+    const b = c.body;
+    // 自分の画面でも同じ相手に当たっていた（もう跳ね返っている）なら二重にしない
+    if (b.netHitBy === m.from && GM.world.time - b.netHitT < 0.35) return;
+    const J = this._v.set(m.j[0], m.j[1], m.j[2]);
+    const max = b.mass * 25; if (J.length() > max) J.setLength(max);
+    const rx = m.p[0] - b.pos.x, ry = m.p[1] - b.pos.y, rz = m.p[2] - b.pos.z;
+    if (rx * rx + ry * ry + rz * rz > 100) return;
+    if (b.sleeping) b.wake();
+    b.applyImpulse(J.x, J.y, J.z, rx, ry, rz);
+    b.netImp = Math.max(b.netImp || 0, J.length()); (b.netImpP || (b.netImpP = new V())).set(m.p[0], m.p[1], m.p[2]);
+    if (c.ai && c.ai.state === 'parked' && J.length() > b.mass * 1.5) GM.traffic.hit(c, J.length() / b.mass);
+  }
+
+  // ---------------------------------------------------------------- ジム・ドム
+  mechList() { const L = []; for (const x of this.mp.values()) if (x.obj.ready) L.push(x.obj); return L; }
+  sendMechs(far) {
+    const GM = this.GM, net = this.net, L = net.world.remotes();
+    if (!L.length) return;
+    const out = [];
+    for (const m of GM.police.mechs) {
+      if (!m.ready || !m.m || m.gone) continue;
+      const nr = net.world.nearR(m.pos.x, m.pos.z, 3500, L);
+      if (!nr || (nr.d > 1500 && !far)) continue;
+      const M = m.m, list = M.list || (M.list = Object.values(M.bones));
+      const mv = m._mv || (m._mv = new Set());
+      const b = [], hv = [];
+      list.forEach((g, i) => {
+        const rs = g.userData.rest, r = g.rotation;
+        if (!mv.has(i) && (Math.abs(r.x - rs.x) > 0.003 || Math.abs(r.y - rs.y) > 0.003 || Math.abs(r.z - rs.z) > 0.003)) mv.add(i);
+        if (mv.has(i)) b.push(i, r3(r.x), r3(r.y), r3(r.z));
+        if (!g.visible) hv.push(i);
+      });
+      const q = M.root.quaternion;
+      const e = { n: net.world.nid(m), k: m.isDom ? 1 : 0, p: [r2(m.pos.x), r2(m.pos.y), r2(m.pos.z)], dy: r2(M.root.position.y - m.pos.y), q: [r3(q.x), r3(q.y), r3(q.z), r3(q.w)], b, hv, d: m.dead ? 1 : 0, pl: m.pilot ? 1 : 0 };
+      if (m.isDom) {
+        const ec = M.eyeMat.color, bc = M.bladeMat.color;
+        e.x = [r2(ec.r), r2(ec.g), r2(ec.b), r2(bc.r), r2(bc.g), r2(bc.b), r2(M.haloMat.opacity), r3(M.bones.eye.position.x), M.hold.visible ? 1 : 0];
+      } else e.x = [r2(M.mat.emissiveIntensity)];
+      out.push(e);
+    }
+    if (out.length) net.out({ t: 'm', id: this.me, L: out }, false);
+  }
+  mechIn(m) {
+    const own = m.id;
+    if (!this.net.remotes.has(own) || !Array.isArray(m.L)) return;
+    const now = performance.now() / 1000;
+    for (const e of m.L) {
+      if (!e || typeof e !== 'object' || !num(e.n) || !vec3(e.p) || !Array.isArray(e.q) || e.q.length !== 4 || !e.q.every(num) || !Array.isArray(e.b)) continue;
+      const key = own + ':' + e.n, kind = e.k === 1 ? 1 : 0;
+      let x = this.mp.get(key);
+      if (x && x.kind !== kind) { this.dropMech(x); this.mp.delete(key); x = null; }
+      if (!x) { x = this.makeMech(key, own, e.n, kind, e); this.mp.set(key, x); }
+      // 速さ（届いた位置の差から。先読みに使う）
+      const dtA = now - x.seen;
+      if (dtA > 0.02 && dtA < 1) { const k = 0.5; x.vel.x += ((e.p[0] - x.tgt.x) / dtA - x.vel.x) * k; x.vel.y += ((e.p[1] - x.tgt.y) / dtA - x.vel.y) * k; x.vel.z += ((e.p[2] - x.tgt.z) / dtA - x.vel.z) * k; }
+      x.tgt.set(e.p[0], e.p[1], e.p[2]); x.dy = num(e.dy) ? e.dy : 0;
+      x.tq.set(e.q[0], e.q[1], e.q[2], e.q[3]).normalize();
+      for (let i = 0; i + 3 < e.b.length; i += 4) if ([e.b[i], e.b[i + 1], e.b[i + 2], e.b[i + 3]].every(num)) x.bt.set(e.b[i] | 0, [e.b[i + 1], e.b[i + 2], e.b[i + 3]]);
+      x.hv = Array.isArray(e.hv) ? new Set(e.hv.filter(num)) : new Set();
+      x.ex = Array.isArray(e.x) && e.x.every(num) ? e.x : null;
+      x.obj.dead = e.d === 1; x.obj.pilot = e.pl === 1;
+      x.seen = now; x.age = 0;
+      if (x.pos.distanceToSquared(x.tgt) > 60 * 60) x.pos.copy(x.tgt);
+    }
+  }
+  makeMech(key, owner, n, kind, e) {
+    const GM = this.GM, sync = this;
+    const x = { key, owner, n, kind, m: null, gone: false, pos: new V(e.p[0], e.p[1], e.p[2]), tgt: new V(e.p[0], e.p[1], e.p[2]), vel: new V(), dy: 0, tq: new THREE.Quaternion(), bt: new Map(), hv: new Set(), ex: null, seen: performance.now() / 1000, age: 0 };
+    // 当たり判定だけの体（Mech / Dom の rayHit・near をそのまま使う）
+    const obj = Object.create(kind ? Dom.prototype : Mech.prototype);
+    Object.assign(obj, { GM, pos: x.pos, yaw: 0, ready: false, dead: false, gone: false, pilot: false, netProxy: x, isMech: !kind, isDom: !!kind });
+    obj.hurt = (dmg, byPlayer, at) => {
+      if (obj.dead || !byPlayer) return;
+      sync.net.out({ t: 'mh', to: owner, from: sync.me, n, dmg: Math.round(clamp(dmg, 0, 3000)) }, true);
+      if (at) for (let k = 0; k < 8; k++) GM.effects.glow.emit(at.x, at.y, at.z, (Math.random() - 0.5) * 10, Math.random() * 6, (Math.random() - 0.5) * 10, 0.3, 0.12, 0.04, 6, 3.6, 1.4, 1, 1, -4);
+    };
+    x.obj = obj;
+    (kind ? loadDomAsset() : loadMechAsset()).then((a) => {
+      if (x.gone) return;
+      x.m = kind ? buildDom(a) : buildMech(a);
+      x.m.list = Object.values(x.m.bones);
+      GM.scene.add(x.m.root);
+      obj.ready = true;
+    }).catch(() => {});
+    return x;
+  }
+  moveMech(x, dt) {
+    const k = 1 - Math.exp(-12 * dt);
+    x.age += dt;
+    const ex = Math.min(x.age, 0.25);
+    const tx = x.tgt.x + x.vel.x * ex, ty = x.tgt.y + x.vel.y * ex, tz = x.tgt.z + x.vel.z * ex;
+    x.pos.x += (tx - x.pos.x) * k; x.pos.y += (ty - x.pos.y) * k; x.pos.z += (tz - x.pos.z) * k;
+    const M = x.m;
+    if (!M) return;
+    M.root.position.set(x.pos.x, x.pos.y + x.dy, x.pos.z);
+    M.root.quaternion.slerp(x.tq, k);
+    for (const [i, r] of x.bt) {
+      const g = M.list[i]; if (!g) continue;
+      g.rotation.x += wrapA(r[0] - g.rotation.x) * k; g.rotation.y += wrapA(r[1] - g.rotation.y) * k; g.rotation.z += wrapA(r[2] - g.rotation.z) * k;
+    }
+    M.list.forEach((g, i) => { g.visible = !x.hv.has(i); });
+    const e = x.ex;
+    if (e) {
+      if (x.kind && e.length >= 9) {
+        M.eyeMat.color.setRGB(e[0], e[1], e[2]); M.bladeMat.color.setRGB(e[3], e[4], e[5]); M.haloMat.opacity = e[6];
+        M.bones.eye.position.x = e[7]; M.hold.visible = e[8] === 1;
+      } else if (!x.kind && e.length >= 1) M.mat.emissiveIntensity = e[0];
+    }
+  }
+  dropMech(x) {
+    x.gone = true; x.obj.ready = false;
+    const M = x.m; if (!M) return;
+    this.GM.scene.remove(M.root);
+    M.root.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    for (const k of ['mat', 'eyeMat', 'bladeMat', 'haloMat', 'hiltMat']) if (M[k]) M[k].dispose();
+    x.m = null;
+  }
+  mechHurtIn(m) {
+    const q = this.GM.police.mechs.find((o) => o.nid === m.n);
+    if (q && !q.dead) q.hurt(clamp(Number(m.dmg) || 0, 0, 3000), false, new V(q.pos.x, q.pos.y + 9, q.pos.z));
+  }
+
+  // ---------------------------------------------------------------- 落とし物
+  dropTaken(d) { if (d.nk && this.net.on) this.net.out({ t: 'dx', k: d.nk }, true); }
+  dropIn(m) {
+    const GM = this.GM;
+    if (typeof m.k !== 'string' || !vec3(m.p) || !num(m.a)) return;
+    const fp = GM.focusPos();
+    if ((m.p[0] - fp.x) ** 2 + (m.p[2] - fp.z) ** 2 > 240 * 240) return;
+    GM.peds.drop(new V(m.p[0], m.p[1], m.p[2]), clamp(m.a, 0, 100000), m.kd === 'ammo' ? 'ammo' : 'cash', m.k);
+  }
+  dropGoneIn(m) { const P = this.GM.peds, d = P.drops.find((q) => q.nk === m.k); if (d) P.killDrop(d); }
+
+  // ---------------------------------------------------------------- 受け取り
+  onMsg(m) {
+    const net = this.net;
+    switch (m.t) {
+      case 'wj': if (net.role === 'guest') { this.resetWorld(); this.applyWorld(m, true); this.GM.toast('オンライン: ホストの世界に合わせた', 2.5); } break;
+      case 'ws': if (net.role === 'guest') this.applyWorld(m, false); break;
+      case 'bkl': if (Array.isArray(m.L)) for (const p of m.L) this.breakIn(p, false); break;
+      case 'bk': this.breakIn(m.p, true); break;
+      case 'sl': this.shellIn(m); break;
+      case 'bo': this.boomIn(m); break;
+      case 'm': this.mechIn(m); break;
+      case 'mh': this.mechHurtIn(m); break;
+      case 'ci': this.impulseIn(m); break;
+      case 'dp': this.dropIn(m); break;
+      case 'dx': this.dropGoneIn(m); break;
+    }
+  }
+  dropOwner(id) { for (const [k, x] of this.mp) if (x.owner === id) { this.dropMech(x); this.mp.delete(k); } }
+  clear() {
+    for (const x of this.mp.values()) this.dropMech(x);
+    this.mp.clear(); this.broken.clear();
+    const W = this.GM.weather; if (W.nextT > 1e8) W.nextT = 120 + Math.random() * 200; // 抜けたら天気はまた自分の画面で変わる
+    for (const s of [...this.GM.police.shells]) if (s.ghost) this.GM.police.dropGhost(s.key);
+  }
+}

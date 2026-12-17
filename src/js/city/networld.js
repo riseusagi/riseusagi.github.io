@@ -1,7 +1,7 @@
 // オンライン: 街の車・人・警察を、みんなの画面で同じにする（net.js の上に乗る）
 //
 // 車・人は、出した人（持ち主）の画面で本物として動き、ほかの人の近くにあるものだけ 1 秒に 8 回、位置と姿勢を送る。
-// 受け取った側は「影」として描く（車の影は動かない箱として物理に入るので、ぶつかれば押し返される）。
+// 受け取った側は「影」として描く（車の影は本物の重さで当たりを解くので、ぶつかれば正しく跳ね返る。受けた力は持ち主へ: netsync.js）。
 // 持ち主から遠く、ほかの人の近くにある車・人は、その人に引き渡す（持ち主が替わる）。だから、だれのまわりの車・人も、
 // その人の画面で本物として動く（ぶつかる・はねる・逃げるがその場で正しく起きる）。
 // 影を撃つ・殴る・奪うと持ち主に知らせ、持ち主が本物に反映する。警察（パトカー・警官・ヘリ）は追われている人の画面のものを影として見せる（引き渡さない）。
@@ -10,6 +10,8 @@ import * as THREE from 'three';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { RIDES, Heli, Bike } from './aircraft.js';
+import { BOATS, Boat } from './boat.js';
+import { tankPose } from './net.js';
 import { makePerson, stepAnim } from './human.js';
 import { nearestRoute } from './actors.js';
 import { clamp } from './noise.js';
@@ -81,11 +83,13 @@ export class NetWorld {
     const GM = this.GM, P = GM.P, me = this.net.id;
     const cars = [], peds = [];
     for (const c of GM.allCars()) {
-      if (c === P.car || c.netProxy || !(CARS[c.type] || RIDES[c.type]) || c.boat) continue;
+      if (c === P.car || c.netProxy || !(CARS[c.type] || RIDES[c.type] || BOATS[c.type])) continue;
       const b = c.body;
       if (!this.nearR(b.pos.x, b.pos.z, R_CAR, L)) continue;
       const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (c.cop ? 8 : 0) | (c.exploded ? 16 : 0) | (c.heli && c.rotorK > 0.2 ? 32 : 0);
-      cars.push([this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)]);
+      const e = [this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)];
+      const M = c.model; if (M && M.turret) e.push([Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, r2(M.barrel.position.z)]); // 戦車の砲塔
+      cars.push(e);
     }
     for (const p of GM.peds.list) {
       if (!this.nearR(p.pos.x, p.pos.z, R_PED, L)) continue;
@@ -116,7 +120,7 @@ export class NetWorld {
     if ('h' in m) this.heliIn(own, m.h, now);
   }
   carIn(own, e, now) {
-    if (!Array.isArray(e) || e.length < 14 || typeof e[1] !== 'string' || !(CARS[e[1]] || RIDES[e[1]])) return;
+    if (!Array.isArray(e) || e.length < 14 || typeof e[1] !== 'string' || !(CARS[e[1]] || RIDES[e[1]] || BOATS[e[1]])) return;
     for (let i = 2; i < 14; i++) if (i !== 1 && !num(e[i])) return;
     const key = own + ':' + e[0];
     if (this.tomb.has(key)) return;
@@ -127,7 +131,7 @@ export class NetWorld {
       this.pc.set(key, x);
     }
     x.tgt.set(e[4], e[5], e[6]); x.q.set(e[7], e[8], e[9], e[10]).normalize(); x.vel.set(e[11], e[12], e[13]);
-    x.f = e[3] | 0; x.cop = !!(x.f & 8); x.seen = now; x.age = 0;
+    x.f = e[3] | 0; x.cop = !!(x.f & 8); x.seen = now; x.age = 0; x.tk = e[14] || null;
     if (!x.car) x.pos.copy(x.tgt);
   }
   pedIn(own, e, now) {
@@ -168,12 +172,13 @@ export class NetWorld {
     try {
       if (x.type === 'heli') c = new Heli(x.color, GM.scene);
       else if (RIDES[x.type]) c = new Bike(x.type, x.color, GM.scene);
+      else if (BOATS[x.type]) c = new Boat(x.type, x.color, GM.scene);
       else c = new Vehicle(x.type, CARS[x.type], { color: x.color, scene: GM.scene, plateTex: GM.M.plateTex, darkRims: !!CARS[x.type].geo.sporty });
     } catch { return; }
-    if (x.cop && !RIDES[x.type]) { try { GM.police.livery(c); } catch { /* 形が違う */ } }
+    if (x.cop && CARS[x.type]) { try { GM.police.livery(c); } catch { /* 形が違う */ } }
     c.netProxy = x; c.remote = true; c.health = 1000;
     const b = c.body;
-    b.setKinematic(); b.setPose(x.tgt, x.q); GM.world.add(b);
+    b.setKinematic(true); b.netOwnerId = x.owner; b.setPose(x.tgt, x.q); GM.world.add(b);
     x.car = c; x.pos.copy(x.tgt);
   }
   dropCar(x) {
@@ -201,10 +206,11 @@ export class NetWorld {
       GM.effects.explode(b.pos, x.vel); GM.audio.explosion(b.pos);
       if (c.model.paint) c.model.paint.color.setHex(0x161616);
     }
-    for (const w of c.wheels) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
+    for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
+    tankPose(c, x.tk, dt);
     if (c.heli) { const on = x.f & 32 ? 1 : 0; c.rotorK = on; c.rotA += on * 44 * dt; c.tailA += on * 130 * dt; }
     if (c.bike) c.spinA += c.speed / 0.33 * dt;
-    if (!RIDES[x.type] && c.setLod) { const cp = GM.camera.position, iD = GM.Q.impD; c.setLod((b.pos.x - cp.x) ** 2 + (b.pos.z - cp.z) ** 2 > (iD - 15) * (iD - 15)); }
+    if (CARS[x.type] && c.setLod) { const cp = GM.camera.position, iD = GM.Q.impD; c.setLod((b.pos.x - cp.x) ** 2 + (b.pos.z - cp.z) ** 2 > (iD - 15) * (iD - 15)); }
     try { c.syncVisual(1); } catch { /* 見た目だけ */ }
   }
   movePed(x, dt) {
@@ -335,7 +341,7 @@ export class NetWorld {
   counts(L) {
     const GM = this.GM, fp = GM.focusPos();
     let nc = 0, np = 0;
-    for (const x of this.pc.values()) if ((x.pos.x - fp.x) ** 2 + (x.pos.z - fp.z) ** 2 < 260 * 260 && !RIDES[x.type]) nc++;
+    for (const x of this.pc.values()) if ((x.pos.x - fp.x) ** 2 + (x.pos.z - fp.z) ** 2 < 260 * 260 && CARS[x.type]) nc++;
     for (const x of this.pp.values()) if (x.role === 'civ' && (x.pos.x - fp.x) ** 2 + (x.pos.z - fp.z) ** 2 < 150 * 150) np++;
     GM.traffic.netCount = nc; GM.peds.netCount = np;
     for (const p of GM.peds.list) p.netNear = L.length > 0 && !!this.nearR(p.pos.x, p.pos.z, 40, L);
@@ -419,7 +425,7 @@ export class NetWorld {
     let best = null, bd = 1e9;
     for (const x of this.pc.values()) {
       const c = x.car;
-      if (!c || c.exploded || (x.f & 4) || RIDES[x.type]) continue;
+      if (!c || c.exploded || (x.f & 4) || !CARS[x.type]) continue;
       const b = c.body, dx = b.pos.x - pos.x, dz = b.pos.z - pos.z;
       const lx = Math.abs(dx * b.ax[0].x + dz * b.ax[0].z) - c.spec.geo.W / 2, lz = Math.abs(dx * b.ax[2].x + dz * b.ax[2].z) - c.spec.geo.L / 2;
       const d = Math.hypot(Math.max(0, lx), Math.max(0, lz));

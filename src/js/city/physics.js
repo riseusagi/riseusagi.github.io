@@ -25,8 +25,15 @@ export class Body {
     this.userData = null;
     this.ignore = null; this.ignoreT = 0;   // 一時的に当たらない相手
   }
-  // 動かない（ほかの体を押すだけ）: オンラインのほかの人の車の影など。位置は外から決める
-  setKinematic() { this.kinematic = true; this.invMass = 0; this.invI = [0, 0, 0]; this.updateDerived(); }
+  // 動かない（ほかの体を押すだけ）: オンラインのほかの人の車の影など。位置は外から決める。
+  // net: 重さは本物のまま当たりを解き（ぶつけた側が本物どおりにはね返る）、受けた力を netJ に記録する（持ち主へ送る）。
+  //      めり込みの押し戻しだけは動かない体として扱う（影は自分では動けないので）
+  setKinematic(net = false) {
+    this.kinematic = true;
+    if (net) { this.netRec = true; this.netJ = new V(); this.netP = new V(); this.netW = 0; }
+    else { this.invMass = 0; this.invI = [0, 0, 0]; }
+    this.updateDerived();
+  }
   setPose(p, q) { this.pos.copy(p); this.q.copy(q); this.prevPos.copy(p); this.prevQ.copy(q); this.updateDerived(); }
   updateDerived() {
     const { x, y, z, w } = this.q;
@@ -252,6 +259,8 @@ export class World {
     for (const b of B) {
       b.prevPos.copy(b.pos); b.prevQ.copy(b.q);
       b.impact = 0; b.impactOther = null; b.scrape = 0;
+      // オンライン: ほかの人の画面でぶつけられた（持ち主として受け取った力）。車の傷・音に使う
+      if (b.netImp) { b.impact = b.netImp; b.impactP.copy(b.netImpP); b.impactN.set(0, 0, 0); b.netImp = 0; }
       if (b.ignore && (b.ignoreT -= dt) <= 0) b.ignore = null;
       if (b.sleeping || b.kinematic) { b.f.set(0, 0, 0); b.t.set(0, 0, 0); continue; }
       b.v.x += b.f.x * b.invMass * dt; b.v.y += (b.f.y * b.invMass + GRAV) * dt; b.v.z += b.f.z * b.invMass * dt;
@@ -266,7 +275,8 @@ export class World {
     for (const b of B) { if (!b.sleeping && !b.kinematic) { this.groundContacts(b); this.staticContacts(b); } }
     for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
       const a = B[i], b = B[j];
-      if ((a.sleeping || a.kinematic) && (b.sleeping || b.kinematic)) continue;
+      // 動かない体どうし・止まった体どうしは調べない（ただし動いている影は止まった体を起こしてぶつかる）
+      if ((a.sleeping || a.kinematic) && (b.sleeping || b.kinematic) && !((a.netRec && !b.kinematic && a.v.lengthSq() > 0.5) || (b.netRec && !a.kinematic && b.v.lengthSq() > 0.5))) continue;
       if (a.ignore === b || b.ignore === a) continue;
       if (a.max.x < b.min.x || a.min.x > b.max.x || a.max.z < b.min.z || a.min.z > b.max.z || a.max.y < b.min.y || a.min.y > b.max.y) continue;
       this.bodyContacts(a, b);
@@ -274,10 +284,13 @@ export class World {
     // 準備
     for (let k = 0; k < this.nc; k++) {
       const c = this.pool[k], a = c.a, b = c.b;
+      if (b && a.netRec && b.sleeping) b.wake(); else if (b && b.netRec && a.sleeping) a.wake(); // 影がぶつかった止まっている体を起こす
       c.ra.subVectors(c.p, a.pos);
       if (b) c.rb.subVectors(c.p, b.pos); else c.rb.set(0, 0, 0);
       const n = c.n;
       c.kn = 1 / (kAlong(a, c.ra, n.x, n.y, n.z) + kAlong(b, c.rb, n.x, n.y, n.z));
+      // めり込みの押し戻しは、影を動かない体として（自分の側だけ動く）
+      c.kp = a.netRec || (b && b.netRec) ? 1 / ((a.netRec ? 0 : kAlong(a, c.ra, n.x, n.y, n.z)) + (b && !b.netRec ? kAlong(b, c.rb, n.x, n.y, n.z) : 0) || 1e9) : c.kn;
       this.relVel(c, _va);
       const vn = _va.dot(n);
       c.bounce = vn < -2 ? -vn * c.e : 0;
@@ -315,11 +328,11 @@ export class World {
         const target = Math.min(4, 0.25 / dt * Math.max(0, c.depth - 0.004));
         let vpn = (a.vp.x + a.wp.y * c.ra.z - a.wp.z * c.ra.y) * n.x + (a.vp.y + a.wp.z * c.ra.x - a.wp.x * c.ra.z) * n.y + (a.vp.z + a.wp.x * c.ra.y - a.wp.y * c.ra.x) * n.z;
         if (b) vpn -= (b.vp.x + b.wp.y * c.rb.z - b.wp.z * c.rb.y) * n.x + (b.vp.y + b.wp.z * c.rb.x - b.wp.x * c.rb.z) * n.y + (b.vp.z + b.wp.x * c.rb.y - b.wp.y * c.rb.x) * n.z;
-        let dj = (target - vpn) * c.kn;
+        let dj = (target - vpn) * c.kp;
         const old = c.jp; c.jp = Math.max(0, old + dj); dj = c.jp - old;
         if (dj !== 0) {
-          a.applyPseudo(n.x * dj, n.y * dj, n.z * dj, c.ra.x, c.ra.y, c.ra.z);
-          if (b) b.applyPseudo(-n.x * dj, -n.y * dj, -n.z * dj, c.rb.x, c.rb.y, c.rb.z);
+          if (!a.netRec) a.applyPseudo(n.x * dj, n.y * dj, n.z * dj, c.ra.x, c.ra.y, c.ra.z);
+          if (b && !b.netRec) b.applyPseudo(-n.x * dj, -n.y * dj, -n.z * dj, c.rb.x, c.rb.y, c.rb.z);
         }
       }
     }
@@ -335,7 +348,8 @@ export class World {
     }
     // 位置の積分
     for (const b of B) {
-      if (b.sleeping || b.kinematic) continue;
+      if (b.kinematic) { b.vp.set(0, 0, 0); b.wp.set(0, 0, 0); continue; }
+      if (b.sleeping) continue;
       const vx = b.v.x + b.vp.x, vy = b.v.y + b.vp.y, vz = b.v.z + b.vp.z;
       b.pos.x += vx * dt; b.pos.y += vy * dt; b.pos.z += vz * dt;
       const wx = (b.w.x + b.wp.x) * dt * 0.5, wy = (b.w.y + b.wp.y) * dt * 0.5, wz = (b.w.z + b.wp.z) * dt * 0.5;
@@ -367,6 +381,9 @@ export class World {
   apply(c, d, j) {
     c.a.applyImpulse(d.x * j, d.y * j, d.z * j, c.ra.x, c.ra.y, c.ra.z);
     if (c.b) c.b.applyImpulse(-d.x * j, -d.y * j, -d.z * j, c.rb.x, c.rb.y, c.rb.z);
+    // 影が受けた力を記録（オンラインで持ち主へ送る）
+    if (c.a.netRec) { c.a.netJ.addScaledVector(d, j); const w = Math.abs(j); c.a.netP.addScaledVector(c.p, w); c.a.netW += w; if (c.b) { c.b.netHitBy = c.a.netOwnerId; c.b.netHitT = this.time; } }
+    if (c.b && c.b.netRec) { c.b.netJ.addScaledVector(d, -j); const w = Math.abs(j); c.b.netP.addScaledVector(c.p, w); c.b.netW += w; c.a.netHitBy = c.b.netOwnerId; c.a.netHitT = this.time; }
   }
 
   groundContacts(b) {

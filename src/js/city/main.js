@@ -478,7 +478,7 @@ void main(){
     c.body.v.y += 5.5; c.body.w.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3);
     const pm = c.model.paint; pm.color.setHex(0x1b1917); pm.roughness = 0.95; pm.metalness = 0.15; pm.clearcoat = 0;
     for (const o of world.bodies) {
-      if (o === c.body) continue;
+      if (o === c.body || o.kinematic) continue;
       const d = o.pos.distanceTo(p);
       if (d > 13) continue;
       const f = 1 - d / 13;
@@ -495,6 +495,7 @@ void main(){
       effects.spawnDebris(s, null, dv, s.c);
     });
     GM.blast(p, 12, byPlayer);
+    if (net.on) net.sync.blastOut(p, 12, 'car');
     if (c === P.car) { exitCar(true); GM.damagePlayer(999); }
     camS.shake = Math.max(camS.shake, clamp(1.3 - p.distanceTo(camera.position) / 40, 0, 1.3));
     if (byPlayer) police.crime(c.cop ? 6 : 2.5, p, c.cop ? 'copcar' : 'boom');
@@ -515,9 +516,12 @@ void main(){
   // 砲弾などの爆発（車は燃えない）。近くの車・人・壊れる物に効く
   const _zv = new V();
   // pow: 威力の倍率（ドムのバズーカは 3）
-  GM.boom = (p, r, byPlayer, pow = 1) => {
-    effects.explode(p, _zv); audio.explosion(p);
+  // opt: { shell, mech }（砲弾の爆発）・{ remote }（ほかの人の画面の爆発。効かせるのは自分のものだけ）・{ noFx }
+  GM.boom = (p, r, byPlayer, pow = 1, opt = {}) => {
+    if (net.on && !opt.remote) net.sync.boomOut(p, r, pow, opt); // オンライン: みんなの画面でも爆発する
+    if (!opt.noFx) { effects.explode(p, _zv); audio.explosion(p); }
     for (const o of world.bodies) {
+      if (o.kinematic) continue; // ほかの人の車（影）は持ち主の画面で動く
       const d = o.pos.distanceTo(p);
       if (d > r * 1.3) continue;
       const f = 1 - d / (r * 1.3);

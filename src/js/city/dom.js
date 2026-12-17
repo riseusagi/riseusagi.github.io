@@ -34,6 +34,8 @@ function loadAsset() {
   return asset;
 }
 
+export { loadAsset as loadDomAsset };
+
 export function buildDom([data, map, emit]) {
   const mat = new THREE.MeshStandardMaterial({ map, emissiveMap: emit, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.5, metalness: 0.35, side: THREE.DoubleSide });
   const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.45, 1.5), toneMapped: false, side: THREE.DoubleSide });
@@ -189,7 +191,7 @@ export class Dom {
     let tof = _h.distanceTo(target) / SHELL_V;
     for (let k = 0; k < 2; k++) { _m.set(target.x + tv.x * tof, target.y, target.z + tv.z * tof); tof = _h.distanceTo(_m) / SHELL_V; }
     _d.set(_m.x - _h.x, _m.y + 0.5 * SHELL_G * tof * tof - _h.y, _m.z - _h.z).normalize();
-    GM.police.addShell(_h.clone(), _d.clone().multiplyScalar(SHELL_V), { from: this, g: SHELL_G, r: 9, dmg: 1100, byPlayer: false, rocket: true });
+    GM.police.addShell(_h.clone(), _d.clone().multiplyScalar(SHELL_V), { from: this, g: SHELL_G, r: 9, dmg: 1100, byPlayer: false, rocket: true, snd: 'cannon' });
     const fx = GM.effects;
     for (let k = 0; k < 18; k++) fx.glow.emit(_h.x, _h.y, _h.z, _d.x * (8 + Math.random() * 14) + (Math.random() - 0.5) * 4, _d.y * 10 + (Math.random() - 0.5) * 4, _d.z * (8 + Math.random() * 14) + (Math.random() - 0.5) * 4, 0.1 + Math.random() * 0.12, 2.2, 0.5, 6, 3, 1, 1, 2, 0);
     for (let k = 0; k < 14; k++) fx.smoke.emit(_h.x, _h.y, _h.z, _d.x * (3 + Math.random() * 7) + (Math.random() - 0.5) * 3, _d.y * 4 + Math.random() * 1.5, _d.z * (3 + Math.random() * 7) + (Math.random() - 0.5) * 3, 1.5 + Math.random() * 1.5, 1.5, 6, 0.42, 0.4, 0.38, 0.55, 0.85, 0.2);
