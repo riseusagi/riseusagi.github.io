@@ -243,9 +243,14 @@ export class Dom {
     this.t += dt; this.bumpT -= dt;
     const fx = GM.effects;
     if (this.state === 'fall') { this.updateFall(dt); return; }
-    // ---- 推力（上限つき = すべる）
-    let ax = (this.want.x - vel.x) * 2.4, az = (this.want.z - vel.z) * 2.4;
-    const am = Math.hypot(ax, az); if (am > this.amax) { ax *= this.amax / am; az *= this.amax / am; }
+    // ---- プレイヤーの弾（ビーム・砲弾）をよける
+    this.watchShells(dt);
+    const dg = this.dodge;
+    // ---- 推力（上限つき = すべる）。よけるときは横へ強くふかす
+    const wx = dg ? dg.x * 58 + this.want.x * 0.25 : this.want.x, wz = dg ? dg.z * 58 + this.want.z * 0.25 : this.want.z;
+    const amax = dg ? 125 : this.amax;
+    let ax = (wx - vel.x) * (dg ? 6 : 2.4), az = (wz - vel.z) * (dg ? 6 : 2.4);
+    const am = Math.hypot(ax, az); if (am > amax) { ax *= amax / am; az *= amax / am; }
     vel.x += ax * dt; vel.z += az * dt;
     this.acc.set(ax, 0, az);
     this.move(dt);
@@ -306,6 +311,50 @@ export class Dom {
       this.m.hold.localToWorld(_v.set(0, 2.5 + j * 2.1, 0));
       fx.glow.emit(_v.x, _v.y, _v.z, 0, 0, 0, 0.22, 1.8, 0.4, 5, 1.4, 0.3, 1, 1, 0);
     }
+  }
+  // プレイヤーの弾が当たりそうなら、気づいてから少しおいて横へ跳ぶ（通り道から 7.5m 以上はなれるまで）。
+  // 当たるのは体（半径 3.6m）と爆発（体から 2m）なので、通り道の横 7m 以内に来る弾をよける。
+  // 気づく速さは機体ごと（ガイア 0.12 秒・マッシュ 0.16 秒・オルテガ 0.2 秒）。5 発に 1 発は気づかない。サーベルを振っている間はよけない。
+  // ビーム（秒速 200m）なら、気づいた弾は 100m より遠くからだとよけきり、60m より近いと間に合わない
+  watchShells(dt) {
+    const GM = this.GM, S = GM.police.shells;
+    if (this.dodge) { this.dodge.t -= dt; if (this.dodge.t <= 0) this.dodge = null; }
+    if (this.dodge || this.sweep || !S.length) return;
+    const seen = this.seenShells || (this.seenShells = new WeakMap());
+    const cy = this.pos.y + 8;
+    let best = null;
+    for (const s of S) {
+      if (!(s.byPlayer || s.ghost) || s.meteor) continue; // ghost: オンラインでほかの人が撃った弾（ドムを動かすホストには参加者の弾だけが届く）
+      // 自分も動いているので、自分から見た弾の速さで考える（先読みして撃たれた弾にも気づく）
+      const vx = s.vel.x - this.vel.x, vy = s.vel.y, vz = s.vel.z - this.vel.z, v2 = vx * vx + vy * vy + vz * vz;
+      if (v2 < 100) continue;
+      const rx = this.pos.x - s.pos.x, ry = cy - s.pos.y, rz = this.pos.z - s.pos.z;
+      const tc = (rx * vx + ry * vy + rz * vz) / v2; // いちばん近づくまでの時間
+      if (tc < 0 || tc > 1.6) continue;
+      const qx = s.pos.x + vx * tc - this.pos.x, qz = s.pos.z + vz * tc - this.pos.z, qy = s.pos.y + vy * tc - cy;
+      const miss = Math.hypot(qx, qz);
+      if (miss > 7 || Math.abs(qy) > 13) continue;
+      // 気づいた時刻をおぼえて、反応の時間がたったら跳ぶ
+      // 5 発に 1 発は気づかない（遠くからでもたまには当たる）
+      let t0 = seen.get(s); if (t0 === undefined) { t0 = Math.random() < 0.2 ? Infinity : this.t; seen.set(s, t0); }
+      if (this.t - t0 < 0.12 + this.idx * 0.04) continue;
+      if (!best || tc < best.tc) best = { s, tc, qx, qz, vx, vz };
+    }
+    if (!best) return;
+    // 弾の進む向きに直角な横。いまいる側へ（真ん中なら、壁がない方か、たまたまの方）
+    const hl = Math.hypot(best.vx, best.vz) || 1;
+    let px = -best.vz / hl, pz = best.vx / hl;
+    if (hl < 1) { px = 1; pz = 0; }
+    let side = -(best.qx * px + best.qz * pz);
+    const can = (sg) => this.floorAt(this.pos.x + px * sg * 9, this.pos.z + pz * sg * 9) < this.pos.y + 2.5;
+    // 真ん中に来る: 今の動きのまま横へ加速する（先読みの狙いを追いこす）。止まっていれば壁のない方か、たまたまの方
+    const vs = this.vel.x * px + this.vel.z * pz;
+    if (Math.abs(side) < 1.5) side = Math.abs(vs) > 4 && can(Math.sign(vs)) ? vs : can(1) && can(-1) ? (Math.random() < 0.5 ? 1 : -1) : can(1) ? 1 : -1;
+    let sg = side > 0 ? 1 : -1;
+    if (!can(sg) && can(-sg)) sg = -sg;
+    this.dodge = { x: px * sg, z: pz * sg, t: 0.5 };
+    this.GM.audio.boost(this.pos, 1.3);
+    this.bsT = 1.2;
   }
   // 位置を進める（建物: 体より 2.5m 以上高い所へは入れない。壁にそってすべる・はね返る）
   move(dt) {
