@@ -87,8 +87,13 @@ function iconTex(text, col) {
 function beamTex() {
   const c = document.createElement('canvas'); c.width = 4; c.height = 128;
   const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0.9)');
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 128);
+  // グラデーションは 1 画素ずつ（iPhone の Safari のディザで色の粒が出ないように）
+  const img = g.createImageData(4, 128), d = img.data;
+  for (let y = 0; y < 128; y++) {
+    const f = y / 127, a = f < 0.7 ? f / 0.7 * 0.35 : 0.35 + (f - 0.7) / 0.3 * 0.55;
+    for (let x = 0; x < 4; x++) { const i = (y * 4 + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(a * 255); }
+  }
+  g.putImageData(img, 0, 0);
   return new THREE.CanvasTexture(c);
 }
 

@@ -427,11 +427,19 @@ export function makePlateTex() {
   ctx.fillStyle = '#111'; ctx.font = 'bold 60px monospace'; ctx.fillText('8IN·F24', 128, 100);
   return tex(c);
 }
+// 丸い光（街灯の光だまり・火花）。キャンバスのグラデーションは使わない:
+// iPhone の Safari は赤・緑・青を別々にずらして（ディザ）描くので、ほとんど透明な所で色の粒になる。1 画素ずつ計算して色は真っ白のまま
 export function makeGlowTex() {
-  const c = canvas(128, 128), ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,0.55)'); g.addColorStop(0.6, 'rgba(255,255,255,0.12)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+  const S = 128, c = canvas(S, S), ctx = c.getContext('2d');
+  const img = ctx.createImageData(S, S), d = img.data;
+  const st = [[0, 1], [0.25, 0.55], [0.6, 0.12], [1, 0]];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const rr = Math.min(1, Math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) / (S / 2));
+    let a = 0;
+    for (let k = 1; k < st.length; k++) if (rr <= st[k][0]) { const [r0, a0] = st[k - 1], [r1, a1] = st[k]; a = a0 + (a1 - a0) * (rr - r0) / (r1 - r0); break; }
+    const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(a * 255);
+  }
+  ctx.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c); return t;
 }
 export function makeSmokeTex() {
