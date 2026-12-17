@@ -312,7 +312,11 @@ export class Peds {
       const dd = Math.hypot(q.x - px, q.z - pz);
       if (dd < 32) continue;
       if (this.avoid && this.avoid(q.x, q.z, 50)) continue; // オンラインのほかの人の目の前には出さない
-      if (cam && dd < 80) { cam.getWorldDirection(_a); if (((q.x - cam.position.x) * _a.x + (q.z - cam.position.z) * _a.z) / dd > 0.3) continue; }
+      if (cam) { // 自分の目の前には出さない（ほかの人のまわりに出すときも）
+        const dc = Math.hypot(q.x - cam.position.x, q.z - cam.position.z);
+        if (dc < 32) continue;
+        if (dc < 80) { cam.getWorldDirection(_a); if (((q.x - cam.position.x) * _a.x + (q.z - cam.position.z) * _a.z) / dc > 0.3) continue; }
+      }
       return this.add({ x: q.x, z: q.z, route: nr });
     }
     void GM;
@@ -407,22 +411,37 @@ export class Peds {
   }
 
   // ------------------------------------------------------------ 毎フレーム
-  update(dt, cars) {
+  // centers: オンラインのホストのとき、ほかの人の位置（{x, z}）。ホスト（サーバー）がみんなのまわりの人を出して動かす。
+  // srvGuest: オンラインの参加者。人はホストが出すので自分では出さない
+  update(dt, cars, centers = null) {
     const GM = this.GM, P = GM.P;
     const pp = P.car ? P.car.body.pos : P.pos;
+    const C = centers && centers.length ? centers : null;
     // 出す・消す
-    const u = groundInfo(pp.x, pp.z, false).u;
-    const want = Math.round(this.maxCiv * clamp((u - 0.25) / 0.55, 0.08, 1) * (GM.night > 0.6 ? 0.55 : 1) * (GM.weather.rain > 0.5 ? 0.6 : 1));
+    const wantAt = (x, z) => Math.round(this.maxCiv * clamp((groundInfo(x, z, false).u - 0.25) / 0.55, 0.08, 1) * (GM.night > 0.6 ? 0.55 : 1) * (GM.weather.rain > 0.5 ? 0.6 : 1));
     this.spawnT -= dt;
-    const wantN = want - (this.netCount || 0); // オンライン: ほかの人の画面から来ている人の分だけ減らす
-    if (this.spawnT <= 0 && this.count('civ') < wantN) { this.trySpawn(pp.x, pp.z, GM.camera); this.spawnT = 0.05; }
+    let total = 0;
+    if (!this.srvGuest) {
+      // 中心（自分・ほかの人）ごとに、まわり 150m の人数が目標より少ないところへ出す
+      let best = null, need = 0;
+      const one = (x, z, w, cam) => {
+        total += w;
+        let have = 0; for (const p of this.list) if (p.role === 'civ' && (p.pos.x - x) ** 2 + (p.pos.z - z) ** 2 < 150 * 150) have++;
+        if (w - have > need) { need = w - have; best = { x, z, cam }; }
+      };
+      one(pp.x, pp.z, wantAt(pp.x, pp.z) - (this.netCount || 0), GM.camera); // オンライン: ほかの人の画面から来ている人の分だけ減らす
+      if (C) for (const c of C) one(c.x, c.z, wantAt(c.x, c.z), GM.camera);
+      if (this.spawnT <= 0 && best) { this.trySpawn(best.x, best.z, best.cam); this.spawnT = 0.05; }
+    }
     for (const p of [...this.list]) {
       p.far = Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z);
+      let fa = p.far; if (C) for (const c of C) { const d = Math.hypot(p.pos.x - c.x, p.pos.z - c.z); if (d < fa) fa = d; }
+      p.farAny = fa; // だれかからの距離（消す・動かし方を決める）。p.far は自分からの距離（描く・照準）
       if (p.tag) { if (p.far > 900) this.remove(p); continue; }
-      if ((p.state === 'dead' && (p.deadT > 40 || p.far > 120)) || p.far > (p.role === 'civ' ? 190 : 320)) this.remove(p);
+      if ((p.state === 'dead' && (p.deadT > 40 || fa > 120)) || fa > (p.role === 'civ' ? 190 : 320)) this.remove(p);
     }
-    if (this.count('civ') > want + 12) {
-      let far = null; for (const p of this.list) if (p.role === 'civ' && p.far > 90 && (!far || p.far > far.far)) far = p;
+    if (!this.srvGuest && this.count('civ') > total + 12) {
+      let far = null; for (const p of this.list) if (p.role === 'civ' && p.farAny > 90 && (!far || p.farAny > far.farAny)) far = p;
       if (far) this.remove(far);
     }
     // 照準を向けられている人

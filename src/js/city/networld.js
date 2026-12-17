@@ -1,11 +1,11 @@
 // オンライン: 街の車・人・警察を、みんなの画面で同じにする（net.js の上に乗る）
 //
-// 車・人は、出した人（持ち主）の画面で本物として動き、ほかの人の近くにあるものだけ 1 秒に 8 回、位置と姿勢を送る。
-// 受け取った側は「影」として描く（車の影は本物の重さで当たりを解くので、ぶつかれば正しく跳ね返る。受けた力は持ち主へ: netsync.js）。
-// 持ち主から遠く、ほかの人の近くにある車・人は、その人に引き渡す（持ち主が替わる）。だから、だれのまわりの車・人も、
-// その人の画面で本物として動く（ぶつかる・はねる・逃げるがその場で正しく起きる）。
-// 影を撃つ・殴る・奪うと持ち主に知らせ、持ち主が本物に反映する。警察（パトカー・警官・ヘリ）は追われている人の画面のものを影として見せる（引き渡さない）。
-// 同じ場所に両方の車が重なったら、ID の大きい側が自分の車を消す。ほかの人のまわりには新しい車・人を出さない（net.js の nearRemote）。
+// サーバーの形（2026-12-17）: ホストがサーバー。ホストは自分とみんなのまわり（半径 数百 m）を読みこみ（chunks.update の centers）、
+// そこに車・人を出して本物として動かす（traffic.update・peds.update の centers）。参加者は自分では車・人を出さず（srvGuest）、
+// ホストから 1 秒に 8 回届く位置と姿勢を「影」として描く（車の影は本物の重さで当たりを解くので、ぶつかれば正しく跳ね返る。受けた力はホストへ: netsync.js）。
+// 参加者が乗りこんだ車はその人に渡し（tk）、乗り捨てて離れたらホストへ返す（handoff）。
+// 影を撃つ・殴る・奪うと持ち主に知らせ、持ち主が本物に反映する。警察（パトカー・警官・ヘリ）は追われている人の画面のものを影として見せる。
+// 同じ場所に両方の車が重なったら、ID の大きい側が自分の車を消す。ほかの人の目の前には新しい車・人を出さない（net.js の nearRemote）。
 import * as THREE from 'three';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
@@ -249,23 +249,23 @@ export class NetWorld {
   handoff(L) {
     const GM = this.GM, fp = GM.focusPos();
     let n = 0;
+    // サーバーの形: ホストがみんなのまわりの車・人を持って動かす。ホストは渡さない。
+    // 参加者は自分で車・人を出さず、手元に残った車（乗り捨てた・乗りこんで奪った車）と人は、少し離れたらホストへ渡す
+    if (this.net.role === 'host') return;
+    const host = this.net.hostId;
+    if (!host || !this.net.remotes.has(host)) return;
     for (const c of [...GM.traffic.cars]) {
-      if (n >= 4) break;
-      if (c === GM.P.car || c.keep || c.owned || c.exploded || !c.ai || (c.ai.state !== 'drive' && c.ai.state !== 'parked') || c.health < 300 || !CARS[c.type]) continue;
-      const b = c.body, dS = Math.hypot(b.pos.x - fp.x, b.pos.z - fp.z);
-      if (dS < 200) continue;
-      const nr = this.nearR(b.pos.x, b.pos.z, 170, L);
-      if (!nr || nr.d > dS - 70) continue;
-      this.giveCar(c, nr.r.id, false); n++;
+      if (n >= 6) break;
+      if (c === GM.P.car || c.keep || c.owned || c.exploded || !c.ai || (c.ai.state !== 'drive' && c.ai.state !== 'parked') || !CARS[c.type]) continue;
+      const b = c.body;
+      if (Math.hypot(b.pos.x - fp.x, b.pos.z - fp.z) < 40 || b.v.lengthSq() > 4) continue; // 近く・動いているあいだは自分で（ぶつかった直後など）
+      this.giveCar(c, host, false); n++;
     }
     for (const p of [...GM.peds.list]) {
       if (n >= 10) break;
       if (p.role !== 'civ' || p.tag || !GIVE_ST.has(p.state)) continue;
-      const dS = Math.hypot(p.pos.x - fp.x, p.pos.z - fp.z);
-      if (dS < 120) continue;
-      const nr = this.nearR(p.pos.x, p.pos.z, 90, L);
-      if (!nr || nr.d > dS - 40) continue;
-      this.givePed(p, nr.r.id); n++;
+      if (Math.hypot(p.pos.x - fp.x, p.pos.z - fp.z) < 30) continue;
+      this.givePed(p, host); n++;
     }
   }
   giveCar(c, to, enter) {
@@ -343,7 +343,7 @@ export class NetWorld {
     for (const x of this.pc.values()) if ((x.pos.x - fp.x) ** 2 + (x.pos.z - fp.z) ** 2 < 260 * 260 && CARS[x.type]) nc++;
     for (const x of this.pp.values()) if (x.role === 'civ' && (x.pos.x - fp.x) ** 2 + (x.pos.z - fp.z) ** 2 < 150 * 150) np++;
     GM.traffic.netCount = nc; GM.peds.netCount = np;
-    for (const p of GM.peds.list) p.netNear = L.length > 0 && !!this.nearR(p.pos.x, p.pos.z, 40, L);
+    for (const p of GM.peds.list) p.netNear = L.length > 0 && !!this.nearR(p.pos.x, p.pos.z, 70, L); // ほかの人の近く: 自分の近くと同じにていねいに動かす
   }
 
   // ---------------------------------------------------------------- 影に何かする

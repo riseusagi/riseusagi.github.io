@@ -153,7 +153,7 @@ export class Net {
     if (this.role === 'guest') { this.say('ホストとの接続が切れた'); this.leave(true); this.GM.toast('オンライン: ホストとの接続が切れた', 3); return; }
     if (p.id) { this.relay(p, { t: 'bye', id: p.id }); this.removeRemote(p.id); }
   }
-  hello() { return { t: 'h', id: this.id, name: this.name(), look: this.GM.CS.look }; }
+  hello() { return { t: 'h', id: this.id, name: this.name(), look: this.GM.CS.look, host: this.role === 'host' ? 1 : 0 }; }
   sendTo(peer, m, reliable) {
     const ch = reliable ? peer.dr : peer.dc || peer.dr;
     if (ch && ch.readyState === 'open') { try { ch.send(JSON.stringify(m)); } catch { /* いっぱい */ } }
@@ -198,6 +198,7 @@ export class Net {
         this.sendTo(peer, { t: 'w', hour: GM.hour }, true);
         this.sync.welcome(peer); // 時刻・天気・電車・壊れた物（参加者は自分の世界を片づけてから合わせる）
       }
+      if (this.role === 'guest' && m.host === 1) this.hostId = m.id; // サーバー（ホスト）の ID: 車・人はここが持つ
       const known = this.remotes.has(m.id);
       const r = this.remote(m.id);
       r.name = cleanName(m.name); r.look = safeLook(m.look);

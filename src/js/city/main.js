@@ -1631,7 +1631,11 @@ void main(){
     for (const c of police.cars) obstacles.push(c);
     for (const c of places.jobCars) obstacles.push(c);
     if (net.on) for (const c of net.cars()) obstacles.push(c);
-    traffic.update(dt, focus, camera, simTime, night, obstacles);
+    // オンラインはホストがサーバー: ホストはみんなのまわり（srvC）の車・人を出して動かし、参加者は自分では出さない
+    const srvC = net.on && net.role === 'host' ? net.world.remotes().map((r) => r.pos) : null;
+    traffic.srvGuest = peds.srvGuest = net.on && net.role === 'guest';
+    if (srvC) for (const r of net.world.remotes()) if (!r.car && r.st && !r.st.car) obstacles.push(r.obst || (r.obst = { body: { pos: r.pos, v: r.vel }, spec: { geo: { L: 0.6, W: 0.6 } }, speed: 0 })); // 歩いているほかの人の前で止まる
+    traffic.update(dt, focus, camera, simTime, night, obstacles, srvC);
     police.update(dt);
     toys.update(dt);
     amb.update(dt);
@@ -1716,14 +1720,14 @@ void main(){
 
     // 世界の読み込み
     const fp = GM.focusPos();
-    chunks.update(fp.x, fp.z, P.car && P.car.air ? 8 : 4);
+    chunks.update(fp.x, fp.z, P.car && P.car.air ? 8 : 4, srvC);
     farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 2);
     farCity.update(camera.position.x, camera.position.z, chunks.radius - 25, Q.farCity || 0, GM.night);
     sea.update(dt, camera.position.x, camera.position.z);
     sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
 
     // 人
-    peds.update(dt, net.on ? all.concat(net.cars()) : all);
+    peds.update(dt, net.on ? all.concat(net.cars()) : all, srvC);
     places.update(dt);
     leisure.update(dt);
     rides.update(dt);
@@ -1748,10 +1752,12 @@ void main(){
       chunks.cull(hz, camera.position.x, camera.position.z, keepShadow);
     } else { hz.on = false; chunks.uncull(); }
     carLod.begin(_frustum);
+    const hideR2 = (chunks.radius + 120) ** 2;
     for (const c of all) {
       const d2 = c.body.pos.distanceToSquared(camera.position);
       // 建物の陰に完全に隠れた車は描かない（自分の車・燃えている車は別）
       if (c.special && c !== P.car && d2 > (c.bike ? 240 * 240 : 1400 * 1400)) { c.setImpostor(true); continue; } // 遠くのバイク・自転車は描かない
+      if (!c.air && c !== P.car && d2 > hideR2) { c.setImpostor(true); continue; } // オンラインのホスト: ほかの人のまわりで動かしている遠くの車は描かない
       if (occOn && c !== P.car && !c.exploded && d2 > 400) {
         const q = c.body.pos, r = c.cullR || 3.5, lo = c.cullR ? 0.5 : 1.2, hi = c.heli ? 4 : c.cullR ? 3.2 : 4.5;
         if (hz.hidden(q.x - r, q.x + r, q.z - r, q.z + r, q.y - lo - r * 0.3, q.y + hi) && !keepShadow(q.x - r, q.x + r, q.y - lo, q.y + hi, q.z - r, q.z + r)) { c.setImpostor(true); continue; }

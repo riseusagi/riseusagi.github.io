@@ -134,11 +134,12 @@ export class Traffic {
   }
 
   // ---------------------------------------------------------------- 出現・消滅
-  trySpawn(player, camera) {
-    const pp = player.body.pos;
+  // at: 出す場所の中心（オンラインのホストが、ほかの人のまわりに出すとき）。なければ自分のまわり
+  trySpawn(player, camera, at = null) {
+    const pp = player.body.pos, o = at || pp;
     for (let tries = 0; tries < 10; tries++) {
       const ang = Math.random() * Math.PI * 2, r = 65 + Math.random() * 200;
-      const x = pp.x + Math.cos(ang) * r, z = pp.z + Math.sin(ang) * r;
+      const x = o.x + Math.cos(ang) * r, z = o.z + Math.sin(ang) * r;
       const rq = roadQuery(x, z, 25);
       if (!rq) continue;
       const { a, i } = rq;
@@ -244,13 +245,15 @@ export class Traffic {
   }
 
   // ---------------------------------------------------------------- 毎フレーム
-  update(dt, player, camera, simTime, night, extra = []) {
+  // centers: オンラインのホストのとき、ほかの人の位置（{x, z}）。ホスト（サーバー）がみんなのまわりの車を出して動かす。
+  // srvGuest: オンラインの参加者。車はホストが出すので自分では出さない（自分の車・乗り捨てた車だけ持つ）
+  update(dt, player, camera, simTime, night, extra = [], centers = null) {
     this.time = simTime;
     const pp = player.body.pos;
-    const u = urban(pp.x, pp.z);
-    const want = this.targetCount(u) - (this.netCount || 0); // オンライン: ほかの人の画面から来ている車の分だけ減らす
+    const C = centers && centers.length ? centers : null;
+    const dAll = (x, z) => { let m = Math.hypot(x - pp.x, z - pp.z); if (C) for (const c of C) { const d = Math.hypot(x - c.x, z - c.z); if (d < m) m = d; } return m; };
     for (const c of [...this.cars]) {
-      const d = Math.hypot(c.body.pos.x - pp.x, c.body.pos.z - pp.z);
+      const d = dAll(c.body.pos.x, c.body.pos.z);
       // 遠くの車は物理を止めて道に沿って動かす（ぶつかられたら・近づいたら元に戻す）
       const ok = !c.keep && c.ai && c.ai.state === 'drive' && !c.exploded && c.health > 300 && c.body.ax[1].y > 0.9;
       if (c.ghost) { if (d < 100 || !ok || !c.body.sleeping) this.unghost(c); }
@@ -259,12 +262,23 @@ export class Traffic {
       if (d > 360 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
     }
     this.spawnCool -= dt;
-    if (this.cars.length < want && this.spawnCool <= 0) { this.trySpawn(player, camera); this.spawnCool = 0.025; }
-    else if (this.cars.length > want + 4) {
-      // 多すぎる分は遠い順に
-      let far = null, fd = 0;
-      for (const c of this.cars) { const d = c.body.pos.distanceTo(pp); if (!c.keep && d > fd && d > 180) { fd = d; far = c; } }
-      if (far) this.remove(far);
+    if (!this.srvGuest) {
+      // 中心（自分・ほかの人）ごとに、まわり 265m の台数が目標より少ないところへ出す
+      let total = 0, best = null, need = 0;
+      const one = (x, z, w) => {
+        total += w;
+        let have = 0; for (const c of this.cars) if ((c.body.pos.x - x) ** 2 + (c.body.pos.z - z) ** 2 < 265 * 265) have++;
+        if (w - have > need) { need = w - have; best = { x, z }; }
+      };
+      one(pp.x, pp.z, this.targetCount(urban(pp.x, pp.z)) - (this.netCount || 0)); // オンライン: ほかの人の画面から来ている車の分だけ減らす
+      if (C) for (const c of C) one(c.x, c.z, this.targetCount(urban(c.x, c.z)));
+      if (best && this.spawnCool <= 0) { this.trySpawn(player, camera, best.x === pp.x && best.z === pp.z ? null : best); this.spawnCool = 0.025; }
+      else if (this.cars.length > total + 4) {
+        // 多すぎる分は、だれからも遠い順に
+        let far = null, fd = 0;
+        for (const c of this.cars) { const d = dAll(c.body.pos.x, c.body.pos.z); if (!c.keep && d > fd && d > 180) { fd = d; far = c; } }
+        if (far) this.remove(far);
+      }
     }
     const all = [player, ...extra, ...this.cars];
     for (const c of this.cars) { c.lights = night && !c.exploded; this.drive(c, dt, all, player); }

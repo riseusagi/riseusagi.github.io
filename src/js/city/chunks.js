@@ -140,7 +140,7 @@ export class ChunkManager {
     const hi = d < this.treeHiR;
     if (ch.treeHi !== hi) { ch.treeHi = hi; for (const m of ch.treeMeshes) m.visible = m.userData.hi === hi; }
     // 建物や山の陰に隠れているチャンクはまるごと描かない（cull）
-    const show = !ch.occHidden;
+    const show = !ch.occHidden && !ch.srvOnly; // srvOnly: オンラインのホストが、ほかの人のまわりの当たり判定のためだけに読んだチャンク（描かない）
     if (ch.base && ch.base.visible !== show) ch.base.visible = show;
     if (ch.props) { const pv = show && d < this.propVis; if (ch.props.visible !== pv) ch.props.visible = pv; }
     const dv = d < this.detailVis;
@@ -154,14 +154,19 @@ export class ChunkManager {
     return Math.sqrt(dx * dx + dz * dz);
   }
 
-  update(px, pz, budgetMs = 6) {
+  // centers: オンラインのホストのとき、ほかの人の位置（{x, z}）。そのまわり srvR を当たり判定・小物つきで読みこむ（描かない）。
+  // ホストがみんなのまわりの車・人を動かすので、建物・街灯などに正しく当たる
+  update(px, pz, budgetMs = 6, centers = null) {
     const t0 = performance.now();
-    const r = this.radius;
+    const r = this.radius, sr = this.srvR || 280, C = centers && centers.length ? centers : null;
+    const dOther = (cx, cz) => { let m = Infinity; if (C) for (const c of C) { const d = this.chunkDist(cx, cz, c.x, c.z); if (d < m) m = d; } return m; };
     for (const ch of this.chunks.values()) {
-      const d = this.chunkDist(ch.cx, ch.cz, px, pz);
-      ch.dist = d;
-      if (d > r + 60) { this.unload(ch); continue; }
-      if (ch.props && d > DROP_R) this.dropProps(ch);
+      const d = this.chunkDist(ch.cx, ch.cz, px, pz), dO = dOther(ch.cx, ch.cz);
+      ch.dist = d; ch.distO = dO;
+      if (d > r + 60 && dO > sr + 60) { this.unload(ch); continue; }
+      const so = d > r + 60;
+      if (ch.srvOnly !== so) { ch.srvOnly = so; ch.occHidden = false; }
+      if (ch.props && d > DROP_R && dO > DETAIL_R) this.dropProps(ch);
       this.showByDist(ch, d);
     }
     const R = Math.ceil(r / G), ccx = Math.floor(px / G), ccz = Math.floor(pz / G);
@@ -174,19 +179,32 @@ export class ChunkManager {
       if (!ch) want.push([d, cx, cz, 0]);
       else if (!ch.props && d < Math.min(DETAIL_R, this.propVis + 40)) want.push([d + 30, cx, cz, 1]);
     }
+    // ほかの人のまわり（自分のまわりより後回し）
+    if (C) for (const c of C) {
+      const R2 = Math.ceil(sr / G), ox = Math.floor(c.x / G), oz = Math.floor(c.z / G);
+      for (let dz = -R2; dz <= R2; dz++) for (let dx = -R2; dx <= R2; dx++) {
+        const cx = ox + dx, cz = oz + dz, d = this.chunkDist(cx, cz, c.x, c.z);
+        if (d > sr || this.chunkDist(cx, cz, px, pz) <= r) continue;
+        const ch = this.get(cx, cz);
+        if (!ch) { if (!want.some((w) => w[1] === cx && w[2] === cz)) want.push([d + 150, cx, cz, 2]); }
+        else if (!ch.props && d < 160) want.push([d + 180, cx, cz, 1]);
+      }
+    }
     want.sort((a, b) => a[0] - b[0]);
     let n = 0;
     for (const [d, cx, cz, kind] of want) {
       if (n > 0 && performance.now() - t0 > budgetMs && d > 60) break;
-      if (kind === 0) this.load(cx, cz, d); else this.buildProps(this.get(cx, cz));
+      if (kind === 0) this.load(cx, cz, d);
+      else if (kind === 2) { const ch = this.load(cx, cz, 1e4, true); if (d - 150 < 160) this.buildProps(ch); this.showByDist(ch, 1e4); }
+      else this.buildProps(this.get(cx, cz));
       n++;
     }
     this.genTime = performance.now() - t0;
     return want.length;
   }
 
-  load(cx, cz, d) {
-    const ch = { cx, cz, dist: d, base: null, props: null, index: new StaticIndex(cx * G, cz * G), pindex: null, treeMeshes: [], treeHi: null, details: [], detailVis: null, lamps: [], signals: [], house: [], parkPaths: [] };
+  load(cx, cz, d, srvOnly = false) {
+    const ch = { cx, cz, dist: d, srvOnly, base: null, props: null, index: new StaticIndex(cx * G, cz * G), pindex: null, treeMeshes: [], treeHi: null, details: [], detailVis: null, lamps: [], signals: [], house: [], parkPaths: [] };
     this.buildBase(ch);
     this.chunks.set(this.key(cx, cz), ch);
     if (d < Math.min(DETAIL_R, this.propVis + 40)) this.buildProps(ch);
@@ -379,7 +397,7 @@ export class ChunkManager {
   cull(hz, px, pz, keep) {
     const XS = this._xs || (this._xs = new Float32Array(4)), ZS = this._zs || (this._zs = new Float32Array(4));
     for (const ch of this.chunks.values()) {
-      ch._out = hz.outside((ch.cx + 0.5) * G, (ch.cz + 0.5) * G, 85); // 画面に映らない方角のチャンクは調べない
+      ch._out = ch.srvOnly || hz.outside((ch.cx + 0.5) * G, (ch.cz + 0.5) * G, 85); // 画面に映らない方角のチャンクは調べない
       if (!ch.gmin || ch._out) continue;
       const dc = Math.hypot((ch.cx + 0.5) * G - hz.cx, (ch.cz + 0.5) * G - hz.cz);
       if (dc < 300) for (const o of ch.occ) if (!o.s.dead && !hz.outside(o.x, o.z, o.r)) hz.addOcc(o.xs, o.zs, o.y0, o.y1, false);
