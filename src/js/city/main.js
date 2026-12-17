@@ -1477,7 +1477,8 @@ void main(){
     else if (!P.freeze) {
       if (touch) { up = tb.gas && tb.gas.on ? 1 : 0; down = tb.brake && tb.brake.on ? 1 : 0; tgt = (tb.dr && tb.dr.on ? 1 : 0) - (tb.dl && tb.dl.on ? 1 : 0); hand = tb.hand && tb.hand.on ? 1 : 0; input.horn = !!(tb.horn && tb.horn.on); }
       else { up = k('KeyW', 'ArrowUp') ? 1 : 0; down = k('KeyS', 'ArrowDown') ? 1 : 0; tgt = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); hand = k('Space') ? 1 : 0; input.horn = k('KeyH'); }
-    } else { hand = 1; input.horn = false; }
+    } else if (GM.paused && !freeCam) { down = car.air ? 0 : 0.3; input.horn = false; } // オンラインで一時停止中: 車は軽くブレーキ・ヘリはその場
+    else { hand = 1; input.horn = false; }
     const spd = car.speed;
     {
       // キーボードとタッチのボタンは同じ: 切り返しは速く、速いほどゆっくり切る
@@ -1552,7 +1553,7 @@ void main(){
     if (on) pauseWhy.add(why); else pauseWhy.delete(why);
     const was = GM.paused;
     GM.paused = pauseWhy.size > 0 || !started;
-    if (GM.paused && !was) { keys.clear(); ms.l = ms.r = false; audio.suspend(true); unlock(); }
+    if (GM.paused && !was) { keys.clear(); ms.l = ms.r = false; if (!net.on) audio.suspend(true); unlock(); }
     if (!GM.paused && was) { audio.suspend(false); last = performance.now(); }
   };
   G3.watchVisible(box, (v) => { visible = v; GM.setPaused(!v, 'hidden'); });
@@ -1571,7 +1572,11 @@ void main(){
     if (started) autoRes(dt);
     dt = Math.min(dt, 0.1);
     if (GM.cheats.slow && started) dt *= 0.4;
-    if (GM.paused) { if (!started) { realT += dt; titleCam(dt); render(); } else net.update(dt); return; } // スマホを開いていてもオンラインはつないだまま
+    // 一時停止: ひとりのときは世界を止める。オンラインのときは止めない（メニュー・スマホを開いているあいだも世界は動き、
+    // 自分は操作できないだけ。キーとクリックは GM.paused で受けつけない）
+    const netRun = started && net.on;
+    if (GM.paused && !netRun) { if (!started) { realT += dt; titleCam(dt); render(); } else net.update(dt); return; } // スマホを開いていてもオンラインはつないだまま
+    if (GM.paused && audio.userPaused) audio.suspend(false); // 一時停止中にオンラインを始めた
     realT += dt;
     GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1)) % 24;
     if (P.car) {
@@ -1583,9 +1588,9 @@ void main(){
     const night = GM.night > 0.45;
     const cars = GM.allCars();
 
-    // 入力と人（フリーカメラのあいだ自分は動かない）
-    const fz0 = P.freeze;
-    if (freeCam) { P.freeze = 1; for (const c of ['KeyE', 'KeyF', 'KeyC', 'Space']) pressed.delete(c); }
+    // 入力と人（フリーカメラ・オンラインで一時停止中は自分は動かない）
+    const fz0 = P.freeze, noIn = !!freeCam || GM.paused;
+    if (noIn) { P.freeze = 1; for (const c of ['KeyE', 'KeyF', 'KeyC', 'Space']) pressed.delete(c); }
     if (P.car) {
       readCar(dt); P.car.lights = !P.car.exploded && night;
       if (P.car.tank) police.playerTank(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
@@ -1598,7 +1603,7 @@ void main(){
     if (P.mech) { P.pos.copy(P.mech.pos); P.vel.copy(P.mech.vel || P.vel); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
     else if (!P.car) { updateFoot(dt, cars); updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
-    if (freeCam) P.freeze = fz0;
+    if (noIn) P.freeze = fz0;
     // 店
     const inRail = !P.car && !P.mech && (!!rail.ride || !!rail.under);
     const rp = !P.car && !P.mech && !P.dead ? rail.prompt : null;
