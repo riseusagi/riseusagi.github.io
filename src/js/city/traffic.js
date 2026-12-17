@@ -308,8 +308,9 @@ export class Traffic {
     // 通過した点を進める
     while (ai.pi < P.length - 1) {
       const p = P[ai.pi];
-      const dx = p.x - pos.x, dz = p.z - pos.z;
-      if (dx * fwd.x + dz * fwd.z < 1.5 || dx * dx + dz * dz < 9) ai.pi++; else break;
+      const dx = p.x - pos.x, dz = p.z - pos.z, ahead = dx * fwd.x + dz * fwd.z;
+      // 停止線の点（交差点の手前）は、本当に越えるまで通り過ぎたことにしない（3m 以内で数えると、赤でじわじわ近づいた車が信号を見なくなって入ってしまう）
+      if (p.node ? ahead < 0.3 : (ahead < 1.5 || dx * dx + dz * dz < 9)) ai.pi++; else break;
     }
     if (ai.pi > 30) { P.splice(0, ai.pi - 2); ai.pi = 2; }
     let guard = 0;
@@ -367,8 +368,10 @@ export class Traffic {
         let stop = false;
         const nd = p.node, nxw = nd.cx * G, nzw = nd.cz * G;
         if (nd.sig) {
-          const st = signalState(nd.cx, nd.cz, this.time, nd.axis);
-          if (st === 2 || (st === 1 && acc > 10)) stop = true;
+          const st = signalState(nd.cx, nd.cz, this.time, nd.axis), v = car.speed;
+          // 黄: ふつうに止まれる（4m/s²）なら止まる。止まれないほど近ければそのまま行く。
+          // 赤: 強いブレーキ（7m/s²）でも止まれないとき（黄で行くと決めて入りかけた車）だけ行く
+          if (st === 2 ? acc > v * v / 14 + 0.5 : st === 1 && acc > v * v / 8 + 2) stop = true;
           else if (acc < 24) {
             // 青でも: 交差点の中を横切っている車がいれば待つ。右折（対向車線を横切る）は対向車をゆずる
             for (const o of all) {

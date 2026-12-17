@@ -671,8 +671,9 @@ export const SIGNAL_T = 30;
 export function signalState(cx, cz, t, axis) {
   const off = hash01(cx, cz, 5) * SIGNAL_T;
   const p = ((t + off) % SIGNAL_T + SIGNAL_T) % SIGNAL_T;
-  if (axis === 0) return p < 12 ? 0 : p < 15 ? 1 : 2;
-  return p < 15 ? 2 : p < 27 ? 0 : 1;
+  // 青 11 秒・黄 3 秒、そのあと 1 秒は両方赤（交差点に残った車が抜ける時間）
+  if (axis === 0) return p < 11 ? 0 : p < 14 ? 1 : 2;
+  return p < 15 ? 2 : p < 26 ? 0 : p < 29 ? 1 : 2;
 }
 
 // ---------------------------------------------------------------- 地名
