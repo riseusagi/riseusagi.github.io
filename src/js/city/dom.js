@@ -16,6 +16,7 @@ const HEIGHT = 18.6, TOP = 282, FOOT = -2; // 頭のてっぺんと足の裏（B
 const HOVER = 0.15; // ほんの少し浮くだけ（足は接地して見える）
 const ANKLE = 28;  // 足首から足の裏まで（Blockbench の単位）
 const HP = 5200;
+const JUMP_MAX = 50, GRAV = 22; // 跳びこえる建物の高さの上限（m）と落ちる速さ
 const SHELL_V = 125, SHELL_G = 5;
 const NAMES = ['ガイア', 'マッシュ', 'オルテガ'];
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -154,7 +155,9 @@ export class Dom {
     this.pathT -= dt;
     if (this.pathT <= 0) {
       this.pathT = 0.6;
-      this.direct = this.GM.lineClear(this.pos.x, this.pos.y + 5, this.pos.z, tx, this.pos.y + 5, tz);
+      // 低い建物（JUMP_MAX まで）は回りこまずにまっすぐ行く（前に来たら跳びこえる）
+      this.direct = this.GM.lineClear(this.pos.x, this.pos.y + 5, this.pos.z, tx, this.pos.y + 5, tz) ||
+        this.GM.lineClear(this.pos.x, this.pos.y + JUMP_MAX - 2, this.pos.z, tx, this.pos.y + JUMP_MAX - 2, tz);
       if (!this.direct) {
         const old = this.pathTo;
         if (!this.path || !old || Math.hypot(old.x - tx, old.z - tz) > 30 || (this.pathAge = (this.pathAge || 0) + 0.6) > 2.4) {
@@ -266,10 +269,11 @@ export class Dom {
     // ---- 足のジェット・砂ぼこり・水しぶき
     this.m.root.updateMatrixWorld(true);
     const k = clamp(spd / 40, 0, 1);
-    const g = 0.45 + k * 0.8 + clamp(aF / 30, 0, 0.6);
+    const air = pos.y > this.fl + 2; // 跳んでいる: 足のジェットを強く
+    const g = 0.45 + k * 0.8 + clamp(aF / 30, 0, 0.6) + (air ? (this.vy > 0 ? 1.6 : 0.7) : 0);
     for (const n of ['13', '3']) this.jet(B[n], 0, -20, 6, 0, -1, 0.55, Math.random() < 0.5 + k * 0.5 ? 2 : 1, g);
     if (aF > 12 || spd > 35) for (const sx of [14, -14]) this.jet(B.body, sx, -6, 56, 0, -0.2, 1, 1, 0.8);
-    if (Math.random() < 0.35 + k * 0.6) {
+    if (!air && Math.random() < 0.35 + k * 0.6) {
       const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 2, out = 3 + spd * 0.15;
       const ex = pos.x + Math.cos(a) * r, ez = pos.z + Math.sin(a) * r;
       if (this.onWater) fx.smoke.emit(ex, this.fl + 0.2, ez, Math.cos(a) * out - vel.x * 0.15, 2 + Math.random() * 4 + k * 3, Math.sin(a) * out - vel.z * 0.15, 0.9 + Math.random() * 0.6, 1.4, 5, 0.86, 0.9, 0.94, 0.55, 0.9, 6);
@@ -359,10 +363,29 @@ export class Dom {
   // 位置を進める（建物: 体より 2.5m 以上高い所へは入れない。壁にそってすべる・はね返る）
   move(dt) {
     const GM = this.GM, pos = this.pos, vel = this.vel;
+    // ジャンプ: 前（速さに合わせて 30m 先まで）に登れない高さ（建物・壁など）があり、JUMP_MAX までなら、屋根より 5m 上まで跳ぶ
+    this.jumpT = Math.max(0, (this.jumpT || 0) - dt);
+    const hs = Math.hypot(vel.x, vel.z), onGround = pos.y < (this.fl ?? pos.y) + 1.5;
+    if (onGround && hs > 4 && this.jumpT <= 0 && this.state !== 'fall') {
+      const ux = vel.x / hs, uz = vel.z / hs, reach = Math.min(30, 8 + hs * 0.7);
+      let top = -Infinity, near = Infinity;
+      for (let d = 3; d <= reach; d += 3) {
+        const h = this.floorAt(pos.x + ux * d, pos.z + uz * d);
+        if (h > pos.y + 2.5) { top = Math.max(top, h); near = Math.min(near, d); }
+      }
+      // 壁まで、上りきる前に着かない距離になったら跳ぶ
+      if (top > -Infinity && top - pos.y < JUMP_MAX) {
+        const H = top - pos.y + 5, vy = Math.sqrt(2 * GRAV * H), tUp = vy / GRAV;
+        if (near <= hs * tUp * 0.6 + 6) { this.vy = vy; this.jumpT = 0.6; GM.audio.boost(pos, 1.6); this.bsT = 1.2; }
+      }
+    }
     const nx = pos.x + vel.x * dt, nz = pos.z + vel.z * dt;
     const can = (x, z) => this.floorAt(x, z) < pos.y + 2.5;
     if (can(nx, nz)) { pos.x = nx; pos.z = nz; }
-    else {
+    else if (this.vy > 0 && pos.y > (this.fl ?? pos.y) + 0.5) {
+      // 跳んで上っている途中: 壁の前で、上に出るまで待つ（はね返らない）
+      if (can(nx, pos.z)) pos.x = nx; else if (can(pos.x, nz)) pos.z = nz;
+    } else {
       const sp = Math.hypot(vel.x, vel.z);
       if (can(nx, pos.z)) { pos.x = nx; vel.z *= -0.25; }
       else if (can(pos.x, nz)) { pos.z = nz; vel.x *= -0.25; }
@@ -372,11 +395,11 @@ export class Dom {
     // 高さ: 地面の 0.9m 上にばねで浮く。段差から飛び出したら落ちる
     const fl = this.floorAt(pos.x, pos.z); this.fl = fl;
     const ty = fl + HOVER;
-    if (pos.y > ty + 1.5) this.vy -= 22 * dt;
+    if (pos.y > ty + 1.5 || this.jumpT > 0) this.vy -= GRAV * dt;
     else this.vy += ((ty - pos.y) * 55 - this.vy * 11) * dt;
     pos.y += this.vy * dt;
     if (pos.y < fl + 0.25) {
-      if (this.vy < -10) { this.GM.audio.msStep(pos, 1.2); this.GM.camShake(0.5); }
+      if (this.vy < -10) { this.GM.audio.msStep(pos, 1.2); const fp = this.GM.focusPos(); if (Math.hypot(fp.x - pos.x, fp.z - pos.z) < 120) this.GM.camShake(0.5); }
       pos.y = fl + 0.25; this.vy = Math.max(0, this.vy);
     }
   }
