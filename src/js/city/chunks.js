@@ -1264,7 +1264,7 @@ export class ChunkManager {
     const info = cellInfo(cx, cz);
     const R = rng(hashi(cx, cz, 999));
     const x0 = cx * G, z0 = cz * G;
-    const L = { lamp: [], signal: [], hydrant: [], trash: [], bench: [], mailbox: [], pole: [], streetTree: [], pool: [], lensR: [], lensY: [], lensG: [] };
+    const L = { lamp: [], signal: [], hydrant: [], trash: [], bench: [], mailbox: [], pole: [], streetTree: [], pool: [], poolWalk: [], lensR: [], lensY: [], lensG: [] };
     const statics = [];
     const P = this.P;
     const addProp = (kind, x, z, yaw, extra) => {
@@ -1296,7 +1296,13 @@ export class ChunkManager {
           const { it: lampIt } = addProp('lamp', x, z, sd.yaw, {});
           used.push(t);
           const px = x + sd.nx * 2.9, pz = z + sd.nz * 2.9;
-          if (!lampIt.skip) L.pool.push({ x: px, y: heightAt(px, pz) + 0.06, z: pz, s: 1, parts: lampIt.parts });
+          // 光だまり: 車道の高さに 1 枚、歩道の高さにもう 1 枚（歩道は車道より CURB 高く、車道の 1 枚は歩道の下に隠れる）。
+          // 歩道の 1 枚は向きをそろえ（ローカル +z が車道の方）、縁石より車道側は描かない（M.poolWalk）
+          if (!lampIt.skip) {
+            const yaw = Math.atan2(sd.nx, sd.nz);
+            L.pool.push({ x: px, y: heightAt(px, pz) + 0.06, z: pz, s: 1, yaw, parts: lampIt.parts });
+            L.poolWalk.push({ x: px, y: smoothHeightAt(px, pz) + CURB + 0.05, z: pz, s: 1, yaw, parts: lampIt.parts });
+          }
           if (info.type >= 2 && k < n && R() < 0.65) {
             const tt = t + (len - 10) / n / 2;
             const [tx, tz] = at(tt, 0.4);
@@ -1374,6 +1380,7 @@ export class ChunkManager {
     if (L.pool.length) {
       const pg = this.poolGeo || (this.poolGeo = new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2));
       this.addInstances(grp, pg, M.pool, L.pool, { cast: false, receive: false });
+      this.addInstances(grp, pg, M.poolWalk, L.poolWalk, { cast: false, receive: false });
     }
     ch.pindex = new StaticIndex(x0, z0);
     for (const s of statics) ch.pindex.add(s);

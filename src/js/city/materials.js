@@ -134,5 +134,12 @@ export function createMaterials() {
     pool: new THREE.MeshBasicMaterial({ map: glow, color: 0xffb070, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -6 }),
     water: new THREE.MeshStandardMaterial({ color: 0x2a4a5a, roughness: 0.08, metalness: 0.6 }),
   };
+  // 歩道の上の光だまり: 中心は街灯から車道側へ 2.9m、縁石は街灯の 0.75m 車道側（ローカル z = -2.15）。それより車道側は描かない
+  M.poolWalk = M.pool.clone();
+  M.poolWalk.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLz;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLz = position.z;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLz;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLz > -2.1) discard;');
+  };
+  M.poolWalk.customProgramCacheKey = () => 'poolwalk1';
   return M;
 }

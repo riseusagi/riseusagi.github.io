@@ -978,7 +978,7 @@ void main(){
     M.night.uNight.value = Math.max(nightF, smooth(0.6, 1, ov) * 0.35 * dayF);
     M.night.uLitFrac.value = 0.24 + 0.14 * nightF;
     M.bulb.emissiveIntensity = 9 * Math.max(nightF, smooth(0.7, 1, ov) * 0.4 + W.fog * 0.3);
-    M.pool.opacity = 0.5 * nightF;
+    M.pool.opacity = M.poolWalk.opacity = 0.5 * nightF;
     effects.setLight(Math.max(dayF * (0.55 + 0.45 * shade), 0.08));
     // ぬれた道
     W.wet = damp(W.wet, W.rain > 0.15 ? 1 : 0, W.rain > 0.15 ? 0.12 : 0.03, dt);
