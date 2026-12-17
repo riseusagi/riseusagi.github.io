@@ -221,7 +221,7 @@ export class Net {
       this.relay(peer, m, false);
       return;
     }
-    if (m.t === 'n') { this.world.onState(m); this.relay(peer, m, false); return; }
+    if (m.t === 'n') { this.world.onState(m); this.relay(peer, m, !!(m.gc || m.gp)); return; }
     if (NetSync.TYPES.has(m.t)) {
       if (!m.to || m.to === this.id) this.sync.onMsg(m);
       if (m.to !== this.id && m.t !== 'wj' && m.t !== 'bkl' && m.t !== 'ws') this.relay(peer, m, m.t !== 'm');

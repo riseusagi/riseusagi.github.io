@@ -17,7 +17,9 @@ import { nearestRoute } from './actors.js';
 import { clamp } from './noise.js';
 
 const V = THREE.Vector3;
-const TICK = 1 / 8, R_CAR = 300, R_PED = 170, KEEP = 0.7;
+// R_CAR・R_PED: 送る範囲（いちど送った物は +40m / +25m まで送り続ける＝境目で出たり消えたりしない）。
+// 遠い物（150m より先）は 2 回に 1 回だけ送る。KEEP: 届かなくなってから影を消すまで（知らせが少し欠けても消えない）
+const TICK = 1 / 8, R_CAR = 380, R_PED = 175, KEEP = 1.6;
 const ROLE = { civ: 0, cop: 1, gang: 2 }, ROLES = ['civ', 'cop', 'gang', 'other'];
 const GIVE_ST = new Set(['walk', 'idle', 'wait', 'cross', 'flee', 'cower']);
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -40,6 +42,7 @@ export class NetWorld {
     this.ph = new Map();   // 警察のヘリの影（持ち主 → ...）
     this.tomb = new Map(); // 引き渡したキー（遅れて届いた古い位置で影を作らない）
     this.pending = null;   // 乗りこもうとしている影の車
+    this.sentC = new Map(); this.sentP = new Map(); // 送った車・人の番号 → 時刻（消えたら「消えた」と送る）
   }
   nid(e) { return e.nid || (e.nid = ++this.serial); }
   now() { return performance.now() / 1000; }
@@ -81,18 +84,24 @@ export class NetWorld {
   // ---------------------------------------------------------------- 送る
   send(L) {
     const GM = this.GM, P = GM.P, me = this.net.id;
-    const cars = [], peds = [];
+    const cars = [], peds = [], now = GM.time, odd = (this.tickN = (this.tickN || 0) + 1) & 1;
     for (const c of GM.allCars()) {
       if (c === P.car || c.netProxy || !(CARS[c.type] || RIDES[c.type] || BOATS[c.type])) continue;
       const b = c.body;
-      if (!this.nearR(b.pos.x, b.pos.z, R_CAR, L)) continue;
+      const nr = this.nearR(b.pos.x, b.pos.z, c._nsT !== undefined && now - c._nsT < 1 ? R_CAR + 40 : R_CAR, L);
+      if (!nr) continue;
+      if (nr.d > 150 && odd && c._nsT !== undefined && now - c._nsT < 0.5) continue; // 遠い車は 1 秒に 4 回
+      c._nsT = now; this.sentC.set(this.nid(c), now);
       const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (c.cop ? 8 : 0) | (c.exploded ? 16 : 0) | (c.heli && c.rotorK > 0.2 ? 32 : 0);
       const e = [this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)];
       const M = c.model; if (M && M.turret) e.push([Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, r2(M.barrel.position.z)]); // 戦車の砲塔
       cars.push(e);
     }
     for (const p of GM.peds.list) {
-      if (!this.nearR(p.pos.x, p.pos.z, R_PED, L)) continue;
+      const nr = this.nearR(p.pos.x, p.pos.z, p._nsT !== undefined && now - p._nsT < 1 ? R_PED + 25 : R_PED, L);
+      if (!nr) continue;
+      if (nr.d > 90 && odd && p._nsT !== undefined && now - p._nsT < 0.5) continue; // 遠い人は 1 秒に 4 回
+      p._nsT = now; this.sentP.set(this.nid(p), now);
       const ps = p.person;
       const e = [this.nid(p), r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r2(p.yaw), r1(ps.speed || 0), r2(ps.lie || 0), ps.lieDir < 0 ? -1 : 1, r2(ps.aim || 0), ps.gun || 0, r2(ps.hands || 0), r2(ps.crouch || 0), r2(ps.phone || 0), r2(ps.umb || 0), ROLE[p.role] ?? 3, p.state === 'dead' ? 1 : 0];
       p._lk = (p._lk ?? 0) - 1;
@@ -103,8 +112,16 @@ export class NetWorld {
     const h = H && H.grp ? [r2(H.pos.x), r2(H.pos.y), r2(H.pos.z), r2(H.yaw || 0), H.down ? 1 : 0] : null;
     // 大きすぎないように分ける
     const parts = [];
-    for (let i = 0; i < cars.length; i += 30) parts.push({ t: 'n', id: me, c: cars.slice(i, i + 30) });
-    for (let i = 0; i < peds.length; i += 40) parts.push({ t: 'n', id: me, p: peds.slice(i, i + 40) });
+    // 送っていた車・人が消えた（片づけ・爆発のあと・引き渡し）: すぐ影を消してもらう
+    const gc = [], gp = [], aC = new Set(), aP = new Set();
+    for (const c of GM.allCars()) if (c.nid !== undefined && c !== P.car) aC.add(c.nid); // 乗った車は自分の姿として送るので、影は消してもらう
+    for (const p of GM.peds.list) if (p.nid !== undefined) aP.add(p.nid);
+    for (const [n, t] of this.sentC) { if (!aC.has(n)) { gc.push(n); this.sentC.delete(n); } else if (now - t > 3) this.sentC.delete(n); }
+    for (const [n, t] of this.sentP) { if (!aP.has(n)) { gp.push(n); this.sentP.delete(n); } else if (now - t > 3) this.sentP.delete(n); }
+    if (gc.length || gp.length) this.net.out({ t: 'n', id: me, gc: gc.slice(0, 200), gp: gp.slice(0, 200) }, true);
+    // 1 つの知らせは小さく（大きいと分けて送られ、どれか 1 つ欠けると全部捨てられる）
+    for (let i = 0; i < cars.length; i += 14) parts.push({ t: 'n', id: me, c: cars.slice(i, i + 14) });
+    for (let i = 0; i < peds.length; i += 16) parts.push({ t: 'n', id: me, p: peds.slice(i, i + 16) });
     if (!parts.length) parts.push({ t: 'n', id: me });
     parts[0].h = h;
     for (const m of parts) this.net.out(m, false);
@@ -115,6 +132,8 @@ export class NetWorld {
     const own = m.id;
     if (!this.net.remotes.has(own)) return;
     const now = this.now();
+    if (Array.isArray(m.gc)) for (const n of m.gc) { const key = own + ':' + n, x = this.pc.get(key); this.tomb.set(key, now - 3.3); if (x) { this.dropCar(x); this.pc.delete(key); } }
+    if (Array.isArray(m.gp)) for (const n of m.gp) { const key = own + ':' + n; this.tomb.set(key, now - 3.3); this.pp.delete(key); }
     if (Array.isArray(m.c)) for (const e of m.c) this.carIn(own, e, now);
     if (Array.isArray(m.p)) for (const e of m.p) this.pedIn(own, e, now);
     if ('h' in m) this.heliIn(own, m.h, now);
