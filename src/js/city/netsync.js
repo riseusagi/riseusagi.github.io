@@ -22,7 +22,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000;
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -303,6 +303,7 @@ export class NetSync {
     for (const e of m.L) {
       if (!e || typeof e !== 'object' || !num(e.n) || !vec3(e.p) || !Array.isArray(e.q) || e.q.length !== 4 || !e.q.every(num) || !Array.isArray(e.b)) continue;
       const key = own + ':' + e.n, kind = e.k === 1 ? 1 : 0;
+      if (this.mtomb && this.mtomb.has(key) && now - this.mtomb.get(key) < 4) continue; // 乗りこんだジム（遅れて届いた古い位置で影を作らない）
       let x = this.mp.get(key);
       if (x && x.kind !== kind) { this.dropMech(x); this.mp.delete(key); x = null; }
       if (!x) { x = this.makeMech(key, own, e.n, kind, e); this.mp.set(key, x); }
@@ -363,6 +364,44 @@ export class NetSync {
       } else if (!x.kind && e.length >= 1) M.mat.emissiveIntensity = e[0];
     }
   }
+  // ---------------------------------------------------------------- ほかの人のジムに乗りこむ
+  // 乗りたい人 → 持ち主へ mk。持ち主はジムを消して mg（位置・向き・耐久）を返し、乗りたい人の画面に本物のジムを作って乗る
+  takeMech(x) {
+    const now = performance.now() / 1000;
+    if (this.mPend && now - this.mPend.t < 3) return false;
+    this.mPend = { key: x.key, t: now };
+    this.net.out({ t: 'mk', to: x.owner, from: this.me, n: x.n }, true);
+    return true;
+  }
+  mechGive(m) {
+    const GM = this.GM, net = this.net;
+    if (!num(m.n) || typeof m.from !== 'string' || !net.remotes.has(m.from)) return;
+    const q = GM.police.mechs.find((k) => k.nid === m.n);
+    if (!q || q.isDom || !q.ready || q.dead || q.gone || q.pilot || q === GM.P.mech || q.state === 'drop' || q.state === 'fall') return;
+    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), e: q.empty ? 1 : 0 }, true);
+    q.gone = true; // police.update が片づける
+    if (q.m) q.m.root.visible = false;
+  }
+  mechTake(m) {
+    const GM = this.GM, P = GM.P;
+    if (!num(m.n) || !vec3(m.p) || typeof m.from !== 'string') return;
+    const key = m.from + ':' + m.n;
+    (this.mtomb || (this.mtomb = new Map())).set(key, performance.now() / 1000);
+    const x = this.mp.get(key); if (x) { this.dropMech(x); this.mp.delete(key); }
+    this.mPend = null;
+    const q = new Mech(GM, m.p[0], m.p[2]);
+    q.pos.y = m.p[1]; q.yaw = num(m.yaw) ? m.yaw : 0; q.hp = clamp(Number(m.hp) || 4200, 1, 4200);
+    q.state = 'walk'; q.empty = true; q.leave = false;
+    GM.police.mechs.push(q);
+    // 形を読みこんだら乗る（近くにいて、ほかの物に乗っていなければ）
+    let tries = 0;
+    const go = () => {
+      if (q.gone || q.dead) return;
+      if (!q.ready) { if (tries++ < 100) setTimeout(go, 100); return; }
+      if (!P.car && !P.mech && !P.dead && Math.hypot(q.pos.x - P.pos.x, q.pos.z - P.pos.z) < 12 && GM.enterMech) GM.enterMech(q);
+    };
+    go();
+  }
   dropMech(x) {
     x.gone = true; x.obj.ready = false;
     const M = x.m; if (!M) return;
@@ -402,6 +441,8 @@ export class NetSync {
       case 'ci': this.impulseIn(m); break;
       case 'dp': this.dropIn(m); break;
       case 'dx': this.dropGoneIn(m); break;
+      case 'mk': this.mechGive(m); break;
+      case 'mg': this.mechTake(m); break;
       case 'cx': // ほかの人のチートのおもちゃ・出来事（toys.js）
         if (typeof m.c === 'string' && [m.x, m.z, m.yaw, m.s].every(num) && this.GM.toys) {
           const fp = this.GM.focusPos();

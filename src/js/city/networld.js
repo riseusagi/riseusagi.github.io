@@ -273,9 +273,11 @@ export class NetWorld {
     const d = {
       type: c.type, color: num(c.color) ? c.color : 0x888888, cop: c.cop ? 1 : 0, hp: Math.round(c.health || 1000), park: c.ai && c.ai.state === 'parked' ? 1 : 0,
       p: [r2(b.pos.x), r2(b.pos.y), r2(b.pos.z)], q: [r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w)], v: [r1(b.v.x), r1(b.v.y), r1(b.v.z)], w: [r2(b.w.x), r2(b.w.y), r2(b.w.z)],
+      tank: c.tank ? 1 : 0, cheat: c.cheat ? 1 : 0,
     };
     this.net.out({ t: 'g', to, from: this.net.id, k: 'c', n: this.nid(c), d, enter: enter ? 1 : 0 }, true);
-    this.GM.traffic.remove(c);
+    const R = this.GM.rides;
+    if (R && R.list.includes(c)) R.remove(c); else this.GM.traffic.remove(c);
   }
   givePed(p, to) {
     const ps = p.person;
@@ -295,7 +297,18 @@ export class NetWorld {
   }
   takeCar(d, enter) {
     const GM = this.GM, T = GM.traffic;
-    if (!CARS[d.type] || ![d.p, d.q, d.v, d.w].every((a) => Array.isArray(a) && a.every(num))) return;
+    if (!(CARS[d.type] || RIDES[d.type]) || ![d.p, d.q, d.v, d.w].every((a) => Array.isArray(a) && a.every(num))) return;
+    if (RIDES[d.type]) { // ヘリ・バイク・自転車・UFO
+      if (!GM.rides) return;
+      const c = GM.rides.add(d.type, d.p[0], d.p[2], 0, { color: num(d.color) ? d.color : undefined, y: d.p[1] });
+      const b = c.body;
+      b.setPose(new V(d.p[0], d.p[1], d.p[2]), new THREE.Quaternion(d.q[0], d.q[1], d.q[2], d.q[3]).normalize());
+      b.v.set(d.v[0], d.v[1], d.v[2]); b.w.set(d.w[0], d.w[1], d.w[2]);
+      c.health = clamp(Number(d.hp) || 1000, 1, 1000);
+      c.syncVisual(1);
+      if (enter) { this.pending = null; const P = GM.P; if (!P.car && !P.mech && !P.dead && Math.hypot(b.pos.x - P.pos.x, b.pos.z - P.pos.z) < 8) GM.enterCar(c); }
+      return;
+    }
     const c = new Vehicle(d.type, CARS[d.type], { color: num(d.color) ? d.color : 0x888888, scene: GM.scene, plateTex: GM.M.plateTex, darkRims: !!CARS[d.type].geo.sporty });
     c.assist.steer = false;
     const b = c.body;
@@ -304,6 +317,8 @@ export class NetWorld {
     for (const w of c.wheels) { w.omega = b.v.length() / w.R; w.comp = w.rest * 0.5; }
     c.health = clamp(Number(d.hp) || 1000, 1, 1000);
     if (d.cop) { try { GM.police.livery(c); } catch { /* 形が違う */ } }
+    if (d.tank && c.spec.tank) c.tank = { fireT: 0, seeT: 0, sees: false, path: null, pathT: 0, recoil: 0, deadT: 0, paid: false };
+    if (d.cheat) { c.owned = true; c.cheat = true; } // チートで出した車: 乗った人のものに
     c.syncVisual(1);
     GM.world.add(b);
     if (d.park) T.adopt(c); else T.adoptDriving(c);
@@ -424,7 +439,7 @@ export class NetWorld {
     let best = null, bd = 1e9;
     for (const x of this.pc.values()) {
       const c = x.car;
-      if (!c || c.exploded || (x.f & 4) || !CARS[x.type]) continue;
+      if (!c || c.exploded || (x.f & 4) || !(CARS[x.type] || RIDES[x.type])) continue;
       const b = c.body, dx = b.pos.x - pos.x, dz = b.pos.z - pos.z;
       const lx = Math.abs(dx * b.ax[0].x + dz * b.ax[0].z) - c.spec.geo.W / 2, lz = Math.abs(dx * b.ax[2].x + dz * b.ax[2].z) - c.spec.geo.L / 2;
       const d = Math.hypot(Math.max(0, lx), Math.max(0, lz));
@@ -455,8 +470,13 @@ export class NetWorld {
     } else if (m.t === 'hh') {
       GM.police.hurtHeli(clamp(Number(m.dmg) || 0, 0, 300), false);
     } else if (m.t === 'tk') {
-      const c = GM.traffic.cars.find((q) => q.nid === m.n);
-      if (c && c !== GM.P.car && !c.keep && !c.owned && !c.exploded && c.ai && CARS[c.type] && (c.ai.state === 'drive' || c.ai.state === 'parked' || c.ai.state === 'stunned')) this.giveCar(c, m.from, true);
+      // ほかの人が乗りこむ: 街の車・チートで出した車・乗り物（ヘリ・バイク・UFO など）を渡す
+      const c = GM.allCars().find((q) => q.nid === m.n);
+      if (!c || c === GM.P.car || c.exploded || c.netProxy) return;
+      const npc = !c.keep && !c.owned && c.ai && CARS[c.type] && (c.ai.state === 'drive' || c.ai.state === 'parked' || c.ai.state === 'stunned');
+      const cheat = c.cheat && !c.keep && CARS[c.type];
+      const ride = RIDES[c.type] && GM.rides && GM.rides.list.includes(c) && !c.occupied;
+      if (npc || cheat || ride) this.giveCar(c, m.from, true);
     }
   }
 

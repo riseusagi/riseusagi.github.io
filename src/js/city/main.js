@@ -271,6 +271,7 @@ void main(){
   addEventListener('pagehide', () => net.leave(true));
   traffic.avoid = peds.avoid = (x, z, R) => net.on && net.world.nearRemote(x, z, R); // ほかの人の目の前には車・人を出さない
   GM.enterCar = (c) => enterCar(c);
+  GM.enterMech = (m) => { if (!P.car && !P.mech) enterMech(m); };
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
@@ -556,7 +557,7 @@ void main(){
   };
   const giveCar = (type, color) => {
     const s = beside(P.car ? 9 : 7);
-    const c = makeCar(type, color, s.x, s.z, s.yaw, 0); c.owned = true; traffic.adopt(c);
+    const c = makeCar(type, color, s.x, s.z, s.yaw, 0); c.owned = true; c.cheat = true; traffic.adopt(c); // cheat: オンラインでほかの人も乗れる
     return c;
   };
   const toggle = (k, on, off) => { GM.cheats[k] = !GM.cheats[k]; return GM.cheats[k] ? on : off; };
@@ -776,9 +777,16 @@ void main(){
       const d = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z);
       if (d < bd && P.pos.y > m.pos.y - 3 && P.pos.y < m.pos.y + 6) { bd = d; best = m; }
     }
+    // オンライン: ほかの人の画面のジム（乗るときは持ち主から渡してもらう）
+    if (net.on) for (const m of net.sync.mechList()) {
+      if (m.isDom || m.dead || m.pilot) continue;
+      const d = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z);
+      if (d < bd && P.pos.y > m.pos.y - 3 && P.pos.y < m.pos.y + 6) { bd = d; best = m; }
+    }
     return best;
   }
   function enterMech(m) {
+    if (m.netProxy) { if (net.sync.takeMech(m.netProxy)) ui.toast('乗りこんでいます…', 1.5); return; }
     if (!m.empty) {
       // 乗っていた警官は逃げだす
       const p = peds.add({ x: m.pos.x + Math.cos(m.yaw) * 4, z: m.pos.z - Math.sin(m.yaw) * 4 });
