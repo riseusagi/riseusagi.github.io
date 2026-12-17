@@ -583,7 +583,7 @@ void main(){
       c.tank = { fireT: 0, seeT: 0, sees: false, path: null, pathT: 0, recoil: 0, deadT: 0, paid: false };
       return '戦車が出てきた（F で乗る）';
     },
-    JIMUKITA: () => { if (police.mechMode) { police.spawnMech(); return 'ジムをもう 1 機呼んだ'; } police.startMechs(); return 'ジムを呼んだ（死ぬか捕まるまで★5）'; },
+    JIMUKITA: () => { if (police.zeon) return 'ドムが来ている間はジムは来ない'; if (police.mechMode) { police.spawnMech(); return 'ジムをもう 1 機呼んだ'; } police.startMechs(); return 'ジムを呼んだ（死ぬか捕まるまで★5）'; },
     JETSTREAM: () => (police.zeon ? 'もう来ている' : police.callZeon() ? '黒い三連星を呼んだ（★5）' : '今は呼べない'),
     HERI: () => { const s = beside(P.car ? 12 : 10); rides.add('heli', s.x, s.z, s.yaw); return 'ヘリが出てきた'; },
     BAIKU: () => { const s = beside(P.car ? 6 : 3); rides.add('moto', s.x, s.z, s.yaw); return 'バイクが出てきた'; },

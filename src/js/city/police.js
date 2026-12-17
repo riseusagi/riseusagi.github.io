@@ -451,6 +451,8 @@ export class Police {
     let ux = sx - fp.x, uz = sz - fp.z; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
     const yaw = Math.atan2(-ux, -uz);
     this.zeon = new DomSquad(GM, this, [0, 1, 2].map((k) => ({ x: sx + ux * 26 * k, z: sz + uz * 26 * k, yaw })));
+    // ドムが来たら警察のジムは引き上げる（ドムがいる間はジムは来ない）
+    if (this.mechMode) { this.mechMode = false; this.mechT = Math.max(this.mechT, 120); }
     GM.ui.big('警察がジオン軍を呼んだ！', '黒い三連星のドムが 3 機 来る！', 'zeon', 4.5);
     return true;
   }
@@ -458,11 +460,11 @@ export class Police {
   stoleMech() {
     if (this.level < 5) this.setLevel(5);
     this.heat = Math.max(this.heat, LEVEL_HEAT[5]); this.unseenT = 0;
-    if (!this.mechMode) { this.mechMode = true; this.mechAge = 0; this.mechNext = 20; this.mechSpawned = 0; }
+    if (!this.mechMode && !this.zeon) { this.mechMode = true; this.mechAge = 0; this.mechNext = 20; this.mechSpawned = 0; }
   }
   // ジムの追撃を始める（ここからは 10 分逃げきるか、死ぬか捕まるまで★が下がらない）
   startMechs() {
-    if (this.mechMode) return false;
+    if (this.mechMode || this.zeon) return false; // ドムがいる間はジムは来ない
     this.mechMode = true; this.mechAge = 0; this.mechNext = 0; this.mechSpawned = 0;
     if (this.level < 5) this.setLevel(5);
     this.spawnMech();
@@ -476,7 +478,7 @@ export class Police {
       const want = Math.min(3, 1 + Math.floor(this.mechAge / 35));
       let alive = 0; for (const m of this.mechs) if (!m.isDom && !m.dead && !m.leave && !m.pilot && !m.empty) alive++;
       const spawned = this.mechSpawned || 0;
-      if (alive < want && this.mechNext <= 0 && spawned < 3) { this.mechNext = 6; this.spawnMech(); }
+      if (alive < want && this.mechNext <= 0 && spawned < 3 && !this.zeon) { this.mechNext = 6; this.spawnMech(); }
       else if (spawned >= 3 && alive === 0) {
         // 3 機ともたおした（奪った）: ジムの追撃はおしまい。★5 のままだが、ふつうに逃げきれる
         this.mechMode = false; this.mechT = 180;
@@ -895,7 +897,7 @@ export class Police {
       if (this.level >= 5 && !this.tankC && this.tankT <= 0 && !(P.car && P.car.spec.tank)) { this.tankT = 4; this.spawnTank(); }
       // 隠し要素: 戦車に乗っているとジムが来る
       this.mechT -= dt;
-      if (P.car && P.car.spec.tank && !P.car.exploded && !this.mechMode && this.mechT <= 0) { this.mechT = 60; this.startMechs(); }
+      if (P.car && P.car.spec.tank && !P.car.exploded && !this.mechMode && !this.zeon && this.mechT <= 0) { this.mechT = 60; this.startMechs(); }
     }
     // 見つかっているか
     this.seenFlag = false;
