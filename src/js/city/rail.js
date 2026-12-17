@@ -691,7 +691,9 @@ export class Rail {
     wall(outer, -sd, e.sEnd, e.sOpen, gy - 0.3);
     wall(inner, sd, e.sEnd, e.d0, gy - 0.3);
     wall(inner, sd, e.d1, e.sOpen, gy - 0.3);
-    slab(sb, F(e.sEnd), F(e.sOpen), oc - hwS, oc + hwS, gy - 0.5, gy - 0.3, gy - 0.5, gy - 0.3, CEILC, 'b');
+    // 天井: カメラが突き抜けないよう当たり判定をつける（ないと天井と地面のすき間に入り、内側しか描いていない壁・天井が穴に見えた）
+    slab(sb, F(e.sEnd), F(e.sOpen), oc - hwS - 0.2, oc + hwS + 0.2, gy - 0.5, gy - 0.3, gy - 0.5, gy - 0.3, CEILC, 'tb');
+    this.addStatic(sec, ostatic(F((e.sEnd + e.sOpen) / 2), oc, 0, hwS + 0.2, (e.sOpen - e.sEnd) / 2 + 0.1, gy - 0.5, gy - 0.3, { building: true }));
     for (let q = e.sEnd + 1.5; q < e.sOpen - 0.5; q += 3) obox(sb, F(q), oc, 0, 0.12, 0.5, gy - 0.53, gy - 0.5, LAMP, 'b');
     obox(sb, F(e.sEnd), oc, 0, hwS, 0.1, yp - 0.2, gy - 0.3, WALLC, 'f');
     this.addStatic(sec, ostatic(F(e.sEnd - 0.05), oc, 0, hwS + 0.1, 0.12, yp - 0.5, gy - 0.35, { building: true }));
