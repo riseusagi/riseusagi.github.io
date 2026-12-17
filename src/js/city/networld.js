@@ -448,7 +448,10 @@ export class NetWorld {
       if ([m.x, m.y, m.z].every(num) && (m.role === 'cop' || m.role === 'civ' || m.role === 'gang')) GM.onPedKilled({ role: m.role, pos: new V(m.x, m.y, m.z), boss: false });
     } else if (m.t === 'ch') {
       const c = GM.allCars().find((q) => q.nid === m.n);
-      if (c && c !== GM.P.car) GM.hurtCar(c, clamp(Number(m.dmg) || 0, 0, 300) * 1.6, false);
+      if (c && c !== GM.P.car) {
+        if (m.ex === 1) { if (!c.exploded && !c.boat) GM.explodeCar(c, false); } // ほかの人の DOKAN（チート）
+        else GM.hurtCar(c, clamp(Number(m.dmg) || 0, 0, 300) * 1.6, false);
+      }
     } else if (m.t === 'hh') {
       GM.police.hurtHeli(clamp(Number(m.dmg) || 0, 0, 300), false);
     } else if (m.t === 'tk') {

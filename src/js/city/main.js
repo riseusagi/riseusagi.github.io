@@ -501,6 +501,7 @@ void main(){
     camS.shake = Math.max(camS.shake, clamp(1.3 - p.distanceTo(camera.position) / 40, 0, 1.3));
     if (byPlayer) police.crime(c.cop ? 6 : 2.5, p, c.cop ? 'copcar' : 'boom');
   }
+  GM.explodeCar = explodeCar;
   GM.blast = (p, r, byPlayer, pow = 1) => {
     peds.alarm(p, 70, 2);
     for (const pd of [...peds.list]) {
@@ -605,6 +606,12 @@ void main(){
       for (const c of GM.allCars()) {
         if (c === P.car || c.exploded || c.boat) continue;
         if (Math.hypot(c.body.pos.x - P.pos.x, c.body.pos.z - P.pos.z) < 70) { explodeCar(c, true); n++; }
+      }
+      // オンライン: ほかの人の車（自分の画面では影）は持ち主の画面で爆発させる（持ち主から爆発した印が返ってきて影も燃える）。
+      // ほかの人が乗っている車は影ではないので巻きこまない
+      if (net.on) for (const x of net.world.pc.values()) {
+        const c = x.car; if (!c || c.exploded || (x.f & 16) || c.boat) continue;
+        if (Math.hypot(c.body.pos.x - P.pos.x, c.body.pos.z - P.pos.z) < 70) { net.out({ t: 'ch', to: x.owner, from: net.id, n: x.n, dmg: 0, ex: 1 }, true); n++; }
       }
       return n ? `まわりの車 ${n} 台が爆発した` : '近くに車がない';
     },
