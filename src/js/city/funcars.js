@@ -173,6 +173,49 @@ function rocketModel(color) {
   return model;
 }
 
+// ロケットカーの上位版: 噴射口の数・炎の色・翼。o.n 本の噴射口、o.col は炎の色（HDR）、o.wing は大きな翼、o.pods はミサイルの筒
+function rocketPlus(o) {
+  return function (color) {
+    const model = buildCarModel(this, color, { darkRims: true });
+    const g = this.geo, grp = model.group;
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3e4148, roughness: 0.25, metalness: 0.95 });
+    const trim = new THREE.MeshStandardMaterial({ color: o.trim, roughness: 0.35, metalness: 0.6, emissive: o.trim, emissiveIntensity: 0.35 });
+    const fl = new THREE.MeshBasicMaterial({ color: new THREE.Color(...o.col), toneMapped: false, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+    const core = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4), toneMapped: false, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+    model.flames = [];
+    const xs = o.n === 1 ? [0] : o.n === 2 ? [-0.42, 0.42] : [-0.55, 0, 0.55];
+    xs.forEach((x, i) => {
+      const y = o.n === 3 && i === 1 ? 0.95 : 0.7;
+      const jet = new THREE.Group(); jet.position.set(x, y, -g.L / 2 + 0.1); grp.add(jet);
+      const n = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.7, 16).rotateX(Math.PI / 2), steel); n.position.z = 0.05; n.castShadow = true; jet.add(n);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 20), trim); ring.position.z = -0.28; jet.add(ring);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.23, o.len, 14).rotateX(-Math.PI / 2).translate(0, 0, -o.len / 2 - 0.2), fl);
+      const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.11, o.len * 0.55, 10).rotateX(-Math.PI / 2).translate(0, 0, -o.len * 0.275 - 0.2), core); flame.add(c2);
+      flame.scale.setScalar(0.01); jet.add(flame); model.flames.push(flame);
+    });
+    // 後ろの翼（大きな板＋左右の縦板）
+    const wingW = o.wing ? g.W + 1.8 : g.W * 0.95;
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(wingW, 0.06, o.wing ? 1.1 : 0.55), trim); wing.position.set(0, g.roofH * 0.95 + 0.15, -g.L / 2 + 0.55); wing.castShadow = true; grp.add(wing);
+    for (const s of [1, -1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.55, o.wing ? 1.1 : 0.6), steel); f.position.set(s * wingW * 0.48, g.roofH * 0.95 - 0.1, -g.L / 2 + 0.55); f.castShadow = true; grp.add(f); }
+    if (o.wing) {
+      // 横の翼（飛ぶ）
+      for (const s of [1, -1]) {
+        const w = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.07, 1.6).translate(s * 0.75, 0, 0), trim); w.position.set(s * g.W / 2, 0.75, -0.4); w.rotation.z = s * 0.08; w.castShadow = true; grp.add(w);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: s > 0 ? 0xff3030 : 0x30ff60, toneMapped: false })); tip.position.set(s * (g.W / 2 + 1.5), 0.78 + 0.12, -0.4); grp.add(tip);
+      }
+    }
+    if (o.pods) {
+      // ミサイルの筒（屋根の左右）
+      for (const s of [1, -1]) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 1.5, 12).rotateX(Math.PI / 2), steel); p.position.set(s * 0.62, g.roofH + 0.12, 0.1); p.castShadow = true; grp.add(p);
+        const tipM = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.35, 12).rotateX(Math.PI / 2), trim); tipM.position.set(s * 0.62, g.roofH + 0.12, 0.98); grp.add(tipM);
+      }
+    }
+    model.flame = model.flames[0];
+    return model;
+  };
+}
+
 // ---------------------------------------------------------------- 車種
 export function funCars(CARS) {
   const F = {};
@@ -246,6 +289,18 @@ export function funCars(CARS) {
   F.rocket = {
     ...CARS.coupe, name: 'ロケットカー', desc: 'V8＋ロケット・アクセルで噴射', fun: true, rocket: true,
     torque: scaleT(CARS.coupe.torque, 1.6), roll: 0.45, cgH: 0.42, redline: 9000, gears: [3.0, 2.1, 1.6, 1.28, 1.02, 0.82, 0.66], final: 3.3, cda: 0.5, cl: 1.6, buildModel: rocketModel,
+  };
+  // ロケットカーの上位版。rocketT: 噴射の加速（m/s²）、rocketV: 噴射が効かなくなる速さ（m/s）、rocket: 段階
+  F.rocket.rocketT = 11;
+  F.rocket2 = {
+    ...F.rocket, name: 'ツインロケットカー', desc: 'V12＋ロケット 2 本・空中で向きを変えられる', rocket: 2, rocketT: 22, rocketV: 185, vMax: 180, armor: 0.45,
+    torque: scaleT(CARS.coupe.torque, 2.4), mu: 1.35, cl: 2.6, cda: 0.48, drive: 2, frontSplit: 0.35, brake: [5600, 3900], redline: 9200,
+    buildModel: rocketPlus({ n: 2, col: [0.5, 1.6, 4], trim: 0x1f6fff, len: 3.2 }),
+  };
+  F.rocket3 = {
+    ...F.rocket, name: 'ギャラクシーロケット', desc: 'ロケット 3 本・翼で空を飛ぶ・ミサイルつき', rocket: 3, rocketT: 42, rocketV: 255, vMax: 250, armor: 0.15, fire: 'missile',
+    mass: 1500, torque: scaleT(CARS.coupe.torque, 3.4), mu: 1.5, cl: 3.2, cda: 0.45, drive: 2, frontSplit: 0.4, brake: [6500, 4600], redline: 9800,
+    buildModel: rocketPlus({ n: 3, col: [3, 0.6, 4], trim: 0x9b3bff, len: 4.4, wing: true, pods: true }),
   };
   F.hyper = {
     ...CARS.coupe, name: 'ハイパーカー', desc: 'W16 1500ps・4WD', fun: true,

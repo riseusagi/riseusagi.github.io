@@ -646,6 +646,8 @@ void main(){
     RIMUJIN: () => { giveCar('limo', 0x0b0c0e); return 'リムジンが出てきた'; },
     MONSUTAA: () => { giveCar('monster', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'モンスタートラックが出てきた'; },
     ROKETTO: () => { giveCar('rocket', 0xe0560f); return 'ロケットカーが出てきた（アクセルで噴射）'; },
+    TSUINROKETTO: () => { giveCar('rocket2', 0x14204a); return 'ツインロケットカーが出てきた（アクセルで噴射・空中でハンドル）'; },
+    GYARAKUSHII: () => { giveCar('rocket3', 0x1a0b2e); return touch ? 'ギャラクシーロケットが出てきた（速いときに「サイド」で飛ぶ・「砲撃」でミサイル）' : 'ギャラクシーロケットが出てきた（速いときに Space で飛ぶ・左クリックでミサイル）'; },
     HAIPAA: () => { giveCar('hyper', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ハイパーカーが出てきた'; },
     UFO: () => { const s = beside(P.car ? 14 : 12); rides.add('ufo', s.x, s.z, s.yaw); return touch ? 'UFO が出てきた（砲撃ボタンで牽引ビーム）' : 'UFO が出てきた（左クリックで牽引ビーム）'; },
     // ---- 置く物（目の前に。オンラインならみんなの画面にも）
@@ -1610,6 +1612,8 @@ void main(){
     input.down = damp(input.down, down, 10, dt);
     const I = car.input;
     I.up = input.up > 0.02 ? input.up : 0; I.down = input.down > 0.02 ? input.down : 0; I.steer = input.steer; I.hand = hand;
+    // ギャラクシーロケット: 速いときの Space（スマホは「サイド」）は上昇（翼で飛ぶ）
+    if (car.spec.rocket === 3) { car.lift = hand && (spd > 18 || !(car.wheels || []).some((w) => w.contact)) ? 1 : 0; if (car.lift) I.hand = 0; }
     if (car.special) {
       const fr = !P.freeze && !dbgDrive;
       I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : 0;

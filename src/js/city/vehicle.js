@@ -52,6 +52,7 @@ export class Vehicle {
     const m = spec.mass, L = g.L, W = g.W, H = (g.truck ? g.boxH : g.roofH) * 0.7;
     const inertia = new V(m / 12 * (L * L + H * H) * 0.85, m / 12 * (L * L + W * W) * 0.9, m / 12 * (W * W + H * H) * 0.95);
     this.body = new Body({ mass: m, shapes, inertia, friction: 0.42, restitution: 0.1, kind: 'vehicle' });
+    if (spec.vMax) this.body.vMax = spec.vMax; // 速さの上限（ふつうは 120 m/s。ロケットカーの上位版だけ上げる）
     this.body.userData = this;
 
     this.wheels = [];
@@ -367,7 +368,7 @@ export class Vehicle {
     if (vl > 0.5) {
       const k = 0.5 * 1.225 * sp.cda * vl;
       b.f.x -= b.v.x * k; b.f.y -= b.v.y * k; b.f.z -= b.v.z * k;
-      if (sp.cl > 0) {
+      if (sp.cl > 0 && !this.flying) { // flying: ギャラクシーロケットが翼で飛んでいる（toys.js）
         const df = 0.5 * 1.225 * sp.cl * this.vf * this.vf;
         b.localToWorld(0, 0, g.wb / 2 - this.comZ, _P); b.addForceAtPoint(-up.x * df * 0.45, -up.y * df * 0.45, -up.z * df * 0.45, _P.x, _P.y, _P.z);
         b.localToWorld(0, 0, -g.wb / 2 - this.comZ, _P); b.addForceAtPoint(-up.x * df * 0.55, -up.y * df * 0.55, -up.z * df * 0.55, _P.x, _P.y, _P.z);

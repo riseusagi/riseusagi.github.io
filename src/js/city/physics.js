@@ -269,7 +269,7 @@ export class World {
       b.w.addScaledVector(_tmp, dt);
       b.f.set(0, 0, 0); b.t.set(0, 0, 0);
       const wl = b.w.lengthSq(); if (wl > 900) b.w.multiplyScalar(30 / Math.sqrt(wl));
-      const vl = b.v.lengthSq(); if (vl > 14400) b.v.multiplyScalar(120 / Math.sqrt(vl));
+      const vm = b.vMax || 120, vl = b.v.lengthSq(); if (vl > vm * vm) b.v.multiplyScalar(vm / Math.sqrt(vl));
       b.updateDerived();
     }
     this.nc = 0;
