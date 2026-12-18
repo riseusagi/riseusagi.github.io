@@ -281,6 +281,9 @@ export class Net {
     const ok = [m.x, m.y, m.z, m.yaw].every(Number.isFinite);
     if (!ok) return;
     const first = r.seen === 0;
+    // 自分の車に乗ってきた・降りた
+    const was = r.st && r.st.pass === this.id, now = m.pass === this.id;
+    if (now && !was) this.GM.toast(`${r.name} が乗ってきた`, 2.5); else if (was && !now) this.GM.toast(`${r.name} が降りた`, 2);
     r.tgt.set(m.x, m.y, m.z); r.tyaw = m.yaw;
     r.vel.set(Number(m.vx) || 0, Number(m.vy) || 0, Number(m.vz) || 0);
     if (first || r.pos.distanceTo(r.tgt) > 25) { r.pos.copy(r.tgt); r.yaw = r.tyaw; }
@@ -346,6 +349,7 @@ export class Net {
     for (const k of ['x', 'y', 'z']) m[k] = Math.round(m[k] * 100) / 100;
     for (const k of ['vx', 'vy', 'vz']) m[k] = Math.round(m[k] * 10) / 10;
     m.yaw = Math.round(m.yaw * 1000) / 1000;
+    if (P.pass) m.pass = P.pass.id; // ほかの人の車の助手席（描かない・当たらない）
     if (this.voice.talking) m.vo = 1; // マイクを入れている（ホストが声を中継する）
     return m;
   }
@@ -391,7 +395,7 @@ export class Net {
       const s = r.st;
       let show = !!s && this.GM.time - r.seen < 8;
       const ps = r.person;
-      if (show && !s.mech && (!s.car || (r.car && r.car.bike))) {
+      if (show && !s.mech && !s.pass && (!s.car || (r.car && r.car.bike))) {
         if (s.car && r.car && r.car.bike) { r.car.riderPose(ps); }
         else {
           ps.x = r.pos.x; ps.y = r.pos.y; ps.z = r.pos.z; ps.yaw = r.yaw;
@@ -408,7 +412,7 @@ export class Net {
       if (!r.tag) { r.tag = document.createElement('div'); r.tag.className = 'oc-nettag'; r.tag.textContent = r.name; this.tags.appendChild(r.tag); }
       let vis = false;
       if (show) {
-        _v.set(r.pos.x, r.pos.y + (s.mech ? 19.5 : s.car ? 2.6 : 2.15), r.pos.z);
+        _v.set(r.pos.x, r.pos.y + (s.mech ? 19.5 : s.car ? 2.6 : s.pass ? 3.2 : 2.15), r.pos.z);
         const d = _v.distanceTo(camera.position);
         _v.project(camera);
         if (_v.z < 1 && d < 220 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1) {
@@ -436,7 +440,7 @@ export class Net {
     const dxz = d.x * d.x + d.z * d.z;
     for (const r of this.remotes.values()) {
       const s = r.st;
-      if (!s || s.mech || this.GM.time - r.seen > 3) continue; // ジムに乗っている人はジム（netsync.js）で当たる
+      if (!s || s.mech || s.pass || this.GM.time - r.seen > 3) continue; // ジムに乗っている人はジム（netsync.js）で、助手席の人は運転している人の車で当たる
       if (s.car) {
         const rad = s.car === 'heli' ? 2.6 : RIDES[s.car] ? 1 : 2.1;
         const qx = r.pos.x - o.x, qy = r.pos.y - o.y, qz = r.pos.z - o.z, along = qx * d.x + qy * d.y + qz * d.z;

@@ -780,7 +780,7 @@ export class Police {
       if (!hit && !s.byPlayer && !P.car && !P.mech && !P.dead && segDist2(a, n, _v.set(P.pos.x, P.pos.y + 1, P.pos.z), _sd) < 1.1 * 1.1) hit = _h.lerpVectors(a, n, _sd.t);
       // ほかの人（歩いている）にも当たる
       if (!hit && net) for (const r of net.remotes.values()) {
-        const st = r.st; if (!st || st.car || st.mech || GM.time - r.seen > 3) continue;
+        const st = r.st; if (!st || st.car || st.pass || st.mech || GM.time - r.seen > 3) continue;
         if (segDist2(a, n, _v.set(r.pos.x, r.pos.y + 1, r.pos.z), _sd) < 1.1 * 1.1) { hit = _h.lerpVectors(a, n, _sd.t); break; }
       }
       // ジムの弾は味方のジムに当たらない（警察のジムどうし／プレイヤーが乗ったジムは自分の弾）
