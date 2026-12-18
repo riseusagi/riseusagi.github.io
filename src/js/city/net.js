@@ -12,6 +12,7 @@ import { WEAPONS } from './weapons.js';
 import { NetWorld, safeLook } from './networld.js';
 import { NetSync } from './netsync.js';
 import { BOATS, Boat } from './boat.js';
+import { Voice, addVoiceSlots, openVoiceSlots, packSdp, unpackSdp } from './voice.js';
 
 const API = 'https://jg2-market.vercel.app/api/net';
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
@@ -53,6 +54,7 @@ export class Net {
     this.onChange = null;
     this.world = new NetWorld(this); // 街の車・人・警察（networld.js）
     this.sync = new NetSync(this);   // 世界まるごと（netsync.js）
+    this.voice = new Voice(this);    // ボイスチャット（voice.js）
   }
   // ホストならみんなへ、参加者ならホストへ
   out(m, reliable) { if (this.role === 'host') this.broadcast(m, reliable); else { const h = this.peers.get('host'); if (h) this.sendTo(h, m, reliable); } }
@@ -88,18 +90,19 @@ export class Net {
     const peer = this.addPeer('host', pc);
     peer.dc = pc.createDataChannel('s', { ordered: false, maxRetransmits: 0 });
     peer.dr = pc.createDataChannel('r', { ordered: true });
+    addVoiceSlots(pc); // ボイスチャットの通り道（voice.js）
     this.wire(peer);
     await pc.setLocalDescription(await pc.createOffer());
     await waitIce(pc);
     let gid;
-    try { gid = (await this.api('join', { code, offer: JSON.stringify(pc.localDescription), name: this.name() })).gid; }
+    try { gid = (await this.api('join', { code, offer: await packSdp(pc.localDescription), name: this.name() })).gid; }
     catch (e) { this.dropPeer('host'); this.status = ''; throw new Error(e.message === 'room' ? 'その部屋はない' : e.message === 'full' ? '満員' : 'つなげなかった'); }
     this.role = 'guest'; this.code = code;
     // ホストの返事を待つ（最大 40 秒）
     for (let k = 0; k < 40 && this.role === 'guest'; k++) {
       await new Promise((ok) => setTimeout(ok, 1000));
       const a = await this.api('get', { code, gid }).catch(() => ({}));
-      if (a.sdp) { await pc.setRemoteDescription(JSON.parse(a.sdp)); this.status = `部屋 ${code} につないでいます…（あと少し）`; if (this.onChange) this.onChange(); break; }
+      if (a.sdp) { await pc.setRemoteDescription(await unpackSdp(a.sdp)); this.status = `部屋 ${code} につないでいます…（あと少し）`; if (this.onChange) this.onChange(); break; }
     }
     // つながるまで待つ（最大 15 秒）
     for (let k = 0; k < 30; k++) {
@@ -115,7 +118,7 @@ export class Net {
     if (this.role === 'host' && this.token) this.api('close', { code: this.code, token: this.token }).catch(() => {});
     for (const k of [...this.peers.keys()]) this.dropPeer(k);
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
-    this.world.clear(); this.sync.clear();
+    this.world.clear(); this.sync.clear(); this.voice.clear();
     this.role = null; this.code = null; this.token = null; this.status = '';
     if (!quiet) this.say('オンラインを抜けた');
   }
@@ -177,10 +180,11 @@ export class Net {
     const pc = new RTCPeerConnection({ iceServers: ICE });
     const peer = this.addPeer(o.g, pc);
     this.wire(peer);
-    await pc.setRemoteDescription(JSON.parse(o.o));
+    await pc.setRemoteDescription(await unpackSdp(o.o));
+    openVoiceSlots(pc);
     await pc.setLocalDescription(await pc.createAnswer());
     await waitIce(pc);
-    await this.api('answer', { code: this.code, token: this.token, gid: o.g, sdp: JSON.stringify(pc.localDescription) });
+    await this.api('answer', { code: this.code, token: this.token, gid: o.g, sdp: await packSdp(pc.localDescription) });
     setTimeout(() => { if (this.peers.get(o.g) === peer && !peer.id) this.dropPeer(o.g); }, 30000); // つながらなかった
   }
 
@@ -221,6 +225,7 @@ export class Net {
       this.relay(peer, m, false);
       return;
     }
+    if (m.t === 'vm') { if (this.role === 'guest' && peer.key === 'host') this.voice.onMap(m.m); return; } // ボイスチャット: どの通り道がだれの声か
     if (m.t === 'n') { this.world.onState(m); this.relay(peer, m, !!(m.gc || m.gp)); return; }
     if (NetSync.TYPES.has(m.t)) {
       if (!m.to || m.to === this.id) this.sync.onMsg(m);
@@ -317,6 +322,7 @@ export class Net {
     }
     this.world.update(dt);
     this.sync.update(dt);
+    this.voice.update(dt);
   }
   myState() {
     const GM = this.GM, P = GM.P, ps = P.person;
@@ -340,6 +346,7 @@ export class Net {
     for (const k of ['x', 'y', 'z']) m[k] = Math.round(m[k] * 100) / 100;
     for (const k of ['vx', 'vy', 'vz']) m[k] = Math.round(m[k] * 10) / 10;
     m.yaw = Math.round(m.yaw * 1000) / 1000;
+    if (this.voice.talking) m.vo = 1; // マイクを入れている（ホストが声を中継する）
     return m;
   }
   // 相手の乗り物（物理なしの見た目だけ）
@@ -411,7 +418,13 @@ export class Net {
         }
       }
       r.tag.style.display = vis ? '' : 'none';
+      r.tag.classList.toggle('talk', !!r.talk); // 話している
     }
+    // 自分のマイク
+    const V = this.voice;
+    if (!this.micEl) { this.micEl = document.createElement('div'); this.micEl.className = 'oc-netmic'; this.tags.appendChild(this.micEl); }
+    this.micEl.style.display = V.on ? '' : 'none';
+    if (V.on) { const t = V.muted ? '🎤 ミュート中' : '🎤'; if (this.micEl.textContent !== t) this.micEl.textContent = t; this.micEl.classList.toggle('talk', V.level > 0.02); this.micEl.classList.toggle('mute', V.muted); }
     if (this.tags) this.tags.style.display = '';
     this.world.draw(crowd, dt, camera);
   }

@@ -982,3 +982,12 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .jg-xnote { margin: 0; font-size: 12px; opacity: .65; }
 .jg-xentry { margin-top: 12px; }
 @media (max-width: 560px) { .jg-xbal { grid-template-columns: 1fr; } }
+/* ボイスチャット（city/voice.js） */
+.oc-nettag.talk { color: #fff; background: rgba(30,140,70,.85); box-shadow: 0 0 0 2px #5dff8a, 0 0 12px #5dff8a; }
+.oc-nettag.talk::before { content: "🔊 "; }
+.oc-netmic { position: absolute; left: 220px; bottom: 16px; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #cfe; font: 700 13px var(--sans); transition: box-shadow .1s; }
+.oc-netmic.talk { box-shadow: 0 0 0 2px #5dff8a, 0 0 12px #5dff8a; }
+.oc-netmic.mute { color: #ff8a8a; }
+.oc-voice { margin: 8px 0; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.05); }
+.oc-vrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.oc-vrow input[type=range] { flex: 1; }

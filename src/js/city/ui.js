@@ -333,17 +333,23 @@ export class UI {
   }
   // オンライン（net.js）: 部屋を作る・部屋コードで入る・公開の部屋の一覧・チャット
   netTab(body) {
-    const GM = this.GM, N = GM.net, CS = GM.CS;
+    const GM = this.GM, N = GM.net, CS = GM.CS, VC = N.voice, touch = !!GM.touch;
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     const again = () => { if (this.isOpen && this.phoneTab === 'net') { const a = document.activeElement; if (a && a.dataset && a.dataset.keep) return; this.openPhone('net'); } };
     N.onChange = again;
-    const people = N.on ? [`<li><b>${esc(N.name())}</b>（あなた${N.role === 'host' ? '・ホスト' : ''}）</li>`, ...[...N.remotes.values()].map((r) => `<li>${esc(r.name)}</li>`)].join('') : '';
+    const people = N.on ? [`<li><b>${esc(N.name())}</b>（あなた${N.role === 'host' ? '・ホスト' : ''}）</li>`, ...[...N.remotes.values()].map((r) => `<li>${esc(r.name)}${r.st && r.st.vo ? ' 🎤' : ''}</li>`)].join('') : '';
     body.innerHTML = `<div class="oc-net">
       <label class="oc-netname">名前 <input type="text" maxlength="16" data-name data-keep="1" value="${esc(CS.netName || '')}"></label>
       ${N.on ? `
         <div class="oc-cur">${esc(N.status)} <button type="button" data-leave>抜ける</button></div>
         ${N.role === 'host' ? `<p class="oc-netcode">部屋コード <b>${esc(N.code)}</b></p><p class="oc-note">友だちに教えると、オンラインのタブから入れる（最大 8 人）</p>` : ''}
         <ul class="oc-netppl">${people}</ul>
+        <div class="oc-voice">
+          <div class="oc-row"><button type="button" data-vc>${VC.on ? 'ボイスチャットをやめる' : '🎤 ボイスチャットを始める'}</button>${VC.on ? `<button type="button" data-vm>${VC.muted ? 'ミュートを解除' : 'ミュート'}</button>` : ''}</div>
+          <label class="oc-vrow"><input type="checkbox" data-vn ${CS.voiceNear !== false ? 'checked' : ''}> 近くの人ほど大きく聞こえる</label>
+          <label class="oc-vrow">声の音量 <input type="range" min="0" max="2" step="0.1" value="${Number(CS.voiceVol ?? 1)}" data-vv data-keep="1"></label>
+          <p class="oc-note" data-vmsg>${VC.on ? `マイクが入っています${touch ? '' : '（T でミュート）'}。ヘッドホンだと声が響きにくい` : '話すにはマイクを使う。聞くだけならそのままで聞こえる'}</p>
+        </div>
         <div class="oc-netlog">${N.log.slice(-12).map((t) => `<div>${esc(t)}</div>`).join('')}</div>
         <form class="oc-netchat" data-chat><input type="text" maxlength="80" placeholder="チャット" data-keep="1"><button type="submit">送る</button></form>`
       : `
@@ -351,11 +357,21 @@ export class UI {
         <form class="oc-netjoin" data-join><input type="text" maxlength="4" placeholder="部屋コード（4 文字）" data-keep="1" autocapitalize="characters"><button type="submit">入る</button></form>
         <p class="oc-note" data-msg>${esc(N.status || '')}</p>
         <div class="oc-netrooms" data-rooms><p class="oc-note">公開の部屋を探しています…</p></div>
-        <p class="oc-note">いっしょに遊べるのは、人・乗り物の動きと撃ち合い・チャット・時刻。車の流れや街の人・警察はそれぞれの画面で別々に動く。つながるのはブラウザどうしの直接通信で、回線の種類によってはつながらないことがある</p>`}
+        <p class="oc-note">いっしょに遊べるのは、人・乗り物の動きと撃ち合い・チャット・ボイスチャット。街の車・人・警察・時刻・天気もみんなの画面で同じ（部屋を作った人の画面が動かす）。つながるのはブラウザどうしの直接通信で、回線の種類によってはつながらないことがある</p>`}
     </div>`;
     const nm = body.querySelector('[data-name]');
     nm.onchange = () => { const v = nm.value.replace(/[\u0000-\u001f<>&"'`]/g, '').trim().slice(0, 16); if (v) { CS.netName = v; GM.save(); } };
     const msg = (t) => { const m = body.querySelector('[data-msg]'); if (m) m.textContent = t; };
+    // ボイスチャット（voice.js）
+    const vc = body.querySelector('[data-vc]');
+    if (vc) vc.onclick = () => {
+      if (VC.on) { VC.stop(); this.openPhone('net'); return; }
+      const vm = body.querySelector('[data-vmsg]'); if (vm) vm.textContent = 'マイクを準備しています…';
+      VC.start().then(() => this.openPhone('net'), (er) => { const m2 = body.querySelector('[data-vmsg]'); if (m2) m2.textContent = er.message || 'マイクを使えなかった'; });
+    };
+    const vmb = body.querySelector('[data-vm]'); if (vmb) vmb.onclick = () => { VC.setMute(!VC.muted); this.openPhone('net'); };
+    const vn = body.querySelector('[data-vn]'); if (vn) vn.onchange = () => { CS.voiceNear = vn.checked; GM.save(); };
+    const vv = body.querySelector('[data-vv]'); if (vv) { vv.oninput = () => { CS.voiceVol = Number(vv.value); }; vv.onchange = () => { CS.voiceVol = Number(vv.value); GM.save(); }; }
     const lv = body.querySelector('[data-leave]'); if (lv) lv.onclick = () => { N.leave(); this.openPhone('net'); };
     body.querySelectorAll('[data-host]').forEach((b) => { b.onclick = () => { msg('部屋を作っています…'); N.host(b.dataset.host === '1').then(() => this.openPhone('net'), () => msg('部屋を作れなかった（あとでもう一度）')); }; });
     const jf = body.querySelector('[data-join]');
