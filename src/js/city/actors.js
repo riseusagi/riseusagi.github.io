@@ -418,7 +418,7 @@ export class Peds {
     const pp = P.car ? P.car.body.pos : P.pos;
     const C = centers && centers.length ? centers : null;
     // 出す・消す
-    const wantAt = (x, z) => Math.round(this.maxCiv * clamp((groundInfo(x, z, false).u - 0.25) / 0.55, 0.08, 1) * (GM.night > 0.6 ? 0.55 : 1) * (GM.weather.rain > 0.5 ? 0.6 : 1));
+    const wantAt = (x, z) => Math.round(this.maxCiv * (this.civK ?? 1) * clamp((groundInfo(x, z, false).u - 0.25) / 0.55, 0.08, 1) * (GM.night > 0.6 ? 0.55 : 1) * (GM.weather.rain > 0.5 ? 0.6 : 1));
     this.spawnT -= dt;
     let total = 0;
     if (!this.srvGuest) {

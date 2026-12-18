@@ -8,6 +8,7 @@ import { Vehicle } from './vehicle.js';
 import { CARS, CAR_COLORS, SPORT_COLORS, TRAFFIC_MIX } from './cars.js';
 
 const _lp = { x: 0, z: 0, dx: 0, dz: 0 };
+const GRID_C = 60, _near = [], _nearN = []; // まわりの車をさがすマス目の大きさ（m）
 const _e = new THREE.Euler();
 
 function pickType(u) {
@@ -28,7 +29,7 @@ export class Traffic {
     this.nodeRes = new Map(); // 信号のない交差点の「先に入る権利」
   }
 
-  targetCount(u) { return Math.round(this.density * 3 * (14 + 36 * clamp((u - 0.15) / 0.75, 0, 1))); }
+  targetCount(u) { return Math.round(this.density * (this.densK ?? 1) * 3 * (14 + 36 * clamp((u - 0.15) / 0.75, 0, 1))); }
 
   speedLimit(cls, x, z) {
     const u = urban(x, z);
@@ -252,12 +253,16 @@ export class Traffic {
     const pp = player.body.pos;
     const C = centers && centers.length ? centers : null;
     const dAll = (x, z) => { let m = Math.hypot(x - pp.x, z - pp.z); if (C) for (const c of C) { const d = Math.hypot(x - c.x, z - c.z); if (d < m) m = d; } return m; };
+    // ほかの人（オンラインのホストが動かしている所）からの距離だけ。物理で動かすのは近く（60〜75m）だけにして軽くする
+    const dRem = (x, z) => { let m = 1e9; if (C) for (const c of C) { const d = Math.hypot(x - c.x, z - c.z); if (d < m) m = d; } return m; };
     for (const c of [...this.cars]) {
       const d = dAll(c.body.pos.x, c.body.pos.z);
-      // 遠くの車は物理を止めて道に沿って動かす（ぶつかられたら・近づいたら元に戻す）
+      // 遠くの車は物理を止めて道に沿って動かす（ぶつかられたら・近づいたら元に戻す）。
+      // 自分からは 100〜120m、ほかの人からは 60〜75m（ほかの人の画面では影なので、物理で動かすのはぶつかりそうな近くだけでよい）
       const ok = !c.keep && c.ai && c.ai.state === 'drive' && !c.exploded && c.health > 300 && c.body.ax[1].y > 0.9;
-      if (c.ghost) { if (d < 100 || !ok || !c.body.sleeping) this.unghost(c); }
-      else if (ok && d > 120) this.ghostify(c);
+      const dMe = Math.hypot(c.body.pos.x - pp.x, c.body.pos.z - pp.z), dr = C ? dRem(c.body.pos.x, c.body.pos.z) : 1e9;
+      if (c.ghost) { if (dMe < 100 || dr < 60 || !ok || !c.body.sleeping) this.unghost(c); }
+      else if (ok && dMe > 120 && dr > 75) this.ghostify(c);
       if (c.keep) continue;
       if (d > 360 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
     }
@@ -281,11 +286,42 @@ export class Traffic {
       }
     }
     const all = [player, ...extra, ...this.cars];
-    for (const c of this.cars) { c.lights = night && !c.exploded; this.drive(c, dt, all, player); }
+    // まわりの車は 60m のマス目からさがす（全部の車どうしを調べると、台数の 2 乗で重くなる）
+    const grid = this.grid || (this.grid = new Map());
+    for (const l of grid.values()) l.length = 0;
+    for (const o of all) {
+      const k = Math.floor(o.body.pos.x / GRID_C) * 100003 + Math.floor(o.body.pos.z / GRID_C);
+      let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(o);
+    }
+    if (grid.size > 4000) for (const [k, l] of grid) if (!l.length) grid.delete(k);
+    // 自分から 180m より遠いゴースト（物理で動かしていない車）は 3 フレームに 1 回、たまった時間でまとめて動かす
+    const fn = (this.frameN = (this.frameN || 0) + 1);
+    let idx = 0;
+    for (const c of this.cars) {
+      c.lights = night && !c.exploded;
+      idx++;
+      if (c.ghost && (c.body.pos.x - pp.x) ** 2 + (c.body.pos.z - pp.z) ** 2 > 180 * 180) {
+        c.gdt = (c.gdt || 0) + dt;
+        if ((fn + idx) % 3 !== 0 && c.gdt < 0.2) continue;
+        const gd = c.gdt; c.gdt = 0;
+        this.drive(c, gd, all, player);
+        continue;
+      }
+      c.gdt = 0;
+      this.drive(c, dt, all, player);
+    }
   }
 
-  drive(car, dt, all, player) {
+  // (x, z) のまわり（60m 以上）の車・人。結果は使い回しの配列（すぐ使うこと）
+  nearby(x, z, out) {
+    out.length = 0;
+    const g = this.grid, ix = Math.floor(x / GRID_C), iz = Math.floor(z / GRID_C);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = g.get((ix + a) * 100003 + iz + b); if (l) for (const o of l) out.push(o); }
+    return out;
+  }
+  drive(car, dt, allCars, player) {
     const ai = car.ai, b = car.body, I = car.input;
+    const all = this.grid ? this.nearby(b.pos.x, b.pos.z, _near) : allCars; // 自分のまわり（前の車: 55m・交差点: 40m）
     const up = b.ax[1];
     if (ai.state === 'parked') { I.up = 0; I.down = 0.5; I.hand = 1; I.steer = 0; return; }
     if (ai.state === 'wreck') { I.up = 0; I.down = 1; I.hand = 1; I.steer = 0; return; }
@@ -374,7 +410,7 @@ export class Traffic {
           if (st === 2 ? acc > v * v / 14 + 0.5 : st === 1 && acc > v * v / 8 + 2) stop = true;
           else if (acc < 24) {
             // 青でも: 交差点の中を横切っている車がいれば待つ。右折（対向車線を横切る）は対向車をゆずる
-            for (const o of all) {
+            for (const o of this.grid ? this.nearby(nxw, nzw, _nearN) : all) {
               if (o === car || !o.body.ax) continue; // 道の上の歩行者（障害物）は向きがない
               const ox = o.body.pos.x - nxw, oz = o.body.pos.z - nzw, d2 = ox * ox + oz * oz;
               if (d2 > 1600) continue;
@@ -392,7 +428,7 @@ export class Traffic {
           const stale = !r || r.car === car || this.time - r.t > 0.6 || r.car.ai?.state !== 'drive' || (r.d > myD + 1.5 && r.d > 9);
           if (stale) { this.nodeRes.set(key, { car, t: this.time, d: myD }); ai.res = key; ai.resX = nxw; ai.resZ = nzw; }
           else stop = true;
-          if (!stop) for (const o of all) {
+          if (!stop) for (const o of this.grid ? this.nearby(nxw, nzw, _nearN) : all) {
             if (o === car || o.ai) continue; // 予約しない車（プレイヤー・警察）が中にいれば待つ
             const ox = o.body.pos.x - nxw, oz = o.body.pos.z - nzw;
             if (ox * ox + oz * oz < 110 && o.speed > 1) { stop = true; break; }

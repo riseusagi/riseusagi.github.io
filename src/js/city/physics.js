@@ -245,8 +245,8 @@ export class World {
     this.time = 0;
     this.gravK = 1;                 // 重力の倍率（チートのふわふわ）
   }
-  add(b) { b.updateDerived(); this.bodies.push(b); }
-  remove(b) { const i = this.bodies.indexOf(b); if (i >= 0) this.bodies.splice(i, 1); }
+  add(b) { b.updateDerived(); this.bodies.push(b); this.addN = (this.addN || 0) + 1; }
+  remove(b) { const i = this.bodies.indexOf(b); if (i >= 0) { this.bodies.splice(i, 1); this.addN = (this.addN || 0) + 1; } }
   contact() {
     if (this.nc >= this.pool.length) this.pool.push(new Contact());
     const c = this.pool[this.nc++];
@@ -274,8 +274,13 @@ export class World {
     }
     this.nc = 0;
     for (const b of B) { if (!b.sleeping && !b.kinematic) { this.groundContacts(b); this.staticContacts(b); } }
-    for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
-      const a = B[i], b = B[j];
+    // 体どうし: x の小さい順に並べ（前の刻みの順から並べ直すのでほぼ一瞬）、x が重なる組だけ調べる（全部の組だと台数の 2 乗で重い）
+    const S = this._sorted || (this._sorted = []);
+    if (S.length !== B.length || this._sortedSrc !== this.addN) { S.length = 0; for (const b of B) S.push(b); this._sortedSrc = this.addN; }
+    for (let i = 1; i < S.length; i++) { const b = S[i], x = b.min.x; let j = i - 1; while (j >= 0 && S[j].min.x > x) { S[j + 1] = S[j]; j--; } S[j + 1] = b; }
+    for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) {
+      const a = S[i], b = S[j];
+      if (b.min.x > a.max.x) break;
       // 動かない体どうし・止まった体どうしは調べない（ただし動いている影は止まった体を起こしてぶつかる）
       if ((a.sleeping || a.kinematic) && (b.sleeping || b.kinematic) && !((a.netRec && !b.kinematic && a.v.lengthSq() > 0.5) || (b.netRec && !a.kinematic && b.v.lengthSq() > 0.5))) continue;
       if (a.ignore === b || b.ignore === a) continue;

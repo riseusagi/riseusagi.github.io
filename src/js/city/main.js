@@ -37,6 +37,7 @@ import { UI } from './ui.js';
 const V = THREE.Vector3;
 const FDT = 1 / 120;
 const TAU = Math.PI * 2;
+const MECH_REPAIR = 20; // ジムを降りて修理するときの速さ（耐久 / 秒。4200 なので空から満タンまで 3 分半）
 
 async function boot() {
   if (!window.JG || !window.G3D) await new Promise((r) => addEventListener('DOMContentLoaded', r, { once: true }));
@@ -560,6 +561,7 @@ void main(){
     const c = makeCar(type, color, s.x, s.z, s.yaw, 0); c.owned = true; c.cheat = true; traffic.adopt(c); // cheat: オンラインでほかの人も乗れる
     return c;
   };
+  let quakeT = 0; // 地震の残り時間
   const toggle = (k, on, off) => { GM.cheats[k] = !GM.cheats[k]; return GM.cheats[k] ? on : off; };
   const CHEATS = {
     HESOKURI: () => { CS.money += 250000; save(); return 'お金 +¥250,000'; },
@@ -662,6 +664,40 @@ void main(){
     TEAGERO: () => toggle('teage', 'みんな手を上げた ON', '手を上げろ OFF'),
     KURUMAJANPU: () => toggle('carjump', '車ジャンプ ON（運転中に J）', '車ジャンプ OFF'),
     KUMORI: () => { setWeather('cloudy'); return 'くもった'; },
+    // ---- 2026-12-18 追加
+    KOSAME: () => { setWeather('rain'); return '雨が降ってきた'; },
+    ASA: () => { GM.hour = 6; envTimer = 0; return '朝になった'; },
+    YUUGATA: () => { GM.hour = 18; envTimer = 0; return '夕方になった'; },
+    TOKEITOMERU: () => toggle('clock', '時間が止まった ON', '時間が動きだした'),
+    OKANEMOCHI: () => { CS.money += 10000000; save(); return 'お金 +¥10,000,000'; },
+    HOSHIGO: () => { police.setLevel(5); return '手配 ★5'; },
+    JUUTAI: () => { const r = toggle('juutai', '車がいっぱい ON', '車がいっぱい OFF'); if (GM.cheats.juutai) GM.cheats.garagara = false; traffic.densK = GM.cheats.juutai ? 2.5 : 1; return r; },
+    GARAGARA: () => {
+      const r = toggle('garagara', '道がガラガラ ON', '道がガラガラ OFF');
+      if (GM.cheats.garagara) { GM.cheats.juutai = false; for (const c of [...traffic.cars]) if (c !== P.car && !c.owned && !c.keep && c.ai && (c.ai.state === 'drive' || c.ai.state === 'parked')) traffic.remove(c); }
+      traffic.densK = GM.cheats.garagara ? 0 : 1;
+      return r;
+    },
+    HITOGOMI: () => { const r = toggle('hitogomi', '人がいっぱい ON', '人がいっぱい OFF'); if (GM.cheats.hitogomi) GM.cheats.mujin = false; peds.civK = GM.cheats.hitogomi ? 2.5 : 1; return r; },
+    MUJIN: () => {
+      const r = toggle('mujin', '人がいない ON', '人がいない OFF');
+      if (GM.cheats.mujin) { GM.cheats.hitogomi = false; for (const p of [...peds.list]) if (p.role === 'civ' && !p.tag) peds.remove(p); }
+      peds.civK = GM.cheats.mujin ? 0 : 1;
+      return r;
+    },
+    SUKAIDAIBU: () => {
+      if (P.car || P.mech) return '降りてから使って';
+      P.pos.y = Math.max(P.pos.y, heightAt(P.pos.x, P.pos.z)) + 600; P.vel.set(0, 0, 0); P.onGround = false;
+      return touch ? '上空 600m！ 「ジャンプ」でパラシュート' : '上空 600m！ Space でパラシュート';
+    },
+    JISHIN: () => { quakeT = 12; return '地震だ！'; },
+    PATOKAA: () => { const c = giveCar('sedan', 0xf2f2f2); try { police.livery(c); } catch { /* 形が違う */ } return 'パトカーが出てきた'; },
+    TAKUSHII: () => { giveCar('taxi', 0xf2c21a); return 'タクシーが出てきた'; },
+    TORAKKU: () => { giveCar('truck', [0xd8d8d8, 0x2a62c4, 0xc84a2a][Math.floor(Math.random() * 3)]); return 'トラックが出てきた'; },
+    MASURU: () => { giveCar('muscle', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'マッスルカーが出てきた'; },
+    PIKKUAPPU: () => { giveCar('pickup', [0x8a2a1e, 0x2f4a3b, 0x1d1f24][Math.floor(Math.random() * 3)]); return 'ピックアップが出てきた'; },
+    WAGON: () => { giveCar('van', 0xe8e8e8); return 'バンが出てきた'; },
+    YONKU: () => { giveCar('suv', [0x1d1f24, 0x6b6f75, 0x2f4a6b][Math.floor(Math.random() * 3)]); return 'SUV が出てきた'; },
   };
   GM.cheat = (raw) => {
     const code = String(raw || '').toUpperCase().replace(/[\s　_-]/g, '');
@@ -780,6 +816,16 @@ void main(){
     // オンライン: ほかの人の画面のジム（乗るときは持ち主から渡してもらう）
     if (net.on) for (const m of net.sync.mechList()) {
       if (m.isDom || m.dead || m.pilot) continue;
+      const d = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z);
+      if (d < bd && P.pos.y > m.pos.y - 3 && P.pos.y < m.pos.y + 6) { bd = d; best = m; }
+    }
+    return best;
+  }
+  // 修理できるジム: 乗り捨てた（だれも乗っていない）自分の画面のジムで、傷んでいるもの。足もと 9m 以内
+  function repairableMech() {
+    let best = null, bd = 9;
+    for (const m of police.mechs) {
+      if (m.isDom || !m.ready || m.dead || m.pilot || !m.empty || m.gone || m.netProxy || m.hp >= (m.maxHp || 4200)) continue;
       const d = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z);
       if (d < bd && P.pos.y > m.pos.y - 3 && P.pos.y < m.pos.y + 6) { bd = d; best = m; }
     }
@@ -1586,7 +1632,7 @@ void main(){
     if (GM.paused && !netRun) { if (!started) { realT += dt; titleCam(dt); render(); } else net.update(dt); return; } // スマホを開いていてもオンラインはつないだまま
     if (GM.paused && audio.userPaused) audio.suspend(false); // 一時停止中にオンラインを始めた
     realT += dt;
-    GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1)) % 24;
+    if (!GM.cheats.clock) GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1)) % 24;
     if (P.car) {
       P.car.boostK = GM.cheats.nitro ? 3 : 1;
       if (GM.cheats.rainbow && !P.car.exploded && P.car.model.paint) P.car.model.paint.color.setHSL((realT * 0.25) % 1, 0.85, 0.5);
@@ -1619,15 +1665,27 @@ void main(){
     // 車で入る店（修理・塗装、車屋）は乗ったまま。places.here が歩き／車を見分けている
     const here = inRail || P.mech ? null : places.here;
     const fish = !here && !P.dead && !inRail && !P.mech && (leisure.busy || !!leisure.fishSpot());
-    const showAct = (!!here || fish || (rp && (rp.go || rp.ride))) && !P.dead;
+    // ジムの修理: 乗り捨てたジムの足もとで E（スマホは「修理」）を長押しすると、とてもゆっくり直る
+    const rj = !P.car && !P.mech && !P.dead && !here && !fish && !inRail && !(rp && (rp.go || rp.ride)) ? repairableMech() : null;
+    if (rj && (touch ? !!(tb.act && tb.act.on) : keys.has('KeyE'))) {
+      const mx = rj.maxHp || 4200;
+      rj.hp = Math.min(mx, rj.hp + MECH_REPAIR * dt);
+      rj.repT = (rj.repT || 0) - dt;
+      if (rj.repT <= 0) {
+        rj.repT = 0.12;
+        const a = Math.random() * Math.PI * 2, y = rj.pos.y + 2 + Math.random() * 10;
+        for (let k = 0; k < 4; k++) effects.glow.emit(rj.pos.x + Math.cos(a) * 2.6, y, rj.pos.z + Math.sin(a) * 2.6, (Math.random() - 0.5) * 5, Math.random() * 3, (Math.random() - 0.5) * 5, 0.25, 0.15, 0.05, 5, 3.6, 1.6, 1, 1.4, -9.8);
+      }
+    }
+    const showAct = (!!here || fish || (rp && (rp.go || rp.ride)) || !!rj) && !P.dead;
     const nm = !P.car && !P.mech && !here && !leisure.busy && !inRail && !P.dead ? nearestMech() : null;
     const nc = !P.car && !P.mech && !nm && !here && !leisure.busy && !inRail ? nearestCar() : null;
     const pm = P.mech;
     const air = P.car && P.car.air ? P.car : null;
     const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `ローター ${Math.round(air.rotorK * 100)}%　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
     const chuteTxt = !P.car && !P.mech && P.canChute ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを開く` : null;
-    ui.prompt(P.dead ? null : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
+    ui.prompt(P.dead ? null : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ジムを修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
@@ -1647,6 +1705,18 @@ void main(){
     traffic.update(dt, focus, camera, simTime, night, obstacles, srvC);
     police.update(dt);
     toys.update(dt);
+    // 地震（チート JISHIN）: 画面がゆれ、まわりの車・物がはねる
+    if (quakeT > 0) {
+      quakeT -= dt;
+      const k = Math.min(1, quakeT / 3);
+      GM.camShake(0.35 + 0.35 * k);
+      for (const c of cars) {
+        const b = c.body; if (c === P.car && c.air) continue;
+        if ((b.pos.x - P.pos.x) ** 2 + (b.pos.z - P.pos.z) ** 2 > 200 * 200 || b.kinematic || c.netProxy) continue;
+        if (Math.random() < dt * 3) { if (b.sleeping) { if (c.ghost) traffic.unghost(c); b.wake(); } b.v.x += (Math.random() - 0.5) * 3 * k; b.v.y += Math.random() * 2.5 * k; b.v.z += (Math.random() - 0.5) * 3 * k; }
+      }
+      if (!P.car && !P.mech && P.onGround && Math.random() < dt * 0.6 * k) knockPlayer(new V(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(), 0.6, 1);
+    }
     amb.update(dt);
     { const sc = amb.sirenCars(); if (sc.length) traffic.sirens = (traffic.sirens || []).concat(sc); }
 
@@ -1744,8 +1814,8 @@ void main(){
     rail.update(dt, camera.position, GM.night);
     arms.update(dt);
 
-    // 見た目
-    for (const c of all) c.syncVisual(alpha);
+    // 見た目（描かない遠くの車は動かさない: オンラインのホストが、ほかの人のまわりで動かしている車）
+    { const hr2 = (chunks.radius + 120) ** 2, cp = camera.position; for (const c of all) if (c === P.car || c.air || c.body.pos.distanceToSquared(cp) <= hr2) c.syncVisual(alpha); }
     updateCamera(dt);
     camera.updateMatrixWorld(); _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     // 隠れて見えない物を描かない: 建物と地面で地平線を作り、チャンク・車・人を調べる（影を落とすかもしれない物は残す）

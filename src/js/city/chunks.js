@@ -158,7 +158,8 @@ export class ChunkManager {
   // ホストがみんなのまわりの車・人を動かすので、建物・街灯などに正しく当たる
   update(px, pz, budgetMs = 6, centers = null) {
     const t0 = performance.now();
-    const r = this.radius, sr = this.srvR || 280, C = centers && centers.length ? centers : null;
+    // sr: ほかの人のまわりで読む半径。物理で動かす車はその人から 75m 以内、人は 170m くらいまでなので 190m（280m だと重かった）
+    const r = this.radius, sr = this.srvR || 190, C = centers && centers.length ? centers : null;
     const dOther = (cx, cz) => { let m = Infinity; if (C) for (const c of C) { const d = this.chunkDist(cx, cz, c.x, c.z); if (d < m) m = d; } return m; };
     for (const ch of this.chunks.values()) {
       const d = this.chunkDist(ch.cx, ch.cz, px, pz), dO = dOther(ch.cx, ch.cz);
