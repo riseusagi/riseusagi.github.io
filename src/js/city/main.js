@@ -334,8 +334,15 @@ void main(){
   function wasted(o = {}) {
     if (P.dead) return;
     P.dead = true; P.hp = 0;
+    // 乗り物の中で死んだ: 体は車の勢いを少しだけもらって飛ぶ（速すぎると遠くへ飛んでいくので上限つき）
+    const carV = P.car ? P.car.body.v.clone().multiplyScalar(0.35) : null;
+    if (carV && carV.length() > 14) carV.setLength(14);
     if (P.car) { exitCar(true); }
     if (P.mech) exitMech(true);
+    if (carV) P.vel.copy(carV);
+    // 崩れる体は人の見た目の位置から始まる。乗り物の中では見た目の位置が乗る前のままなので、いまの位置に合わせる
+    // （合わせないと、車に乗った場所で倒れていた）
+    { const ps = P.person; ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw; ps.sit = 0; ps.bike = 0; ps.chute = 0; ps.air = 0; ps.speed = 0; }
     P.ragT = 99;
     const push = new V();
     if (o.from) push.set(P.pos.x - o.from.x, 0, P.pos.z - o.from.z);
@@ -647,6 +654,7 @@ void main(){
     MONSUTAA: () => { giveCar('monster', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'モンスタートラックが出てきた'; },
     ROKETTO: () => { giveCar('rocket', 0xe0560f); return 'ロケットカーが出てきた（アクセルで噴射）'; },
     TSUINROKETTO: () => { giveCar('rocket2', 0x14204a); return 'ツインロケットカーが出てきた（アクセルで噴射・空中でハンドル）'; },
+    OMEGANOVA: () => { giveCar('rocket5', 0x15151b); return touch ? 'オメガ・ノヴァが出てきた（ノヴァの 8 倍。「サイド」で浮く・「砲撃」でミサイル 4 発ずつ）' : 'オメガ・ノヴァが出てきた（ノヴァの 8 倍。Space で浮く・左クリックでミサイル 4 発ずつ）'; },
     KYUUKYOKU: () => { giveCar('rocket4', 0xf4f1ea); return touch ? 'ノヴァ・インフィニティが出てきた（「サイド」で真上に浮く・「砲撃」で追いかけるミサイル）' : 'ノヴァ・インフィニティが出てきた（Space で真上に浮く・左クリックで追いかけるミサイル）'; },
     GYARAKUSHII: () => { giveCar('rocket3', 0x1a0b2e); return touch ? 'ギャラクシーロケットが出てきた（速いときに「サイド」で飛ぶ・「砲撃」でミサイル）' : 'ギャラクシーロケットが出てきた（速いときに Space で飛ぶ・左クリックでミサイル）'; },
     HAIPAA: () => { giveCar('hyper', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ハイパーカーが出てきた'; },
@@ -799,6 +807,15 @@ void main(){
     const b = c.body, g = c.spec.geo;
     const fast = c.speed > 7 && !force;
     P.pos.set(b.pos.x + b.ax[0].x * (g.W / 2 + 0.55) + b.ax[2].x * 0.3, b.pos.y - c.cgH + 0.05, b.pos.z + b.ax[0].z * (g.W / 2 + 0.55) + b.ax[2].z * 0.3);
+    // 運転席の横が壁・建物の中なら（激突して壁に押しつけられている）、反対側、それもだめなら車の上に出る
+    {
+      const y0 = b.pos.y + 0.4, blocked = (x, z) => chunks.segmentHit(b.pos.x, y0, b.pos.z, x, y0, z) < 0.999;
+      if (blocked(P.pos.x, P.pos.z)) {
+        const ox = b.pos.x - b.ax[0].x * (g.W / 2 + 0.55), oz = b.pos.z - b.ax[0].z * (g.W / 2 + 0.55);
+        if (!blocked(ox, oz)) { P.pos.x = ox; P.pos.z = oz; }
+        else { P.pos.x = b.pos.x; P.pos.z = b.pos.z; P.pos.y = b.pos.y + (g.roofH || 1.4) - c.cgH + 0.1; }
+      }
+    }
     P.pos.y = Math.max(P.pos.y, heightAt(P.pos.x, P.pos.z));
     if (c.special) c.occupied = false;
     // 飛んでいる: 飛び降りる（勢いはそのまま。Space でパラシュート）
@@ -812,6 +829,7 @@ void main(){
       return;
     }
     P.vel.copy(b.v).multiplyScalar(fast ? 0.7 : 0); P.vel.y = 0;
+    if (P.vel.lengthSq() > 625) P.vel.setLength(25); // 超高速の車から降りても、体が何百 m も飛んでいかないように
     P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
     P.car = null;
     if (c.cop && c.cop.mode === 'stolen') { c.cop.mode = 'stolen'; }
@@ -1615,7 +1633,7 @@ void main(){
     I.up = input.up > 0.02 ? input.up : 0; I.down = input.down > 0.02 ? input.down : 0; I.steer = input.steer; I.hand = hand;
     // ギャラクシーロケット: 速いときの Space（スマホは「サイド」）は上昇（翼で飛ぶ）
     if (car.spec.rocket === 3) { car.lift = hand && (spd > 18 || !(car.wheels || []).some((w) => w.contact)) ? 1 : 0; if (car.lift) I.hand = 0; }
-    else if (car.spec.rocket === 4) { car.lift = hand; if (hand) I.hand = 0; } // ノヴァ・インフィニティ: いつでも Space で真上に上がる
+    else if (car.spec.rocket >= 4) { car.lift = hand; if (hand) I.hand = 0; } // ノヴァ・インフィニティ: いつでも Space で真上に上がる
     if (car.special) {
       const fr = !P.freeze && !dbgDrive;
       I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : 0;

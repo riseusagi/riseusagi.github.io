@@ -445,7 +445,7 @@ export class Toys {
     if (c && !c.exploded) {
       if (c.spec.rocket) {
         const S = c.spec, lv = S.rocket === true ? 1 : S.rocket, b = c.body, f = b.ax[2];
-        const on = c.throttle > 0.3 && !c.engineDead;
+        const on = c.throttle > 0.3 && !c.engineDead && !((c.input.down || 0) > 0.1 && !((c.input.up || 0) > 0.1)); // バック・ブレーキ中は噴かない
         const sp = b.v.length(), fade = S.rocketV ? clamp(1 - sp / S.rocketV, 0, 1) : 1;
         const fls = c.model.flames || [c.model.flame];
         for (const fl of fls) {
@@ -469,12 +469,16 @@ export class Toys {
           const M = c.model;
           if (M.flameMat) M.flameMat.color.setHSL((GM.time * 0.6) % 1, 1, 0.55).multiplyScalar(4);
           if (M.halo) M.halo.rotation.z += dt * 2;
-          // 音速（340 m/s = 1224 km/h）の手前 300 m/s をこえた: 衝撃波
+          if (lv >= 5) this.omegaSweep(c, sp);
+          // 音速（340 m/s = 1224 km/h）の手前 300 m/s をこえた: 衝撃波（オメガは マッハ 1〜8 ごと）
+          const mach = lv >= 5 ? Math.floor(sp / 340) : 0;
+          if (lv >= 5 && mach > (c.mach || 0)) { c.mach = mach; c.boomed = false; }
+          else if (lv >= 5 && sp < (c.mach || 0) * 340 - 60) c.mach = Math.floor(sp / 340);
           if (sp > 300 && !c.boomed) {
             c.boomed = true;
             GM.camShake(0.7); GM.audio.explosion && GM.audio.explosion(b.pos);
             for (let k = 0; k < 40; k++) { const a = (k / 40) * Math.PI * 2; GM.effects.glow.emit(b.pos.x, b.pos.y + 0.8, b.pos.z, Math.cos(a) * 40 + b.v.x * 0.3, Math.sin(a) * 40 * Math.abs(f.x) + (Math.random() - 0.5) * 4, Math.sin(a) * 40 * Math.abs(f.z) + b.v.z * 0.3, 0.5, 2, 4, 2.5, 2.5, 3, 0.7, 1, 0); }
-            GM.toast && GM.toast('音速の壁をこえた！', 1.5);
+            GM.toast && GM.toast(lv >= 5 && c.mach >= 2 ? `マッハ ${c.mach}！` : '音速の壁をこえた！', 1.5);
           } else if (sp < 260) c.boomed = false;
           this.novaRam(c, dt);
         }
@@ -495,7 +499,7 @@ export class Toys {
     const ground = (c.wheels || []).some((w) => w.contact);
     const lift = lv >= 3 && c.lift > 0 && !c.engineDead;
     // 飛び立つ: 速いときに上昇を押すと持ち上がる（4 は止まっていても真上に上がる）
-    if (lift && lv >= 4) { b.v.y += (9.81 * gk + 12) * dt; if (b.v.y > 40) b.v.y = 40; if (b.sleeping) b.wake(); }
+    if (lift && lv >= 4) { const m = lv >= 5 ? 8 : 1; b.v.y += (9.81 * gk + 12 * m) * dt; if (b.v.y > 40 * m) b.v.y = 40 * m; if (b.sleeping) b.wake(); }
     else if (lift && sp > 22) { b.v.y += (9.81 * gk + 9) * dt * clamp((sp - 22) / 18, 0, 1); if (b.sleeping) b.wake(); }
     if (ground && !lift) { c.airT = 0; c.flying = false; return; }
     c.airT = (c.airT || 0) + dt;
@@ -506,15 +510,22 @@ export class Toys {
     let pT, yawR, bT, k;
     if (lv >= 3) {
       // 飛行: 上昇で機首を上げる・ブレーキで下げる。旋回は傾けて曲がる
-      const hov = lv >= 4 && sp < 25; // 4: ゆっくりのときはその場で浮く（ヘリのよう）
+      // 4 以上: 横の速さがゆっくりのときはその場で浮く（ヘリのよう）。真上に上がっている速さは数えない
+      const hs = lv >= 4 ? Math.hypot(b.v.x, b.v.z) : sp, hov = lv >= 4 && hs < 25;
       pT = hov ? 0 : lift ? 0.32 : dn > 0.1 ? -0.45 * dn : -0.03; // はなすと水平（少しずつ下がる）
       yawR = -st * (hov ? 1.6 : 1.1); bT = hov ? 0 : st * 0.55; k = 4;
       // 翼: 速いほど重さを支える（滑空）。向いている方へ速度を寄せる
-      const wl = clamp((sp - 18) / 40, 0, 1);
+      const wl = clamp((hs - 18) / 40, 0, 1);
       if (lv >= 4 && !lift) {
         // 浮く: 重さをぜんぶ支える。ブレーキで下がる。ゆっくりのときは横の動きを止める
         b.v.y += 9.81 * gk * (dn > 0.1 ? 1 - 0.7 * dn : 1) * dt;
         if (dn <= 0.1) b.v.y *= 1 - 1.5 * dt;
+        else if (hov && GM.world.ground) {
+          // ブレーキで下りる: 下りる速さに上限。地面が近いとゆっくり（ふわっと着く）
+          const al = b.pos.y - GM.world.ground(b.pos.x, b.pos.z, b.pos.y + 2).h;
+          const vmin = al < 25 ? -4 - al * 0.4 : lv >= 5 ? -60 : -25;
+          if (b.v.y < vmin) b.v.y += (vmin - b.v.y) * Math.min(1, 4 * dt);
+        }
         if (hov && c.throttle < 0.3) { b.v.x *= 1 - 1.2 * dt; b.v.z *= 1 - 1.2 * dt; }
       } else if (!lift) b.v.y += 9.81 * gk * 0.85 * wl * dt;
       const vk = 1 - Math.exp(-1.6 * wl * dt), s0 = b.v.length();
@@ -545,6 +556,23 @@ export class Toys {
     for (const x of GM.allCars()) if (!x.exploded && x !== c && !x.cop) look(x, x.body.pos, 1);
     return best;
   }
+  // オメガ・ノヴァ: 1 フレームに 40m 以上進むので、建物・地面をすり抜けないように線で確かめる
+  omegaSweep(c, sp) {
+    const GM = this.GM, b = c.body, p = c._swp || (c._swp = new V().copy(b.pos));
+    if (sp > 40 && GM.segHit) {
+      const f = GM.segHit(p.x, p.y + 0.6, p.z, b.pos.x, b.pos.y + 0.6, b.pos.z);
+      if (f < 0.999) {
+        b.pos.lerpVectors(p, b.pos, Math.max(0, f - 0.04));
+        const hit = b.pos.clone();
+        b.v.multiplyScalar(0.05); b.w.multiplyScalar(0.2);
+        b.updateDerived && b.updateDerived();
+        GM.camShake(1); GM.blast && GM.blast(hit, 14, true);
+        GM.effects.explosion && GM.effects.explosion(hit);
+      }
+    }
+    if (GM.world.ground) { const gh = GM.world.ground(b.pos.x, b.pos.z, b.pos.y + 50).h; if (b.pos.y < gh + 0.3 && sp > 40) { b.pos.y = gh + 0.6; if (b.v.y < 0) b.v.y = 0; b.updateDerived && b.updateDerived(); } }
+    p.copy(b.pos);
+  }
   // 体当たり（ノヴァ・インフィニティ）: ぶつかった車・物を吹き飛ばす
   novaRam(c, dt) {
     const GM = this.GM, b = c.body, R = c.spec.geo.L * 0.5 + 2;
@@ -557,7 +585,7 @@ export class Toys {
       const d = Math.hypot(dx, dy, dz) || 1, rel = rv / d;
       if (rel < 6 || (o._ramT && GM.time - o._ramT < 0.6)) continue;
       o._ramT = GM.time;
-      const k = Math.min(rel * 1.4, 90);
+      const k = Math.min(rel * 1.4, 90) * (c.spec.rocket >= 5 ? 3 : 1);
       o.v.x += dx / d * k; o.v.z += dz / d * k; o.v.y += 6 + k * 0.35;
       o.w.x += (Math.random() - 0.5) * 6; o.w.z += (Math.random() - 0.5) * 6;
       if (o.sleeping) o.wake();
@@ -570,8 +598,8 @@ export class Toys {
   // 乗り物の攻撃ボタン（消防車・UFO・ロケットカーのミサイル）
   vehicleFire(c, dt, fire) {
     const GM = this.GM;
-    if (c.spec.fire === 'missile' || c.spec.fire === 'homing') {
-      const homing = c.spec.fire === 'homing';
+    if (c.spec.fire === 'missile' || c.spec.fire === 'homing' || c.spec.fire === 'omega') {
+      const omega = c.spec.fire === 'omega', homing = omega || c.spec.fire === 'homing';
       c.misT = (c.misT || 0) - dt;
       if (!fire || c.misT > 0 || c.exploded) return;
       c.misT = homing ? 0.16 : 0.28; c.misSide = -(c.misSide || 1);
@@ -582,7 +610,11 @@ export class Toys {
       dir.normalize();
       const o = _w.copy(b.pos).addScaledVector(b.ax[0], c.misSide * 0.62).addScaledVector(b.ax[1], g.roofH - c.cgH + 0.15).addScaledVector(f, 1.4);
       const home = homing ? this.novaTarget(c, dir) : null;
-      GM.police.addShell(o.clone(), dir.clone().multiplyScalar(homing ? 170 : 150).add(b.v), { from: c, byPlayer: true, g: 0, r: homing ? 9 : 8, dmg: homing ? 1100 : 800, rocket: true, snd: 'cannon', life: 5, home, turn: 5 });
+      // オメガ: 4 発ずつ（少し広げて）・1 発 2 倍 = ノヴァの 8 倍
+      for (let q = 0; q < (omega ? 4 : 1); q++) {
+        const dq = omega ? dir.clone().add(_d.set((q % 2 ? 1 : -1) * 0.06, (q < 2 ? 1 : -1) * 0.04, 0).applyQuaternion(c.body.q)).normalize() : dir;
+        GM.police.addShell(o.clone(), dq.clone().multiplyScalar(homing ? 170 : 150).add(b.v), { from: c, byPlayer: true, g: 0, r: omega ? 12 : homing ? 9 : 8, dmg: omega ? 2200 : homing ? 1100 : 800, rocket: true, snd: 'cannon', life: 5, home, turn: omega ? 7 : 5 });
+      }
       for (let k = 0; k < 6; k++) GM.effects.glow.emit(o.x, o.y, o.z, (Math.random() - 0.5) * 4 - dir.x * 8 + b.v.x, (Math.random() - 0.5) * 4 + b.v.y, (Math.random() - 0.5) * 4 - dir.z * 8 + b.v.z, 0.2, 1, 0.5, 2, 1.1, 0.25, 0.9, 1, 0);
       return;
     }
