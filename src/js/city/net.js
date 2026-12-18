@@ -322,7 +322,7 @@ export class Net {
     }
     this.world.update(dt);
     this.sync.update(dt);
-    this.voice.update(dt);
+    try { this.voice.update(dt); } catch (e) { if (!this.vErr) { this.vErr = 1; console.error(e); } } // ボイスチャットがこけてもゲームは止めない
   }
   myState() {
     const GM = this.GM, P = GM.P, ps = P.person;
@@ -421,10 +421,10 @@ export class Net {
       r.tag.classList.toggle('talk', !!r.talk); // 話している
     }
     // 自分のマイク
-    const V = this.voice;
+    const VC = this.voice;
     if (!this.micEl) { this.micEl = document.createElement('div'); this.micEl.className = 'oc-netmic'; this.tags.appendChild(this.micEl); }
-    this.micEl.style.display = V.on ? '' : 'none';
-    if (V.on) { const t = V.muted ? '🎤 ミュート中' : '🎤'; if (this.micEl.textContent !== t) this.micEl.textContent = t; this.micEl.classList.toggle('talk', V.level > 0.02); this.micEl.classList.toggle('mute', V.muted); }
+    this.micEl.style.display = VC.on ? '' : 'none';
+    if (VC.on) { const t = VC.muted ? '🎤 ミュート中' : '🎤'; if (this.micEl.textContent !== t) this.micEl.textContent = t; this.micEl.classList.toggle('talk', VC.level > 0.02); this.micEl.classList.toggle('mute', VC.muted); }
     if (this.tags) this.tags.style.display = '';
     this.world.draw(crowd, dt, camera);
   }
