@@ -991,3 +991,13 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-voice { margin: 8px 0; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.05); }
 .oc-vrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
 .oc-vrow input[type=range] { flex: 1; }
+/* オンラインのサーバー設定（city/ui.js srvCfgHtml） */
+.oc-srv { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.05); }
+.oc-srv summary { cursor: pointer; font-weight: 700; }
+.oc-cfgrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.oc-cfgrow > span { flex: 0 0 11em; opacity: .85; }
+.oc-cfgrow select { flex: 1; min-width: 0; padding: 4px 6px; border-radius: 8px; border: 0; background: rgba(255,255,255,.12); color: #fff; font: inherit; }
+.oc-cfgrow select option { color: #000; }
+.oc-cfgrow input[type=range] { flex: 1; }
+.oc-cfgrow output { width: 3.6em; text-align: right; }
+.oc-kick { margin-left: 6px; padding: 2px 8px; border: 0; border-radius: 8px; background: rgba(255,90,90,.25); color: #fff; font: 700 11px var(--sans); cursor: pointer; }

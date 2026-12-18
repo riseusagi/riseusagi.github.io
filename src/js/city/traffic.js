@@ -29,7 +29,7 @@ export class Traffic {
     this.nodeRes = new Map(); // 信号のない交差点の「先に入る権利」
   }
 
-  targetCount(u) { return Math.round(this.density * (this.densK ?? 1) * 3 * (14 + 36 * clamp((u - 0.15) / 0.75, 0, 1))); }
+  targetCount(u) { return Math.round(this.density * (this.densK ?? 1) * (this.srvK ?? 1) * 3 * (14 + 36 * clamp((u - 0.15) / 0.75, 0, 1))); }
 
   speedLimit(cls, x, z) {
     const u = urban(x, z);
@@ -261,8 +261,9 @@ export class Traffic {
       // 自分からは 100〜120m、ほかの人からは 60〜75m（ほかの人の画面では影なので、物理で動かすのはぶつかりそうな近くだけでよい）
       const ok = !c.keep && c.ai && c.ai.state === 'drive' && !c.exploded && c.health > 300 && c.body.ax[1].y > 0.9;
       const dMe = Math.hypot(c.body.pos.x - pp.x, c.body.pos.z - pp.z), dr = C ? dRem(c.body.pos.x, c.body.pos.z) : 1e9;
-      if (c.ghost) { if (dMe < 100 || dr < 60 || !ok || !c.body.sleeping) this.unghost(c); }
-      else if (ok && dMe > 120 && dr > 75) this.ghostify(c);
+      const ga = this.srvArea || 1; // サーバー設定の「参加者のまわりを動かす広さ」
+      if (c.ghost) { if (dMe < 100 || dr < 60 * ga || !ok || !c.body.sleeping) this.unghost(c); }
+      else if (ok && dMe > 120 && dr > 75 * ga) this.ghostify(c);
       if (c.keep) continue;
       if (d > 360 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
     }

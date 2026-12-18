@@ -331,19 +331,47 @@ export class UI {
     else if (tab === 'net') this.netTab(body);
     else this.optTab(body);
   }
+  // サーバー設定（net.js の cfg）。ホストは変えられる、参加者は見るだけ
+  srvCfgHtml(N, esc) {
+    const c = N.cfg, host = N.role === 'host';
+    const ROWS = [
+      ['pvp', '撃ち合い', [[true, 'あり'], [false, 'なし（プレイヤーどうしは当たらない）']]],
+      ['police', '警察', [[true, '来る'], [false, '来ない']]],
+      ['cheats', '参加者のチートコード', [[true, '使える'], [false, '使えない']]],
+      ['time', '時間の進み', [[0, '止める'], [0.5, 'ゆっくり'], [1, 'ふつう'], [3, '3 倍'], [10, '10 倍']]],
+      ['weather', '天気', [['auto', '自動で変わる'], ['clear', '晴れ'], ['cloudy', 'くもり'], ['rain', '雨'], ['storm', '嵐'], ['fog', '霧']]],
+      ['area', '参加者のまわりを動かす広さ', [[0, 'せまい（軽い）'], [1, 'ふつう'], [2, '広い（重い）']]],
+      ['max', '最大人数', [2, 3, 4, 5, 6, 7, 8].map((n) => [n, `${n} 人`])],
+    ];
+    const val = (v) => (v === true ? '1' : v === false ? '0' : String(v));
+    const row = ([k, label, opts]) => {
+      const cur = opts.find((o) => o[0] === c[k]);
+      return `<label class="oc-cfgrow"><span>${label}</span>${host
+        ? `<select data-cfg="${k}" data-keep="1">${opts.map(([v, t]) => `<option value="${esc(val(v))}"${v === c[k] ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`
+        : `<b>${esc(cur ? cur[1] : '')}</b>`}</label>`;
+    };
+    const range = (k, label) => `<label class="oc-cfgrow"><span>${label}</span>${host
+      ? `<input type="range" min="0" max="3" step="0.25" value="${c[k]}" data-cfg="${k}" data-keep="1"><output>${c[k]} 倍</output>`
+      : `<b>${c[k]} 倍</b>`}</label>`;
+    return `<details class="oc-srv"${host ? ' open' : ''}><summary>サーバー設定${host ? '（ホストのあなたが変えられる）' : '（ホストが決める）'}</summary>
+      ${ROWS.slice(0, 5).map(row).join('')}${range('cars', '車の数')}${range('peds', '人の数')}${ROWS.slice(5).map(row).join('')}
+      ${host ? '<p class="oc-note">車・人の数と広さは、ホストの PC の重さに効く。設定は次に部屋を作るときも使われる</p>' : ''}
+    </details>`;
+  }
   // オンライン（net.js）: 部屋を作る・部屋コードで入る・公開の部屋の一覧・チャット
   netTab(body) {
     const GM = this.GM, N = GM.net, CS = GM.CS, VC = N.voice, touch = !!GM.touch;
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     const again = () => { if (this.isOpen && this.phoneTab === 'net') { const a = document.activeElement; if (a && a.dataset && a.dataset.keep) return; this.openPhone('net'); } };
     N.onChange = again;
-    const people = N.on ? [`<li><b>${esc(N.name())}</b>（あなた${N.role === 'host' ? '・ホスト' : ''}）</li>`, ...[...N.remotes.values()].map((r) => `<li>${esc(r.name)}${r.st && r.st.vo ? ' 🎤' : ''}</li>`)].join('') : '';
+    const people = N.on ? [`<li><b>${esc(N.name())}</b>（あなた${N.role === 'host' ? '・ホスト' : ''}）</li>`, ...[...N.remotes.values()].map((r) => `<li>${esc(r.name)}${r.st && r.st.vo ? ' 🎤' : ''}${N.role === 'host' ? ` <button type="button" class="oc-kick" data-kick="${esc(r.id)}">部屋から出す</button>` : ''}</li>`)].join('') : '';
     body.innerHTML = `<div class="oc-net">
       <label class="oc-netname">名前 <input type="text" maxlength="16" data-name data-keep="1" value="${esc(CS.netName || '')}"></label>
       ${N.on ? `
         <div class="oc-cur">${esc(N.status)} <button type="button" data-leave>抜ける</button></div>
-        ${N.role === 'host' ? `<p class="oc-netcode">部屋コード <b>${esc(N.code)}</b></p><p class="oc-note">友だちに教えると、オンラインのタブから入れる（最大 8 人）</p>` : ''}
+        ${N.role === 'host' ? `<p class="oc-netcode">部屋コード <b>${esc(N.code)}</b></p><p class="oc-note">友だちに教えると、オンラインのタブから入れる（最大 ${N.cfg.max} 人）</p>` : ''}
         <ul class="oc-netppl">${people}</ul>
+        ${this.srvCfgHtml(N, esc)}
         <div class="oc-voice">
           <div class="oc-row"><button type="button" data-vc>${VC.on ? 'ボイスチャットをやめる' : '🎤 ボイスチャットを始める'}</button>${VC.on ? `<button type="button" data-vm>${VC.muted ? 'ミュートを解除' : 'ミュート'}</button>` : ''}</div>
           <label class="oc-vrow"><input type="checkbox" data-vn ${CS.voiceNear !== false ? 'checked' : ''}> 近くの人ほど大きく聞こえる</label>
@@ -362,6 +390,17 @@ export class UI {
     const nm = body.querySelector('[data-name]');
     nm.onchange = () => { const v = nm.value.replace(/[\u0000-\u001f<>&"'`]/g, '').trim().slice(0, 16); if (v) { CS.netName = v; GM.save(); } };
     const msg = (t) => { const m = body.querySelector('[data-msg]'); if (m) m.textContent = t; };
+    // サーバー設定（ホストだけ変えられる）
+    body.querySelectorAll('[data-cfg]').forEach((el) => {
+      el.onchange = () => {
+        const k = el.dataset.cfg, def = N.cfg[k];
+        const v = typeof def === 'boolean' ? el.value === '1' : typeof def === 'number' ? Number(el.value) : el.value;
+        N.setCfg(k, v);
+        if (el.type !== 'range') this.openPhone('net');
+      };
+      if (el.type === 'range') el.oninput = () => { const o = el.parentElement.querySelector('output'); if (o) o.textContent = `${Number(el.value)} 倍`; };
+    });
+    body.querySelectorAll('[data-kick]').forEach((b) => { b.onclick = () => { N.kick(b.dataset.kick); setTimeout(() => this.openPhone('net'), 500); }; });
     // ボイスチャット（voice.js）
     const vc = body.querySelector('[data-vc]');
     if (vc) vc.onclick = () => {

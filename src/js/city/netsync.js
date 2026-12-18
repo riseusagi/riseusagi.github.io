@@ -125,9 +125,10 @@ export class NetSync {
     for (let i = 0; i < L.length; i += 300) net.sendTo(peer, { t: 'bkl', L: L.slice(i, i + 300) }, true);
   }
   // 参加者: 参加前の自分の世界を片づける
-  resetWorld() {
+  // full: ワールドリセット（チート）。チートで出した車も消す（乗っている物は残す）
+  resetWorld(full = false) {
     const GM = this.GM, P = GM.P, T = GM.traffic, po = GM.police;
-    const keep = (c) => c === P.car || c.owned;
+    const keep = (c) => c === P.car || (c.owned && !(full && c.cheat));
     const tryDo = (f) => { try { f(); } catch (e) { console.warn('net reset', e); } };
     tryDo(() => { if (GM.places.job) GM.places.endJob(false, null, true); });
     tryDo(() => {
@@ -150,6 +151,9 @@ export class NetSync {
     tryDo(() => { if (GM.rail) for (const tr of GM.rail.trains) for (const c of tr.cars) c.pas = null; });
     this.broken.clear();
   }
+
+  // ワールドリセット（チート RISETTO）。ひとりなら自分で、オンラインではホストが呼び、参加者は 'wr' を受けて呼ぶ
+  worldReset() { this.resetWorld(true); }
 
   // ---------------------------------------------------------------- 壊れた物
   breakOut(s) {

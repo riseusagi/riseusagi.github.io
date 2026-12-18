@@ -85,7 +85,7 @@ async function boot() {
       <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
       <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。ドアが開いたらホーム側へ歩いて降りる。地下鉄の駅へは歩道の入口から階段を歩いて下りる</li>
       <li><b>ヘリ・バイク</b>ときどき屋上にヘリポートがあるビルがある（地図の H）。入口から入って中の階段で屋上へ上がり、F でヘリに乗る。Space 上昇・Shift 下降・W/S 前後・A/D 向き。歩道にはバイクと自転車（Shift でウィリー）。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
-      <li><b>オンライン</b>スマホ（Tab）の「オンライン」で部屋を作るか、友だちの部屋コード（4 文字）で入ると、最大 8 人で同じ街を走り回れる。街の車・人・警察もみんなの画面で同じ。撃ち合い・チャット・ボイスチャット（近くの人ほど大きく聞こえる。PC は T でミュート）もできる。ほかの人の車のそばで F（スマホは「乗る」）を押すと助手席に乗れる</li>
+      <li><b>オンライン</b>スマホ（Tab）の「オンライン」で部屋を作るか、友だちの部屋コード（4 文字）で入ると、最大 8 人で同じ街を走り回れる。街の車・人・警察もみんなの画面で同じ。撃ち合い・チャット・ボイスチャット（近くの人ほど大きく聞こえる。PC は T でミュート）もできる。ほかの人の車のそばで F（スマホは「乗る」）を押すと助手席に乗れる。部屋を作った人は「サーバー設定」で撃ち合い・警察・時間・天気・車や人の数・最大人数を変えたり、参加者を部屋から出したりできる</li>
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
@@ -563,6 +563,15 @@ void main(){
     return c;
   };
   let quakeT = 0; // 地震の残り時間
+  // ワールドリセット: 街の車・人・警察・壊れた物・置いた物・チートで出した車を片づける。ひとりは自由、オンラインはホストだけ
+  const worldReset = () => {
+    if (net.on && net.role !== 'host') return 'ワールドリセットはホストだけが使える';
+    net.sync.worldReset();
+    quakeT = 0;
+    toys.cast('clear');
+    if (net.on) net.out({ t: 'wr' }, true);
+    return 'ワールドをリセットした';
+  };
   const toggle = (k, on, off) => { GM.cheats[k] = !GM.cheats[k]; return GM.cheats[k] ? on : off; };
   const CHEATS = {
     HESOKURI: () => { CS.money += 250000; save(); return 'お金 +¥250,000'; },
@@ -666,6 +675,8 @@ void main(){
     KURUMAJANPU: () => toggle('carjump', '車ジャンプ ON（運転中に J）', '車ジャンプ OFF'),
     KUMORI: () => { setWeather('cloudy'); return 'くもった'; },
     // ---- 2026-12-18 追加
+    RISETTO: () => worldReset(),
+    WAARUDORISETTO: () => worldReset(),
     KOSAME: () => { setWeather('rain'); return '雨が降ってきた'; },
     ASA: () => { GM.hour = 6; envTimer = 0; return '朝になった'; },
     YUUGATA: () => { GM.hour = 18; envTimer = 0; return '夕方になった'; },
@@ -704,6 +715,7 @@ void main(){
     const code = String(raw || '').toUpperCase().replace(/[\s　_-]/g, '');
     const f = CHEATS[code];
     if (!f) return null;
+    if (net.on && net.role === 'guest' && !net.cfg.cheats) return 'この部屋ではチートコードを使えない（ホストの設定）';
     return f();
   };
   GM.camShake = (s) => { camS.shake = Math.max(camS.shake, s); };
@@ -1094,6 +1106,7 @@ void main(){
     }
   }
   function setWeather(k) { const q = KINDS.find((x) => x[0] === k); if (q) { GM.weather.target = { rain: q[2], fog: q[3], cloud: q[4] }; GM.weather.rain = q[2]; GM.weather.fog = q[3]; GM.weather.cloud = q[4]; GM.weather.kind = k; GM.weather.changed = true; } }
+  GM.setWeather = setWeather; // オンラインのサーバー設定（天気を決める）
   const KINDS = [['clear', 45, 0, 0, 0.3], ['cloudy', 22, 0, 0, 0.75], ['rain', 20, 1, 0.12, 0.95], ['storm', 5, 1, 0.25, 1], ['fog', 8, 0, 1, 0.6]];
   function updateWeather(dt) {
     const W = GM.weather;
@@ -1686,7 +1699,7 @@ void main(){
     if (GM.paused && !netRun) { if (!started) { realT += dt; titleCam(dt); render(); } else net.update(dt); return; } // スマホを開いていてもオンラインはつないだまま
     if (GM.paused && audio.userPaused) audio.suspend(false); // 一時停止中にオンラインを始めた
     realT += dt;
-    if (!GM.cheats.clock) GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1)) % 24;
+    if (!GM.cheats.clock) GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1) * (net.on ? net.cfg.time : 1)) % 24; // オンラインはサーバー設定の時間の進み
     if (P.car) {
       P.car.boostK = GM.cheats.nitro ? 3 : 1;
       if (GM.cheats.rainbow && !P.car.exploded && P.car.model.paint) P.car.model.paint.color.setHSL((realT * 0.25) % 1, 0.85, 0.5);
@@ -1759,6 +1772,9 @@ void main(){
     // オンラインはホストがサーバー: ホストはみんなのまわり（srvC）の車・人を出して動かし、参加者は自分では出さない
     const srvC = net.on && net.role === 'host' ? net.world.remotes().map((r) => r.pos) : null;
     traffic.srvGuest = peds.srvGuest = net.on && net.role === 'guest';
+    // サーバー設定（ホスト）: 車・人の数、参加者のまわりを動かす広さ
+    { const hc = net.on && net.role === 'host' ? net.cfg : null, ar = hc ? [0.7, 1, 1.4][hc.area] : 1;
+      traffic.srvK = hc ? hc.cars : 1; peds.srvK = hc ? hc.peds : 1; traffic.srvArea = ar; chunks.srvR = Math.round(190 * ar); }
     if (srvC) for (const r of net.world.remotes()) if (!r.car && r.st && !r.st.car && !r.st.pass) obstacles.push(r.obst || (r.obst = { body: { pos: r.pos, v: r.vel }, spec: { geo: { L: 0.6, W: 0.6 } }, speed: 0 })); // 歩いているほかの人の前で止まる
     traffic.update(dt, focus, camera, simTime, night, obstacles, srvC);
     police.update(dt);

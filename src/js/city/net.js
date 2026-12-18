@@ -19,6 +19,20 @@ const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:1
 const SEND_HZ = 12;
 const V = THREE.Vector3;
 const rid = () => Math.random().toString(36).slice(2, 8);
+// サーバー設定（ホストが決めて、みんなに配る）
+export const CFG_DEF = { pvp: true, police: true, cheats: true, time: 1, weather: 'auto', cars: 1, peds: 1, area: 1, max: 8 };
+export const CFG_TIMES = [0, 0.5, 1, 3, 10], CFG_WEATHERS = ['auto', 'clear', 'cloudy', 'rain', 'storm', 'fog'];
+export function cleanCfg(c) {
+  const o = { ...CFG_DEF };
+  if (!c || typeof c !== 'object') return o;
+  for (const k of ['pvp', 'police', 'cheats']) if (typeof c[k] === 'boolean') o[k] = c[k];
+  if (CFG_TIMES.includes(c.time)) o.time = c.time;
+  if (CFG_WEATHERS.includes(c.weather)) o.weather = c.weather;
+  for (const k of ['cars', 'peds']) if (Number.isFinite(c[k])) o[k] = clamp(Math.round(c[k] * 4) / 4, 0, 3);
+  if ([0, 1, 2].includes(c.area)) o.area = c.area;
+  if (Number.isInteger(c.max)) o.max = clamp(c.max, 2, 8);
+  return o;
+}
 const cleanName = (s) => String(s || '').replace(/[\u0000-\u001f<>&"'`]/g, '').trim().slice(0, 16) || 'だれか';
 // 戦車の砲塔・砲身（影の戦車に、持ち主の向きを写す）
 export function tankPose(c, tk, dt) {
@@ -55,6 +69,7 @@ export class Net {
     this.world = new NetWorld(this); // 街の車・人・警察（networld.js）
     this.sync = new NetSync(this);   // 世界まるごと（netsync.js）
     this.voice = new Voice(this);    // ボイスチャット（voice.js）
+    this.cfg = { ...CFG_DEF };       // サーバー設定（ホストが決める）
   }
   // ホストならみんなへ、参加者ならホストへ
   out(m, reliable) { if (this.role === 'host') this.broadcast(m, reliable); else { const h = this.peers.get('host'); if (h) this.sendTo(h, m, reliable); } }
@@ -77,6 +92,7 @@ export class Net {
     this.status = '部屋を作っています…';
     const r = await this.api('host', { name: this.name(), pub });
     this.role = 'host'; this.code = r.code; this.token = r.token; this.pub = pub;
+    this.cfg = cleanCfg(this.GM.CS.srvCfg); this.applyCfg();
     this.status = `部屋 ${r.code}（あなたがホスト）`;
     this.say(`部屋 ${r.code} を作った。友だちに部屋コードを教えよう`);
   }
@@ -119,6 +135,7 @@ export class Net {
     for (const k of [...this.peers.keys()]) this.dropPeer(k);
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
     this.world.clear(); this.sync.clear(); this.voice.clear();
+    this.cfg = { ...CFG_DEF };
     this.role = null; this.code = null; this.token = null; this.status = '';
     if (!quiet) this.say('オンラインを抜けた');
   }
@@ -176,7 +193,7 @@ export class Net {
     this.polling = false;
   }
   async answer(o) {
-    if (this.peers.size >= 7) return;
+    if (this.peers.size >= this.cfg.max - 1) return; // 最大人数（サーバー設定）
     const pc = new RTCPeerConnection({ iceServers: ICE });
     const peer = this.addPeer(o.g, pc);
     this.wire(peer);
@@ -201,6 +218,7 @@ export class Net {
         for (const r of this.remotes.values()) this.sendTo(peer, { t: 'h', id: r.id, name: r.name, look: r.look }, true);
         this.sendTo(peer, { t: 'w', hour: GM.hour }, true);
         this.sync.welcome(peer); // 時刻・天気・電車・壊れた物（参加者は自分の世界を片づけてから合わせる）
+        this.sendTo(peer, { t: 'cfg', c: this.cfg }, true); // サーバー設定
       }
       if (this.role === 'guest' && m.host === 1) this.hostId = m.id; // サーバー（ホスト）の ID: 車・人はここが持つ
       const known = this.remotes.has(m.id);
@@ -223,6 +241,14 @@ export class Net {
         if (va.distanceTo(GM.focusPos()) < 260) { A.tracer(va, vb, 1); A.muzzleFx(va, vb.clone().sub(va).normalize()); A.sound(typeof m.w === 'string' && WEAPONS[m.w] && WEAPONS[m.w].gun ? m.w : 'pistol', va, 0.8); }
       }
       this.relay(peer, m, false);
+      return;
+    }
+    // ホストからだけ受けるもの（ほかの参加者が送ってきても聞かない・中継しない）
+    if (m.t === 'cfg' || m.t === 'kick' || m.t === 'wr') {
+      if (this.role !== 'guest' || peer.key !== 'host') return;
+      if (m.t === 'cfg') { const first = !this.cfgGot; this.cfgGot = true; this.cfg = cleanCfg(m.c); this.applyCfg(); if (!first) GM.toast('オンライン: ホストがサーバー設定を変えた', 2.5); if (this.onChange) this.onChange(); }
+      else if (m.t === 'kick') { this.leave(true); this.say('ホストに部屋から出された'); GM.toast('オンライン: ホストに部屋から出された', 4); }
+      else { this.sync.worldReset(); GM.toast('ホストがワールドをリセットした', 3); }
       return;
     }
     if (m.t === 'vm') { if (this.role === 'guest' && peer.key === 'host') this.voice.onMap(m.m); return; } // ボイスチャット: どの通り道がだれの声か
@@ -251,7 +277,7 @@ export class Net {
   }
   gotHit(m) {
     const GM = this.GM, P = GM.P, r = this.remotes.get(m.from);
-    if (!r || P.dead) return;
+    if (!r || P.dead || this.cfg.pvp === false) return; // 撃ち合いなし（サーバー設定）
     const dmg = clamp(Number(m.dmg) || 0, 0, 200);
     this.lastHit = { id: m.from, t: GM.time };
     if (m.car && P.car) GM.hurtCar(P.car, dmg * 1.6, false);
@@ -440,7 +466,7 @@ export class Net {
     const dxz = d.x * d.x + d.z * d.z;
     for (const r of this.remotes.values()) {
       const s = r.st;
-      if (!s || s.mech || s.pass || this.GM.time - r.seen > 3) continue; // ジムに乗っている人はジム（netsync.js）で、助手席の人は運転している人の車で当たる
+      if (!s || s.mech || s.pass || this.cfg.pvp === false || this.GM.time - r.seen > 3) continue; // ジムに乗っている人はジム（netsync.js）で、助手席の人は運転している人の車で当たる
       if (s.car) {
         const rad = s.car === 'heli' ? 2.6 : RIDES[s.car] ? 1 : 2.1;
         const qx = r.pos.x - o.x, qy = r.pos.y - o.y, qz = r.pos.z - o.z, along = qx * d.x + qy * d.y + qz * d.z;
@@ -464,6 +490,32 @@ export class Net {
     }
     const h2 = this.world.rayHit(o, d, best, tmin);
     return h2 || hit;
+  }
+  // ---------------------------------------------------------------- サーバー設定（ホスト）
+  setCfg(k, v) {
+    if (this.role !== 'host') return;
+    this.cfg = cleanCfg({ ...this.cfg, [k]: v });
+    this.GM.CS.srvCfg = { ...this.cfg }; this.GM.save();
+    this.applyCfg();
+    this.broadcast({ t: 'cfg', c: this.cfg }, true);
+  }
+  applyCfg() {
+    const GM = this.GM, c = this.cfg;
+    if (c.police === false && GM.police.level > 0) GM.police.clear(null);
+    if (this.role === 'host') {
+      if (c.weather !== 'auto') { GM.setWeather(c.weather); GM.weather.nextT = 1e9; }
+      else if (GM.weather.nextT > 1e8) GM.weather.nextT = 30 + Math.random() * 60;
+    }
+  }
+  // ホスト: 参加者を部屋から出す
+  kick(id) {
+    if (this.role !== 'host') return;
+    for (const [k, p] of this.peers) if (p.id === id) {
+      this.sendTo(p, { t: 'kick' }, true);
+      const r = this.remotes.get(id);
+      setTimeout(() => { this.peerGone(k); }, 400);
+      if (r) this.say(`${r.name} を部屋から出した`);
+    }
   }
   hit(r, dmg, opt = {}) {
     const m = { t: 'x', to: r.id, from: this.id, dmg: Math.round(dmg * (opt.head ? 2.2 : 1)), car: opt.car ? 1 : 0, melee: opt.melee ? 1 : 0 };
