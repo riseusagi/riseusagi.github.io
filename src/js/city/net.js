@@ -9,6 +9,7 @@ import { CARS } from './cars.js';
 import { RIDES, makeRide } from './aircraft.js';
 import { clamp } from './noise.js';
 import { WEAPONS } from './weapons.js';
+import { floorAt } from './world.js';
 import { NetWorld, safeLook } from './networld.js';
 import { NetSync } from './netsync.js';
 import { BOATS, Boat } from './boat.js';
@@ -376,6 +377,7 @@ export class Net {
     for (const k of ['vx', 'vy', 'vz']) m[k] = Math.round(m[k] * 10) / 10;
     m.yaw = Math.round(m.yaw * 1000) / 1000;
     if (P.pass) m.pass = P.pass.id; // ほかの人の車の助手席（描かない・当たらない）
+    if (P.dead && !P.busted && P.person.rag) m.dead = 1; // たおれた: ほかの人の画面でも体が崩れ落ちる（ラグドール）
     if (this.voice.talking) m.vo = 1; // マイクを入れている（ホストが声を中継する）
     return m;
   }
@@ -421,7 +423,21 @@ export class Net {
       const s = r.st;
       let show = !!s && this.GM.time - r.seen < 8;
       const ps = r.person;
-      if (show && !s.mech && !s.pass && (!s.car || (r.car && r.car.bike))) {
+      // たおれた: 自分の画面でも物理で崩れ落ちる（ragdoll.js。持ち主の画面と同じ作り）。生き返ったら消す
+      if (show && s.dead && !s.car && !s.mech && !s.pass) {
+        if (!ps.rag) {
+          ps.x = r.pos.x; ps.y = r.pos.y; ps.z = r.pos.z; ps.yaw = r.yaw; ps.sit = 0; ps.bike = 0; ps.chute = 0; ps.air = 0; ps.speed = 0;
+          const push = new V(-Math.sin(r.yaw), 0, -Math.cos(r.yaw)).multiplyScalar(1.6 + Math.random() * 0.8);
+          const vel = r.vel ? new V(r.vel.x, Math.max(0, r.vel.y), r.vel.z) : new V();
+          if (vel.length() > 14) vel.setLength(14);
+          const ch = this.GM.chunks;
+          ps.rag = { ready: false, vel, push, ground: (x, z, y) => floorAt(x, z, y), query: (a, b, c, d, e, f, cb) => ch.queryStatics(a, b, c, d, e, f, cb) };
+        }
+        stepAnim(ps, dt);
+        crowd.add(ps);
+      } else if (ps.rag) ps.rag = null;
+      if (show && s.dead && !s.car && !s.mech && !s.pass) { /* 上で描いた */ }
+      else if (show && !s.mech && !s.pass && (!s.car || (r.car && r.car.bike))) {
         if (s.car && r.car && r.car.bike) { r.car.riderPose(ps); }
         else {
           ps.x = r.pos.x; ps.y = r.pos.y; ps.z = r.pos.z; ps.yaw = r.yaw;
