@@ -647,6 +647,7 @@ void main(){
     MONSUTAA: () => { giveCar('monster', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'モンスタートラックが出てきた'; },
     ROKETTO: () => { giveCar('rocket', 0xe0560f); return 'ロケットカーが出てきた（アクセルで噴射）'; },
     TSUINROKETTO: () => { giveCar('rocket2', 0x14204a); return 'ツインロケットカーが出てきた（アクセルで噴射・空中でハンドル）'; },
+    KYUUKYOKU: () => { giveCar('rocket4', 0xf4f1ea); return touch ? 'ノヴァ・インフィニティが出てきた（「サイド」で真上に浮く・「砲撃」で追いかけるミサイル）' : 'ノヴァ・インフィニティが出てきた（Space で真上に浮く・左クリックで追いかけるミサイル）'; },
     GYARAKUSHII: () => { giveCar('rocket3', 0x1a0b2e); return touch ? 'ギャラクシーロケットが出てきた（速いときに「サイド」で飛ぶ・「砲撃」でミサイル）' : 'ギャラクシーロケットが出てきた（速いときに Space で飛ぶ・左クリックでミサイル）'; },
     HAIPAA: () => { giveCar('hyper', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ハイパーカーが出てきた'; },
     UFO: () => { const s = beside(P.car ? 14 : 12); rides.add('ufo', s.x, s.z, s.yaw); return touch ? 'UFO が出てきた（砲撃ボタンで牽引ビーム）' : 'UFO が出てきた（左クリックで牽引ビーム）'; },
@@ -1614,6 +1615,7 @@ void main(){
     I.up = input.up > 0.02 ? input.up : 0; I.down = input.down > 0.02 ? input.down : 0; I.steer = input.steer; I.hand = hand;
     // ギャラクシーロケット: 速いときの Space（スマホは「サイド」）は上昇（翼で飛ぶ）
     if (car.spec.rocket === 3) { car.lift = hand && (spd > 18 || !(car.wheels || []).some((w) => w.contact)) ? 1 : 0; if (car.lift) I.hand = 0; }
+    else if (car.spec.rocket === 4) { car.lift = hand; if (hand) I.hand = 0; } // ノヴァ・インフィニティ: いつでも Space で真上に上がる
     if (car.special) {
       const fr = !P.freeze && !dbgDrive;
       I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : 0;

@@ -183,9 +183,9 @@ function rocketPlus(o) {
     const fl = new THREE.MeshBasicMaterial({ color: new THREE.Color(...o.col), toneMapped: false, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
     const core = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4), toneMapped: false, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
     model.flames = [];
-    const xs = o.n === 1 ? [0] : o.n === 2 ? [-0.42, 0.42] : [-0.55, 0, 0.55];
+    const xs = o.n === 1 ? [0] : o.n === 2 ? [-0.42, 0.42] : o.n === 3 ? [-0.55, 0, 0.55] : [-0.66, -0.22, 0.22, 0.66];
     xs.forEach((x, i) => {
-      const y = o.n === 3 && i === 1 ? 0.95 : 0.7;
+      const y = o.n === 3 && i === 1 ? 0.95 : o.n === 4 ? (i === 1 || i === 2 ? 0.98 : 0.68) : 0.7;
       const jet = new THREE.Group(); jet.position.set(x, y, -g.L / 2 + 0.1); grp.add(jet);
       const n = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.7, 16).rotateX(Math.PI / 2), steel); n.position.z = 0.05; n.castShadow = true; jet.add(n);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 20), trim); ring.position.z = -0.28; jet.add(ring);
@@ -211,6 +211,12 @@ function rocketPlus(o) {
         const tipM = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.35, 12).rotateX(Math.PI / 2), trim); tipM.position.set(s * 0.62, g.roofH + 0.12, 0.98); grp.add(tipM);
       }
     }
+    if (o.halo) {
+      // 屋根の上の光の輪（ゆっくり回る）
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 8, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 2.1, 0.8), toneMapped: false }));
+      halo.rotation.x = Math.PI / 2; halo.position.set(0, g.roofH + 0.55, -0.2); grp.add(halo); model.halo = halo;
+    }
+    model.flameMat = fl;
     model.flame = model.flames[0];
     return model;
   };
@@ -301,6 +307,11 @@ export function funCars(CARS) {
     ...F.rocket, name: 'ギャラクシーロケット', desc: 'ロケット 3 本・翼で空を飛ぶ・ミサイルつき', rocket: 3, rocketT: 42, rocketV: 255, vMax: 250, armor: 0.15, fire: 'missile',
     mass: 1500, torque: scaleT(CARS.coupe.torque, 3.4), mu: 1.5, cl: 3.2, cda: 0.45, drive: 2, frontSplit: 0.4, brake: [6500, 4600], redline: 9800,
     buildModel: rocketPlus({ n: 3, col: [3, 0.6, 4], trim: 0x9b3bff, len: 4.4, wing: true, pods: true }),
+  };
+  F.rocket4 = {
+    ...F.rocket, name: 'ノヴァ・インフィニティ', desc: 'ロケット 4 本・その場で浮く・追いかけるミサイル・ぶつかった物を吹き飛ばす', rocket: 4, rocketT: 84, rocketV: 340, vMax: 335, armor: 0.02, fire: 'homing',
+    mass: 1700, torque: scaleT(CARS.coupe.torque, 4.6), mu: 1.65, cl: 3.6, cda: 0.42, drive: 2, frontSplit: 0.42, brake: [8000, 5600], redline: 10500,
+    buildModel: rocketPlus({ n: 4, col: [4, 3.2, 1.2], trim: 0xf2b630, len: 5.2, wing: true, pods: true, halo: true }),
   };
   F.hyper = {
     ...CARS.coupe, name: 'ハイパーカー', desc: 'W16 1500ps・4WD', fun: true,

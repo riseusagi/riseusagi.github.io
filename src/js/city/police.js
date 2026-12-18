@@ -761,6 +761,17 @@ export class Police {
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i]; s.t += dt;
       s.vel.y -= (s.g || 0) * dt;
+      // 追いかけるミサイル（ノヴァ・インフィニティ）: 目標へ向きを寄せる（速さはそのまま）
+      if (s.home && !s.ghost) {
+        const tg = s.home.body ? s.home.body.pos : s.home.pos;
+        if (!tg || s.home.exploded || s.home.dead || s.home.gone) s.home = null;
+        else {
+          const sp = s.vel.length(), dx = tg.x - s.pos.x, dy = tg.y + 1 - s.pos.y, dz = tg.z - s.pos.z, dl = Math.hypot(dx, dy, dz) || 1;
+          const k = Math.min(1, (s.turn || 4) * dt);
+          s.vel.x += (dx / dl * sp - s.vel.x) * k; s.vel.y += (dy / dl * sp - s.vel.y) * k; s.vel.z += (dz / dl * sp - s.vel.z) * k;
+          s.vel.setLength(sp);
+        }
+      }
       const a = s.pos, n = _n.copy(a).addScaledVector(s.vel, dt);
       let hit = null, hitMech = false;
       const f = GM.segHit(a.x, a.y, a.z, n.x, n.y, n.z);
