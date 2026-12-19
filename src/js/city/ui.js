@@ -45,12 +45,13 @@ export class UI {
   <div class="oc-tl"><b class="oc-money">¥0</b><div class="oc-bars"><i class="oc-hp"><s></s></i><i class="oc-ar"><s></s></i></div></div>
   <div class="oc-tr"><div class="oc-clock"><b>12:00</b><span></span></div><div class="oc-stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div></div>
   <div class="oc-bl"><canvas class="oc-map" width="220" height="220"></canvas><div class="oc-street"></div></div>
-  <div class="oc-br"><div class="oc-radio" hidden><span>RADIO</span><b></b><i><s></s></i></div><div class="oc-wpn"><b></b><span></span></div><div class="oc-spd" hidden><b>0</b><span>km/h</span><i><s></s></i></div></div>
+  <div class="oc-br"><div class="oc-wpn"><b></b><span></span></div><div class="oc-spd" hidden><b>0</b><span>km/h</span><i><s></s></i></div></div>
   <div class="oc-job" hidden><b></b><span></span><em></em></div>
   <div class="oc-prompt" hidden></div>
   <div class="oc-toast"></div>
   <div class="oc-cross" hidden><i></i></div>
   <div class="oc-area"><b></b><span></span></div>
+  <div class="oc-song"><b></b><span></span></div>
   <div class="oc-hurt"></div>
   <button class="oc-phone-btn" type="button" aria-label="スマホ">📱</button>
 </div>
@@ -64,10 +65,10 @@ export class UI {
       job: q('.oc-job'), jobName: q('.oc-job b'), jobInfo: q('.oc-job span'), jobT: q('.oc-job em'),
       prompt: q('.oc-prompt'), toast: q('.oc-toast'), cross: q('.oc-cross'), area: q('.oc-area'), hurt: q('.oc-hurt'),
       big: q('.oc-big'), panel: q('.oc-panel'), phoneBtn: q('.oc-phone-btn'),
-      radio: q('.oc-radio'), radioName: q('.oc-radio b'), radioBar: q('.oc-radio s'),
+      song: q('.oc-song'),
     };
     this.map = this.el.map.getContext('2d');
-    this.mapT = 0; this.toastT = 0; this.areaT = 0; this.bigT = 0; this.hurtA = 0; this.flashA = 0;
+    this.mapT = 0; this.toastT = 0; this.areaT = 0; this.songT = 0; this.bigT = 0; this.hurtA = 0; this.flashA = 0;
     // 目くらまし（ドムの拡散ビーム砲）: 画面が白くなる
     this.el.flash = document.createElement('div'); this.el.flash.className = 'oc-flash'; this.el.hurt.parentNode.insertBefore(this.el.flash, this.el.hurt);
     this.el.phoneBtn.addEventListener('click', () => this.openPhone('map'));
@@ -77,6 +78,8 @@ export class UI {
 
   // ------------------------------------------------------------ 小さな表示
   toast(msg, sec = 2.5) { this.el.toast.textContent = msg; this.el.toast.classList.add('on'); this.toastT = sec; }
+  // ラジオの曲名（乗った時・曲が変わった時。地名と同じ出方）
+  song(name) { this.el.song.querySelector('b').textContent = name; this.el.song.querySelector('span').textContent = '♪ ラジオ'; this.el.song.classList.add('on'); this.songT = 4; }
   area(name, sub) { this.el.area.querySelector('b').textContent = name; this.el.area.querySelector('span').textContent = sub || ''; this.el.area.classList.add('on'); this.areaT = 4; }
   big(title, sub, cls = '', sec = 2.4) {
     const e = this.el.big; e.className = 'oc-big on ' + cls;
@@ -143,6 +146,7 @@ export class UI {
     // 消える表示
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) e.toast.classList.remove('on');
     if (this.areaT > 0 && (this.areaT -= dt) <= 0) e.area.classList.remove('on');
+    if (this.songT > 0 && (this.songT -= dt) <= 0) e.song.classList.remove('on');
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) e.big.classList.remove('on');
     this.hurtA = Math.max(0, this.hurtA - dt * 1.5);
     if (this.flashA > 0 || this._fl) { this.flashA = Math.max(0, this.flashA - dt * 0.75); this._fl = this.flashA > 0; e.flash.style.opacity = Math.min(1, this.flashA).toFixed(2); }

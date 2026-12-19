@@ -106,7 +106,7 @@ export class Radio {
       else if (this.el.readyState >= 1) {
         if (Math.abs(this.el.currentTime - off) > 1.5 && off < d - 1) this.el.currentTime = off; // 時計とずれていたら合わせる
         if (this.el.paused && off < d - 0.3) { const p = this.el.play(); if (p && p.catch) p.catch(() => {}); }
-        if (this.annK !== k && !this.el.paused) { this.annK = k; this.GM.toast(`♪ ${SONGS[k].name}`, 3); }
+        if (this.annK !== k && !this.el.paused) { this.annK = k; if (this.GM.ui) this.GM.ui.song(SONGS[k].name); else this.GM.toast(`♪ ${SONGS[k].name}`, 3); }
       }
       this.fade = Math.min(1, this.fade + dt * 3);
     } else {
