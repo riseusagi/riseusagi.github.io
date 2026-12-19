@@ -1,6 +1,6 @@
 // 建物の中: ガンショップ・服屋・ダイナー・病院・セーフハウスに歩いて入れる。
 // 部屋は店の真上の空（y = IN_Y）に作る。街の読みこみ・オンラインの位置はそのまま使えて、ほかの人も同じ部屋に入れる。
-// 部屋の箱は 1 つの InstancedMesh（1 回で描く）、当たりは chunks の foreign（build.js と同じ）。入っていない部屋は作らない。
+// 部屋の箱は 1 つの InstancedMesh（1 回で描く）、当たりは chunks の foreign。入っていない部屋は作らない。
 import * as THREE from 'three';
 import { G } from './world.js';
 import { makeStatic } from './chunks.js';

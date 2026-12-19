@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { Vehicle } from './vehicle.js';
 import { Body } from './physics.js';
-import { groundAt } from './world.js';
+import { groundAt, waterAt } from './world.js';
+import { buildAirliner } from './airport.js';
 import { clamp } from './noise.js';
 
 const V = THREE.Vector3;
@@ -251,6 +252,74 @@ function blimpModel(color) {
   return model(g, M, { rotor, tailRotor, disc: { material: {} }, props }, 15, -15, det);
 }
 
+// ---------------------------------------------------------------- 2026-12-19 追加（チートの乗り物）
+// プロペラ機（小型の単発機）。原点は車輪の下
+function propModel(color) {
+  const M = mats(color), g = new THREE.Group(), det = [];
+  put(g, new THREE.CylinderGeometry(0.62, 0.42, 6.2, 16), M.white, 0, 1.45, -0.2, Math.PI / 2);   // 胴体
+  put(g, new THREE.CylinderGeometry(0.5, 0.62, 1.2, 16), M.paint, 0, 1.45, 3.4, Math.PI / 2);     // エンジン
+  put(g, new THREE.CylinderGeometry(0.22, 0.4, 0.45, 12), M.dark, 0, 1.45, 4.2, Math.PI / 2);     // スピナー
+  const cp = put(g, new THREE.SphereGeometry(1, 16, 10), M.glass, 0, 1.95, 1.4); cp.scale.set(0.55, 0.45, 1.2); // 風防
+  put(g, new THREE.BoxGeometry(10.4, 0.14, 1.55), M.paint, 0, 2.15, 1.0);                         // 主翼（上）
+  for (const s of [1, -1]) tube(g, s * 0.55, 1.2, 1.2, s * 2.4, 2.1, 1.0, 0.04, M.metal);         // 支柱
+  put(g, new THREE.BoxGeometry(3.6, 0.1, 1.0), M.paint, 0, 1.6, -3.1);                            // 水平尾翼
+  put(g, new THREE.BoxGeometry(0.1, 1.4, 1.2), M.paint, 0, 2.2, -3.2, -0.3);                      // 垂直尾翼
+  const prop = new THREE.Group(); prop.position.set(0, 1.45, 4.45); g.add(prop);
+  for (let k = 0; k < 2; k++) { const b = put(prop, new THREE.BoxGeometry(0.16, 1.9, 0.05), M.dark); b.rotation.z = k * Math.PI / 2; }
+  const discMat = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0, depthWrite: false });
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.98, 24), discMat); disc.position.set(0, 1.45, 4.47); g.add(disc);
+  const gear = new THREE.Group(); g.add(gear);
+  for (const [x, z] of [[0, 2.6], [1.1, 0.2], [-1.1, 0.2]]) {
+    put(gear, new THREE.CylinderGeometry(0.3, 0.3, 0.18, 12), M.rubber, x, 0.3, z, 0, 0, Math.PI / 2);
+    tube(gear, x, 0.3, z, x * 0.4, 1.05, z, 0.05, M.metal);
+  }
+  detail(det, () => { for (const s of [1, -1]) put(g, new THREE.SphereGeometry(0.08, 8, 6), s > 0 ? M.tailMat : M.headMat, s * 5.2, 2.15, 1.0); });
+  put(g, new THREE.BoxGeometry(0.2, 0.08, 0.08), M.headMat, 0.8, 2.08, 1.8);
+  const flameMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 });
+  return model(g, M, { flames: [], flameMat, gear, prop, disc }, 4.5, -3.7, det);
+}
+// 旅客機（空港の機体と同じ形。中は作らない）
+function linerModel(color) {
+  const m = buildAirliner(color, {}), M = mats(color);
+  return Object.assign(model(m.group, M, { flames: [], flameMat: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }), gear: m.gear }, 18.5, -22), { paint: m.paint, headMat: m.headMat, tailMat: m.strobe });
+}
+// 熱気球: しま模様の気球・かご・バーナーの炎。原点はかごの下
+function balloonModel(color) {
+  const M = mats(color), g = new THREE.Group(), det = [];
+  const N = 12;
+  for (let i = 0; i < N; i++) {
+    const p = put(g, new THREE.SphereGeometry(6.5, 4, 18, (i / N) * Math.PI * 2, Math.PI * 2 / N, 0, Math.PI * 0.82), i % 2 ? M.white : M.paint, 0, 13.5, 0);
+    p.scale.y = 1.15; p.material.side = THREE.DoubleSide;
+  }
+  const wick = new THREE.MeshStandardMaterial({ color: 0x9a6b3a, roughness: 0.95 });
+  put(g, new THREE.BoxGeometry(1.6, 1.1, 1.6), wick, 0, 0.55, 0);
+  put(g, new THREE.BoxGeometry(1.7, 0.1, 1.7), M.dark, 0, 1.12, 0);
+  for (const sx of [1, -1]) for (const sz of [1, -1]) tube(g, sx * 0.78, 1.1, sz * 0.78, sx * 2.6, 6.6, sz * 2.6, 0.03, M.dark);
+  put(g, new THREE.CylinderGeometry(0.3, 0.35, 0.45, 12), M.metal, 0, 2.7, 0);
+  for (const sx of [1, -1]) for (const sz of [1, -1]) tube(g, sx * 0.7, 1.15, sz * 0.7, sx * 0.25, 2.5, sz * 0.25, 0.025, M.metal);
+  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.2, 0.35), toneMapped: false, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.6, 12, 1, true).translate(0, 0.8, 0), flameMat); flame.position.set(0, 2.95, 0); flame.visible = false; g.add(flame);
+  put(g, new THREE.BoxGeometry(0.15, 0.08, 0.08), M.headMat, 0, 1.0, 0.82);
+  return model(g, M, { rotor: new THREE.Group(), tailRotor: new THREE.Group(), disc: { material: {} }, props: [], flame }, 6.5, -6.5, det);
+}
+// ホバークラフト: 黒いスカートの上の船体・操縦席・後ろの大きなファン
+function hoverModel(color) {
+  const M = mats(color), g = new THREE.Group(), det = [];
+  const skirt = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.95 });
+  const sk = put(g, new THREE.CylinderGeometry(1, 1.1, 0.75, 24), skirt, 0, 0.38, 0); sk.scale.set(1.9, 1, 3.4);
+  const hull = put(g, new THREE.CylinderGeometry(1, 1, 0.45, 24), M.paint, 0, 0.95, 0); hull.scale.set(1.75, 1, 3.2);
+  put(g, new THREE.BoxGeometry(2.1, 0.9, 2.4), M.white, 0, 1.6, 0.8);
+  put(g, new THREE.BoxGeometry(2.14, 0.5, 2.0), M.glass, 0, 1.75, 0.95);
+  const duct = put(g, new THREE.TorusGeometry(1.15, 0.16, 8, 24), M.paint, 0, 2.15, -2.3);
+  void duct;
+  for (const s of [1, -1]) tube(g, s * 1.0, 1.15, -2.3, s * 1.0, 1.8, -2.3, 0.07, M.metal);
+  const fan = new THREE.Group(); fan.position.set(0, 2.15, -2.3); g.add(fan);
+  for (let k = 0; k < 5; k++) { const b = put(fan, new THREE.BoxGeometry(0.2, 1.05, 0.04), M.dark); b.geometry.translate(0, 0.52, 0); b.rotation.z = k * Math.PI * 2 / 5; }
+  for (const s of [1, -1]) put(g, new THREE.BoxGeometry(0.06, 1.3, 0.6), M.white, s * 0.45, 2.15, -2.85);
+  put(g, new THREE.BoxGeometry(0.3, 0.1, 0.08), M.headMat, 0, 1.15, 3.2);
+  return model(g, M, { rotor: new THREE.Group(), tailRotor: new THREE.Group(), disc: { material: {} }, fan }, 3.4, -3.4, det);
+}
+
 // ---------------------------------------------------------------- 性能
 const BASE = { frontW: 0.5, k: [30000, 30000], c: [2000, 2000], rest: 0.2, arb: [0, 0], mu: 1, gears: [1], final: 1, drive: 0, ieng: 0.1, brake: [0, 0], hand: 0, cda: 0.5, cl: 0, steer: 0.5, roll: 1 };
 const geo = (o) => Object.assign({ wb: 2, clear: 0.2, yNose: 0.8, yCowl: 1.2, yBelt: 0.9, roofH: 1.6, zA: 0.5, zB: -0.3, zC: -0.8, zD: -1.2, tumble: 0.8, track: 1.2, wheelR: 0.3, wheelW: 0.2 }, o);
@@ -270,6 +339,24 @@ RIDES.jet = Object.assign({}, BASE, { name: '戦闘機', air: true, jet: true, f
 RIDES.blimp = Object.assign({}, RIDES.heli, { name: '飛行船', blimp: true, mass: 3200, cgH: 3, idle: 1100, redline: 2600, tone: 0.8, geo: geo({ L: 30, W: 8.4, roofH: 10.6, yCowl: 2, zB: 0, yNose: 6 }) });
 RIDES.jet.buildModel = jetModel; RIDES.blimp.buildModel = blimpModel;
 RIDES.heli.buildModel = heliModel; RIDES.ufo.buildModel = ufoModel; RIDES.moto.buildModel = motoModel; RIDES.bicycle.buildModel = bicycleModel;
+
+// 2026-12-19 追加: プロペラ機・旅客機（戦闘機と同じ操作。jp: 推力・離陸の速さ・形・脚・曲がりやすさ）、熱気球・ホバークラフト
+RIDES.prop = Object.assign({}, RIDES.jet, { name: 'プロペラ機', fire: null, mass: 1100, cgH: 1.2, idle: 1800, redline: 2700, cyl: 4, tone: 1.1,
+  geo: geo({ L: 8.4, W: 10.4, roofH: 2.6, yCowl: 1.7, zB: 1.8, yNose: 1.45 }),
+  jp: { thrust: 12, liftV: 30, turn: 1, ab: false, inertia: [3000, 4000, 1500],
+    shapes: [{ c: [0, 1.45, 0.4], h: [0.6, 0.6, 3.8] }, { c: [0, 2.15, 1.0], h: [5.2, 0.1, 0.78] }],
+    legs: [[0, 0.3, 2.6, 0.3, 0.2, true], [1.1, 0.3, 0.2, 0.3, 0.4], [-1.1, 0.3, 0.2, 0.3, 0.4]], fixedGear: true } });
+RIDES.liner = Object.assign({}, RIDES.jet, { name: '旅客機', fire: null, mass: 60000, cgH: 3.0, idle: 2200, redline: 6000, cyl: 1, tone: 0.55,
+  geo: geo({ L: 37, W: 30, roofH: 12, yCowl: 5.7, zB: 14, yNose: 3.6 }),
+  jp: { thrust: 14, liftV: 68, turn: 0.45, ab: false, inertia: [6e6, 7e6, 1.6e6],
+    shapes: [{ c: [0, 3.6, -1], h: [2.1, 2.1, 17] }, { c: [0, 2.1, -3], h: [14, 0.3, 2.6] }],
+    legs: [[0, 0.42, 12.3, 0.42, 0.12, true], [2.9, 0.55, -1.2, 0.55, 0.44], [-2.9, 0.55, -1.2, 0.55, 0.44]] } });
+RIDES.balloon = Object.assign({}, RIDES.blimp, { name: '熱気球', balloon: true, mass: 700, cgH: 1, idle: 600, redline: 1600, tone: 0.6,
+  geo: geo({ L: 13, W: 13, roofH: 21, yCowl: 1.2, zB: 0, yNose: 1 }),
+  bp: { push: 0.35, shapes: [{ c: [0, 14, 0], h: [5.6, 6.5, 5.6] }, { c: [0, 0.55, 0], h: [0.8, 0.55, 0.8] }], inertia: [60000, 40000, 60000] } });
+RIDES.hover = Object.assign({}, RIDES.heli, { name: 'ホバークラフト', hover: true, mass: 1600, cgH: 0.8, idle: 1500, redline: 5200, cyl: 4, tone: 0.9,
+  geo: geo({ L: 7, W: 3.8, roofH: 2.5, yCowl: 1.6, zB: 0.8, yNose: 1 }) });
+RIDES.prop.buildModel = propModel; RIDES.liner.buildModel = linerModel; RIDES.balloon.buildModel = balloonModel; RIDES.hover.buildModel = hoverModel;
 
 // 車輪 1 つ: 体に固定した点から真下の地面を見て、ばねで押し返す。横すべりは摩擦で止め、前後は駆動・ブレーキ・転がり抵抗
 // steer: + で右へ切る。戻り値: 地面についているか
@@ -459,11 +546,12 @@ export class Ufo extends Heli {
 }
 // ---------------------------------------------------------------- 飛行船
 export class Blimp extends Heli {
-  constructor(color, scene) {
-    super(color, scene, 'blimp');
+  constructor(color, scene, type = 'blimp') {
+    super(color, scene, type);
     this.blimp = true; this.cullR = 15;
-    const cg = this.cgH;
-    this.makeBody([
+    const cg = this.cgH, bp = this.spec.bp;
+    if (bp) this.makeBody(bp.shapes.map((o) => ({ c: new V(o.c[0], o.c[1] - cg, o.c[2]), h: new V(...o.h) })), new V(...bp.inertia), 0.6, 0.05);
+    else this.makeBody([
       { c: new V(0, 6.4 - cg, 0), h: new V(3.6, 3.6, 13) },
       { c: new V(0, 1.2 - cg, 0.8), h: new V(0.85, 0.75, 2.6) },
       { c: new V(0, 0.15 - cg, 0.2), h: new V(0.5, 0.15, 0.5) },
@@ -478,7 +566,8 @@ export class Blimp extends Heli {
     const b = this.body, on = this.occupied && !this.engineDead;
     if (!on || this.rotorK < 0.6) return;
     const f = b.ax[2], hl = Math.hypot(f.x, f.z) || 1, m = this.spec.mass;
-    b.f.x += f.x / hl * fw * m * 1.6; b.f.z += f.z / hl * fw * m * 1.6;
+    const push = this.spec.bp ? this.spec.bp.push : 1.6;
+    b.f.x += f.x / hl * fw * m * push; b.f.z += f.z / hl * fw * m * push;
   }
   syncVisual(alpha) {
     this.syncBase(alpha);
@@ -493,18 +582,23 @@ export class Blimp extends Heli {
 // W/S でスロットルを上げ下げ（離すとそのまま。いちばん上で W を押し続けるとアフターバーナー）、Space/Shift で機首を上げ下げ、A/D で傾けて曲がる。
 // 機首の向きへ速度が向く（ゲームらしい飛び方）。55m/s をこえると重力を打ち消すので、道路を走って Space で離陸
 export class Jet extends Craft {
-  constructor(color, scene) {
-    super('jet', color, scene);
-    this.air = true; this.jet = true; this.cullR = 8;
-    const cg = this.cgH;
-    this.makeBody([
-      { c: new V(0, 2.0 - cg, 0.8), h: new V(0.9, 0.7, 7.2) },
-      { c: new V(0, 1.8 - cg, -1.8), h: new V(4.6, 0.12, 2.2) },
-    ], new V(170000, 190000, 60000), 0.3, 0.05);
-    // 脚（ばねの車輪。地上ではこれで支えて転がる）
-    const m = this.spec.mass;
-    this.legs = [leg(0, 0.36 - cg, 4.6, 0.36, m * 0.2, 0.08), leg(1.35, 0.36 - cg, -1.2, 0.36, m * 0.4, 0.08), leg(-1.35, 0.36 - cg, -1.2, 0.36, m * 0.4, 0.08)];
-    this.legs[0].steer = true;
+  constructor(color, scene, type = 'jet') {
+    super(type, color, scene);
+    this.air = true; this.jet = true; this.cullR = type === 'liner' ? 22 : 8;
+    const cg = this.cgH, jp = this.spec.jp, m = this.spec.mass;
+    this.jp = jp || { thrust: 26, liftV: 55, turn: 1, ab: true };
+    if (jp) {
+      this.makeBody(jp.shapes.map((o) => ({ c: new V(o.c[0], o.c[1] - cg, o.c[2]), h: new V(...o.h) })), new V(...jp.inertia), 0.3, 0.05);
+      this.legs = jp.legs.map(([x, y, z, R, k, st]) => { const l = leg(x, y - cg, z, R, m * k, 0.1); l.steer = !!st; return l; });
+    } else {
+      this.makeBody([
+        { c: new V(0, 2.0 - cg, 0.8), h: new V(0.9, 0.7, 7.2) },
+        { c: new V(0, 1.8 - cg, -1.8), h: new V(4.6, 0.12, 2.2) },
+      ], new V(170000, 190000, 60000), 0.3, 0.05);
+      // 脚（ばねの車輪。地上ではこれで支えて転がる）
+      this.legs = [leg(0, 0.36 - cg, 4.6, 0.36, m * 0.2, 0.08), leg(1.35, 0.36 - cg, -1.2, 0.36, m * 0.4, 0.08), leg(-1.35, 0.36 - cg, -1.2, 0.36, m * 0.4, 0.08)];
+      this.legs[0].steer = true;
+    }
     this.thr = 0; this.ab = 0; this.gearK = 1;
   }
   step(dt) {
@@ -514,18 +608,18 @@ export class Jet extends Craft {
     this.vf = b.v.dot(fwd); this.speed = b.v.length();
     if (on) this.thr = clamp(this.thr + ((I.up > 0.1 ? 1 : 0) - (I.down > 0.1 ? 1 : 0)) * 0.8 * dt, 0, 1);
     else this.thr = Math.max(0, this.thr - dt * 0.5);
-    this.ab = clamp(this.ab + (on && this.thr > 0.98 && I.up > 0.1 ? 3 : -3) * dt, 0, 1);
+    this.ab = clamp(this.ab + (on && this.jp.ab && this.thr > 0.98 && I.up > 0.1 ? 3 : -3) * dt, 0, 1);
     const T = this.thr + this.ab * 0.6, s = this.speed, gk = this.GM && this.GM.world ? (this.GM.world.gravK ?? 1) : 1;
-    b.f.addScaledVector(fwd, m * 26 * T);
+    const JP = this.jp; b.f.addScaledVector(fwd, m * JP.thrust * T);
     if (s > 0.01) { const d = (0.02 + 0.0011 * s) * m; b.f.x -= b.v.x * d; b.f.y -= b.v.y * d; b.f.z -= b.v.z * d; }
     // 揚力: 前へ 55m/s で重力をちょうど打ち消す
-    b.f.y += m * 9.81 * gk * clamp((Math.max(0, this.vf) / 55) ** 2, 0, 1);
+    b.f.y += m * 9.81 * gk * clamp((Math.max(0, this.vf) / JP.liftV) ** 2, 0, 1);
     const pin = on ? I.lift || 0 : 0, st = on ? I.steer : 0;
-    this.gearK = clamp(this.gearK + (this.alt < 30 ? 1 : -1) * 1.5 * dt, 0, 1); // 低いときだけ脚を出す
+    this.gearK = JP.fixedGear ? 1 : clamp(this.gearK + (this.alt < 30 ? 1 : -1) * 1.5 * dt, 0, 1); // 低いときだけ脚を出す
     // 脚が出ていれば車輪で支える（ブレーキはスロットル 0 で S。前輪で向きを変える）
     let ground = false;
     if (this.gearK > 0.5) {
-      const br = on && this.thr < 0.03 && I.down > 0.1 ? m * 4 : 0, sa = st * 0.45 * clamp(1 - Math.abs(this.vf) / 45, 0.08, 1);
+      const br = on && this.thr < 0.03 && I.down > 0.1 ? m * 4 : 0, sa = st * 0.45 * clamp(1 - Math.abs(this.vf) / (JP.liftV * 0.8), 0.08, 1);
       for (const w of this.legs) if (wheelStep(this, w, dt, 0, br * w.m / m, w.steer ? sa : 0, 1.1)) ground = true;
     }
     this.onGround = ground;
@@ -533,20 +627,21 @@ export class Jet extends Craft {
     let wp, wr, wy;
     if (ground) {
       // 地上: 向きは車輪まかせ。傾きは戻し、速ければ Space で機首を上げて離陸
-      wp = this.vf > 45 && pin > 0 ? -0.55 : b.w.dot(left); wr = -roll * 3; wy = b.w.dot(up);
+      wp = this.vf > JP.liftV * 0.82 && pin > 0 ? -0.55 * Math.min(1, JP.turn * 1.6) : b.w.dot(left); wr = -roll * 3; wy = b.w.dot(up);
       void pitch;
     } else {
-      const ctl = clamp(s / 45, 0.15, 1); // 遅いと舵が効かない
+      const ctl = clamp(s / (JP.liftV * 0.82), 0.15, 1) * JP.turn; // 遅いと舵が効かない
       wp = -pin * 1.25 * ctl;
       wr = st * 2.4 * ctl;
       wy = -st * 0.22 * ctl;
     }
     const k = 1 - Math.exp(-6 * dt);
     _a.copy(left).multiplyScalar(wp).addScaledVector(fwd, wr).addScaledVector(up, wy);
-    if (!ground) _a.y -= Math.sin(roll) * 1.05 * clamp(s / 45, 0, 1) * Math.cos(pitch); // 傾けると曲がる
+    if (!ground) _a.y -= Math.sin(roll) * 1.05 * clamp(s / (JP.liftV * 0.82), 0, 1) * Math.cos(pitch); // 傾けると曲がる
     b.w.lerp(_a, on || ground ? k : k * 0.2);
     // 空中: 速度が機首の向きへ寄る
-    if (!ground && s > 25) { _v.copy(fwd).multiplyScalar(s); b.v.lerp(_v, (1 - Math.exp(-2.2 * dt)) * clamp((s - 25) / 35, 0, 1)); }
+    const s0 = JP.liftV * 0.45;
+    if (!ground && s > s0) { _v.copy(fwd).multiplyScalar(s); b.v.lerp(_v, (1 - Math.exp(-2.2 * dt)) * clamp((s - s0) / (s0 * 1.4), 0, 1)); }
     this.rpm = this.spec.idle + (this.spec.redline - this.spec.idle) * clamp(T / 1.6, 0, 1);
     this.throttle = clamp(T / 1.6 + 0.2, 0, 1); this.gear = 1;
   }
@@ -559,7 +654,75 @@ export class Jet extends Craft {
     M.flameMat.color.setRGB(1.2 + this.ab * 0.8, 0.55 + this.ab * 0.5, 0.25 + this.ab * 0.9);
     M.flameMat.opacity = clamp(0.25 + T * 0.45, 0, 0.9);
     M.gear.visible = this.gearK > 0.02; M.gear.scale.y = Math.max(0.02, this.gearK);
+    if (M.prop) { this.propA = (this.propA || 0) + (this.occupied && !this.engineDead ? 8 + T * 50 : 0) * (1 / 60); M.prop.rotation.z = this.propA; M.disc.material.opacity = clamp(T * 0.35, 0, 0.3); }
     M.tailMat.emissiveIntensity = (this.time % 1.2) < 0.1 ? 5 : 0.6;
+    M.headMat.emissiveIntensity = this.lights ? 3 : 0;
+  }
+}
+
+// ---------------------------------------------------------------- 熱気球
+// Space でバーナー（上がる）・Shift で弁（下がる）。W/S・A/D はほんの少しだけ効く（ほぼ風まかせ）
+export class Balloon extends Blimp {
+  constructor(color, scene) { super(color, scene, 'balloon'); this.balloon = true; this.cullR = 8; this.burn = 0; }
+  step(dt) {
+    super.step(dt);
+    const I = this.input, on = this.occupied && !this.engineDead;
+    this.burn = on && (I.lift || 0) > 0.1 ? 1 : Math.max(0, this.burn - dt * 4);
+    // ゆるい風（東へ少し）
+    if (this.alt > 20) this.body.f.x += this.spec.mass * 0.25;
+  }
+  syncVisual(alpha) {
+    this.syncBase(alpha);
+    const M = this.model;
+    M.flame.visible = this.burn > 0.05; M.flame.scale.set(1, 0.6 + Math.random() * 0.5, 1);
+    M.headMat.emissiveIntensity = this.lights ? 3 : 0;
+  }
+}
+// ---------------------------------------------------------------- ホバークラフト
+// 地面の上も水の上も 1m ほど浮いて走る。W/S 前後・A/D 向き。すべるように曲がる
+export class Hover extends Heli {
+  constructor(color, scene) {
+    super(color, scene, 'hover');
+    this.hover = true; this.cullR = 4;
+    const cg = this.cgH;
+    this.makeBody([
+      { c: new V(0, 0.6 - cg, 0), h: new V(1.85, 0.55, 3.3) },
+      { c: new V(0, 1.6 - cg, 0.8), h: new V(1.05, 0.45, 1.2) },
+    ], new V(6000, 9000, 3500), 0.4, 0.1);
+  }
+  step(dt) {
+    this.time += dt;
+    const b = this.body, I = this.input, m = this.spec.mass, sp = this.spec;
+    const fwd = b.ax[2], left = b.ax[0];
+    const on = this.occupied && !this.engineDead;
+    this.vf = b.v.dot(fwd); this.speed = b.v.length();
+    this.rotorK = clamp(this.rotorK + (on ? 0.7 : -0.35) * dt, 0, 1);
+    const R = this.rotorK, w = waterAt(b.pos.x, b.pos.z);
+    const base = Math.max(b.groundH, w && w.kind ? w.level : -1e9), h = b.min.y - base;
+    // 浮く力（高さ 0.9m をねらう）
+    if (R > 0.3) {
+      const a = 9.81 + clamp((0.9 - h) * 14 - b.v.y * 5, -9.81, 30);
+      if (h < 3) b.f.y += m * a * clamp((R - 0.3) / 0.4, 0, 1);
+    }
+    // 進む・曲がる
+    const fw = on ? I.up - I.down : 0, st = on ? I.steer : 0;
+    const hl = Math.hypot(fwd.x, fwd.z) || 1;
+    b.f.x += fwd.x / hl * fw * m * 11 * R; b.f.z += fwd.z / hl * fw * m * 11 * R;
+    const k = 1 - Math.exp(-6 * dt), up = b.ax[1];
+    const pitch = Math.asin(clamp(-fwd.y, -1, 1)), roll = Math.asin(clamp(left.y, -1, 1));
+    _a.copy(left).multiplyScalar(-pitch * 4).addScaledVector(fwd, -roll * 4).addScaledVector(up, -st * 1.5);
+    b.w.lerp(_a, k);
+    // 抵抗（横すべりは少しだけ止める）
+    const vs = b.v.dot(left);
+    b.f.addScaledVector(left, -vs * m * 0.8);
+    const s = this.speed; if (s > 0.01) { const d = (0.12 + 0.004 * s) * m; b.f.x -= b.v.x * d; b.f.z -= b.v.z * d; }
+    this.fanA = (this.fanA || 0) + R * (10 + Math.abs(fw) * 30) * dt;
+    this.rpm = sp.idle + (sp.redline - sp.idle) * R * (0.5 + 0.5 * Math.abs(fw)); this.throttle = R * (0.4 + 0.6 * Math.abs(fw)); this.gear = 1;
+  }
+  syncVisual(alpha) {
+    this.syncBase(alpha);
+    const M = this.model;
+    M.fan.rotation.z = this.fanA || 0;
     M.headMat.emissiveIntensity = this.lights ? 3 : 0;
   }
 }
@@ -570,6 +733,9 @@ export function makeRide(type, color, scene) {
   if (type === 'ufo') return new Ufo(color, scene);
   if (type === 'jet') return new Jet(color, scene);
   if (type === 'blimp') return new Blimp(color, scene);
+  if (type === 'prop' || type === 'liner') return new Jet(color, scene, type);
+  if (type === 'balloon') return new Balloon(color, scene);
+  if (type === 'hover') return new Hover(color, scene);
   return new Bike(type, color, scene);
 }
 

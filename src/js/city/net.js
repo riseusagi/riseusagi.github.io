@@ -23,12 +23,12 @@ const SEND_HZ = 12;
 const V = THREE.Vector3;
 const rid = () => Math.random().toString(36).slice(2, 8);
 // サーバー設定（ホストが決めて、みんなに配る）
-export const CFG_DEF = { pvp: true, police: true, cheats: true, build: true, time: 1, weather: 'auto', cars: 1, peds: 1, area: 1, max: 8 };
+export const CFG_DEF = { pvp: true, police: true, cheats: true, time: 1, weather: 'auto', cars: 1, peds: 1, area: 1, max: 8 };
 export const CFG_TIMES = [0, 0.5, 1, 3, 10], CFG_WEATHERS = ['auto', 'clear', 'cloudy', 'rain', 'storm', 'fog'];
 export function cleanCfg(c) {
   const o = { ...CFG_DEF };
   if (!c || typeof c !== 'object') return o;
-  for (const k of ['pvp', 'police', 'cheats', 'build']) if (typeof c[k] === 'boolean') o[k] = c[k];
+  for (const k of ['pvp', 'police', 'cheats']) if (typeof c[k] === 'boolean') o[k] = c[k];
   if (CFG_TIMES.includes(c.time)) o.time = c.time;
   if (CFG_WEATHERS.includes(c.weather)) o.weather = c.weather;
   for (const k of ['cars', 'peds']) if (Number.isFinite(c[k])) o[k] = clamp(Math.round(c[k] * 4) / 4, 0, 3);
@@ -137,7 +137,6 @@ export class Net {
     if (this.role === 'host' && this.token) this.api('close', { code: this.code, token: this.token }).catch(() => {});
     for (const k of [...this.peers.keys()]) this.dropPeer(k);
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
-    if (this.role === 'guest' && this.GM.builder) this.GM.builder.restoreLocal(); // 参加者が抜けた: 自分のセーブの置いた物に戻す
     this.world.clear(); this.sync.clear(); this.voice.clear();
     this.cfg = { ...CFG_DEF };
     this.role = null; this.code = null; this.token = null; this.status = '';
@@ -222,7 +221,6 @@ export class Net {
         for (const r of this.remotes.values()) this.sendTo(peer, { t: 'h', id: r.id, name: r.name, look: r.look }, true);
         this.sendTo(peer, { t: 'w', hour: GM.hour }, true);
         this.sync.welcome(peer); // 時刻・天気・電車・壊れた物（参加者は自分の世界を片づけてから合わせる）
-        if (GM.builder) GM.builder.welcome(peer); // 置いた物（build.js）
         this.sendTo(peer, { t: 'cfg', c: this.cfg }, true); // サーバー設定
       }
       if (this.role === 'guest' && m.host === 1) this.hostId = m.id; // サーバー（ホスト）の ID: 車・人はここが持つ
@@ -260,7 +258,7 @@ export class Net {
     if (m.t === 'n') { this.world.onState(m); this.relay(peer, m, !!(m.gc || m.gp)); return; }
     if (NetSync.TYPES.has(m.t)) {
       if (!m.to || m.to === this.id) this.sync.onMsg(m);
-      if (m.to !== this.id && m.t !== 'wj' && m.t !== 'bkl' && m.t !== 'ws' && m.t !== 'bl') this.relay(peer, m, m.t !== 'm');
+      if (m.to !== this.id && m.t !== 'wj' && m.t !== 'bkl' && m.t !== 'ws') this.relay(peer, m, m.t !== 'm');
       return;
     }
     if (m.t === 'g' || m.t === 'nh' || m.t === 'nk' || m.t === 'ch' || m.t === 'hh' || m.t === 'tk' || m.t === 'tn') { this.world.onMsg(m); if (m.t === 'g' || m.to !== this.id) this.relay(peer, m); return; }
@@ -384,6 +382,7 @@ export class Net {
       m.aim = Math.round((ps.aim || 0) * 100) / 100; m.gun = ps.gun || 0; m.ap = Math.round((ps.aimPitch || 0) * 100) / 100;
       m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0; if (P.chute) m.ct = Math.round((P.chuteTurn || 0) * 100) / 100;
       const tag = this.GM.interiors && this.GM.interiors.netTag(); if (tag) m.in = tag; // 建物の中（ほかの人の画面にも部屋を作る）
+      const ar = this.GM.airways && this.GM.airways.netTag(); if (ar) m.ar = ar; // 旅客機の中（機体の番号と機内の位置）
       if (P.mech) m.mech = 1; // ジムに乗っている（人は描かない。ジムは netsync.js が送る）
     }
     for (const k of ['x', 'y', 'z']) m[k] = Math.round(m[k] * 100) / 100;
@@ -478,6 +477,7 @@ export class Net {
           ps.speed = Number(s.sp) || 0; ps.air = s.air ? 1 : 0; ps.crouch = Number(s.cr) || 0;
           ps.aim = Number(s.aim) || 0; ps.gun = Number(s.gun) || 0; ps.aimPitch = Number(s.ap) || 0;
           ps.lie = Number(s.lie) || 0; ps.punch = Number(s.pu) || 0;
+          if (s.ar && this.GM.airways) this.GM.airways.remotePlace(s.ar, ps); // 旅客機の中: 自分の画面の同じ機体に置く
         }
         stepAnim(ps, dt);
         crowd.add(ps);

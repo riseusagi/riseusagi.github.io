@@ -30,7 +30,6 @@ import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
 import { applyMods, MOD_DEF, NEONS } from './tuning.js';
-import { KINDS as BUILD_KINDS, BUILD_COLORS } from './build.js';
 
 const ROAD_COL = ['#d7dbe2', '#b3bac4', '#8a929d', '#68707b'];
 const _p = { x: 0, z: 0 };
@@ -268,6 +267,8 @@ export class UI {
     }
     for (const m of GM.police.mechs) if (!m.dead) this.blip(c, m.pos.x, m.pos.z, m.isDom ? '#a35cff' : '#ff5ad2', 7, s);
     if (GM.police.heli) this.blip(c, GM.police.heli.pos.x, GM.police.heli.pos.z, '#ffffff', 5, s);
+    // 空港・航路・旅客機（airport.js）
+    if (GM.airways) GM.airways.mapDraw(c, s, (x, z, col, r, t) => this.blip(c, x, z, col, r, s, t));
     // 止まっているヘリ（屋上）
     if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, 'H');
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
@@ -328,7 +329,7 @@ export class UI {
   get isOpen() { return !this.el.panel.hidden; }
 
   openPhone(tab = 'map') {
-    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['build', '作る'], ['net', 'オンライン'], ['opt', '設定']];
+    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['net', 'オンライン'], ['opt', '設定']];
     const e = this.open(`<div class="oc-tabs">${tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><div class="oc-body"></div>`, 'phone');
     this.phoneTab = tab;
     e.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => this.openPhone(b.dataset.tab); });
@@ -337,47 +338,9 @@ export class UI {
     else if (tab === 'jobs') this.jobsTab(body);
     else if (tab === 'cars') this.carsTab(body);
     else if (tab === 'net') this.netTab(body);
-    else if (tab === 'build') this.buildTab(body);
     else this.optTab(body);
   }
 
-  // 作る（build.js）: 始め方と、置いた物の数・全部消す
-  buildTab(body) {
-    const GM = this.GM, B = GM.builder, N = GM.net, touch = GM.touch;
-    body.innerHTML = `<div class="oc-card"><h4>作る・置く</h4>
-      <p class="oc-note">ジャンプ台・坂道・階段・ブロック・壁・台・柱を好きな場所に置けます。置いた物には車でも人でも乗れて、積み重ねることもできます。${N.on ? 'オンラインでは置いた物がみんなの世界に出ます。' : '置いた物は自動で保存されます。'}</p>
-      <table class="oc-keys">${touch ? '<tr><td>操作</td><td>下のボタンで物と色を選んで「置く」。「回す」で向き、「消す」で近くの物を消す</td></tr>' : '<tr><td>G</td><td>作るモードの始め・終わり</td></tr><tr><td>1〜0・ホイール</td><td>置く物を選ぶ</td></tr><tr><td>左クリック</td><td>置く（カメラの向きの先）</td></tr><tr><td>R</td><td>回す（Shift+R で逆）</td></tr><tr><td>K</td><td>色を変える</td></tr><tr><td>X・右クリック</td><td>近くの物を消す</td></tr><tr><td>Z</td><td>最後に置いた物を取り消す</td></tr>'}</table>
-      <p class="oc-note">いま ${B.items.size} 個（400 個まで）</p>
-      <div class="oc-row"><button type="button" data-bgo>${B.on ? '作るモードを終わる' : '作るモードを始める'}</button>${!N.on || N.role === 'host' ? '<button type="button" data-bclr>全部消す</button>' : ''}</div></div>`;
-    body.querySelector('[data-bgo]').onclick = () => { this.close(); B.toggle(); };
-    const c = body.querySelector('[data-bclr]');
-    if (c) c.onclick = () => { if (c.dataset.sure) { B.clearAll(); this.openPhone('build'); } else { c.dataset.sure = 1; c.textContent = '本当に全部消す？'; } };
-  }
-  // 作るモードの下のバー（b: Builder か null）
-  buildBar(b) {
-    let el = this.box.querySelector('.oc-build');
-    if (!b) { if (el) el.hidden = true; return; }
-    if (!el) {
-      el = document.createElement('div'); el.className = 'oc-build'; this.box.appendChild(el);
-      el.addEventListener('click', (ev) => {
-        const t = ev.target.closest('button'); if (!t) return;
-        const B = this.GM.builder;
-        if (t.dataset.bi !== undefined) B.pick(Number(t.dataset.bi));
-        else if (t.dataset.bc !== undefined) B.color(1);
-        else if (t.dataset.ba === 'turn') B.turn(1);
-        else if (t.dataset.ba === 'put') B.place();
-        else if (t.dataset.ba === 'del') B.erase();
-        else if (t.dataset.ba === 'undo') B.undo();
-        else if (t.dataset.ba === 'end') B.toggle(false);
-      });
-    }
-    el.hidden = false;
-    const hex = (c) => '#' + c.toString(16).padStart(6, '0');
-    const touch = this.GM.touch;
-    el.classList.toggle('top', !!touch); // スマホはボタン（左下・右下）と重ならないように上
-    el.innerHTML = `<div class="oc-bitems">${BUILD_KINDS.map((K, i) => `<button type="button" data-bi="${i}" class="${i === b.sel ? 'on' : ''}">${touch ? '' : `<i>${(i + 1) % 10}</i>`}${K.name}</button>`).join('')}</div>
-      <div class="oc-bact"><button type="button" data-bc style="background:${hex(BUILD_COLORS[b.col])}" title="色">${touch ? '色' : 'K 色'}</button>${touch ? '<button type="button" data-ba="turn">回す</button><button type="button" data-ba="put" class="go">置く</button><button type="button" data-ba="del">消す</button><button type="button" data-ba="undo">取り消し</button><button type="button" data-ba="end">終わる</button>' : '<span>クリック 置く · R 回す · X 消す · Z 取り消し · G 終わる</span>'}</div>`;
-  }
   // サーバー設定（net.js の cfg）。ホストは変えられる、参加者は見るだけ
   srvCfgHtml(N, esc) {
     const c = N.cfg, host = N.role === 'host';
@@ -385,7 +348,6 @@ export class UI {
       ['pvp', '撃ち合い', [[true, 'あり'], [false, 'なし（プレイヤーどうしは当たらない）']]],
       ['police', '警察', [[true, '来る'], [false, '来ない']]],
       ['cheats', '参加者のチートコード', [[true, '使える'], [false, '使えない']]],
-      ['build', '参加者の「作る」', [[true, '使える'], [false, '使えない（ホストだけ）']]],
       ['time', '時間の進み', [[0, '止める'], [0.5, 'ゆっくり'], [1, 'ふつう'], [3, '3 倍'], [10, '10 倍']]],
       ['weather', '天気', [['auto', '自動で変わる'], ['clear', '晴れ'], ['cloudy', 'くもり'], ['rain', '雨'], ['storm', '嵐'], ['fog', '霧']]],
       ['area', '参加者のまわりを動かす広さ', [[0, 'せまい（軽い）'], [1, 'ふつう'], [2, '広い（重い）']]],

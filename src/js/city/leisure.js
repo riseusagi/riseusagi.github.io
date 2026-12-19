@@ -128,7 +128,7 @@ export class Leisure {
     for (const d of list) {
       const x = ox + fx * d, z = oz + fz * d;
       const q = waterAt(x, z);
-      if (!q) continue;
+      if (!q || (GM.airways && GM.airways.surfAt(x, z))) continue; // 空港の上は水ではない
       const depth = q.level - heightAt(x, z);
       if (depth < 0.5) continue;
       F.at.set(x, q.level, z); F.level = q.level; F.kind = q.kind; F.deep = depth;

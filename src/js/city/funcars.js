@@ -49,6 +49,88 @@ function kit(color) {
   return { M, group, add, box, cyl, wheels, lights, done };
 }
 
+// ---------------------------------------------------------------- 2026-12-19 追加（チートの乗り物）
+// フォーミュラカー: 細い車体・前後の翼・むき出しのタイヤ・ドライバーの頭を守る輪
+function f1Model(color) {
+  const K = kit(color), { M, box, cyl } = K;
+  box(0.55, 0.32, 3.6, 0, 0.32, 0.4, M.paint);                      // 胴
+  box(0.4, 0.22, 1.2, 0, 0.3, 2.65, M.paint, 0.08);                  // ノーズ
+  box(1.9, 0.05, 0.5, 0, 0.14, 2.95, M.paint);                       // 前の翼
+  for (const s of [1, -1]) box(0.05, 0.22, 0.55, s * 0.95, 0.22, 2.95, M.dark);
+  for (const s of [1, -1]) box(0.55, 0.38, 1.7, s * 0.55, 0.36, -0.2, M.paint); // サイドポッド
+  box(0.5, 0.5, 1.3, 0, 0.62, -0.95, M.paint);                       // エンジンカバー
+  box(1.1, 0.06, 0.45, 0, 0.98, -1.95, M.paint);                     // 後ろの翼
+  for (const s of [1, -1]) box(0.05, 0.55, 0.6, s * 0.56, 0.78, -1.95, M.dark);
+  box(0.36, 0.12, 0.5, 0, 0.55, 0.65, M.dark);                       // 操縦席のふち
+  cyl(0.14, 0.14, 0.26, 0, 0.66, 0.42, M.white);                     // ヘルメット
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.03, 6, 16, Math.PI), M.dark); halo.position.set(0, 0.68, 0.5); halo.rotation.x = -Math.PI / 2; K.group.add(halo);
+  const st = cyl(0.1, 0.1, 0.03, 0, 0.6, 0.85, M.dark, -1.2);
+  K.lights(0.5, 0.3, 3.2, 0.6, -2.2);
+  return K.done(3.2, -2.2, K.wheels(0.33, 0.36), { steerWheel: st });
+}
+// こたつ: 四角いふとん・天板・みかん
+function kotatsuModel(color) {
+  const K = kit(color), { M, box, add } = K;
+  const futon = new THREE.MeshStandardMaterial({ color, roughness: 0.95 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.55 });
+  const orange = new THREE.MeshStandardMaterial({ color: 0xff8a12, roughness: 0.6 });
+  box(1.7, 0.42, 1.7, 0, 0.52, 0, futon);                            // ふとん
+  for (const s of [1, -1]) { box(0.08, 0.36, 1.85, s * 0.9, 0.42, 0, futon, 0, 0, s * 0.25); box(1.85, 0.36, 0.08, 0, 0.42, s * 0.9, futon, s * -0.25); }
+  box(1.5, 0.06, 1.5, 0, 0.76, 0, wood);                             // 天板
+  box(0.5, 0.06, 0.5, 0.35, 0.8, -0.3, M.white);                     // かご
+  for (let i = 0; i < 4; i++) add(K.group, new THREE.SphereGeometry(0.07, 10, 8), orange, 0.27 + (i % 2) * 0.16, 0.88, -0.38 + Math.floor(i / 2) * 0.16);
+  box(0.9, 0.12, 0.6, 0, 0.32, -0.95, futon);                        // 座ぶとん
+  K.lights(1.4, 0.45, 0.88, 0.45, -0.88);
+  return K.done(0.9, -0.9, K.wheels(0.17, 0.12));
+}
+// 屋台: 木の車・のれん・赤ちょうちん・湯気の鍋
+function yataiModel(color) {
+  const K = kit(color), { M, box, cyl, add } = K;
+  const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a3c, roughness: 0.7 });
+  const noren = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xd0301c, emissive: 0xff5a2a, emissiveIntensity: 1.4 });
+  box(1.5, 0.9, 2.4, 0, 0.85, 0, wood);                              // 台
+  box(1.6, 0.06, 2.5, 0, 1.33, 0, wood);                             // 台の上
+  for (const s of [1, -1]) for (const z of [1.1, -1.1]) box(0.08, 1.2, 0.08, s * 0.72, 1.95, z, wood); // 柱
+  box(1.9, 0.08, 2.8, 0, 2.58, 0, wood, 0, 0, 0.12);                 // 屋根
+  for (let i = 0; i < 4; i++) box(0.02, 0.42, 0.55, 0.78, 2.3, -0.84 + i * 0.56, noren); // のれん
+  add(K.group, new THREE.SphereGeometry(0.17, 12, 10), lamp, 0.85, 2.05, 1.25);
+  cyl(0.28, 0.25, 0.3, -0.3, 1.5, 0.4, M.steel);                     // 鍋
+  cyl(0.24, 0.24, 0.02, -0.3, 1.66, 0.4, M.white);
+  for (const s of [1, -1]) box(0.08, 0.08, 0.9, s * 0.4, 0.6, 1.6, wood); // 引き手
+  K.lights(1.3, 0.6, 1.21, 0.6, -1.21);
+  return K.done(1.2, -1.2, K.wheels(0.36, 0.12, M.dark));
+}
+// 乗用の芝刈り機: 小さい車体・ボンネット・座席・刈り刃のカバー
+function mowerModel(color) {
+  const K = kit(color), { M, box, cyl } = K;
+  box(0.95, 0.35, 1.0, 0, 0.62, 0.45, M.paint);                      // ボンネット
+  box(0.9, 0.12, 1.8, 0, 0.38, 0, M.paint);                          // 床
+  box(1.25, 0.12, 0.9, 0, 0.2, 0.15, M.dark);                        // 刃のカバー
+  box(0.5, 0.12, 0.45, 0, 0.6, -0.4, M.dark);                        // 座席
+  box(0.5, 0.45, 0.08, 0, 0.82, -0.65, M.dark, 0.2);                 // 背もたれ
+  const st = cyl(0.16, 0.16, 0.03, 0, 0.98, 0.05, M.dark, -0.9);
+  cyl(0.025, 0.025, 0.45, 0, 0.82, 0.12, M.steel, -0.6);
+  box(0.6, 0.3, 0.4, 0, 0.55, -0.92, M.paint);                       // 後ろのかご
+  K.lights(0.7, 0.68, 0.96, 0.55, -1.12);
+  return K.done(0.96, -1.12, K.wheels(0.22, 0.2), { steerWheel: st });
+}
+// バギー: パイプのロールケージ・むき出しのエンジン・太いタイヤ
+function buggyModel(color) {
+  const K = kit(color), { M, box, cyl } = K;
+  const bar = (ax, ay, az, bx, by, bz) => { const a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz), L = a.distanceTo(b); const m = cyl(0.045, 0.045, L, 0, 0, 0, M.paint); m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize()); };
+  box(1.3, 0.1, 2.6, 0, 0.5, 0, M.dark);                             // 床
+  box(1.1, 0.3, 0.8, 0, 0.62, 1.25, M.paint, -0.2);                  // 前
+  for (const s of [1, -1]) { bar(s * 0.65, 0.55, 0.9, s * 0.55, 1.65, 0.25); bar(s * 0.65, 0.55, -0.9, s * 0.55, 1.65, -0.45); bar(s * 0.55, 1.65, 0.25, s * 0.55, 1.65, -0.45); bar(s * 0.65, 0.55, 1.4, s * 0.65, 0.55, -1.2); }
+  bar(0.55, 1.65, 0.25, -0.55, 1.65, 0.25); bar(0.55, 1.65, -0.45, -0.55, 1.65, -0.45);
+  for (const s of [1, -1]) { box(0.45, 0.1, 0.45, s * 0.3, 0.6, -0.05, M.dark); box(0.45, 0.55, 0.08, s * 0.3, 0.85, -0.3, M.dark, 0.15); }
+  box(0.7, 0.45, 0.6, 0, 0.8, -0.95, M.steel);                       // エンジン
+  cyl(0.06, 0.06, 0.5, 0.3, 0.9, -1.3, M.dark, Math.PI / 2);
+  const st = cyl(0.15, 0.15, 0.03, 0.3, 1.0, 0.45, M.dark, -1.0);
+  K.lights(1.0, 0.75, 1.62, 0.6, -1.3);
+  return K.done(1.62, -1.3, K.wheels(0.38, 0.32), { steerWheel: st });
+}
+
 // ゴーカート
 function kartModel(color) {
   const K = kit(color), { M, box, cyl } = K;
@@ -326,6 +408,43 @@ export function funCars(CARS) {
     geo: { ...CARS.coupe.geo, roofH: 1.14, yBelt: 0.92, yCowl: 0.88, yNose: 0.5, clear: 0.1 },
     torque: scaleT(CARS.coupe.torque, 3), roll: 0.4, cgH: 0.42, mu: 1.4, cl: 2.4, cda: 0.55, drive: 2, frontSplit: 0.35,
     gears: [3.1, 2.2, 1.65, 1.3, 1.05, 0.86, 0.72], final: 3.5, redline: 8300, brake: [5200, 3600],
+  };
+  F.efuwan = {
+    name: 'フォーミュラカー', desc: 'V6 ハイブリッド 1000ps・740kg', fun: true,
+    geo: { L: 5.4, W: 2.0, wb: 3.6, ovF: 1.1, wheelR: 0.33, wheelW: 0.36, track: 1.6, clear: 0.05,
+      yNose: 0.35, yCowl: 0.6, yBelt: 0.6, yDeck: 0.6, yTail: 0.9, roofH: 1.0,
+      zA: 1.0, zB: 0.5, zC: -0.8, zD: -1.6, noseW: 0.6, tailW: 0.8, rf: 0, rr: 0, tumble: 0.5 },
+    mass: 740, cgH: 0.28, frontW: 0.45, k: [70000, 80000], c: [4500, 5000], rest: 0.06, arb: [30000, 26000],
+    mu: 1.8, torque: T([[3000, 300], [8000, 520], [11000, 560], [13000, 500], [15000, 440]]),
+    idle: 3500, redline: 15000, gears: [3.2, 2.5, 2.05, 1.72, 1.48, 1.29, 1.14, 1.02], final: 3.0, drive: 0, ieng: 0.06,
+    brake: [5200, 4200], hand: 2000, cda: 0.75, cl: 4.5, steer: 0.48, roll: 0.25, cyl: 6, tone: 1.8, buildModel: f1Model,
+  };
+  F.kotatsu = {
+    ...F.sofa, name: 'こたつカー', desc: 'あったか・みかんつき', geo: { ...F.sofa.geo, L: 1.85, W: 1.85, wb: 1.3, ovF: 0.27, track: 1.5, wheelR: 0.17, roofH: 0.95 },
+    mass: 260, buildModel: kotatsuModel,
+  };
+  F.yatai = {
+    ...F.furo, name: '屋台カー', desc: 'ラーメンの屋台・赤ちょうちん', geo: { ...F.furo.geo, L: 2.6, W: 1.6, wb: 1.8, ovF: 0.4, track: 1.35, wheelR: 0.36, clear: 0.2, roofH: 2.7, yDeck: 1.35, yBelt: 1.35 },
+    mass: 380, buildModel: yataiModel,
+  };
+  F.shibakari = {
+    ...F.kart, name: '乗用芝刈り機', desc: '単気筒 20ps・刈り刃つき', geo: { ...F.kart.geo, L: 2.2, W: 1.3, wb: 1.4, ovF: 0.4, wheelR: 0.22, wheelW: 0.2, track: 1.05, clear: 0.12, roofH: 1.1 },
+    mass: 260, torque: T([[1200, 30], [3000, 42], [3600, 38]]), redline: 3600, gears: [4.5, 3.0], final: 4.5, tone: 1.3, buildModel: mowerModel,
+  };
+  F.keitora = {
+    ...CARS.pickup, name: '軽トラ', desc: '660cc 64ps・荷台つき', fun: true,
+    geo: { ...CARS.pickup.geo, L: 3.4, W: 1.48, wb: 1.9, ovF: 0.6, wheelR: 0.29, wheelW: 0.17, track: 1.3, clear: 0.2, roofH: 1.78, yNose: 0.95, yCowl: 1.1, yBelt: 1.1, yDeck: 0.95, yTail: 0.95, zA: 1.3, zB: 1.15, zC: 0.25, zD: 0.15, noseW: 0.98, rf: 0.1 },
+    mass: 760, cgH: 0.6, k: [24000, 26000], c: [1800, 2000], arb: [8000, 5000], torque: T([[1500, 70], [3500, 95], [5500, 85], [6500, 70]]),
+    idle: 900, redline: 6500, gears: [3.9, 2.4, 1.6, 1.15, 0.9], final: 5.1, cda: 0.75, cyl: 3, tone: 1.3,
+  };
+  F.bagii = {
+    ...CARS.pickup, name: 'バギー', desc: '4WD 200ps・ロールケージ', fun: true,
+    geo: { L: 3.3, W: 1.85, wb: 2.2, ovF: 0.55, wheelR: 0.38, wheelW: 0.32, track: 1.55, clear: 0.42,
+      yNose: 0.8, yCowl: 1.0, yBelt: 1.0, yDeck: 1.0, yTail: 1.0, roofH: 1.75,
+      zA: 0.6, zB: 0.3, zC: -0.5, zD: -0.8, noseW: 1, tailW: 1, rf: 0, rr: 0, tumble: 0.7 },
+    mass: 680, cgH: 0.55, k: [30000, 32000], c: [2600, 2800], rest: 0.35, arb: [6000, 5000], mu: 1.15,
+    torque: T([[1500, 160], [4000, 230], [6500, 210], [7500, 180]]), idle: 1100, redline: 7500, gears: [3.4, 2.3, 1.7, 1.3, 1.05], final: 4.0,
+    drive: 2, frontSplit: 0.45, brake: [2600, 2000], hand: 1800, cda: 0.7, roll: 0.5, cyl: 4, tone: 1.25, buildModel: buggyModel,
   };
   Object.assign(CARS, F);
 }

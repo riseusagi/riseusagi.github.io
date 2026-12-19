@@ -69,7 +69,8 @@ export class Rides {
     const GM = this.GM, sc = GM.scene;
     const c = makeRide(kind, opt.color ?? pick(kind === 'heli' ? HELI_COLORS : kind === 'ufo' ? [0xb9c1ca] : kind === 'moto' ? MOTO_COLORS : BIKE_COLORS), sc);
     c.GM = GM;
-    c.spawn(x, opt.y ?? heightAt(x, z), z, yaw, opt.speed || 0);
+    const sf = GM.airways && GM.airways.surfAt(x, z); // 空港・橋の上
+    c.spawn(x, opt.y ?? (sf ? sf.h : heightAt(x, z)), z, yaw, opt.speed || 0);
     this.world.add(c.body);
     this.list.push(c);
     return c;

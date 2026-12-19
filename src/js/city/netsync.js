@@ -22,7 +22,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000;
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bp', 'bd', 'bl']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -133,7 +133,6 @@ export class NetSync {
     const keep = (c) => c === P.car || (c.owned && !(full && c.cheat));
     const tryDo = (f) => { try { f(); } catch (e) { console.warn('net reset', e); } };
     tryDo(() => { if (GM.places.job) GM.places.endJob(false, null, true); });
-    if (!full) tryDo(() => { if (GM.builder && this.net.role === 'guest') GM.builder.resetForGuest(); }); // 参加した: 自分の置いた物を片づける（ホストの物が届く）
     tryDo(() => {
       po.clear(null);
       for (const c of [...po.cars]) if (!keep(c)) po.removeCar(c);
@@ -454,9 +453,6 @@ export class NetSync {
       case 'mg': this.mechTake(m); break;
       case 'mn': // 持ち主に断られた
         if (this.mPend && typeof m.from === 'string' && this.mPend.key === m.from + ':' + m.n) { this.mPend = null; this.GM.toast(typeof m.r === 'string' ? m.r.slice(0, 30) : 'ジムに乗れなかった', 2.5); }
-        break;
-      case 'bp': case 'bd': case 'bl': // 置いた物（build.js）
-        if (this.GM.builder) this.GM.builder.netIn(m);
         break;
       case 'cx': // ほかの人のチートのおもちゃ・出来事（toys.js）
         if (typeof m.c === 'string' && [m.x, m.z, m.yaw, m.s].every(num) && this.GM.toys) {
