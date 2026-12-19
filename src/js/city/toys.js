@@ -472,28 +472,10 @@ export class Toys {
         const S = c.spec, lv = S.rocket === true ? 1 : S.rocket, b = c.body, f = b.ax[2];
         const on = c.throttle > 0.3 && !c.engineDead && !((c.input.down || 0) > 0.1 && !((c.input.up || 0) > 0.1)); // バック・ブレーキ中は噴かない
         const sp = b.v.length(), fade = S.rocketV ? clamp(1 - sp / S.rocketV, 0, 1) : 1;
-        const fls = c.model.flames || [c.model.flame];
-        for (const fl of fls) {
-          if (!on) fl.scale.setScalar(0.01);
-          else if (lv > 1) fl.scale.set(1, 1, (0.85 + Math.random() * 0.3) * (0.5 + 0.6 * c.throttle * Math.max(0.35, fade))); // 速くなると炎は短く
-          else fl.scale.setScalar(0.8 + Math.random() * 0.4);
-        }
-        if (on) {
-          b.v.addScaledVector(f, (S.rocketT || 11) * c.throttle * fade * dt);
-          for (const fl of fls) {
-            fl.getWorldPosition(_w);
-            // emit(位置, 速さ, 寿命, 大きさ 始め→終わり, 色 rgb, 不透明度)
-            if (lv >= 4) { _col.setHSL((GM.time * 0.6 + fls.indexOf(fl) * 0.12) % 1, 1, 0.55); GM.effects.glow.emit(_w.x - f.x * 2.2, _w.y, _w.z - f.z * 2.2, -f.x * 30 + b.v.x, (Math.random() - 0.5) * 2, -f.z * 30 + b.v.z, 0.3, 1.2, 0.3, _col.r * 4, _col.g * 4, _col.b * 4, 0.9, 1, 0); }
-            else if (lv === 3) GM.effects.glow.emit(_w.x - f.x * 2, _w.y, _w.z - f.z * 2, -f.x * 26 + b.v.x, (Math.random() - 0.5) * 2, -f.z * 26 + b.v.z, 0.25, 1.1, 0.25, 2.6, 0.6, 3.5, 0.9, 1, 0);
-            else if (lv === 2) GM.effects.glow.emit(_w.x - f.x * 1.8, _w.y, _w.z - f.z * 1.8, -f.x * 22 + b.v.x, (Math.random() - 0.5) * 2, -f.z * 22 + b.v.z, 0.25, 1, 0.2, 0.5, 1.4, 3.5, 0.9, 1, 0);
-            else GM.effects.glow.emit(_w.x - f.x * 1.5, _w.y, _w.z - f.z * 1.5, -f.x * 20 + b.v.x, (Math.random() - 0.5) * 2, -f.z * 20 + b.v.z, 0.25, 1, 0.2, 3, 1.3, 0.3, 0.9, 1, 0);
-          }
-          if (Math.random() < 0.3) GM.effects.smoke.emit(_w.x - f.x * 3, _w.y, _w.z - f.z * 3, -f.x * 6, 1, -f.z * 6, 1.6, 0.6, 3, 0.5, 0.5, 0.52, 0.4, 0.6, 0.3);
-        }
+        c.rocketOn = on ? c.throttle : 0; // オンライン: ほかの人の画面にも炎を出す（net.js）
+        this.rocketFx(c, on ? c.throttle : 0, dt);
+        if (on) b.v.addScaledVector(f, (S.rocketT || 11) * c.throttle * fade * dt);
         if (lv >= 4) {
-          const M = c.model;
-          if (M.flameMat) M.flameMat.color.setHSL((GM.time * 0.6) % 1, 1, 0.55).multiplyScalar(4);
-          if (M.halo) M.halo.rotation.z += dt * 2;
           if (lv >= 5) this.omegaSweep(c, sp);
           // 音速（340 m/s = 1224 km/h）の手前 300 m/s をこえた: 衝撃波（オメガは マッハ 1〜8 ごと）
           const mach = lv >= 5 ? Math.floor(sp / 340) : 0;
@@ -517,6 +499,32 @@ export class Toys {
     // UFO のビーム（離したら消える）
     for (const r of GM.rides ? GM.rides.list : []) if (r.ufo && r !== c && r.beamOn > 0) r.beamOn = Math.max(0, r.beamOn - dt * 3);
     // ほかの人（オンライン）の UFO・ロケットの炎はそのまま
+  }
+  // ロケットの炎と光の粒（見た目だけ）。thr: 0 で消える。ほかの人の車（net.js / networld.js）にも使う
+  rocketFx(c, thr, dt) {
+    const GM = this.GM, S = c.spec, lv = S.rocket === true ? 1 : S.rocket, b = c.body, f = b.ax[2], M = c.model;
+    const sp = b.v.length(), fade = S.rocketV ? clamp(1 - sp / S.rocketV, 0, 1) : 1, on = thr > 0.05;
+    const fls = M.flames || (M.flame ? [M.flame] : []);
+    for (const fl of fls) {
+      if (!on) fl.scale.setScalar(0.01);
+      else if (lv > 1) fl.scale.set(1, 1, (0.85 + Math.random() * 0.3) * (0.5 + 0.6 * thr * Math.max(0.35, fade))); // 速くなると炎は短く
+      else fl.scale.setScalar(0.8 + Math.random() * 0.4);
+    }
+    if (on && b.pos.distanceToSquared(GM.camera.position) < 400 * 400) {
+      for (let i = 0; i < fls.length; i++) {
+        fls[i].getWorldPosition(_w);
+        // emit(位置, 速さ, 寿命, 大きさ 始め→終わり, 色 rgb, 不透明度)
+        if (lv >= 4) { _col.setHSL((GM.time * 0.6 + i * 0.12) % 1, 1, 0.55); GM.effects.glow.emit(_w.x - f.x * 2.2, _w.y, _w.z - f.z * 2.2, -f.x * 30 + b.v.x, (Math.random() - 0.5) * 2, -f.z * 30 + b.v.z, 0.3, 1.2, 0.3, _col.r * 4, _col.g * 4, _col.b * 4, 0.9, 1, 0); }
+        else if (lv === 3) GM.effects.glow.emit(_w.x - f.x * 2, _w.y, _w.z - f.z * 2, -f.x * 26 + b.v.x, (Math.random() - 0.5) * 2, -f.z * 26 + b.v.z, 0.25, 1.1, 0.25, 2.6, 0.6, 3.5, 0.9, 1, 0);
+        else if (lv === 2) GM.effects.glow.emit(_w.x - f.x * 1.8, _w.y, _w.z - f.z * 1.8, -f.x * 22 + b.v.x, (Math.random() - 0.5) * 2, -f.z * 22 + b.v.z, 0.25, 1, 0.2, 0.5, 1.4, 3.5, 0.9, 1, 0);
+        else GM.effects.glow.emit(_w.x - f.x * 1.5, _w.y, _w.z - f.z * 1.5, -f.x * 20 + b.v.x, (Math.random() - 0.5) * 2, -f.z * 20 + b.v.z, 0.25, 1, 0.2, 3, 1.3, 0.3, 0.9, 1, 0);
+      }
+      if (fls.length && Math.random() < 0.3) GM.effects.smoke.emit(_w.x - f.x * 3, _w.y, _w.z - f.z * 3, -f.x * 6, 1, -f.z * 6, 1.6, 0.6, 3, 0.5, 0.5, 0.52, 0.4, 0.6, 0.3);
+    }
+    if (lv >= 4) {
+      if (M.flameMat) M.flameMat.color.setHSL((GM.time * 0.6) % 1, 1, 0.55).multiplyScalar(4);
+      if (M.halo) M.halo.rotation.z += dt * 2;
+    }
   }
   // ロケットカーの上位版: 空中で向きを変える（2）、翼で飛ぶ（3: c.lift で上昇、ブレーキで機首を下げる）
   rocketAir(c, dt, lv, sp) {

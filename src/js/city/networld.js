@@ -15,6 +15,7 @@ import { tankPose } from './net.js';
 import { makePerson, stepAnim } from './human.js';
 import { nearestRoute } from './actors.js';
 import { clamp } from './noise.js';
+import { applyMods, cleanMods, modsKey } from './tuning.js';
 
 const V = THREE.Vector3;
 // R_CAR・R_PED: 送る範囲（いちど送った物は +40m / +25m まで送り続ける＝境目で出たり消えたりしない）。
@@ -25,11 +26,12 @@ const GIVE_ST = new Set(['walk', 'idle', 'wait', 'cross', 'flee', 'cower']);
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 
-const LOOK_KEYS = { s: 'n', w: 'n', fem: 'b', skin: 'n', hairC: 'n', shirt: 'n', pants: 'n', shoes: 'n', hair: 'n', sleeve: 'n', capC: 'n', jacket: 'b', cop: 'b' };
+const LOOK_KEYS = { s: 'n', w: 'n', fem: 'b', skin: 'n', hairC: 'n', shirt: 'n', pants: 'n', shoes: 'n', hair: 'n', sleeve: 'n', capC: 'n', jacket: 'b', cop: 'b', glass: 'n', hat: 'n', hatC: 'n', jk: 'n', jkC: 'n', pack: 'n', packC: 'n' };
 export function safeLook(l) {
   const o = { s: 1, w: 1, fem: false, skin: 0xc89070, hairC: 0x222222, shirt: 0x3355aa, pants: 0x222233, shoes: 0x111111, hair: 0, sleeve: 1, capC: 0x222222, jacket: false };
   if (l && typeof l === 'object') for (const [k, t] of Object.entries(LOOK_KEYS)) { const v = l[k]; if (t === 'n' && num(v)) o[k] = v; if (t === 'b' && typeof v === 'boolean') o[k] = v; }
   o.s = clamp(o.s, 0.8, 1.2); o.w = clamp(o.w, 0.8, 1.25); o.hair = clamp(Math.round(o.hair), 0, 3);
+  o.glass = clamp(Math.round(o.glass || 0), 0, 2); o.hat = clamp(Math.round(o.hat || 0), 0, 3); o.jk = o.jk ? 1 : 0; o.pack = o.pack ? 1 : 0;
   return o;
 }
 
@@ -92,9 +94,11 @@ export class NetWorld {
       if (!nr) continue;
       if (nr.d > 150 && odd && c._nsT !== undefined && now - c._nsT < 0.5) continue; // 遠い車は 1 秒に 4 回
       c._nsT = now; this.sentC.set(this.nid(c), now);
-      const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (c.cop ? 8 : 0) | (c.exploded ? 16 : 0) | ((c.heli && c.rotorK > 0.2) || (c.jet && c.thr > 0.05) ? 32 : 0);
+      const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (c.cop ? 8 : 0) | (c.exploded ? 16 : 0) | ((c.heli && c.rotorK > 0.2) || (c.jet && c.thr > 0.05) ? 32 : 0)
+        | (c.health < 450 ? 64 : 0) | (c.health < 100 || c.burnT > 0 ? 128 : 0) | (c.rocketOn > 0.05 ? 256 : 0); // 煙・火・ロケットの炎
       const e = [this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)];
       const M = c.model; if (M && M.turret) e.push([Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, r2(M.barrel.position.z)]); // 戦車の砲塔
+      if (c.mods) { if (e.length < 15) e.push(0); e.push(c.mods); } // 改造（tuning.js）
       cars.push(e);
     }
     for (const p of GM.peds.list) {
@@ -151,6 +155,8 @@ export class NetWorld {
     }
     x.tgt.set(e[4], e[5], e[6]); x.q.set(e[7], e[8], e[9], e[10]).normalize(); x.vel.set(e[11], e[12], e[13]);
     x.f = e[3] | 0; x.cop = !!(x.f & 8); x.seen = now; x.age = 0; x.tk = e[14] || null;
+    const md = cleanMods(e[15]), mk = modsKey(md);
+    if (mk !== (x.mk || '')) { x.mk = mk; x.md = md; if (x.car) applyMods(x.car, md); }
     if (!x.car) x.pos.copy(x.tgt);
   }
   pedIn(own, e, now) {
@@ -195,6 +201,7 @@ export class NetWorld {
     } catch { return; }
     if (x.cop && CARS[x.type]) { try { GM.police.livery(c); } catch { /* 形が違う */ } }
     c.netProxy = x; c.remote = true; c.health = 1000;
+    if (x.md) applyMods(c, x.md);
     const b = c.body;
     b.setKinematic(true); b.netOwnerId = x.owner; b.setPose(x.tgt, x.q); GM.world.add(b);
     x.car = c; x.pos.copy(x.tgt);
@@ -228,6 +235,11 @@ export class NetWorld {
     tankPose(c, x.tk, dt);
     if (c.heli) { const on = x.f & 32 ? 1 : 0; c.rotorK = on; c.rotA += on * 44 * dt; c.tailA += on * 130 * dt; }
     if (c.jet) c.thr = x.f & 32 ? 0.7 : 0; // 戦闘機の炎
+    // 傷んだ車の煙・火、ロケットの炎（持ち主の画面と同じに見せる）
+    const near = (b.pos.x - GM.camera.position.x) ** 2 + (b.pos.z - GM.camera.position.z) ** 2 < 200 * 200;
+    if (!c.exploded) { c.health = x.f & 128 ? 50 : x.f & 64 ? 300 : 1000; c.burnT = x.f & 128 ? 1 : 0; }
+    if (near && (x.f & 64 || c.exploded)) GM.effects.damageFx(c, dt);
+    if (c.spec.rocket && GM.toys) GM.toys.rocketFx(c, x.f & 256 ? 0.9 : 0, dt);
     if (c.bike) c.spinA += c.speed / 0.33 * dt;
     if (CARS[x.type] && c.setLod) { const cp = GM.camera.position, iD = GM.Q.impD; c.setLod((b.pos.x - cp.x) ** 2 + (b.pos.z - cp.z) ** 2 > (iD - 15) * (iD - 15)); }
     try { c.syncVisual(1); } catch { /* 見た目だけ */ }
@@ -293,7 +305,7 @@ export class NetWorld {
     const d = {
       type: c.type, color: num(c.color) ? c.color : 0x888888, cop: c.cop ? 1 : 0, hp: Math.round(c.health || 1000), park: c.ai && c.ai.state === 'parked' ? 1 : 0,
       p: [r2(b.pos.x), r2(b.pos.y), r2(b.pos.z)], q: [r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w)], v: [r1(b.v.x), r1(b.v.y), r1(b.v.z)], w: [r2(b.w.x), r2(b.w.y), r2(b.w.z)],
-      tank: c.tank ? 1 : 0, cheat: c.cheat ? 1 : 0,
+      tank: c.tank ? 1 : 0, cheat: c.cheat ? 1 : 0, md: c.mods || 0,
     };
     this.net.out({ t: 'g', to, from: this.net.id, k: 'c', n: this.nid(c), d, enter: enter ? 1 : 0 }, true);
     const R = this.GM.rides;
@@ -331,6 +343,7 @@ export class NetWorld {
     }
     const c = new Vehicle(d.type, CARS[d.type], { color: num(d.color) ? d.color : 0x888888, scene: GM.scene, plateTex: GM.M.plateTex, darkRims: !!CARS[d.type].geo.sporty });
     c.assist.steer = false;
+    const md = cleanMods(d.md); if (md) applyMods(c, md);
     const b = c.body;
     b.setPose(new V(d.p[0], d.p[1], d.p[2]), new THREE.Quaternion(d.q[0], d.q[1], d.q[2], d.q[3]).normalize());
     b.v.set(d.v[0], d.v[1], d.v[2]); b.w.set(d.w[0], d.w[1], d.w[2]);

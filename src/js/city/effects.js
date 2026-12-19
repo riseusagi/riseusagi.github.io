@@ -227,6 +227,28 @@ export class Effects {
   clearDebris() { while (this.debris.length) this.removeDebris(this.debris[0]); this.hydrants.length = 0; this.smoke.clear(); this.glow.clear(); }
 
   // ------------------------------------------------ 毎フレーム
+  // 傷んだ車の煙と炎（ほかの人の車にも net.js / networld.js から使う）
+  damageFx(car, dt) {
+    const S = this.smoke, Gl = this.glow, b = car.body;
+    const g = car.spec.geo, sh = car.model && car.model.shape;
+    if (sh && g.yCowl !== undefined) b.localToWorld(0, g.yCowl - car.cgH, (g.truck ? g.zA : sh.zF - 0.9) - car.comZ, _b);
+    else _b.set(b.pos.x, b.pos.y + 0.6, b.pos.z);
+    const sev = 1 - car.health / 450;
+    const rate = (6 + sev * 30) * dt;
+    const dark = car.health < 180 ? 0.12 : 0.55;
+    for (let k = 0; k < rate + Math.random() - 0.5; k++) {
+      const r = Math.random();
+      S.emit(_b.x + (Math.random() - 0.5) * 0.5, _b.y + 0.1, _b.z + (Math.random() - 0.5) * 0.5, b.v.x * 0.6 + (Math.random() - 0.5), 1.2 + Math.random() * 1.5, b.v.z * 0.6 + (Math.random() - 0.5),
+        2 + r * 2.5, 0.5, 3 + sev * 3, dark, dark, dark * 1.02, 0.3 + sev * 0.35, 0.8, 0.6, 0.05);
+    }
+    if (car.health < 100 || car.burnT > 0) {
+      const fr = (car.exploded ? 6 : 28) * dt;
+      for (let k = 0; k < fr + Math.random() - 0.5; k++) {
+        Gl.emit(_b.x + (Math.random() - 0.5) * 0.9, _b.y + 0.05, _b.z + (Math.random() - 0.5) * 0.9, b.v.x * 0.8 + (Math.random() - 0.5) * 0.6, 1.5 + Math.random() * 2, b.v.z * 0.8 + (Math.random() - 0.5) * 0.6,
+          0.35 + Math.random() * 0.35, 0.9, 0.25, 4.5, 1.5 + Math.random(), 0.3, 0.8, 1, 1.2, 0.15);
+      }
+    }
+  }
   // fx: 車ごとのこのフレームの衝撃・擦れ { car, dv, p, scrape, sp }
   update(dt, cars, player, camPos, alpha, hits) {
     this.time += dt;
@@ -284,25 +306,7 @@ export class Effects {
         }
       }
       // 損傷の煙と炎
-      if (car.health < 450 && near) {
-        const g = car.spec.geo, sh = car.model.shape;
-        b.localToWorld(0, g.yCowl - car.cgH, (g.truck ? g.zA : sh.zF - 0.9) - car.comZ, _b);
-        const sev = 1 - car.health / 450;
-        const rate = (6 + sev * 30) * dt;
-        const dark = car.health < 180 ? 0.12 : 0.55;
-        for (let k = 0; k < rate + Math.random() - 0.5; k++) {
-          const r = Math.random();
-          S.emit(_b.x + (Math.random() - 0.5) * 0.5, _b.y + 0.1, _b.z + (Math.random() - 0.5) * 0.5, b.v.x * 0.6 + (Math.random() - 0.5), 1.2 + Math.random() * 1.5, b.v.z * 0.6 + (Math.random() - 0.5),
-            2 + r * 2.5, 0.5, 3 + sev * 3, dark, dark, dark * 1.02, 0.3 + sev * 0.35, 0.8, 0.6, 0.05);
-        }
-        if (car.health < 100 || car.burnT > 0) {
-          const fr = (car.exploded ? 6 : 28) * dt;
-          for (let k = 0; k < fr + Math.random() - 0.5; k++) {
-            Gl.emit(_b.x + (Math.random() - 0.5) * 0.9, _b.y + 0.05, _b.z + (Math.random() - 0.5) * 0.9, b.v.x * 0.8 + (Math.random() - 0.5) * 0.6, 1.5 + Math.random() * 2, b.v.z * 0.8 + (Math.random() - 0.5) * 0.6,
-              0.35 + Math.random() * 0.35, 0.9, 0.25, 4.5, 1.5 + Math.random(), 0.3, 0.8, 1, 1.2, 0.15);
-          }
-        }
-      }
+      if (car.health < 450 && near) this.damageFx(car, dt);
     }
     // 衝突の火花
     for (const h of hits) {

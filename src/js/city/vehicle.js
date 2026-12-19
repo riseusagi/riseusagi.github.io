@@ -100,7 +100,7 @@ export class Vehicle {
 
   // 見た目を使い回しに出す（この車はもう使わない）。出せないときは false
   release() {
-    if (this.exploded || this.lastDent > 0 || this.dentDirty || this.health < 1000 || this.cop || this.spec.buildModel || this._pooled) return false;
+    if (this.exploded || this.lastDent > 0 || this.dentDirty || this.health < 1000 || this.cop || this.spec.buildModel || this._pooled || this.mods) return false;
     this.setLod(false);
     this.scene.remove(this.model.group); this._imp = false;
     this._pooled = true;
@@ -110,6 +110,8 @@ export class Vehicle {
     if (this._pooled) return; // 見た目は使い回しに出した
     this.scene.remove(this.model.group); this._imp = false;
     this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1] || o.userData.merged)) o.geometry.dispose(); });
+    if (this._modParts) for (const o of this._modParts) { if (o.userData.own) o.geometry.dispose(); if (o.userData.ownMat) o.material.dispose(); }
+    if (this._winMat) this._winMat.dispose();
     this.model.paint.dispose(); this.model.headMat.dispose(); this.model.tailMat.dispose(); this.model.revMat.dispose();
   }
 
@@ -238,7 +240,7 @@ export class Vehicle {
     const launch = sp.idle * 1.25 + thr * (sp.redline * 0.42 - sp.idle * 1.25);
     const tmax = interp(sp.torque, sp.redline * 0.7);
     const eb = tmax * 0.13 * (0.3 + 0.7 * this.rpm / sp.redline);
-    const healthF = (this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300) * (this.boostK || 1); // boostK: チートの NITRO
+    const healthF = (this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300) * (this.boostK || 1) * (this.tuneE || 1); // boostK: チートの NITRO。tuneE: 改造したエンジン
     if (this.gear === 0 || shifting) {
       const free = sp.idle + thr * (sp.redline * 1.02 - sp.idle);
       this.rpm = damp(this.rpm, shifting ? Math.max(sp.idle, shaftRpm * 0.85 + thr * 600) : free, shifting ? 14 : 6, dt);
@@ -306,7 +308,7 @@ export class Vehicle {
         const o = this.wheels[w.i ^ 1];
         Td -= clamp((w.omega - o.omega) * 40, -400, 400);
       }
-      let Tb = this.brake * (w.front ? sp.brake[0] : sp.brake[1]);
+      let Tb = this.brake * (w.front ? sp.brake[0] : sp.brake[1]) * (this.tuneB || 1);
       // ABS: ロックしかけたら圧を抜く（車輪ごとに 10Hz 程度で脈動）
       if (this.assist.abs && this.speed > 2.5 && !(this.hand > 0.1 && !w.front)) Tb *= w.absF;
       if (!w.front) Tb += this.hand * sp.hand;
@@ -334,7 +336,7 @@ export class Vehicle {
       b.velAt(w.cp.x, w.cp.y, w.cp.z, _vel);
       const vx = _vel.dot(_wf), vy = _vel.dot(_wl);
       const Fz = Math.min(Fs, w.Fz0 * 3.2);
-      const mu = sp.mu * SURF_MU[w.surf] * (1 - 0.1 * (Fz / w.Fz0 - 1));
+      const mu = sp.mu * (this.tuneG || 1) * SURF_MU[w.surf] * (1 - 0.1 * (Fz / w.Fz0 - 1));
       const Fmax = mu * Fz;
       // 車輪の回転とタイヤ力を同時に解く（陰的）:
       //   ω' = ブレーキ(ω + Td·dt/I − Fx·R·dt/I)、κ' = (ω'R − vx)/vd、Fx = タイヤ(κ', 横滑り)

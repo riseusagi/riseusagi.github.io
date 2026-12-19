@@ -12,6 +12,8 @@ import { WEAPONS } from './weapons.js';
 import { floorAt } from './world.js';
 import { NetWorld, safeLook } from './networld.js';
 import { NetSync } from './netsync.js';
+import { Canopy } from './rides.js';
+import { applyMods, cleanMods, modsKey } from './tuning.js';
 import { BOATS, Boat } from './boat.js';
 import { Voice, addVoiceSlots, openVoiceSlots, packSdp, unpackSdp } from './voice.js';
 
@@ -21,12 +23,12 @@ const SEND_HZ = 12;
 const V = THREE.Vector3;
 const rid = () => Math.random().toString(36).slice(2, 8);
 // サーバー設定（ホストが決めて、みんなに配る）
-export const CFG_DEF = { pvp: true, police: true, cheats: true, time: 1, weather: 'auto', cars: 1, peds: 1, area: 1, max: 8 };
+export const CFG_DEF = { pvp: true, police: true, cheats: true, build: true, time: 1, weather: 'auto', cars: 1, peds: 1, area: 1, max: 8 };
 export const CFG_TIMES = [0, 0.5, 1, 3, 10], CFG_WEATHERS = ['auto', 'clear', 'cloudy', 'rain', 'storm', 'fog'];
 export function cleanCfg(c) {
   const o = { ...CFG_DEF };
   if (!c || typeof c !== 'object') return o;
-  for (const k of ['pvp', 'police', 'cheats']) if (typeof c[k] === 'boolean') o[k] = c[k];
+  for (const k of ['pvp', 'police', 'cheats', 'build']) if (typeof c[k] === 'boolean') o[k] = c[k];
   if (CFG_TIMES.includes(c.time)) o.time = c.time;
   if (CFG_WEATHERS.includes(c.weather)) o.weather = c.weather;
   for (const k of ['cars', 'peds']) if (Number.isFinite(c[k])) o[k] = clamp(Math.round(c[k] * 4) / 4, 0, 3);
@@ -135,6 +137,7 @@ export class Net {
     if (this.role === 'host' && this.token) this.api('close', { code: this.code, token: this.token }).catch(() => {});
     for (const k of [...this.peers.keys()]) this.dropPeer(k);
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
+    if (this.role === 'guest' && this.GM.builder) this.GM.builder.restoreLocal(); // 参加者が抜けた: 自分のセーブの置いた物に戻す
     this.world.clear(); this.sync.clear(); this.voice.clear();
     this.cfg = { ...CFG_DEF };
     this.role = null; this.code = null; this.token = null; this.status = '';
@@ -219,6 +222,7 @@ export class Net {
         for (const r of this.remotes.values()) this.sendTo(peer, { t: 'h', id: r.id, name: r.name, look: r.look }, true);
         this.sendTo(peer, { t: 'w', hour: GM.hour }, true);
         this.sync.welcome(peer); // 時刻・天気・電車・壊れた物（参加者は自分の世界を片づけてから合わせる）
+        if (GM.builder) GM.builder.welcome(peer); // 置いた物（build.js）
         this.sendTo(peer, { t: 'cfg', c: this.cfg }, true); // サーバー設定
       }
       if (this.role === 'guest' && m.host === 1) this.hostId = m.id; // サーバー（ホスト）の ID: 車・人はここが持つ
@@ -256,7 +260,7 @@ export class Net {
     if (m.t === 'n') { this.world.onState(m); this.relay(peer, m, !!(m.gc || m.gp)); return; }
     if (NetSync.TYPES.has(m.t)) {
       if (!m.to || m.to === this.id) this.sync.onMsg(m);
-      if (m.to !== this.id && m.t !== 'wj' && m.t !== 'bkl' && m.t !== 'ws') this.relay(peer, m, m.t !== 'm');
+      if (m.to !== this.id && m.t !== 'wj' && m.t !== 'bkl' && m.t !== 'ws' && m.t !== 'bl') this.relay(peer, m, m.t !== 'm');
       return;
     }
     if (m.t === 'g' || m.t === 'nh' || m.t === 'nk' || m.t === 'ch' || m.t === 'hh' || m.t === 'tk' || m.t === 'tn') { this.world.onMsg(m); if (m.t === 'g' || m.to !== this.id) this.relay(peer, m); return; }
@@ -299,6 +303,7 @@ export class Net {
     const r = this.remotes.get(id);
     if (!r) return;
     this.dropCar(r);
+    if (r.canopy) { r.canopy.dispose(); r.canopy = null; }
     this.world.dropOwner(id); this.sync.dropOwner(id);
     if (r.tag) r.tag.remove();
     this.remotes.delete(id);
@@ -367,13 +372,18 @@ export class Net {
       m.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       m.car = c.type; m.col = c.color; m.q = [b.q.x, b.q.y, b.q.z, b.q.w].map((v) => Math.round(v * 1e4) / 1e4);
       if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
+      if (c.mods) m.md = c.mods; // 改造（tuning.js）
+      if (c.health < 450) m.hp = Math.round(c.health); // 煙・火（ほかの人の画面にも）
+      if (c.burnT > 0) m.bu = 1;
+      if (c.rocketOn > 0.05) m.rk = Math.round(c.rocketOn * 100) / 100; // ロケットの炎
       const M = c.model; if (M && M.turret) m.tk = [Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, Math.round(M.barrel.position.z * 100) / 100];
     } else {
       const p = P.mech ? P.mech.pos : P.pos;
       m.x = p.x; m.y = p.y; m.z = p.z; m.vx = P.vel.x; m.vy = P.vel.y; m.vz = P.vel.z; m.yaw = P.yaw;
       m.sp = Math.round((ps.speed || 0) * 100) / 100; m.air = ps.air ? 1 : 0; m.cr = Math.round((ps.crouch || 0) * 100) / 100;
       m.aim = Math.round((ps.aim || 0) * 100) / 100; m.gun = ps.gun || 0; m.ap = Math.round((ps.aimPitch || 0) * 100) / 100;
-      m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0;
+      m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0; if (P.chute) m.ct = Math.round((P.chuteTurn || 0) * 100) / 100;
+      const tag = this.GM.interiors && this.GM.interiors.netTag(); if (tag) m.in = tag; // 建物の中（ほかの人の画面にも部屋を作る）
       if (P.mech) m.mech = 1; // ジムに乗っている（人は描かない。ジムは netsync.js が送る）
     }
     for (const k of ['x', 'y', 'z']) m[k] = Math.round(m[k] * 100) / 100;
@@ -394,7 +404,7 @@ export class Net {
   }
   // 相手の乗り物（物理なしの見た目だけ）
   syncCar(r, dt) {
-    const s = r.st, key = s.car ? `${s.car}:${s.col}` : '';
+    const s = r.st, md = s.car ? cleanMods(s.md) : null, key = s.car ? `${s.car}:${s.col}:${modsKey(md)}` : '';
     if (key !== r.carKey) {
       this.dropCar(r);
       r.carKey = key;
@@ -406,6 +416,7 @@ export class Net {
           else if (CARS[s.car]) r.car = new Vehicle(s.car, CARS[s.car], { color: col, scene: GM.scene, plateTex: GM.M.plateTex });
         } catch { r.car = null; }
         // 物理に入れる: 自分では動かないが、当たりは本物の重さで解く（受けた力は持ち主へ送る: netsync.js）
+        if (r.car && md) applyMods(r.car, md);
         if (r.car) { r.car.remote = true; r.car.netOwner = r; r.car.body.setKinematic(true); r.car.body.netOwnerId = r.id; GM.world.add(r.car.body); }
       }
     }
@@ -419,6 +430,11 @@ export class Net {
     c.speed = r.vel.length();
     if (c.heli) { c.rotorK = 1; c.rotA = (c.rotA || 0) + 44 * dt; c.tailA = (c.tailA || 0) + 130 * dt; }
     if (c.jet) { c.thr = 0.8; c.time = (c.time || 0) + dt; } // 戦闘機の炎
+    // 傷んだ車の煙・火、ロケットの炎
+    const GM = this.GM, hp = Number(s.hp);
+    c.health = Number.isFinite(hp) ? clamp(hp, 0, 1000) : 1000; c.burnT = s.bu ? 1 : 0;
+    if (c.health < 450 && (b.pos.x - GM.camera.position.x) ** 2 + (b.pos.z - GM.camera.position.z) ** 2 < 200 * 200) GM.effects.damageFx(c, dt);
+    if (c.spec.rocket && GM.toys) GM.toys.rocketFx(c, clamp(Number(s.rk) || 0, 0, 1), dt);
     if (c.bike) { c.lean = Number(s.lean) || 0; c.spinA = (c.spinA || 0) + c.speed / 0.33 * dt; c.pedalA = (c.pedalA || 0) + c.speed * dt * 0.9; }
     for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
     tankPose(c, s.tk, dt);
@@ -458,7 +474,7 @@ export class Net {
         if (s.car && r.car && r.car.bike) { r.car.riderPose(ps); }
         else {
           ps.x = r.pos.x; ps.y = r.pos.y; ps.z = r.pos.z; ps.yaw = r.yaw;
-          ps.sit = 0; ps.bike = 0; ps.chute = s.ch ? 1 : 0; ps._roll = 0;
+          ps.sit = 0; ps.bike = 0; ps.chute = s.ch ? 1 : 0; ps._roll = s.ch ? clamp(Number(s.ct) || 0, -1, 1) * 0.3 : 0;
           ps.speed = Number(s.sp) || 0; ps.air = s.air ? 1 : 0; ps.crouch = Number(s.cr) || 0;
           ps.aim = Number(s.aim) || 0; ps.gun = Number(s.gun) || 0; ps.aimPitch = Number(s.ap) || 0;
           ps.lie = Number(s.lie) || 0; ps.punch = Number(s.pu) || 0;
@@ -467,6 +483,9 @@ export class Net {
         crowd.add(ps);
       }
       if (r.car) r.car.model.group.visible = show && !!s.car;
+      // パラシュートの傘（根元は両手）
+      const chOn = !!(show && s.ch && !s.car && !s.mech && !s.pass && !s.dead);
+      if (chOn || r.canopy) { r.canopy ||= new Canopy(this.GM.scene); r.canopy.draw(chOn, ps, r.pos.x, r.pos.y, r.pos.z, r.yaw, clamp(Number(s.ct) || 0, -1, 1) * 0.35, dt); }
       // 名前（頭の上）
       if (!r.tag) { r.tag = document.createElement('div'); r.tag.className = 'oc-nettag'; r.tag.textContent = r.name; this.tags.appendChild(r.tag); }
       let vis = false;

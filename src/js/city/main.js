@@ -26,6 +26,8 @@ import { clamp, damp, smooth, lerp } from './noise.js';
 import { Leisure } from './leisure.js';
 import { Rail } from './rail.js';
 import { Rides } from './rides.js';
+import { Builder } from './build.js';
+import { Interiors, WALK_IN } from './interiors.js';
 import { Net } from './net.js';
 import { Toys } from './toys.js';
 import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
@@ -34,6 +36,7 @@ import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { Police } from './police.js';
 import { Places, shopAt, homePlace } from './places.js';
 import { UI } from './ui.js';
+import { applyMods, applyFinish, cleanMods } from './tuning.js';
 
 const V = THREE.Vector3;
 const FDT = 1 / 120;
@@ -78,7 +81,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜5 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜5 · 店に入る/釣り E · 作る G · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -88,7 +91,9 @@ async function boot() {
       <li><b>ヘリ・バイク</b>ときどき屋上にヘリポートがあるビルがある（地図の H）。入口から入って中の階段で屋上へ上がり、F でヘリに乗る。Space 上昇・Shift 下降・W/S 前後・A/D 向き。歩道にはバイクと自転車（Shift でウィリー）。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
       <li><b>オンライン</b>スマホ（Tab）の「オンライン」で部屋を作るか、友だちの部屋コード（4 文字）で入ると、最大 8 人で同じ街を走り回れる。街の車・人・警察もみんなの画面で同じ。撃ち合い・チャット・ボイスチャット（近くの人ほど大きく聞こえる。PC は T でミュート）もできる。ほかの人の車のそばで F（スマホは「乗る」）を押すと助手席に乗れる。部屋を作った人は「サーバー設定」で撃ち合い・警察・時間・天気・車や人の数・最大人数を変えたり、参加者を部屋から出したりできる</li>
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
-      <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
+      <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。ガンショップ・服屋・ダイナー・病院・セーフハウスは E で中に入れて、カウンターで買い物。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
+      <li><b>改造・着せ替え</b>修理・塗装の店でエンジン・ブレーキ・タイヤ・車高・ネオン・スポイラー・窓・好きな色に改造できる（登録した車は改造も覚える）。服屋では好きな色の服、メガネ・帽子・上着・リュック、身長や体つきも変えられる。セーフハウスのクローゼットならただ</li>
+      <li><b>作る</b>G（スマホは「作る」タブ）でジャンプ台・坂道・階段・ブロック・壁・台・柱を好きな所に置ける。車でも人でも乗れて、積み重ねもできる。オンラインではみんなの世界に出る</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
       <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てして担架で運び、サイレンを鳴らして去っていく。救急車も奪える（★1）</li>
       <li><b>車内ラジオ</b>車に乗っているあいだ、ラジオの曲が順番に流れる（曲は飛ばせない）。B（スマホは「ラジオ」ボタン）でオン・オフ、音量は設定で。オンラインでは助手席の人にも聞こえる</li>
@@ -123,6 +128,7 @@ async function boot() {
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xa0b4c8, 150, 600);
   const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 3400);
+  const camFar0 = camera.far; // 建物の中では短くする（描く直前に決める）
   const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: Q.msaa });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
@@ -281,8 +287,12 @@ void main(){
   GM.toast = (m, s) => ui.toast(m, s);
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
   GM.save = save;
+  const builder = GM.builder = new Builder(GM); // 作る・置く（G）
+  let buildWheel = 0;
+  const interiors = GM.interiors = new Interiors(GM); // 建物の中（店・セーフハウス）
   GM.camYaw = () => camS.yaw;
   GM.camYawSet = (y) => { camS.yaw = y; };
+  GM.camSnap = () => { camS.init = false; };
   GM.knockPlayer = (d, sp, t) => knockPlayer(d, sp, t);
   // 倒れている間と起きた直後（ハメ防止）: 戦車・ジム・ヘリは撃たない。警官は倒れている間だけ撃たない
   GM.playerDown = (after = true) => !P.car && !P.mech && !P.dead && (P.ragT > 0 || (after && (P.upT || 0) > 0));
@@ -298,7 +308,7 @@ void main(){
     save();
   };
   GM.heal = (n) => { P.hp = Math.min(P.maxHp, P.hp + n); };
-  GM.applyLook = () => { P.person.look = CS.look; };
+  GM.applyLook = () => { P.person.look = CS.look; if (net.on) net.out(net.hello(), true); }; // オンライン: 着がえたらみんなの画面も
   GM.pickup = (kind, amount) => {
     if (kind === 'cash') { CS.money += amount; ui.toast(`+¥${amount}`, 1.2); }
     else { const w = P.weapon !== 'fist' ? P.weapon : Object.keys(CS.guns)[0]; if (w) { CS.guns[w] += amount; ui.toast(`弾 +${amount}`, 1.2); } else { CS.money += 30; ui.toast('+¥30', 1.2); } }
@@ -431,15 +441,17 @@ void main(){
   }
   GM.repairCar = (c) => {
     c.repair(); c.exploded = false; c.burnT = 0;
-    const p = c.model.paint; p.color.setHex(c.color); p.roughness = 0.3; p.metalness = 0.5; p.clearcoat = 1;
+    const p = c.model.paint; p.color.setHex(c.color); applyFinish(c);
     ui.toast('修理した', 1.5);
   };
   GM.registerCar = (c) => {
     if (!c) return;
     if (c.boat || c.special) { ui.toast(`${c.spec.name}は登録できない`, 2); return; }
     if (CS.cars.length >= 8) { ui.toast('登録できるのは 8 台まで（スマホで手放せます）', 2.5); return; }
-    CS.cars.push({ type: c.type === 'taxi' ? 'sedan' : c.type, color: c.color });
-    c.owned = true;
+    const o = { type: c.type === 'taxi' ? 'sedan' : c.type, color: c.color };
+    if (c.mods) o.mods = { ...c.mods };
+    CS.cars.push(o);
+    c.owned = true; c.reg = o; // 改造・塗装したら登録の中身も変える（ui.js の garage）
     ui.toast(`${CARS[c.type].name} を登録した`, 2); save();
   };
   // 道の上の、見えにくい場所に車を出す
@@ -465,7 +477,8 @@ void main(){
     const sp = roadSpawnNear(30, 70);
     if (!sp) { CS.money += 200; ui.toast('近くに道がない', 2); return; }
     const c = makeCar(o.type, o.color, sp.x, sp.z, sp.yaw, 0);
-    c.owned = true;
+    c.owned = true; c.reg = o;
+    if (o.mods) applyMods(c, o.mods);
     traffic.adopt(c);
     places.waypoint = { x: sp.x, z: sp.z, col: 0x5aff8a, r: 3, label: '自分の車' }; places.routeT = 0;
     ui.toast(`${CARS[o.type].name} を近くの道に届けた（地図の目印）`, 3);
@@ -473,13 +486,14 @@ void main(){
   GM.buyCar = (type, shop) => {
     const cols = CARS[type].geo.sporty ? [0xc4161c, 0xf2b705, 0x1b4fd1, 0x101214] : [0xe9e9e6, 0x15171a, 0x1c2f55, 0x7b1414];
     const color = cols[Math.floor(Math.random() * cols.length)];
-    CS.cars.push({ type, color });
+    const reg = { type, color };
+    CS.cars.push(reg);
     const rq = roadQuery(shop.x, shop.z, 20);
     const _lp = { x: 0, z: 0, dx: 0, dz: 0 };
     let x = shop.x - (shop.fx || 0) * 6, z = shop.z - (shop.fz || 0) * 6, yaw = 0;
     if (rq) { lanePoint(rq.a, rq.i, rq.s, 1, 0, _lp); x = _lp.x; z = _lp.z; yaw = Math.atan2(_lp.dx, _lp.dz); }
     const c = makeCar(type, color, x, z, yaw, 0);
-    c.owned = true; traffic.adopt(c);
+    c.owned = true; c.reg = reg; traffic.adopt(c);
     ui.big('購入', `${CARS[type].name}　店の前の道に出しました`, 'ok', 3);
     save();
   };
@@ -1119,7 +1133,7 @@ void main(){
     scene.environmentIntensity = 0.15 + 0.55 * dayF;
     // 地下・電車の中: 外の光（太陽・空）を弱めて、車内の照明だけの明るさにする
     {
-      const rl = GM.rail, tgt = rl && (rl.under || (rl.ride && rl.ride.tr.cars[0].y < heightAt(P.pos.x, P.pos.z) - 3)) ? 1 : rl && rl.ride ? 0.6 : 0;
+      const rl = GM.rail, tgt = GM.inside ? 1 : rl && (rl.under || (rl.ride && rl.ride.tr.cars[0].y < heightAt(P.pos.x, P.pos.z) - 3)) ? 1 : rl && rl.ride ? 0.6 : 0;
       indoorK = dt > 0 ? damp(indoorK, tgt, 3, dt) : tgt;
       if (indoorK > 0.001) {
         sun.intensity *= 1 - indoorK * 0.8;
@@ -1178,7 +1192,7 @@ void main(){
   let rainSnd = null;
   function updateRain(dt) {
     const W = GM.weather, k = W.rain;
-    rain.visible = k > 0.03;
+    rain.visible = k > 0.03 && !GM.inside; // 建物の中では降らない
     if (audio.ctx && audio.ctx.state === 'running') {
       if (!rainSnd) {
         const s = audio.ctx.createBufferSource(); s.buffer = audio.white; s.loop = true;
@@ -1187,7 +1201,7 @@ void main(){
         s.connect(f).connect(g).connect(audio.master); s.start();
         rainSnd = g;
       }
-      rainSnd.gain.setTargetAtTime(k * (P.car ? 0.09 : 0.16), audio.ctx.currentTime, 0.4);
+      rainSnd.gain.setTargetAtTime(k * (P.car ? 0.09 : GM.inside ? 0.04 : 0.16), audio.ctx.currentTime, 0.4);
     }
     if (!rain.visible) return;
     rainMat.opacity = 0.32 * k * (0.5 + GM.day * 0.5);
@@ -1219,6 +1233,7 @@ void main(){
     if (e.code === 'KeyT' && !e.repeat && net.voice.on) { net.voice.setMute(!net.voice.muted); GM.toast(net.voice.muted ? 'マイクをミュートした' : 'マイクを入れた', 1.5); return; } // ボイスチャット
     if (GM.paused) return;
     if (e.code === 'KeyB' && !e.repeat && (P.car || P.pass)) { radio.toggle(); return; } // ラジオ オン・オフ（助手席では聞く・聞かない）
+    if (e.code === 'KeyG' && !e.repeat && !P.car && !P.pass && !P.mech) { builder.toggle(); return; } // 作る・置く
     if (!e.repeat) pressed.add(e.code);
     keys.add(e.code);
   });
@@ -1274,6 +1289,7 @@ void main(){
     if (!started || GM.paused) return;
     e.preventDefault();
     if (P.car) camState.zoom = clamp(camState.zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08), 0.6, 2.2);
+    else if (builder.on) buildWheel += e.deltaY > 0 ? 1 : -1; // 作るモード: 置く物を選ぶ
     else cycleWeapon(e.deltaY > 0 ? 1 : -1);
   }, { passive: false });
   // タッチ
@@ -1774,18 +1790,20 @@ void main(){
     } else if (P.mech) {
       readMech(dt);
       if (pressed.has('KeyF') && !P.freeze) exitMech(false);
-    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under) { const rc = nearestRemoteCar(), m = rc ? null : nearestMech(), c = rc || m ? null : nearestCar(); if (rc) boardRemote(rc); else if (m) enterMech(m); else if (c && c.netProxy) { net.world.take(c.netProxy); ui.toast('乗りこんでいます…', 1); } else if (c) enterCar(c); }
+    } else if (pressed.has('KeyF') && !P.dead && P.ragT <= 0 && !rail.ride && !rail.under && !interiors.cur) { const rc = nearestRemoteCar(), m = rc ? null : nearestMech(), c = rc || m ? null : nearestCar(); if (rc) boardRemote(rc); else if (m) enterMech(m); else if (c && c.netProxy) { net.world.take(c.netProxy); ui.toast('乗りこんでいます…', 1); } else if (c) enterCar(c); }
     if (P.pass) { /* updatePass で車に合わせた */ }
     else if (P.mech) { P.pos.copy(P.mech.pos); P.vel.copy(P.mech.vel || P.vel); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
     // オンライン: ホストから来る影の車・ほかの人の車にも押される（入れないと参加者は街の車をすり抜けていた）
-    else if (!P.car) { updateFoot(dt, net.on ? cars.concat(net.cars()) : cars); updateCombat(dt); }
+    else if (!P.car) { updateFoot(dt, net.on ? cars.concat(net.cars()) : cars); if (!builder.on) updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
+    builder.update(dt, builder.on && !P.freeze ? { pressed, lmb: ms.l, rmb: ms.r, wheel: buildWheel } : null); buildWheel = 0;
     if (noIn) P.freeze = fz0;
     // 店
     const inRail = !P.car && !P.mech && !P.pass && (!!rail.ride || !!rail.under);
     const rp = !P.car && !P.mech && !P.pass && !P.dead ? rail.prompt : null;
     // 車で入る店（修理・塗装、車屋）は乗ったまま。places.here が歩き／車を見分けている
-    const here = inRail || P.mech || P.pass ? null : places.here;
+    const here = inRail || P.mech || P.pass || interiors.cur ? null : places.here;
+    interiors.update(dt, net.on ? net.world.remotes() : null);
     const fish = !here && !P.dead && !inRail && !P.mech && !P.pass && (leisure.busy || !!leisure.fishSpot());
     // ジムの修理: 乗り捨てたジムの足もとで E（スマホは「修理」）を長押しすると、とてもゆっくり直る
     const rj = !P.car && !P.mech && !P.pass && !P.dead && !here && !fish && !inRail && !(rp && (rp.go || rp.ride)) ? repairableMech() : null;
@@ -1808,10 +1826,13 @@ void main(){
     const air = P.car && P.car.air ? P.car : null;
     const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `${air.blimp ? 'エンジン' : 'ローター'} ${Math.round(air.rotorK * 100)}%　` : ''}${air.jet ? `速さ ${Math.round(air.speed * 3.6)}km/h　スロットル ${Math.round(air.thr * 100)}%${air.ab > 0.5 ? '＋AB' : ''}　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
     const chuteTxt = !P.car && !P.mech && P.canChute ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを開く` : null;
-    ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ジムを修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
+    const inTxt = !P.dead && interiors.cur ? interiors.prompt(touch) : null;
+    if (interiors.cur && !P.dead) ui.prompt(inTxt); // 建物の中: 外の車・ジムなどは出さない
+    else ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}${WALK_IN.has(here.kind) && !P.car ? 'に入る' : ''}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ジムを修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
     if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
-    else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
+    else if (interiors.cur && interiors.near && pressed.has('KeyE')) { if (interiors.near.act !== 'exit' && interiors.near.act !== 'tv' && interiors.near.act !== 'fridge') unlock(); interiors.act(); }
+    else if (here && pressed.has('KeyE')) { if (WALK_IN.has(here.kind) && !P.car) interiors.enter(here); else { unlock(); ui.openShop(here); } }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }
 
     // 交通・パトカー
@@ -2011,6 +2032,7 @@ void main(){
     }
     rail.drawPassengers(crowd, camera.position, dt);
     net.draw(crowd, dt, camera, box);
+    interiors.draw(crowd, dt); // 店員
     crowd.end();
     // 影
     {
@@ -2053,6 +2075,8 @@ void main(){
   let dbgDrive = null; // 開発用の運転入力
   function render() {
     if (dbgView) { camera.position.set(dbgView[0], dbgView[1], dbgView[2]); camera.lookAt(dbgView[3], dbgView[4], dbgView[5]); camera.updateMatrixWorld(); sky.position.copy(camera.position); }
+    // 建物の中: 遠くは壁で見えないので、描く距離を短くして軽く
+    { const f = GM.inside ? 90 : camFar0; if (camera.far !== f) { camera.far = f; camera.updateProjectionMatrix(); } }
     if (Q.bloom || Q.msaa) composer.render(); else renderer.render(scene, camera);
   }
   function titleCam(dt) {

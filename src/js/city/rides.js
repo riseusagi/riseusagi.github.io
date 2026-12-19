@@ -12,15 +12,15 @@ const BIKE_COLORS = [0x2a7aff, 0xd23a3a, 0x2b2f36, 0xf4f4f0, 0x27b36a, 0xff8a1e,
 const HELI_COLORS = [0xf2f2f0, 0x1d2a44, 0xc81e1e, 0xf0b400, 0x2b2f36];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-export class Rides {
-  constructor(GM, world, chunks) {
-    this.GM = GM; this.world = world; this.chunks = chunks;
-    this.list = [];
-    this.bikeT = 1.5; this.airT = 1; this.airTold = false; this.pads = new Map();
-    // パラシュートの傘（ラムエア型: 少し曲がった横長の翼）と、ひも
+// パラシュートの傘（ラムエア型: 少し曲がった横長の翼）と、ひも。ひもの根元は持つ人の両手（human.js が p.chuteOff に置く）
+const CH_L = 6.2; // 傘からひもの根元まで
+let chuteMats = null;
+const _cq = new THREE.Quaternion(), _ce = new THREE.Euler(), _cv = new V();
+export class Canopy {
+  constructor(scene) {
     const g = new THREE.Group();
     const cells = 7, span = 7.6, chord = 2.6;
-    const mats = [new THREE.MeshStandardMaterial({ color: 0xff5a1e, roughness: 0.7, side: THREE.DoubleSide }), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.7, side: THREE.DoubleSide })];
+    const mats = chuteMats || (chuteMats = [new THREE.MeshStandardMaterial({ color: 0xff5a1e, roughness: 0.7, side: THREE.DoubleSide }), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.7, side: THREE.DoubleSide })]);
     for (let i = 0; i < cells; i++) {
       const a = (i + 0.5) / cells - 0.5, ang = a * 1.1;
       const m = new THREE.Mesh(new THREE.BoxGeometry(span / cells * 1.02, 0.32, chord), mats[i % 2]);
@@ -30,13 +30,39 @@ export class Rides {
     const lp = [];
     for (let i = 0; i <= cells; i += 1) {
       const a = i / cells - 0.5, ang = a * 1.1, x = Math.sin(ang) * 4.2, y = Math.cos(ang) * 4.2 - 4.2 - 0.16;
-      for (const z of [0.9, -0.9]) lp.push(x, y, z, 0, -6.2, 0);
+      const hx = a < 0 ? -0.17 : a > 0 ? 0.17 : 0; // 左半分は左手、右半分は右手へ
+      for (const z of [0.9, -0.9]) lp.push(x, y, z, hx, -CH_L, 0);
     }
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
     g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.6 })));
     g.visible = false; g.scale.setScalar(0.01);
-    this.canopy = g; GM.scene.add(g);
-    this.chuteK = 0;
+    this.g = g; this.k = 0; scene.add(g);
+  }
+  // on: 開いている。p: 持つ人（human.js の person）。x,y,z は人の位置（手の位置が分からないときに使う）
+  draw(on, p, x, y, z, yaw, roll, dt) {
+    this.k = clamp(this.k + (on ? dt * 1.6 : -dt * 3), 0, 1);
+    const g = this.g, k = this.k;
+    g.visible = k > 0.01;
+    if (!g.visible) return;
+    const e = 1 - (1 - k) * (1 - k);
+    const sy = 0.3 + 0.7 * e;
+    g.scale.set(0.2 + 0.8 * e, sy, 0.4 + 0.6 * e);
+    g.rotation.set(on ? -0.12 : 0.4 * (1 - k), yaw, roll, 'YXZ');
+    // ひもの根元（両手のまん中）が、傘をどう傾けても手に来るように置く
+    const o = p && p.chuteOff;
+    _cv.set(0, -CH_L * sy, 0).applyQuaternion(_cq.setFromEuler(_ce.copy(g.rotation)));
+    if (o) g.position.set(x + o.x - _cv.x, y + o.y - _cv.y, z + o.z - _cv.z);
+    else g.position.set(x - _cv.x, y + 2.05 - _cv.y, z - _cv.z);
+  }
+  dispose() { this.g.removeFromParent(); for (const c of this.g.children) c.geometry.dispose(); }
+}
+
+export class Rides {
+  constructor(GM, world, chunks) {
+    this.GM = GM; this.world = world; this.chunks = chunks;
+    this.list = [];
+    this.bikeT = 1.5; this.airT = 1; this.airTold = false; this.pads = new Map();
+    this.chuteC = new Canopy(GM.scene); // 自分のパラシュート
   }
 
   add(kind, x, z, yaw, opt = {}) {
@@ -83,7 +109,7 @@ export class Rides {
   update(dt) {
     const GM = this.GM, P = GM.P, fp = GM.focusPos();
     for (const c of this.list) c.occupied = c === P.car;
-    if ((P.car || P.mech) && (P.chute || this.chuteK > 0)) { P.chute = false; this.drawCanopy(false, 0, 0, 0, 0, 0, 1); }
+    if ((P.car || P.mech) && (P.chute || this.chuteC.k > 0)) { P.chute = false; this.drawCanopy(false, 0, 0, 0, 0, 0, 1); }
     // 遠くの物を片づける（乗っている物・目印にした物は別）
     for (const c of [...this.list]) {
       if (c === P.car || c.padKey) continue; // 屋上に置いたままのヘリは updatePads が片づける
@@ -150,14 +176,5 @@ export class Rides {
   }
 
   // パラシュートの傘を人の上に（k: 0 閉じる → 1 開く）
-  drawCanopy(on, x, y, z, yaw, roll, dt) {
-    this.chuteK = clamp(this.chuteK + (on ? dt * 1.6 : -dt * 3), 0, 1);
-    const g = this.canopy, k = this.chuteK;
-    g.visible = k > 0.01;
-    if (!g.visible) return;
-    const e = 1 - (1 - k) * (1 - k);
-    g.scale.set(0.2 + 0.8 * e, 0.3 + 0.7 * e, 0.4 + 0.6 * e);
-    g.position.set(x, y + 1.9 + 6.2 * e, z);
-    g.rotation.set(on ? -0.12 : 0.4 * (1 - k), yaw, roll, 'YXZ');
-  }
+  drawCanopy(on, x, y, z, yaw, roll, dt) { this.chuteC.draw(on, this.GM.P.person, x, y, z, yaw, roll, dt); }
 }

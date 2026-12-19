@@ -841,6 +841,19 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-pal { display: flex; flex-wrap: wrap; gap: 6px; }
 .oc-pal button { width: 30px; height: 30px; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); cursor: pointer; }
 .oc-pal button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--blue, #3347ff); }
+.oc-pal input[type="color"] { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+.oc-gtabs { margin: 6px 0 10px; }
+/* 作るモードのバー（build.js） */
+.oc-build { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 10; display: flex; flex-direction: column; gap: 6px; align-items: center; max-width: min(96%, 900px); pointer-events: auto; }
+.oc-build[hidden] { display: none; }
+.oc-build.top { top: 62px; bottom: auto; }
+.oc-bitems, .oc-bact { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; padding: 6px 8px; border-radius: 12px; background: rgba(10,14,22,.78); }
+.oc-build button { border: 0; border-radius: 9px; padding: 6px 10px; background: rgba(255,255,255,.1); color: #fff; font: 700 13px var(--sans); cursor: pointer; }
+.oc-build button.on, .oc-build button.go { background: var(--blue, #3347ff); }
+.oc-build button i { font-style: normal; opacity: .6; margin-right: 4px; font-size: 11px; }
+.oc-build [data-bc] { text-shadow: 0 1px 2px #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
+.oc-bact span { align-self: center; font-size: 12px; color: #cfd6e6; padding: 0 4px; }
+.oc-seg button em { font-style: normal; font-size: 11px; opacity: .75; margin-left: 5px; }
 .oc-card input[type="range"] { width: 100%; accent-color: var(--blue, #3347ff); }
 .oc-keys { width: 100%; border-collapse: collapse; font-size: 13px; }
 .oc-keys td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.06); color: #cfd6e6; }
