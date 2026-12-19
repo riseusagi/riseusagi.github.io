@@ -372,8 +372,6 @@ export class Net {
       if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
       if (c.mods) m.md = c.mods; // 改造（tuning.js）
       if (c.health < 450) m.hp = Math.round(c.health); // 煙・火（ほかの人の画面にも）
-      // へこみ・傷: [通し番号, 修理した回数, 最近の傷 4 つ × 8 個の数]。受け取った側は新しい番号の傷だけ付ける
-      if (c.dentSeq || c.repairN) { const d = m.dn = [c.dentSeq || 0, c.repairN || 0]; for (const e of c.dentLog || []) d.push(...e); }
       if (c.burnT > 0) m.bu = 1;
       if (c.rocketOn > 0.05) m.rk = Math.round(c.rocketOn * 100) / 100; // ロケットの炎
       const M = c.model; if (M && M.turret) m.tk = [Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, Math.round(M.barrel.position.z * 100) / 100];
@@ -435,19 +433,6 @@ export class Net {
     const GM = this.GM, hp = Number(s.hp);
     c.health = Number.isFinite(hp) ? clamp(hp, 0, 1000) : 1000; c.burnT = s.bu ? 1 : 0;
     if (c.health < 450 && (b.pos.x - GM.camera.position.x) ** 2 + (b.pos.z - GM.camera.position.z) ** 2 < 200 * 200) GM.effects.damageFx(c, dt);
-    // へこみ・傷（持ち主の画面と同じ所に）
-    const dn = s.dn;
-    if (Array.isArray(dn) && dn.length >= 2 && c.addDamage && c.model && c.model.deform && dn.every(Number.isFinite)) {
-      const seq = dn[0] | 0, rp = dn[1] | 0;
-      if (c.netRep !== rp) { if (c.netRep !== undefined && c.repair) c.repair(); c.netRep = rp; }
-      const n = Math.min(4, Math.floor((dn.length - 2) / 8)), have = c.netSeq || 0;
-      for (let i = 0; i < n; i++) {
-        if (seq - (n - 1 - i) <= have) continue;
-        const o = 2 + i * 8;
-        c.addDamage(new THREE.Vector3(dn[o], dn[o + 1], dn[o + 2]), new THREE.Vector3(dn[o + 3], dn[o + 4], dn[o + 5]).normalize(), clamp(dn[o + 6], -1, 0.45), clamp(dn[o + 7], 0.1, 5), false);
-      }
-      c.netSeq = Math.max(have, seq);
-    }
     if (c.spec.rocket && GM.toys) GM.toys.rocketFx(c, clamp(Number(s.rk) || 0, 0, 1), dt);
     if (c.bike) { c.lean = Number(s.lean) || 0; c.spinA = (c.spinA || 0) + c.speed / 0.33 * dt; c.pedalA = (c.pedalA || 0) + c.speed * dt * 0.9; }
     for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }

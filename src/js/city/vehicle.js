@@ -1,7 +1,7 @@
 // 車両の運動: レイキャスト式サスペンション、合成スリップのタイヤモデル、エンジン・クラッチ・変速機・差動、空力、損傷
 import * as THREE from 'three';
 import { Body } from './physics.js';
-import { buildCarModel, dentModel, repairModel, scuffModel } from './carmodel.js';
+import { buildCarModel, dentModel, repairModel } from './carmodel.js';
 import { groundInfo, groundAt, SURF_MU, SURF_RR } from './world.js';
 import { clamp, damp } from './noise.js';
 
@@ -100,7 +100,7 @@ export class Vehicle {
 
   // 見た目を使い回しに出す（この車はもう使わない）。出せないときは false
   release() {
-    if (this.exploded || this.lastDent > 0 || this.dentDirty || this.dentSeq || this.health < 1000 || this.cop || this.spec.buildModel || this._pooled || this.mods) return false;
+    if (this.exploded || this.lastDent > 0 || this.dentDirty || this.health < 1000 || this.cop || this.spec.buildModel || this._pooled || this.mods) return false;
     this.setLod(false);
     this.scene.remove(this.model.group); this._imp = false;
     this._pooled = true;
@@ -398,62 +398,21 @@ export class Vehicle {
     const b = this.body;
     if (b.impact <= 0) return 0;
     const dv = b.impact / b.mass;
-    if (dv < 0.9 || this.remote) return dv; // ほかの人の車の傷は持ち主から届く（net.js）
-    // ぶつかった所（モデル座標へ）
-    const q = b.q.clone().invert();
-    const p = _tmp.copy(b.impactP).sub(b.pos).applyQuaternion(q);
-    p.y += this.cgH; p.z += this.comZ;
-    const dir = b.impactN.clone().applyQuaternion(q);
-    if (dv < 2.2) {
-      // こすった・かすった: へこまないが塗装に傷が付く
-      if (this.time - (this.lastScuff || 0) < 0.12) return dv;
-      this.lastScuff = this.time;
-      this.addDamage(p, dir, -(0.03 + dv * 0.03), 0.45);
-      return dv;
-    }
+    if (dv < 2.2) return dv;
     if (this.time - this.lastDent < 0.06) return dv;
     this.lastDent = this.time;
     const dmg = (dv - 2.2) * 28 * (this.spec.armor || 1);
     this.health = Math.max(0, this.health - dmg);
     if (this.health <= 0) this.engineDead = true;
-    this.addDamage(p, dir, Math.min(0.45, (dv - 2.2) * 0.06), 0.55 + Math.min(0.65, dv * 0.04));
+    // 凹み（モデル座標へ）
+    const q = b.q.clone().invert();
+    const p = _tmp.copy(b.impactP).sub(b.pos).applyQuaternion(q);
+    p.y += this.cgH; p.z += this.comZ;
+    const dir = b.impactN.clone().applyQuaternion(q);
+    if (dentModel(this.model, p, dir, Math.min(0.22, (dv - 2.2) * 0.03), 0.55 + Math.min(0.5, dv * 0.03))) this.dentDirty = true;
     return dv;
   }
-  // 傷を付ける（モデル座標の点 p・向き dir）。amount > 0: へこみの深さ、amount < 0: 傷だけ（こすった）
-  // 記録してオンラインのほかの人へも送る（net.js の m.dn）
-  addDamage(p, dir, amount, radius, send = true) {
-    if (amount > 0) {
-      if (dentModel(this.model, p, dir, amount, radius)) this.dentDirty = true;
-      // 強くぶつけるとライトが割れる
-      const S = this.model.shape;
-      if (S && amount > 0.12) {
-        if (p.z > S.zF - 0.7 && !this.headBroken) { this.headBroken = true; this.model.headMat.color.set(0x2c3034); this.model.headMat.roughness = 0.6; }
-        if (p.z < S.zR + 0.7 && !this.tailBroken) { this.tailBroken = true; this.model.tailMat.color.set(0x1c0a0a); this.model.tailMat.roughness = 0.7; }
-      }
-    } else scuffModel(this.model, p, radius, -amount);
-    if (!send) { this.lastDent = (this.time || 0) - 1; return; } // 届いた傷: 法線の計算し直しをすぐ（syncVisual）
-    this.dentSeq = (this.dentSeq || 0) + 1;
-    const r2 = (v) => Math.round(v * 100) / 100;
-    (this.dentLog || (this.dentLog = [])).push([r2(p.x), r2(p.y), r2(p.z), r2(dir.x), r2(dir.y), r2(dir.z), Math.round(amount * 1000) / 1000, r2(radius)]);
-    if (this.dentLog.length > 4) this.dentLog.shift();
-  }
-  // 爆発で傷む: 爆心（ワールド座標）の側が大きくへこみ、車じゅうがすすけて傷だらけになる。k = 0〜1 の強さ
-  blast(wx, wy, wz, k) {
-    if (this.remote || !this.model.deform) return;
-    const b = this.body, q = b.q.clone().invert();
-    const d = new V(wx - b.pos.x, wy - b.pos.y, wz - b.pos.z).applyQuaternion(q);
-    const L = d.length() || 1; d.multiplyScalar(1 / L);
-    const S = this.model.shape, half = S ? Math.max(Math.abs(S.zF), Math.abs(S.zR)) : 2;
-    const p = new V(d.x * 1.0, d.y * 0.6 + this.cgH, d.z * half * 0.85 + this.comZ), dir = d.clone().negate();
-    this.addDamage(p, dir, Math.min(0.4, 0.1 + k * 0.3), 1.1 + k * 0.6);
-    this.addDamage(new V(0, this.cgH, this.comZ), dir, -(0.15 + k * 0.5), 4.5);
-  }
-  repair() {
-    repairModel(this.model); this.health = 1000; this.engineDead = false;
-    this.repairN = (this.repairN || 0) + 1;
-    if (this.headBroken) { this.headBroken = false; this.model.headMat.color.set(0xe8edf2); this.model.headMat.roughness = 0.08; }
-    if (this.tailBroken) { this.tailBroken = false; this.model.tailMat.color.set(0x5a0606); this.model.tailMat.roughness = 0.2; }
-  }
+  repair() { repairModel(this.model); this.health = 1000; this.engineDead = false; }
   reset() {
     const b = this.body;
     const f = b.ax[2];
@@ -477,8 +436,8 @@ export class Vehicle {
       mw.spin.rotation.x = w.angle % (Math.PI * 2);
     }
     const night = this.lights;
-    this.model.headMat.emissiveIntensity = night && !this.headBroken ? 3.2 : 0;
-    this.model.tailMat.emissiveIntensity = this.tailBroken ? 0 : (this.brake > 0.05 ? 3.5 : 0) + (night ? 0.9 : 0);
+    this.model.headMat.emissiveIntensity = night ? 3.2 : 0;
+    this.model.tailMat.emissiveIntensity = (this.brake > 0.05 ? 3.5 : 0) + (night ? 0.9 : 0);
     this.model.revMat.emissiveIntensity = this.gear === -1 ? 2.2 : 0;
     if (this.dentDirty && this.time - this.lastDent > 0.05) {
       this.dentDirty = false;
