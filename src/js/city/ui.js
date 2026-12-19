@@ -339,7 +339,7 @@ export class UI {
     const again = () => { if (this.isOpen && this.phoneTab === 'radio') this.openPhone('radio'); };
     const rows = R.list.map((t, k) => `<div class="oc-qrow oc-radio${k === R.i ? ' on' : ''}"><span>${k === R.i ? '▶ ' : ''}${k + 1}. ${esc(t.name)}</span><div class="oc-seg"><button type="button" data-play="${k}">再生</button><button type="button" data-up="${k}"${k ? '' : ' disabled'}>▲</button><button type="button" data-dn="${k}"${k < R.list.length - 1 ? '' : ' disabled'}>▼</button><button type="button" data-del="${k}">消す</button></div></div>`).join('');
     body.innerHTML = `<h4>車内ラジオ</h4>
-      <p class="oc-note">入れた曲が、車に乗っているあいだ上から順番に流れます（最後まで行ったら最初から）。曲はこのブラウザの中にだけ保存され、サイトには送られません。</p>
+      <p class="oc-note">入れた曲が、車に乗っているあいだ上から順番に流れます（最後まで行ったら最初から）。最初から 3 曲入っています。「曲を追加」で入れた曲はこのブラウザの中にだけ保存され、サイトには送られません。</p>
       <div class="oc-row"><label class="oc-file"><input type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" multiple data-add hidden><span>曲を追加</span></label>
       <div class="oc-seg" data-onoff><button type="button" data-v="1" class="${R.on ? 'on' : ''}">オン</button><button type="button" data-v="0" class="${R.on ? '' : 'on'}">オフ</button></div></div>
       ${R.list.length ? `<div class="oc-row"><button type="button" data-prev>前の曲</button><button type="button" data-next>次の曲</button></div>` : ''}
