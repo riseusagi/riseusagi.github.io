@@ -45,7 +45,7 @@ export class UI {
   <div class="oc-tl"><b class="oc-money">¥0</b><div class="oc-bars"><i class="oc-hp"><s></s></i><i class="oc-ar"><s></s></i></div></div>
   <div class="oc-tr"><div class="oc-clock"><b>12:00</b><span></span></div><div class="oc-stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div></div>
   <div class="oc-bl"><canvas class="oc-map" width="220" height="220"></canvas><div class="oc-street"></div></div>
-  <div class="oc-br"><div class="oc-wpn"><b></b><span></span></div><div class="oc-spd" hidden><b>0</b><span>km/h</span><i><s></s></i></div></div>
+  <div class="oc-br"><div class="oc-radio" hidden><span>RADIO</span><b></b><i><s></s></i></div><div class="oc-wpn"><b></b><span></span></div><div class="oc-spd" hidden><b>0</b><span>km/h</span><i><s></s></i></div></div>
   <div class="oc-job" hidden><b></b><span></span><em></em></div>
   <div class="oc-prompt" hidden></div>
   <div class="oc-toast"></div>
@@ -64,6 +64,7 @@ export class UI {
       job: q('.oc-job'), jobName: q('.oc-job b'), jobInfo: q('.oc-job span'), jobT: q('.oc-job em'),
       prompt: q('.oc-prompt'), toast: q('.oc-toast'), cross: q('.oc-cross'), area: q('.oc-area'), hurt: q('.oc-hurt'),
       big: q('.oc-big'), panel: q('.oc-panel'), phoneBtn: q('.oc-phone-btn'),
+      radio: q('.oc-radio'), radioName: q('.oc-radio b'), radioBar: q('.oc-radio s'),
     };
     this.map = this.el.map.getContext('2d');
     this.mapT = 0; this.toastT = 0; this.areaT = 0; this.bigT = 0; this.hurtA = 0; this.flashA = 0;

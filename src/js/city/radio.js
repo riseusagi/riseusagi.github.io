@@ -38,13 +38,35 @@ export class Radio {
         try {
           const ac = new AC(), src = ac.createMediaElementSource(this.el);
           this.g = ac.createGain(); this.g.gain.value = 0;
-          src.connect(this.g).connect(ac.destination);
+          this.lofi(ac, src).connect(this.g).connect(ac.destination);
+          // ラジオのサーという雑音（曲と同じ大きさのつまみで、曲よりずっと小さく）
+          const n = ac.sampleRate * 2, nb = ac.createBuffer(1, n, ac.sampleRate), d = nb.getChannelData(0);
+          for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+          const ns = ac.createBufferSource(); ns.buffer = nb; ns.loop = true;
+          const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 3000; nf.Q.value = 0.6;
+          this.gN = ac.createGain(); this.gN.gain.value = 0;
+          ns.connect(nf).connect(this.gN).connect(ac.destination); ns.start();
           this.ac = ac;
         } catch (e) { this.ac = false; this.g = null; }
       }
     }
     if (this.ac && this.ac.state === 'suspended') this.ac.resume().catch(() => {});
   }
+  // 車のラジオらしい音にする: 低い音と高い音を削る（AM ラジオくらいの帯域）→ 中音を少し持ち上げる → 軽くひずませる → 音の大きさをつぶす → モノラル
+  lofi(ac, src) {
+    const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 260; hp.Q.value = 0.8;
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600; lp.Q.value = 0.9;
+    const pk = ac.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 1400; pk.Q.value = 1; pk.gain.value = 5;
+    const sh = ac.createWaveShaper(), N = 1024, c = new Float32Array(N), k = 3;
+    for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); }
+    sh.curve = c; sh.oversample = '2x';
+    const cp = ac.createDynamicsCompressor(); cp.threshold.value = -24; cp.knee.value = 6; cp.ratio.value = 6; cp.attack.value = 0.005; cp.release.value = 0.15;
+    const mono = ac.createGain(); mono.channelCount = 1; mono.channelCountMode = 'explicit'; mono.channelInterpretation = 'speakers'; mono.gain.value = 1.5;
+    src.connect(hp).connect(lp).connect(pk).connect(sh).connect(cp).connect(mono);
+    return mono;
+  }
+  // 曲の名前と長さ（画面の表示用）
+  song(k) { return SONGS[k]; }
   save() { try { localStorage.setItem(LS, JSON.stringify({ v: 2, on: this.on, vol: this.vol })); } catch (e) { /* 容量いっぱい */ } }
   toggle() { this.on = !this.on; this.save(); this.GM.toast(this.on ? 'ラジオ オン' : 'ラジオ オフ', 1.5); }
   setVol(v) { this.vol = v; this.save(); }
@@ -92,7 +114,7 @@ export class Radio {
       if (this.fade === 0 && !this.el.paused) this.el.pause();
     }
     const v = Math.max(0, Math.min(1, this.fade * this.vol * gameVol));
-    if (this.g && this.ac.state === 'running') { this.el.volume = 1; this.g.gain.value = v; }
+    if (this.g && this.ac.state === 'running') { this.el.volume = 1; this.g.gain.value = v; this.gN.gain.value = this.el.paused ? 0 : v * 0.03; }
     else this.el.volume = v; // Web Audio が使えない・まだ動いていない
   }
 }
