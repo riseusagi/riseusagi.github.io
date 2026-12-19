@@ -1,125 +1,84 @@
-// 車内ラジオ: 自分の音楽ファイルを入れると、車に乗っているあいだ順番に流れる（最後まで行ったら最初から）。
-// 足した曲はこのブラウザの中（IndexedDB）にだけ保存し、サイトには上げない。曲の順番・名前は localStorage。
-// 最初から入っている曲（BUILTIN）は assets/radio/ の mp3（AI で作られた曲。じゅうゲーマース2 が選んだ 3 曲）。消したら戻さない。
-// 降りると止まって、乗るとつづきから。スマホの「ラジオ」タブを開いているあいだは車の外でも流れる（並べ替えの試し聞き）。
-const DB = 'gta-radio', ST = 'files', LS = 'gta-radio-list';
-const BUILTIN = [
-  { id: 'b:inmu', name: 'INMU KING（修正版）', f: 'inmu_king.mp3' },
-  { id: 'b:omae', name: 'おまえまだゲームしてるよ', f: 'omae_mada_game.mp3' },
-  { id: 'b:noukou', name: 'こちらが のうこうとんこつ豚無双さんの', f: 'noukou_tonkotsu.mp3' },
-];
-const BI = new Map(BUILTIN.map((b) => [b.id, new URL(`./assets/radio/${b.f}`, import.meta.url).href]));
+// 車内ラジオ: 車に乗っているあいだ、assets/radio/ の曲が順番に流れる（最後まで行ったら最初から）。
+// 曲は AI で作られた 3 曲（じゅうゲーマース2 が選んだもの）。曲の追加・曲送りはなし（飛ばせない。終わったら次へ進むだけ）。
+// 降りると止まって、乗るとつづきから。オン・オフは B キーかスマホの画面ボタン、音量は設定。どの曲か・音量・オンオフは localStorage。
+// オンラインでは助手席の人にも聞こえる（音は WebRTC のラジオ専用の通り道で送る。voice.js）。
+const LS = 'gta-radio';
+const SONGS = [
+  { name: 'INMU KING（修正版）', f: 'inmu_king.mp3' },
+  { name: 'おまえまだゲームしてるよ', f: 'omae_mada_game.mp3' },
+  { name: 'こちらが のうこうとんこつ豚無双さんの', f: 'noukou_tonkotsu.mp3' },
+].map((s) => ({ ...s, url: new URL(`./assets/radio/${s.f}`, import.meta.url).href }));
 
 export class Radio {
   constructor(GM) {
     this.GM = GM;
-    this.list = []; // { id, name }
     this.i = 0; this.on = true; this.vol = 0.7;
-    let seen = [];
-    try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) { this.list = s.list || []; this.i = s.i || 0; this.on = s.on !== false; this.vol = s.vol ?? 0.7; seen = s.bi || []; } } catch (e) { /* 壊れていたら空から */ }
-    // まだ入れたことのない最初からの曲を、リストの先頭に（並び順は BUILTIN の順）
-    const add = BUILTIN.filter((b) => !seen.includes(b.id) && !this.list.some((t) => t.id === b.id));
-    if (add.length) { this.list.unshift(...add.map((b) => ({ id: b.id, name: b.name }))); if (this.list.length > add.length) this.i += add.length; }
-    this.bi = BUILTIN.map((b) => b.id);
-    if (this.i >= this.list.length) this.i = 0;
+    try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) { this.i = (s.i | 0) % SONGS.length; this.on = s.on !== false; this.vol = Number.isFinite(s.vol) ? s.vol : 0.7; } } catch (e) { /* 壊れていたら最初から */ }
+    // 前の版の「自分の曲を入れる」ラジオの保存場所は使わないので片づける
+    try { localStorage.removeItem('gta-radio-list'); if (window.indexedDB) indexedDB.deleteDatabase('gta-radio'); } catch (e) { /* なくてよい */ }
     this.el = new Audio(); this.el.preload = 'auto';
-    this.el.onended = () => this.go(this.i + 1, true);
-    this.el.onerror = () => { if (this.url && this.el.error) this.skipBad(); };
-    this.url = null; this.loadedId = null; this.loading = null;
-    this.fade = 0; this.wasIn = false; this.bad = 0;
+    this.el.onended = () => this.next();
+    this.loaded = -1;
+    this.fade = 0; this.wasIn = false; this.announce = false;
+    this.ac = null; this.track = null; // 送る音（自分の AudioContext → MediaStream）
+    this.inEl = null; this.inTrack = null; this.inName = ''; // 助手席で聞いている、運転している人のラジオ
   }
-  save() { try { localStorage.setItem(LS, JSON.stringify({ list: this.list, i: this.i, on: this.on, vol: this.vol, bi: this.bi })); } catch (e) { /* 容量いっぱい */ } }
-  db() {
-    return this._db || (this._db = new Promise((res, rej) => {
-      const r = indexedDB.open(DB, 1);
-      r.onupgradeneeded = () => r.result.createObjectStore(ST);
-      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-    }));
-  }
-  async req(mode, fn) {
-    const d = await this.db();
-    return new Promise((res, rej) => {
-      const t = d.transaction(ST, mode), r = fn(t.objectStore(ST));
-      t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
-    });
-  }
-  get cur() { return this.list[this.i] || null; }
-
-  // ファイルを足す（選んだ順。ファイル名の拡張子をとって曲名に）
-  async add(files) {
-    let n = 0;
-    for (const f of files) {
-      if (!/^audio\//.test(f.type) && !/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm)$/i.test(f.name)) continue;
-      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-      await this.req('readwrite', (s) => s.put(f, id));
-      this.list.push({ id, name: f.name.replace(/\.[^.]+$/, '') });
-      n++;
-    }
-    this.save();
-    return n;
-  }
-  async remove(k) {
-    const t = this.list[k]; if (!t) return;
-    this.list.splice(k, 1);
-    if (!BI.has(t.id)) await this.req('readwrite', (s) => s.delete(t.id)).catch(() => {});
-    if (t.id === this.loadedId) { this.unload(); if (this.i >= this.list.length) this.i = 0; }
-    else if (k < this.i) this.i--;
-    this.save();
-  }
-  move(k, d) {
-    const j = k + d; if (j < 0 || j >= this.list.length) return;
-    const L = this.list; [L[k], L[j]] = [L[j], L[k]];
-    if (this.i === k) this.i = j; else if (this.i === j) this.i = k;
-    this.save();
-  }
-  unload() { this.el.pause(); this.el.removeAttribute('src'); this.el.load(); if (this.url && this.url.startsWith('blob:')) URL.revokeObjectURL(this.url); this.url = null; this.loadedId = null; }
-  async loadCur() {
-    const t = this.cur; if (!t || t.id === this.loadedId) return;
-    if (this.loading === t.id) return;
-    if (BI.has(t.id)) { this.unload(); this.url = BI.get(t.id); this.loadedId = t.id; this.el.src = this.url; return; } // 最初からの曲はサイトの mp3
-    this.loading = t.id;
-    let blob = null;
-    try { blob = await this.req('readonly', (s) => s.get(t.id)); } catch (e) { blob = null; }
-    this.loading = null;
-    if (this.cur !== t) return; // 読んでいるあいだに曲が変わった
-    if (!blob) { this.skipBad(); return; }
-    this.unload();
-    this.url = URL.createObjectURL(blob); this.loadedId = t.id;
-    this.el.src = this.url;
-  }
-  skipBad() { // 読めない曲は飛ばす（全部だめなら止める）
-    this.unload();
-    if (++this.bad >= this.list.length) { this.on = false; this.bad = 0; this.GM.toast('ラジオの曲が読めない', 2); return; }
-    this.go(this.i + 1, true);
-  }
-  // k 曲目へ（auto: 曲が終わって次へ。曲名を出す）
-  go(k, auto = false) {
-    const n = this.list.length; if (!n) return;
-    this.i = ((k % n) + n) % n;
-    if (!auto) this.bad = 0;
-    this.unload(); this.save();
-    this.announce = true;
-  }
+  get cur() { return SONGS[this.i]; }
+  save() { try { localStorage.setItem(LS, JSON.stringify({ i: this.i, on: this.on, vol: this.vol })); } catch (e) { /* 容量いっぱい */ } }
+  next() { this.i = (this.i + 1) % SONGS.length; this.loaded = -1; this.announce = true; this.save(); }
   toggle() { this.on = !this.on; this.save(); this.GM.toast(this.on ? 'ラジオ オン' : 'ラジオ オフ', 1.5); }
   setVol(v) { this.vol = v; this.save(); }
 
-  // 毎フレーム（一時停止中も）。inCar: 車に乗っている。preview: スマホのラジオタブを開いている
-  update(dt, inCar, paused, preview, gameVol) {
-    const want = this.on && this.list.length > 0 && ((inCar && !paused) || preview);
+  // 再生を Web Audio に通して、自分のスピーカーと、助手席の人へ送る音の 2 つに分ける（ゲームの音とは別の AudioContext。作り直されないように）
+  graph() {
+    if (this.ac !== null) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.ac = false;
+    if (!AC) return;
+    try {
+      const ac = new AC(), src = ac.createMediaElementSource(this.el);
+      this.gL = ac.createGain(); this.gS = ac.createGain(); this.gL.gain.value = 0; this.gS.gain.value = 0;
+      src.connect(this.gL).connect(ac.destination);
+      if (ac.createMediaStreamDestination) { const d = ac.createMediaStreamDestination(); src.connect(this.gS).connect(d); this.track = d.stream.getAudioTracks()[0] || null; }
+      this.ac = ac;
+    } catch (e) { this.ac = false; }
+  }
+  // 自分の車でラジオが鳴っている（オンラインで送る曲名。鳴っていなければ空）
+  get airing() { return this.wasIn && this.on && !this.el.paused && this.fade > 0.05 ? this.cur.name.slice(0, 48) : ''; }
+  // 助手席: 運転している人のラジオを聞く（track なしで止める）
+  hear(track, name, who) {
+    if (track !== this.inTrack) {
+      this.inTrack = track;
+      if (!this.inEl) this.inEl = new Audio();
+      this.inEl.srcObject = track ? new MediaStream([track]) : null;
+      if (track) { const p = this.inEl.play(); if (p && p.catch) p.catch(() => {}); }
+      else this.inName = '';
+    }
+    if (track && name && name !== this.inName) { this.inName = name; if (this.on) this.GM.toast(`♪ ${name}${who ? `（${who} の車のラジオ）` : ''}`, 3); }
+  }
+
+  // 毎フレーム（一時停止中も）。inCar: 自分が運転している
+  update(dt, inCar, paused, gameVol) {
+    const want = this.on && inCar && !paused;
     if (inCar && !this.wasIn) this.announce = true;
     this.wasIn = inCar;
     if (want) {
-      if (this.loadedId !== (this.cur && this.cur.id)) { this.loadCur(); return; }
+      if (this.loaded !== this.i) { this.loaded = this.i; this.el.src = this.cur.url; }
       if (this.el.paused && this.el.readyState >= 2) {
         const p = this.el.play(); if (p && p.catch) p.catch(() => {});
-        if (this.announce && this.cur && !preview) this.GM.toast(`♪ ${this.cur.name}`, 3);
-        this.announce = false;
       }
+      if (this.announce && !this.el.paused) { this.announce = false; this.GM.toast(`♪ ${this.cur.name}`, 3); }
       this.fade = Math.min(1, this.fade + dt * 3);
     } else {
       this.fade = Math.max(0, this.fade - dt * 4);
       if (this.fade === 0 && !this.el.paused) this.el.pause();
     }
-    this.el.volume = Math.max(0, Math.min(1, this.fade * this.vol * gameVol));
+    if (want || this.fade > 0) this.graph();
+    const v = Math.max(0, Math.min(1, this.fade * this.vol * gameVol));
+    if (this.ac) {
+      if (this.ac.state === 'suspended' && want) this.ac.resume().catch(() => {});
+      this.el.volume = 1; this.gL.gain.value = v; this.gS.gain.value = inCar ? this.fade : 0;
+    } else this.el.volume = v;
+    if (this.inEl) this.inEl.volume = this.inTrack && this.on ? Math.max(0, Math.min(1, this.vol * gameVol * (paused ? 0.4 : 1))) : 0;
   }
 }

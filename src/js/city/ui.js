@@ -321,7 +321,7 @@ export class UI {
   get isOpen() { return !this.el.panel.hidden; }
 
   openPhone(tab = 'map') {
-    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['radio', 'ラジオ'], ['net', 'オンライン'], ['opt', '設定']];
+    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['net', 'オンライン'], ['opt', '設定']];
     const e = this.open(`<div class="oc-tabs">${tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><div class="oc-body"></div>`, 'phone');
     this.phoneTab = tab;
     e.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => this.openPhone(b.dataset.tab); });
@@ -330,33 +330,9 @@ export class UI {
     else if (tab === 'jobs') this.jobsTab(body);
     else if (tab === 'cars') this.carsTab(body);
     else if (tab === 'net') this.netTab(body);
-    else if (tab === 'radio') this.radioTab(body);
     else this.optTab(body);
   }
-  // 車内ラジオ（radio.js）。曲はこのブラウザの中にだけ保存する
-  radioTab(body) {
-    const R = this.GM.radio, esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-    const again = () => { if (this.isOpen && this.phoneTab === 'radio') this.openPhone('radio'); };
-    const rows = R.list.map((t, k) => `<div class="oc-qrow oc-radio${k === R.i ? ' on' : ''}"><span>${k === R.i ? '▶ ' : ''}${k + 1}. ${esc(t.name)}</span><div class="oc-seg"><button type="button" data-play="${k}">再生</button><button type="button" data-up="${k}"${k ? '' : ' disabled'}>▲</button><button type="button" data-dn="${k}"${k < R.list.length - 1 ? '' : ' disabled'}>▼</button><button type="button" data-del="${k}">消す</button></div></div>`).join('');
-    body.innerHTML = `<h4>車内ラジオ</h4>
-      <p class="oc-note">入れた曲が、車に乗っているあいだ上から順番に流れます（最後まで行ったら最初から）。最初から 3 曲入っています。「曲を追加」で入れた曲はこのブラウザの中にだけ保存され、サイトには送られません。</p>
-      <div class="oc-row"><label class="oc-file"><input type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" multiple data-add hidden><span>曲を追加</span></label>
-      <div class="oc-seg" data-onoff><button type="button" data-v="1" class="${R.on ? 'on' : ''}">オン</button><button type="button" data-v="0" class="${R.on ? '' : 'on'}">オフ</button></div></div>
-      ${R.list.length ? `<div class="oc-row"><button type="button" data-prev>前の曲</button><button type="button" data-next>次の曲</button></div>` : ''}
-      <h4>音量</h4><input type="range" min="0" max="100" value="${Math.round(R.vol * 100)}" data-rvol>
-      <h4>曲（${R.list.length}）</h4>${rows || '<p class="oc-note">まだ曲がありません。「曲を追加」から mp3 などを選んでください（いくつでもまとめて選べます）。</p>'}
-      <p class="oc-note">車で N 次の曲・Shift+N 前の曲・B オン/オフ。このタブを開いているあいだは試し聞きできます。</p>`;
-    const inp = body.querySelector('[data-add]');
-    inp.onchange = async () => { const fs = [...inp.files]; if (!fs.length) return; this.GM.toast('曲を入れています…', 30); const n = await R.add(fs).catch(() => 0); this.GM.toast(n ? `${n} 曲入れた` : '音楽ファイルが入れられなかった', 2); again(); };
-    body.querySelectorAll('[data-onoff] button').forEach((b) => { b.onclick = () => { R.on = b.dataset.v === '1'; R.save(); again(); }; });
-    const pv = body.querySelector('[data-prev]'); if (pv) pv.onclick = () => { R.on = true; R.go(R.i - 1); again(); };
-    const nx = body.querySelector('[data-next]'); if (nx) nx.onclick = () => { R.on = true; R.go(R.i + 1); again(); };
-    body.querySelector('[data-rvol]').oninput = (ev) => R.setVol(Number(ev.target.value) / 100);
-    body.querySelectorAll('[data-play]').forEach((b) => { b.onclick = () => { R.on = true; R.go(Number(b.dataset.play)); again(); }; });
-    body.querySelectorAll('[data-up]').forEach((b) => { b.onclick = () => { R.move(Number(b.dataset.up), -1); again(); }; });
-    body.querySelectorAll('[data-dn]').forEach((b) => { b.onclick = () => { R.move(Number(b.dataset.dn), 1); again(); }; });
-    body.querySelectorAll('[data-del]').forEach((b) => { b.onclick = async () => { await R.remove(Number(b.dataset.del)); again(); }; });
-  }
+
   // サーバー設定（net.js の cfg）。ホストは変えられる、参加者は見るだけ
   srvCfgHtml(N, esc) {
     const c = N.cfg, host = N.role === 'host';
@@ -572,13 +548,14 @@ export class UI {
       <h4>建物や山に隠れた物を描かない</h4>${seg('occ', [['1', '描かない'], ['0', '描く']])}
       <h4>人と車の数</h4>${seg('density', [['0.5', '少ない'], ['1', 'ふつう'], ['1.4', '多い']])}
       <h4>音量</h4><input type="range" min="0" max="100" value="${Math.round(O.volume * 100)}" data-vol>
+      <h4>車内ラジオの音量</h4><input type="range" min="0" max="100" value="${Math.round(GM.radio.vol * 100)}" data-rvol>
       <h4>視点の感度</h4><input type="range" min="20" max="250" value="${Math.round(O.sens * 100)}" data-sens>
       <h4>チートコード</h4>${CHEAT_FORM}
       <h4>操作</h4>
       <table class="oc-keys"><tr><td>WASD</td><td>移動（車: アクセル・ブレーキ・ハンドル）</td></tr><tr><td>Shift</td><td>走る</td></tr><tr><td>Space</td><td>ジャンプ（車: サイドブレーキ）</td></tr>
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
       <tr><td>1〜5 / ホイール</td><td>武器を変える</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
-      <tr><td>V</td><td>車の視点</td></tr><tr><td>N / B</td><td>車内ラジオ 次の曲（Shift+N 前の曲）・オン/オフ（曲はスマホの「ラジオ」で入れる）</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
+      <tr><td>V</td><td>車の視点</td></tr><tr><td>B</td><td>車内ラジオ オン/オフ</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
     body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
     const qd = body.querySelector('.oc-qd'); qd.ontoggle = () => { this.qdOpen = qd.open; };
@@ -592,6 +569,7 @@ export class UI {
     const qr = body.querySelector('[data-qreset]'); if (qr) qr.onclick = () => { delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); };
     body.querySelectorAll('.oc-seg[data-k]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
     body.querySelector('[data-vol]').oninput = (ev) => { O.volume = Number(ev.target.value) / 100; GM.applyOpt(); GM.save(); };
+    body.querySelector('[data-rvol]').oninput = (ev) => GM.radio.setVol(Number(ev.target.value) / 100);
     body.querySelector('[data-sens]').oninput = (ev) => { O.sens = Number(ev.target.value) / 100; GM.save(); };
     this.bindCheat(body);
     body.querySelector('[data-unstuck]').onclick = () => { this.close(); GM.unstuck(); };

@@ -314,6 +314,7 @@ export class Net {
     r.tgt.set(m.x, m.y, m.z); r.tyaw = m.yaw;
     r.vel.set(Number(m.vx) || 0, Number(m.vy) || 0, Number(m.vz) || 0);
     if (first || r.pos.distanceTo(r.tgt) > 25) { r.pos.copy(r.tgt); r.yaw = r.tyaw; }
+    if (m.ra !== undefined) { if (typeof m.ra === 'string') m.ra = m.ra.slice(0, 48); else delete m.ra; } // 車内ラジオの曲名
     r.st = m; r.seen = this.GM.time; r.age = 0;
   }
 
@@ -378,6 +379,7 @@ export class Net {
     m.yaw = Math.round(m.yaw * 1000) / 1000;
     if (P.pass) m.pass = P.pass.id; // ほかの人の車の助手席（描かない・当たらない）
     if (P.dead && !P.busted && P.person.rag) m.dead = 1; // たおれた: ほかの人の画面でも体が崩れ落ちる（ラグドール）
+    { const ra = this.GM.radio && this.GM.radio.airing; if (ra) m.ra = ra; } // 車内ラジオの曲名（助手席の人に音を送る）
     if (this.voice.talking) m.vo = 1; // マイクを入れている（ホストが声を中継する）
     return m;
   }

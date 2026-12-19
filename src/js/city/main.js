@@ -69,7 +69,7 @@ async function boot() {
         <button type="button" data-b="fire" data-m="foot">攻撃</button><button type="button" data-b="aim" data-m="foot">構え</button>
         <button type="button" data-b="jump" data-m="foot">ジャンプ</button><button type="button" data-b="wpn" data-m="foot">武器</button>
         <button type="button" data-b="hand" data-m="car">サイド</button><button type="button" data-b="horn" data-m="car">♪</button>
-        <button type="button" data-b="cam" data-m="car">視点</button><button type="button" data-b="cannon" data-m="tank">砲撃</button>
+        <button type="button" data-b="cam" data-m="car">視点</button><button type="button" data-b="radio" data-m="radio">ラジオ</button><button type="button" data-b="cannon" data-m="tank">砲撃</button>
         <button type="button" data-b="up" data-m="air">上昇</button><button type="button" data-b="down" data-m="air">下降</button>
         <button type="button" data-b="enter" class="big">乗る</button><button type="button" data-b="act" class="act" hidden>入る</button>
       </div>
@@ -91,7 +91,7 @@ async function boot() {
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
       <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てして担架で運び、サイレンを鳴らして去っていく。救急車も奪える（★1）</li>
-      <li><b>車内ラジオ</b>車に乗っているあいだ、ラジオの曲が順番に流れる（最初から 3 曲）。スマホ（Tab）の「ラジオ」で自分の曲（mp3 など）も足せる。N で次の曲、B でオン・オフ。曲はそのブラウザの中にだけ保存される</li>
+      <li><b>車内ラジオ</b>車に乗っているあいだ、ラジオの曲が順番に流れる（曲は飛ばせない）。B（スマホは「ラジオ」ボタン）でオン・オフ、音量は設定で。オンラインでは助手席の人にも聞こえる</li>
       <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
     </ul>
   </section>`);
@@ -248,7 +248,7 @@ void main(){
   const amb = (GM.amb = new Ambulance(GM));
   const places = (GM.places = new Places(GM));
   const ui = (GM.ui = new UI(GM, box));
-  const radio = GM.radio = new Radio(GM); // 車内ラジオ（自分の曲。radio.js）
+  const radio = GM.radio = new Radio(GM); // 車内ラジオ（radio.js）
 
   GM.focusPos = () => (P.car ? P.car.body.pos : P.mech ? P.mech.pos : P.pos);
   // ジムの足もとの高さ（地形と建物の屋根。小物は無視）
@@ -1197,8 +1197,7 @@ void main(){
     if ((e.code === 'Tab' || e.code === 'KeyM') && !e.repeat) { if (ui.isOpen) ui.close(); else { unlock(); ui.openPhone('map'); } return; }
     if (e.code === 'KeyT' && !e.repeat && net.voice.on) { net.voice.setMute(!net.voice.muted); GM.toast(net.voice.muted ? 'マイクをミュートした' : 'マイクを入れた', 1.5); return; } // ボイスチャット
     if (GM.paused) return;
-    if (e.code === 'KeyN' && !e.repeat && P.car) { if (!radio.list.length) GM.toast('スマホの「ラジオ」で曲を入れると車で流れる', 2.5); else if (!radio.on) radio.toggle(); else radio.go(radio.i + (e.shiftKey ? -1 : 1)); return; } // ラジオ: 次の曲（Shift で前の曲）
-    if (e.code === 'KeyB' && !e.repeat && P.car && radio.list.length) { radio.toggle(); return; } // ラジオ オン・オフ
+    if (e.code === 'KeyB' && !e.repeat && (P.car || P.pass)) { radio.toggle(); return; } // ラジオ オン・オフ（助手席では聞く・聞かない）
     if (!e.repeat) pressed.add(e.code);
     keys.add(e.code);
   });
@@ -1283,6 +1282,7 @@ void main(){
         else if (k === 'act') pressed.add('KeyE');
         else if (k === 'cam') pressed.add('KeyV');
         else if (k === 'aim') P.touchAim = !P.touchAim;
+        else if (k === 'radio') radio.toggle();
       });
     }
     tb.btns = T.querySelector('.oc-tb'); tb.root = T;
@@ -1722,7 +1722,7 @@ void main(){
     if (started) autoRes(dt);
     dt = Math.min(dt, 0.1);
     if (GM.cheats.slow && started) dt *= 0.4;
-    if (started) radio.update(dt, !!P.car && !P.dead, GM.paused || !visible, ui.isOpen && ui.phoneTab === 'radio', CS.opt.volume);
+    if (started) radio.update(dt, !!P.car && !P.dead, GM.paused || !visible, CS.opt.volume);
     // 一時停止: ひとりのときは世界を止める。オンラインのときは止めない（メニュー・スマホを開いているあいだも世界は動き、
     // 自分は操作できないだけ。キーとクリックは GM.paused で受けつけない）
     const netRun = started && net.on;
@@ -1786,7 +1786,7 @@ void main(){
     const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `ローター ${Math.round(air.rotorK * 100)}%　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
     const chuteTxt = !P.car && !P.mech && P.canChute ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを開く` : null;
     ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ジムを修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (here && pressed.has('KeyE')) { unlock(); ui.openShop(here); }
     else if (fish && pressed.has('KeyE')) { unlock(); leisure.act(); }

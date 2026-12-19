@@ -1,9 +1,10 @@
 // ボイスチャット（オンライン）。つないでいる WebRTC に、最初から音声の通り道を 8 本作っておく（あとで話し合い直さなくてよい）。
 // 参加者 → ホスト: 0 番に自分のマイク。ホスト → 参加者: 0 番にホストのマイク、1〜7 番にほかの参加者の声をそのまま中継する。
 // どの番がだれの声かは、ホストが 'vm' で教える。聞こえる大きさは近い人ほど大きく（設定で同じにもできる）。
+// 最後の 7 番は車内ラジオ専用（radio.js）: 運転している人 → ホスト → 同じ車の助手席の人。声は 0〜6 番（8 人で足りる）。
 import { clamp } from './noise.js';
 
-export const VSLOTS = 8;
+export const VSLOTS = 8, RSLOT = VSLOTS - 1;
 // 参加者: offer を作る前に通り道を作る
 export function addVoiceSlots(pc) { try { for (let i = 0; i < VSLOTS; i++) pc.addTransceiver('audio', { direction: 'sendrecv' }); } catch { /* 音声なし */ } }
 // ホスト: offer を受けたあと、answer を作る前に送れるようにする
@@ -20,13 +21,18 @@ export async function packSdp(desc) {
     return 'z:' + b64(new Uint8Array(buf));
   } catch { return txt; }
 }
+// 相手が受けられる音を「ステレオ・高めのビットレート」にする（ラジオの音楽用。声はもともと 1ch なので変わらない）
+function hiFi(d) {
+  try { if (d && typeof d.sdp === 'string') d.sdp = d.sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1)(?![^\r\n]*stereo)/g, '$1;stereo=1;sprop-stereo=1;maxaveragebitrate=128000'); } catch { /* そのまま */ }
+  return d;
+}
 export async function unpackSdp(s) {
   s = String(s || '');
-  if (!s.startsWith('z:')) return JSON.parse(s);
+  if (!s.startsWith('z:')) return hiFi(JSON.parse(s));
   const bin = atob(s.slice(2)), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const txt = await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
-  return JSON.parse(txt);
+  return hiFi(JSON.parse(txt));
 }
 
 const _buf = new Uint8Array(512);
@@ -74,6 +80,34 @@ export class Voice {
     this.stop();
     for (const o of this.outs.values()) this.dropOut(o);
     this.outs.clear(); this.map.clear();
+    if (this.GM.radio) this.GM.radio.hear(null);
+  }
+  // 車内ラジオ（radio.js）を 7 番で送る・中継する・聞く
+  radio() {
+    const N = this.net, GM = this.GM, R = GM.radio, P = GM.P;
+    if (!R) return;
+    const mine = R.airing && R.track ? R.track : null;
+    const put = (tx, tr) => { if (tx && tx.sender.track !== tr) tx.sender.replaceTrack(tr).catch(() => {}); };
+    const peerOf = (id) => { for (const p of N.peers.values()) if (p.id === id) return p; return null; };
+    const drv = P.pass ? N.remotes.get(P.pass.id) : null, ra = drv && drv.st && drv.st.ra ? drv.st.ra : '';
+    let hear = null;
+    if (N.role === 'guest') {
+      const h = N.peers.get('host'), tx = h ? audioTx(h.pc)[RSLOT] : null;
+      let rider = false; if (mine) for (const r of N.remotes.values()) if (r.st && r.st.pass === N.id) { rider = true; break; }
+      put(tx, rider ? mine : null); // 助手席にだれかいるときだけ送る
+      if (ra && tx) hear = tx.receiver.track;
+    } else {
+      for (const p of N.peers.values()) {
+        const tx = audioTx(p.pc)[RSLOT]; if (!p.id || !tx) continue;
+        const r = N.remotes.get(p.id), d = r && r.st ? r.st.pass : null;
+        let tr = null;
+        if (d === N.id) tr = mine;
+        else if (d) { const q = peerOf(d), dr = N.remotes.get(d); if (q && dr && dr.st && dr.st.ra) { const qt = audioTx(q.pc)[RSLOT]; tr = qt ? qt.receiver.track : null; } }
+        put(tx, tr);
+      }
+      if (ra && drv) { const q = peerOf(drv.id), qt = q ? audioTx(q.pc)[RSLOT] : null; if (qt) hear = qt.receiver.track; }
+    }
+    R.hear(hear, ra, drv && drv.name);
   }
   // 参加者: ホストから「この番はこの人」
   onMap(m) {
@@ -99,14 +133,14 @@ export class Voice {
       const m = { [N.id]: 0 };
       let k = 1;
       for (const q of list) {
-        if (q === p || k >= tx.length) continue;
+        if (q === p || k >= RSLOT) continue;
         const src = audioTx(q.pc)[0], r = N.remotes.get(q.id);
         if (!src) continue;
         const tr = r && r.st && r.st.vo ? src.receiver.track : null;
         if (tx[k].sender.track !== tr) tx[k].sender.replaceTrack(tr).catch(() => {});
         m[q.id] = k; k++;
       }
-      for (; k < tx.length; k++) if (tx[k].sender.track) tx[k].sender.replaceTrack(null).catch(() => {});
+      for (; k < RSLOT && k < tx.length; k++) if (tx[k].sender.track) tx[k].sender.replaceTrack(null).catch(() => {});
       const key = JSON.stringify(m);
       if (p.vmKey !== key) { p.vmKey = key; N.sendTo(p, { t: 'vm', m }, true); }
     }
@@ -143,6 +177,7 @@ export class Voice {
       this.t = 0.5;
       this.sendMine();
       if (N.role === 'host') this.hostRoute();
+      this.radio();
       const w = this.wantTracks();
       for (const [id, o] of [...this.outs]) if (w.get(id) !== o.track) { this.dropOut(o); this.outs.delete(id); }
       for (const [id, tr] of w) if (tr && !this.outs.has(id)) { const o = this.makeOut(tr); if (o) this.outs.set(id, o); }
