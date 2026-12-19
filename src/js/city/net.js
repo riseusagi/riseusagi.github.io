@@ -418,6 +418,7 @@ export class Net {
     b.v.copy(r.vel); b.w.set(0, 0, 0);
     c.speed = r.vel.length();
     if (c.heli) { c.rotorK = 1; c.rotA = (c.rotA || 0) + 44 * dt; c.tailA = (c.tailA || 0) + 130 * dt; }
+    if (c.jet) { c.thr = 0.8; c.time = (c.time || 0) + dt; } // 戦闘機の炎
     if (c.bike) { c.lean = Number(s.lean) || 0; c.spinA = (c.spinA || 0) + c.speed / 0.33 * dt; c.pedalA = (c.pedalA || 0) + c.speed * dt * 0.9; }
     for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
     tankPose(c, s.tk, dt);

@@ -92,7 +92,7 @@ export class NetWorld {
       if (!nr) continue;
       if (nr.d > 150 && odd && c._nsT !== undefined && now - c._nsT < 0.5) continue; // 遠い車は 1 秒に 4 回
       c._nsT = now; this.sentC.set(this.nid(c), now);
-      const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (c.cop ? 8 : 0) | (c.exploded ? 16 : 0) | (c.heli && c.rotorK > 0.2 ? 32 : 0);
+      const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (c.cop ? 8 : 0) | (c.exploded ? 16 : 0) | ((c.heli && c.rotorK > 0.2) || (c.jet && c.thr > 0.05) ? 32 : 0);
       const e = [this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)];
       const M = c.model; if (M && M.turret) e.push([Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, r2(M.barrel.position.z)]); // 戦車の砲塔
       cars.push(e);
@@ -227,6 +227,7 @@ export class NetWorld {
     for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
     tankPose(c, x.tk, dt);
     if (c.heli) { const on = x.f & 32 ? 1 : 0; c.rotorK = on; c.rotA += on * 44 * dt; c.tailA += on * 130 * dt; }
+    if (c.jet) c.thr = x.f & 32 ? 0.7 : 0; // 戦闘機の炎
     if (c.bike) c.spinA += c.speed / 0.33 * dt;
     if (CARS[x.type] && c.setLod) { const cp = GM.camera.position, iD = GM.Q.impD; c.setLod((b.pos.x - cp.x) ** 2 + (b.pos.z - cp.z) ** 2 > (iD - 15) * (iD - 15)); }
     try { c.syncVisual(1); } catch { /* 見た目だけ */ }

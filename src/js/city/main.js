@@ -622,6 +622,20 @@ void main(){
     SLOWMO: () => toggle('slow', 'スローモーション ON', 'スローモーション OFF'),
     HAYAASHI: () => toggle('feet', '足が速くなった ON', '足が速くなった OFF'),
     TSUKI: () => toggle('moon', '月の重力 ON', '月の重力 OFF'),
+    SENTOUKI: () => { const s = beside(P.car ? 18 : 14); rides.add('jet', s.x, s.z, s.yaw, { color: [0x6f7a86, 0x3d4a3a, 0x2a3440, 0xd8dade][Math.floor(Math.random() * 4)] }); return '戦闘機が出てきた（F で乗る。道を走って離陸）'; },
+    SORAKARA: () => { // 空の上で、飛んでいる戦闘機に乗った状態から
+      if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
+      const yaw = GM.viewYaw(), x = P.pos.x + Math.sin(yaw) * 40, z = P.pos.z + Math.cos(yaw) * 40;
+      const c = rides.add('jet', x, z, yaw, { y: heightAt(x, z) + 420, speed: 120, color: 0x6f7a86 }); c.thr = 0.75;
+      enterCar(c); return '空から戦闘機スタート！';
+    },
+    HIKOUSEN: () => { const s = beside(P.car ? 26 : 22); rides.add('blimp', s.x, s.z, s.yaw, { color: [0xc81e1e, 0x1f5fd0, 0xf0b400][Math.floor(Math.random() * 3)] }); return '飛行船が出てきた（F で乗る）'; },
+    KUUBAKU: () => { toys.cast('kuubaku', 130); return '空爆を呼んだ（カメラの向きの先へ）'; },
+    PENKI: () => {
+      const c = P.car || nearestCar(); if (!c || c.netProxy || !c.model || !c.model.paint) return '近くに車がない';
+      const col = new THREE.Color().setHSL(Math.random(), 0.75, 0.48).getHex();
+      c.color = col; c.model.paint.color.setHex(col); return 'ペンキで塗り替えた';
+    },
     BATANKYU: () => { if (P.dead) return 'もうたおれている'; wasted({}); return 'ばたんきゅー'; }, // 自分をたおす
     NITRO: () => toggle('nitro', '車の加速 3 倍 ON', '車の加速 3 倍 OFF'),
     HEIWA: () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
@@ -798,7 +812,10 @@ void main(){
     if (c.special) {
       c.occupied = true;
       if (c.bike && c.fallT > 0) { const b = c.body, f = b.ax[2]; c.fallT = 0; c.spawn(b.pos.x, heightAt(b.pos.x, b.pos.z), b.pos.z, Math.atan2(f.x, f.z), 0); }
-      const tip = c.heli ? (touch ? 'ヘリ: 上昇/下降ボタン・アクセル/ブレーキで前後・◀▶ で向き（ローターが回りきると浮く）' : 'ヘリ: Space 上昇・Shift 下降・W/S 前後・A/D 向き（ローターが回りきると浮く）')
+      const tip = c.jet ? (touch ? '戦闘機: アクセル/ブレーキでスロットル（離すとそのまま）・上昇/下降で機首・◀▶ で傾けて曲がる・砲撃でミサイル。道を走って 55m/s をこえたら上昇で離陸'
+        : '戦闘機: W/S スロットル（離すとそのまま・いちばん上で W 長押しはアフターバーナー）・Space/Shift 機首の上げ下げ・A/D 傾けて曲がる・左クリック ミサイル。道を走って 55m/s をこえたら Space で離陸')
+        : c.blimp ? (touch ? '飛行船: 上昇/下降ボタン・アクセル/ブレーキで前後・◀▶ で向き（ゆっくり）' : '飛行船: Space 上昇・Shift 下降・W/S 前後・A/D 向き（ゆっくり。エンジンがかかると浮く）')
+        : c.heli ? (touch ? 'ヘリ: 上昇/下降ボタン・アクセル/ブレーキで前後・◀▶ で向き（ローターが回りきると浮く）' : 'ヘリ: Space 上昇・Shift 下降・W/S 前後・A/D 向き（ローターが回りきると浮く）')
         : c.bicycle ? (touch ? '自転車: アクセルでこぐ・ブレーキ・◀▶ ハンドル' : '自転車: W こぐ・S ブレーキ・A/D ハンドル・Shift 立ちこぎ')
         : (touch ? 'バイク: アクセル・ブレーキ・◀▶ ハンドル。ぶつかると投げ出される' : 'バイク: W アクセル・S ブレーキ・A/D ハンドル・Shift ウィリー。ぶつかると投げ出される');
       const key = 'tip_' + c.type;
@@ -1384,7 +1401,9 @@ void main(){
       const nearM = camState.mode === 1, highM = camState.mode === 2;
       const dist = (g.L * 0.62 + (highM ? 10.5 : nearM ? 2.4 : 4.3)) * camState.zoom;
       const h = g.truck ? g.boxH : g.roofH;
-      const pitch = clamp((highM ? 0.62 : nearM ? 0.2 : 0.23) + camState.op, -0.2, 1.25);
+      const jp = car.jet && camState.idle > 1 ? Math.asin(clamp(_f.y, -1, 1)) * 0.85 : 0; // 戦闘機: 機首を上げ下げするとカメラも
+      camState.jp = damp(camState.jp || 0, jp, 4, dt);
+      const pitch = clamp((highM ? 0.62 : nearM ? 0.2 : 0.23) + camState.op - camState.jp, -1.2, 1.25);
       camState.y = damp(camState.y, grp.position.y, 9, dt);
       _l.set(grp.position.x, camState.y + h * 0.75 + 0.75, grp.position.z);
       _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
@@ -1395,7 +1414,7 @@ void main(){
       if (_p.y < gh) _p.y = gh;
       camera.position.copy(_p);
       const ahead = (highM ? 6 : 4) * Math.min(1, camState.zoom);
-      camera.lookAt(_l.x + Math.sin(yaw) * ahead, _l.y - 0.1, _l.z + Math.cos(yaw) * ahead);
+      camera.lookAt(_l.x + Math.sin(yaw) * ahead, _l.y - 0.1 + Math.tan(camState.jp || 0) * ahead, _l.z + Math.cos(yaw) * ahead);
       // 降りたときの向きを合わせておく
       camS.yaw = yaw;
     }
@@ -1633,7 +1652,7 @@ void main(){
     const spd = car.speed;
     {
       // キーボードとタッチのボタンは同じ: 切り返しは速く、速いほどゆっくり切る
-      const rate = tgt === 0 ? 6 : Math.sign(tgt) !== Math.sign(input.steer) && input.steer !== 0 ? 8 : 3.2 - Math.min(1.7, spd / 25);
+      const rate = car.jet ? 7 : tgt === 0 ? 6 : Math.sign(tgt) !== Math.sign(input.steer) && input.steer !== 0 ? 8 : 3.2 - Math.min(1.7, spd / 25);
       input.steer += clamp(tgt - input.steer, -rate * dt, rate * dt);
     }
     input.up = damp(input.up, up, up > input.up ? 7 : 12, dt);
@@ -1645,7 +1664,7 @@ void main(){
     else if (car.spec.rocket >= 4) { car.lift = hand; if (hand) I.hand = 0; } // ノヴァ・インフィニティ: いつでも Space で真上に上がる
     if (car.special) {
       const fr = !P.freeze && !dbgDrive;
-      I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : 0;
+      I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : (dbgDrive && dbgDrive.lift) || 0; // dbgDrive.lift: テスト用
       I.wheelie = fr && !touch && k('ShiftLeft', 'ShiftRight') ? 1 : 0;
       if (car.air) I.hand = 0;
     }
@@ -1787,7 +1806,7 @@ void main(){
     const nc = !rcar && !P.car && !P.mech && !P.pass && !nm && !here && !leisure.busy && !inRail ? nearestCar() : null;
     const pm = P.mech;
     const air = P.car && P.car.air ? P.car : null;
-    const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `ローター ${Math.round(air.rotorK * 100)}%　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
+    const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `${air.blimp ? 'エンジン' : 'ローター'} ${Math.round(air.rotorK * 100)}%　` : ''}${air.jet ? `速さ ${Math.round(air.speed * 3.6)}km/h　スロットル ${Math.round(air.thr * 100)}%${air.ab > 0.5 ? '＋AB' : ''}　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
     const chuteTxt = !P.car && !P.mech && P.canChute ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを開く` : null;
     ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ジムを修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
     if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rail.ride && rail.ride.sit ? '立つ' : '座る') : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }

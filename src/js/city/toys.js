@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { groundHooks, floorHooks, groundInfo, heightAt } from './world.js';
 import { Body } from './physics.js';
 import { clamp } from './noise.js';
+import { RIDES } from './aircraft.js';
 
 const V = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -262,6 +263,30 @@ export class Toys {
       return e.t < 20;
     } };
     void x; void z;
+    this.events.push(e);
+  }
+  // 空爆: 戦闘機が低く飛んできて、(x, z) のまわりの通り道に爆弾を 12 発落とす。爆弾は呼んだ人の画面だけ（弾と爆発はオンラインで配られる）
+  airstrike(x, z, yaw, remote) {
+    const GM = this.GM, M = RIDES.jet.buildModel(0x55606c), grp = M.group;
+    grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    for (const f of M.flames) { f.visible = true; f.scale.set(1.15, 1.15, 3.6); }
+    M.flameMat.opacity = 0.85; M.flameMat.color.setRGB(2, 1.1, 1.1); M.gear.visible = false;
+    grp.quaternion.setFromAxisAngle(_v.set(0, 1, 0), yaw);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), alt = heightAt(x, z) + 110, sp = 150;
+    GM.scene.add(grp);
+    let along = -800, dropped = 0, heard = false;
+    const e = { update: (dt) => {
+      along += sp * dt;
+      const px = x + fx * along, pz = z + fz * along;
+      grp.position.set(px, alt + Math.sin(along * 0.004) * 4, pz);
+      if (!heard && along > -360) { heard = true; GM.audio.boost(grp.position, 3); }
+      // 横へ 25m/s・下へ 8m/s で落とす（4 秒で 100m 先に落ちる）→ 落ちる所が (x, z) の前後 90m に並ぶ
+      while (!remote && dropped < 12 && along >= -190 + dropped * 15) {
+        dropped++;
+        GM.police.addShell(new V(px, alt - 1.6, pz), new V(fx * 25, -8, fz * 25), { g: 9.8, r: 9, dmg: 950, byPlayer: true, rocket: true, snd: '', life: 12, pow: 1.2 });
+      }
+      return along < 900;
+    }, end: () => { GM.scene.remove(grp); grp.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); } };
     this.events.push(e);
   }
   // 竜巻（40 秒。決まった道すじで動き、近くの車・物・人を巻き上げる）
@@ -704,6 +729,7 @@ export class Toys {
       case 'hole': this.blackhole(x, z, remote); break;
       case 'clear': this.clear(); break;
       case 'meteor': if (!remote) this.meteors(x, z, s); break;
+      case 'kuubaku': this.airstrike(x, z, yaw, remote); break;
       case 'carrain': if (!remote) this.carRain(); break;
       case 'money': if (!remote) this.moneyRain(); break;
       default: return false;
