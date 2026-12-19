@@ -314,7 +314,8 @@ export class Net {
     r.tgt.set(m.x, m.y, m.z); r.tyaw = m.yaw;
     r.vel.set(Number(m.vx) || 0, Number(m.vy) || 0, Number(m.vz) || 0);
     if (first || r.pos.distanceTo(r.tgt) > 25) { r.pos.copy(r.tgt); r.yaw = r.tyaw; }
-    if (m.ra !== undefined) { if (typeof m.ra === 'string') m.ra = m.ra.slice(0, 48); else delete m.ra; } // 車内ラジオの曲名
+    if (m.ra !== undefined && m.ra !== 1) delete m.ra; // 車内ラジオがオン（助手席の人も同じ曲を鳴らす）
+    if (this.role === 'guest' && Number.isFinite(m.rt) && this.GM.radio) this.GM.radio.syncTo(m.rt); // ラジオの時計はホストに合わせる
     r.st = m; r.seen = this.GM.time; r.age = 0;
   }
 
@@ -379,7 +380,9 @@ export class Net {
     m.yaw = Math.round(m.yaw * 1000) / 1000;
     if (P.pass) m.pass = P.pass.id; // ほかの人の車の助手席（描かない・当たらない）
     if (P.dead && !P.busted && P.person.rag) m.dead = 1; // たおれた: ほかの人の画面でも体が崩れ落ちる（ラグドール）
-    { const ra = this.GM.radio && this.GM.radio.airing; if (ra) m.ra = ra; } // 車内ラジオの曲名（助手席の人に音を送る）
+    const R = this.GM.radio;
+    if (R && P.car && R.on) m.ra = 1; // 車内ラジオがオン
+    if (R && this.role === 'host') m.rt = Math.round(R.clock() * 10) / 10; // ラジオの時計（参加者が合わせる。全員同じ曲の同じところ）
     if (this.voice.talking) m.vo = 1; // マイクを入れている（ホストが声を中継する）
     return m;
   }
