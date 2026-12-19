@@ -21,6 +21,7 @@ import { Ambulance } from './ambulance.js';
 import { Traffic } from './traffic.js';
 import { Effects, BREAK_SPEED } from './effects.js';
 import { GameAudio } from './audio.js';
+import { Radio } from './radio.js';
 import { clamp, damp, smooth, lerp } from './noise.js';
 import { Leisure } from './leisure.js';
 import { Rail } from './rail.js';
@@ -90,6 +91,7 @@ async function boot() {
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
       <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てして担架で運び、サイレンを鳴らして去っていく。救急車も奪える（★1）</li>
+      <li><b>車内ラジオ</b>スマホ（Tab）の「ラジオ」で自分の曲（mp3 など）を入れると、車に乗っているあいだ順番に流れる。N で次の曲、B でオン・オフ。曲はそのブラウザの中にだけ保存される</li>
       <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
     </ul>
   </section>`);
@@ -246,6 +248,7 @@ void main(){
   const amb = (GM.amb = new Ambulance(GM));
   const places = (GM.places = new Places(GM));
   const ui = (GM.ui = new UI(GM, box));
+  const radio = GM.radio = new Radio(GM); // 車内ラジオ（自分の曲。radio.js）
 
   GM.focusPos = () => (P.car ? P.car.body.pos : P.mech ? P.mech.pos : P.pos);
   // ジムの足もとの高さ（地形と建物の屋根。小物は無視）
@@ -1194,6 +1197,8 @@ void main(){
     if ((e.code === 'Tab' || e.code === 'KeyM') && !e.repeat) { if (ui.isOpen) ui.close(); else { unlock(); ui.openPhone('map'); } return; }
     if (e.code === 'KeyT' && !e.repeat && net.voice.on) { net.voice.setMute(!net.voice.muted); GM.toast(net.voice.muted ? 'マイクをミュートした' : 'マイクを入れた', 1.5); return; } // ボイスチャット
     if (GM.paused) return;
+    if (e.code === 'KeyN' && !e.repeat && P.car) { if (!radio.list.length) GM.toast('スマホの「ラジオ」で曲を入れると車で流れる', 2.5); else if (!radio.on) radio.toggle(); else radio.go(radio.i + (e.shiftKey ? -1 : 1)); return; } // ラジオ: 次の曲（Shift で前の曲）
+    if (e.code === 'KeyB' && !e.repeat && P.car && radio.list.length) { radio.toggle(); return; } // ラジオ オン・オフ
     if (!e.repeat) pressed.add(e.code);
     keys.add(e.code);
   });
@@ -1717,6 +1722,7 @@ void main(){
     if (started) autoRes(dt);
     dt = Math.min(dt, 0.1);
     if (GM.cheats.slow && started) dt *= 0.4;
+    if (started) radio.update(dt, !!P.car && !P.dead, GM.paused || !visible, ui.isOpen && ui.phoneTab === 'radio', CS.opt.volume);
     // 一時停止: ひとりのときは世界を止める。オンラインのときは止めない（メニュー・スマホを開いているあいだも世界は動き、
     // 自分は操作できないだけ。キーとクリックは GM.paused で受けつけない）
     const netRun = started && net.on;
