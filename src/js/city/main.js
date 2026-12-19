@@ -563,9 +563,12 @@ void main(){
     key: (c) => !GM.paused && keys.has(c),
     touch,
   });
+  // チートで出す物: 向きはカメラの向き、位置はプレイヤーからカメラの向きへ d m
+  const _vy = new V();
+  GM.viewYaw = () => { const d = camera.getWorldDirection(_vy); return Math.hypot(d.x, d.z) > 1e-4 ? Math.atan2(d.x, d.z) : camS.yaw; };
   const beside = (d) => {
-    const yaw = P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw;
-    return { x: P.pos.x + Math.sin(yaw) * d, z: P.pos.z + Math.cos(yaw) * d, yaw };
+    const yaw = GM.viewYaw(), fp = P.car ? P.car.body.pos : P.pos;
+    return { x: fp.x + Math.sin(yaw) * d, z: fp.z + Math.cos(yaw) * d, yaw };
   };
   const giveCar = (type, color) => {
     const s = beside(P.car ? 9 : 7);
@@ -619,6 +622,7 @@ void main(){
     SLOWMO: () => toggle('slow', 'スローモーション ON', 'スローモーション OFF'),
     HAYAASHI: () => toggle('feet', '足が速くなった ON', '足が速くなった OFF'),
     TSUKI: () => toggle('moon', '月の重力 ON', '月の重力 OFF'),
+    BATANKYU: () => { if (P.dead) return 'もうたおれている'; wasted({}); return 'ばたんきゅー'; }, // 自分をたおす
     NITRO: () => toggle('nitro', '車の加速 3 倍 ON', '車の加速 3 倍 OFF'),
     HEIWA: () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
     HAYAOKURI: () => toggle('fast', '時間が 10 倍で進む ON', '時間が 10 倍で進む OFF'),

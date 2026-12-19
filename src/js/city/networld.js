@@ -69,7 +69,7 @@ export class NetWorld {
       if (L.length) { this.handoff(L); this.dedupe(); }
       this.counts(L);
       for (const [k, t] of this.tomb) if (now - t > 4) this.tomb.delete(k);
-      if (this.pending && now - this.pending.t > 3) { this.pending = null; }
+      if (this.pending && now - this.pending.t > 4) { this.pending = null; GM.toast('乗れなかった（返事がない）。もう一度 F で', 2.5); }
     }
     let budget = 4; // 1 フレームに作る車の数（形を作るのが重いので）
     for (const [k, x] of this.pc) {
@@ -325,7 +325,7 @@ export class NetWorld {
       b.v.set(d.v[0], d.v[1], d.v[2]); b.w.set(d.w[0], d.w[1], d.w[2]);
       c.health = clamp(Number(d.hp) || 1000, 1, 1000);
       c.syncVisual(1);
-      if (enter) { this.pending = null; const P = GM.P; if (!P.car && !P.mech && !P.dead && Math.hypot(b.pos.x - P.pos.x, b.pos.z - P.pos.z) < 8) GM.enterCar(c); }
+      if (enter) { this.pending = null; const P = GM.P; if (!P.car && !P.mech && !P.dead && Math.hypot(b.pos.x - P.pos.x, b.pos.z - P.pos.z) < 20) GM.enterCar(c); }
       return;
     }
     const c = new Vehicle(d.type, CARS[d.type], { color: num(d.color) ? d.color : 0x888888, scene: GM.scene, plateTex: GM.M.plateTex, darkRims: !!CARS[d.type].geo.sporty });
@@ -344,7 +344,7 @@ export class NetWorld {
     if (enter) {
       this.pending = null;
       const P = GM.P;
-      if (!P.car && !P.dead && Math.hypot(b.pos.x - P.pos.x, b.pos.z - P.pos.z) < 7) GM.enterCar(c);
+      if (!P.car && !P.mech && !P.dead && Math.hypot(b.pos.x - P.pos.x, b.pos.z - P.pos.z) < 20) GM.enterCar(c);
     }
   }
   takePed(d) {
@@ -450,7 +450,7 @@ export class NetWorld {
   }
   // 影の車に乗りこむ（持ち主に頼んで引き渡してもらう）
   take(x) {
-    if (this.pending && this.now() - this.pending.t < 3) return;
+    if (this.pending && this.now() - this.pending.t < 4) return;
     this.pending = { key: x.key, t: this.now() };
     this.net.out({ t: 'tk', to: x.owner, from: this.net.id, n: x.n }, true);
   }
@@ -458,7 +458,7 @@ export class NetWorld {
     let best = null, bd = 1e9;
     for (const x of this.pc.values()) {
       const c = x.car;
-      if (!c || c.exploded || (x.f & 4) || !(CARS[x.type] || RIDES[x.type])) continue;
+      if (!c || c.exploded || !(CARS[x.type] || RIDES[x.type])) continue; // サイレンを鳴らしているパトカーにも乗れる
       const b = c.body, dx = b.pos.x - pos.x, dz = b.pos.z - pos.z;
       const lx = Math.abs(dx * b.ax[0].x + dz * b.ax[0].z) - c.spec.geo.W / 2, lz = Math.abs(dx * b.ax[2].x + dz * b.ax[2].z) - c.spec.geo.L / 2;
       const d = Math.hypot(Math.max(0, lx), Math.max(0, lz));
@@ -489,13 +489,22 @@ export class NetWorld {
     } else if (m.t === 'hh') {
       GM.police.hurtHeli(clamp(Number(m.dmg) || 0, 0, 300), false);
     } else if (m.t === 'tk') {
-      // ほかの人が乗りこむ: 街の車・チートで出した車・乗り物（ヘリ・バイク・UFO など）を渡す
-      const c = GM.allCars().find((q) => q.nid === m.n);
-      if (!c || c === GM.P.car || c.exploded || c.netProxy) return;
-      const npc = !c.keep && !c.owned && c.ai && CARS[c.type] && (c.ai.state === 'drive' || c.ai.state === 'parked' || c.ai.state === 'stunned');
-      const cheat = c.cheat && !c.keep && CARS[c.type];
-      const ride = RIDES[c.type] && GM.rides && GM.rides.list.includes(c) && !c.occupied;
-      if (npc || cheat || ride) this.giveCar(c, m.from, true);
+      // ほかの人が乗りこむ: 街の車・パトカー・戦車・救急車・だれかの車・チートで出した車・乗り物（ヘリ・バイク・UFO など）を渡す
+      // 渡せないときも理由を返す（返さないと相手は「乗りこんでいます…」のまま待ち続けていた）
+      const c = GM.allCars().find((q) => q.nid === m.n), R = GM.rides;
+      const ride = c && RIDES[c.type];
+      const no = !c || c.exploded || c.netProxy ? '車が見つからなかった' : c === GM.P.car ? 'だれかが運転している'
+        : c.rival || c.keep ? 'レースの車には乗れない' : !(CARS[c.type] || ride) ? 'この乗り物には乗れない'
+          : ride && !(R && R.list.includes(c)) ? '乗り物が見つからなかった' : ride && c.occupied ? 'だれかが乗っている' : '';
+      if (no) { this.net.out({ t: 'tn', to: m.from, from: me, n: m.n, r: no }, true); return; }
+      // 警察・救急・仕事の車の受け持ちから外してから渡す
+      const po = GM.police; if (po && (po.cars.includes(c) || c === po.tankC)) po.detach(c);
+      if (GM.amb && GM.amb.list && GM.amb.list.includes(c)) GM.amb.detach(c);
+      const jc = GM.places && GM.places.jobCars; if (jc) { const i = jc.indexOf(c); if (i >= 0) jc.splice(i, 1); }
+      this.giveCar(c, m.from, true);
+    } else if (m.t === 'tn') {
+      // 持ち主に断られた
+      if (this.pending && typeof m.from === 'string' && this.pending.key === m.from + ':' + m.n) { this.pending = null; GM.toast(typeof m.r === 'string' ? m.r.slice(0, 30) : '乗れなかった', 2.5); }
     }
   }
 

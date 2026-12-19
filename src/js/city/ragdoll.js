@@ -110,6 +110,8 @@ function collide(R, S) {
 }
 
 export function stepRag(R, dt) {
+  // オンライン: ほかの人の体は、持ち主の画面から届いた点へなめらかに寄せる
+  if (R.tgt) { const k = 1 - Math.exp(-14 * dt); for (let i = 0; i < R.p.length; i++) R.p[i].lerp(R.tgt[i], k); R.t += dt; return; }
   R.acc = Math.min(R.acc + dt, 4 / 60);
   while (R.acc >= 1 / 60) { R.acc -= 1 / 60; step(R, 1 / 60); R.t += 1 / 60; }
 }

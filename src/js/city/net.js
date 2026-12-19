@@ -259,7 +259,7 @@ export class Net {
       if (m.to !== this.id && m.t !== 'wj' && m.t !== 'bkl' && m.t !== 'ws') this.relay(peer, m, m.t !== 'm');
       return;
     }
-    if (m.t === 'g' || m.t === 'nh' || m.t === 'nk' || m.t === 'ch' || m.t === 'hh' || m.t === 'tk') { this.world.onMsg(m); if (m.t === 'g' || m.to !== this.id) this.relay(peer, m); return; }
+    if (m.t === 'g' || m.t === 'nh' || m.t === 'nk' || m.t === 'ch' || m.t === 'hh' || m.t === 'tk' || m.t === 'tn') { this.world.onMsg(m); if (m.t === 'g' || m.to !== this.id) this.relay(peer, m); return; }
     if (m.t === 'x') { // 撃たれた・殴られた
       if (m.to === this.id) this.gotHit(m);
       else this.relay(peer, m);
@@ -314,6 +314,7 @@ export class Net {
     r.tgt.set(m.x, m.y, m.z); r.tyaw = m.yaw;
     r.vel.set(Number(m.vx) || 0, Number(m.vy) || 0, Number(m.vz) || 0);
     if (first || r.pos.distanceTo(r.tgt) > 25) { r.pos.copy(r.tgt); r.yaw = r.tyaw; }
+    if (m.rp !== undefined && !(Array.isArray(m.rp) && m.rp.length === 51 && m.rp.every((v) => Number.isFinite(v) && Math.abs(v) < 60))) delete m.rp; // ラグドールの形
     if (m.ra !== undefined && m.ra !== 1) delete m.ra; // 車内ラジオがオン（助手席の人も同じ曲を鳴らす）
     if (this.role === 'guest' && Number.isFinite(m.rt) && this.GM.radio) this.GM.radio.syncTo(m.rt); // ラジオの時計はホストに合わせる
     r.st = m; r.seen = this.GM.time; r.age = 0;
@@ -379,7 +380,12 @@ export class Net {
     for (const k of ['vx', 'vy', 'vz']) m[k] = Math.round(m[k] * 10) / 10;
     m.yaw = Math.round(m.yaw * 1000) / 1000;
     if (P.pass) m.pass = P.pass.id; // ほかの人の車の助手席（描かない・当たらない）
-    if (P.dead && !P.busted && P.person.rag) m.dead = 1; // たおれた: ほかの人の画面でも体が崩れ落ちる（ラグドール）
+    if (P.dead && !P.busted && P.person.rag) {
+      m.dead = 1; // たおれた: ほかの人の画面でも体が崩れ落ちる（ラグドール）
+      // 崩れた体の形（17 点。自分の位置からのずれ）。ほかの人の画面も同じ倒れ方になる
+      const R = P.person.rag;
+      if (R.ready && R.p && R.p.length === 17) { const a = m.rp = []; for (const p of R.p) a.push(Math.round((p.x - m.x) * 100) / 100, Math.round((p.y - m.y) * 100) / 100, Math.round((p.z - m.z) * 100) / 100); }
+    }
     const R = this.GM.radio;
     if (R && P.car && R.on) m.ra = 1; // 車内ラジオがオン
     if (R && this.role === 'host') m.rt = Math.round(R.clock() * 10) / 10; // ラジオの時計（参加者が合わせる。全員同じ曲の同じところ）
@@ -437,6 +443,11 @@ export class Net {
           if (vel.length() > 14) vel.setLength(14);
           const ch = this.GM.chunks;
           ps.rag = { ready: false, vel, push, ground: (x, z, y) => floorAt(x, z, y), query: (a, b, c, d, e, f, cb) => ch.queryStatics(a, b, c, d, e, f, cb) };
+        }
+        // 持ち主の画面の倒れ方が届いたら、それに合わせる（届くまでは自分の画面で物理）
+        if (s.rp) {
+          const R = ps.rag, T = R.tgt || (R.tgt = Array.from({ length: 17 }, () => new V()));
+          for (let i = 0; i < 17; i++) T[i].set(s.x + s.rp[i * 3], s.y + s.rp[i * 3 + 1], s.z + s.rp[i * 3 + 2]);
         }
         stepAnim(ps, dt);
         crowd.add(ps);

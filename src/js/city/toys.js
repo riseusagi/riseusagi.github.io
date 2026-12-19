@@ -713,8 +713,8 @@ export class Toys {
   // 自分がチートで起こす（オンラインならみんなへ）
   cast(code, d = 9) {
     const GM = this.GM, P = GM.P;
-    const yaw = P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw;
-    const fp = P.car ? P.car.body.pos : P.pos;
+    const yaw = GM.viewYaw ? GM.viewYaw() : P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw; // 向きはカメラの向き
+    const fp = P.car ? P.car.body.pos : P.pos; // 位置はプレイヤー基準
     const at = { x: Math.round((fp.x + Math.sin(yaw) * d) * 100) / 100, z: Math.round((fp.z + Math.cos(yaw) * d) * 100) / 100, yaw: Math.round(yaw * 1000) / 1000, s: (Math.random() * 2147483646 + 1) | 0 };
     this.run(code, at, false);
     if (GM.net && GM.net.on) GM.net.out({ t: 'cx', id: GM.net.id, c: code, ...at }, true);

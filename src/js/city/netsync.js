@@ -22,7 +22,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000;
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -73,6 +73,8 @@ export class NetSync {
     this.mT -= dt; this.mFar -= dt;
     if (this.mT <= 0) { this.mT = 0.1; const far = this.mFar <= 0; if (far) this.mFar = 0.5; this.sendMechs(far); }
     const now = performance.now() / 1000;
+    // ジムの乗りこみ: 持ち主から返事がないまま待たせない
+    if (this.mPend && now - this.mPend.t > 2.5) { this.mPend = null; this.GM.toast('ジムに乗れなかった（返事がない）。もう一度 F で', 2.5); }
     for (const [k, x] of this.mp) {
       if (now - x.seen > 1.2) { this.dropMech(x); this.mp.delete(k); continue; }
       this.moveMech(x, dt);
@@ -372,7 +374,7 @@ export class NetSync {
   // 乗りたい人 → 持ち主へ mk。持ち主はジムを消して mg（位置・向き・耐久）を返し、乗りたい人の画面に本物のジムを作って乗る
   takeMech(x) {
     const now = performance.now() / 1000;
-    if (this.mPend && now - this.mPend.t < 3) return false;
+    if (this.mPend && now - this.mPend.t < 2.5) return false;
     this.mPend = { key: x.key, t: now };
     this.net.out({ t: 'mk', to: x.owner, from: this.me, n: x.n }, true);
     return true;
@@ -381,7 +383,9 @@ export class NetSync {
     const GM = this.GM, net = this.net;
     if (!num(m.n) || typeof m.from !== 'string' || !net.remotes.has(m.from)) return;
     const q = GM.police.mechs.find((k) => k.nid === m.n);
-    if (!q || q.isDom || !q.ready || q.dead || q.gone || q.pilot || q === GM.P.mech || q.state === 'drop' || q.state === 'fall') return;
+    // 渡せないときも返事をする（返さないと相手は「乗りこんでいます…」のまま待ち続ける）
+    const no = !q || q.gone || !q.ready ? 'ジムが見つからなかった' : q.dead || q.state === 'fall' ? 'ジムがこわれている' : q.pilot || q === GM.P.mech ? 'もうだれかが乗っている' : q.state === 'drop' ? 'ジムが降りてくる途中' : '';
+    if (no) { net.out({ t: 'mn', to: m.from, from: this.me, n: m.n, r: no }, true); return; }
     net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), e: q.empty ? 1 : 0 }, true);
     q.gone = true; // police.update が片づける
     if (q.m) q.m.root.visible = false;
@@ -402,7 +406,7 @@ export class NetSync {
     const go = () => {
       if (q.gone || q.dead) return;
       if (!q.ready) { if (tries++ < 100) setTimeout(go, 100); return; }
-      if (!P.car && !P.mech && !P.dead && Math.hypot(q.pos.x - P.pos.x, q.pos.z - P.pos.z) < 12 && GM.enterMech) GM.enterMech(q);
+      if (!P.car && !P.mech && !P.dead && Math.hypot(q.pos.x - P.pos.x, q.pos.z - P.pos.z) < 30 && GM.enterMech) GM.enterMech(q);
     };
     go();
   }
@@ -447,6 +451,9 @@ export class NetSync {
       case 'dx': this.dropGoneIn(m); break;
       case 'mk': this.mechGive(m); break;
       case 'mg': this.mechTake(m); break;
+      case 'mn': // 持ち主に断られた
+        if (this.mPend && typeof m.from === 'string' && this.mPend.key === m.from + ':' + m.n) { this.mPend = null; this.GM.toast(typeof m.r === 'string' ? m.r.slice(0, 30) : 'ジムに乗れなかった', 2.5); }
+        break;
       case 'cx': // ほかの人のチートのおもちゃ・出来事（toys.js）
         if (typeof m.c === 'string' && [m.x, m.z, m.yaw, m.s].every(num) && this.GM.toys) {
           const fp = this.GM.focusPos();
