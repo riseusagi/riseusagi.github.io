@@ -1722,7 +1722,7 @@ void main(){
     if (started) autoRes(dt);
     dt = Math.min(dt, 0.1);
     if (GM.cheats.slow && started) dt *= 0.4;
-    if (started) { const dr = P.pass && net.on ? net.remotes.get(P.pass.id) : null; radio.update(dt, !P.dead && (!!P.car || !!(dr && dr.st && dr.st.ra)), GM.paused || !visible, CS.opt.volume); } // 助手席は運転している人のラジオがオンなら
+    if (started) { const dr = P.pass && net.on ? net.remotes.get(P.pass.id) : null; radio.update(dt, !P.dead && (!!P.car || !!(dr && dr.st && dr.st.ra)), !visible || (GM.paused && !(ui.isOpen && ui.phoneTab)), CS.opt.volume); } // 助手席は運転している人のラジオがオンなら。スマホを開いていても流れたまま
     // 一時停止: ひとりのときは世界を止める。オンラインのときは止めない（メニュー・スマホを開いているあいだも世界は動き、
     // 自分は操作できないだけ。キーとクリックは GM.paused で受けつけない）
     const netRun = started && net.on;

@@ -1,7 +1,8 @@
 // 車内ラジオ: 本物のラジオのように、曲は時計で進んでいる（車に乗っていなくても進む）。
 // サイトを開いた時が 0 秒。1 分たってから乗れば 1 曲目の 1 分目から、1 曲目の長さより後に乗れば 2 曲目が流れている。最後まで行ったら最初から。
 // 曲は assets/radio/ の AI で作られた 3 曲（じゅうゲーマース2 が選んだもの）。曲の追加・曲送りはなし。
-// オン・オフは B キーかスマホの画面ボタン、音量は設定（localStorage）。
+// オン・オフは B キーかスマホの画面ボタン、音量は設定（localStorage）。スマホ（Tab）を開いているあいだも流れたまま。
+// 音量は Web Audio のつまみで変える（iPhone・iPad は audio 要素の volume を無視するので）。ゲームの音とは別の AudioContext を、最初のタップ・キーで作る。
 // オンラインでは参加者がホストの時計に合わせる（net.js の rt）ので、全員が同じ曲の同じところを聞く。
 // 助手席の人は、運転している人のラジオがオン（net.js の ra）なら自分のパソコンで同じ曲を鳴らす。
 const LS = 'gta-radio';
@@ -15,8 +16,8 @@ const TOTAL = SONGS.reduce((a, s) => a + s.dur, 0);
 export class Radio {
   constructor(GM) {
     this.GM = GM;
-    this.on = true; this.vol = 0.7;
-    try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) { this.on = s.on !== false; this.vol = Number.isFinite(s.vol) ? s.vol : 0.7; } } catch (e) { /* 壊れていたら最初から */ }
+    this.on = true; this.vol = 0.35;
+    try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) { this.on = s.on !== false; if (s.v === 2 && Number.isFinite(s.vol)) this.vol = s.vol; } } catch (e) { /* 壊れていたら最初から */ } // v2: 最初の音量を半分にした
     // 前の版の「自分の曲を入れる」ラジオの保存場所は使わないので片づける
     try { localStorage.removeItem('gta-radio-list'); if (window.indexedDB) indexedDB.deleteDatabase('gta-radio'); } catch (e) { /* なくてよい */ }
     this.epoch = Date.now(); // ラジオの時計の 0 秒（サイトを開いた時。オンラインではホストに合わせる）
@@ -24,8 +25,27 @@ export class Radio {
     this.urls = new Map(); // 曲の番号 → blob の URL（読みこんだ曲は途中から再生しやすいように手元に置く）
     this.srcK = -1; this.fetchK = -1;
     this.fade = 0; this.listen = false; this.annK = -1;
+    this.ac = null; this.g = null;
+    const un = () => this.unlock();
+    for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, un, { capture: true, passive: true });
   }
-  save() { try { localStorage.setItem(LS, JSON.stringify({ on: this.on, vol: this.vol })); } catch (e) { /* 容量いっぱい */ } }
+  // タップ・キーのときに AudioContext を作る・動かす（ブラウザは操作のときでないと音を出させない）
+  unlock() {
+    if (this.ac === null) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ac = false;
+      if (AC) {
+        try {
+          const ac = new AC(), src = ac.createMediaElementSource(this.el);
+          this.g = ac.createGain(); this.g.gain.value = 0;
+          src.connect(this.g).connect(ac.destination);
+          this.ac = ac;
+        } catch (e) { this.ac = false; this.g = null; }
+      }
+    }
+    if (this.ac && this.ac.state === 'suspended') this.ac.resume().catch(() => {});
+  }
+  save() { try { localStorage.setItem(LS, JSON.stringify({ v: 2, on: this.on, vol: this.vol })); } catch (e) { /* 容量いっぱい */ } }
   toggle() { this.on = !this.on; this.save(); this.GM.toast(this.on ? 'ラジオ オン' : 'ラジオ オフ', 1.5); }
   setVol(v) { this.vol = v; this.save(); }
 
@@ -71,6 +91,8 @@ export class Radio {
       this.fade = Math.max(0, this.fade - dt * 4);
       if (this.fade === 0 && !this.el.paused) this.el.pause();
     }
-    this.el.volume = Math.max(0, Math.min(1, this.fade * this.vol * gameVol));
+    const v = Math.max(0, Math.min(1, this.fade * this.vol * gameVol));
+    if (this.g && this.ac.state === 'running') { this.el.volume = 1; this.g.gain.value = v; }
+    else this.el.volume = v; // Web Audio が使えない・まだ動いていない
   }
 }
