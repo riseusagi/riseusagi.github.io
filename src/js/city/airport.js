@@ -743,7 +743,9 @@ export class Airways {
     const pl = this.planes.find((p) => p.gate && p.at === ap.i);
     const touch = GM.touch;
     const du = u - (GATE_U - DOOR_Z), dv = v - (GATE_V + R + 0.15);
-    if (pl && pl.door > 0.85 && Math.abs(du) < 0.9 && dv < 0.7 && dv > -0.4 && P.pos.y > ap.H + FLOOR - 0.7) {
+    // 降りたばかり: 階段の上（乗る所）から一度離れるまでは乗らない（降りた所がそのまま乗る所なので、すぐまた乗っていた）
+    if (this.exitLock && (Math.abs(du) > 1.2 || dv > 1.2 || P.pos.y < ap.H + FLOOR - 1)) this.exitLock = false;
+    if (pl && !this.exitLock && pl.door > 0.85 && Math.abs(du) < 0.9 && dv < 0.7 && dv > -0.4 && P.pos.y > ap.H + FLOOR - 0.7) {
       this.ride = { pl, lx: -1.5, lz: DOOR_Z, lyaw: Math.PI / 2, sit: false, seat: 0 };
       P.vel.set(0, 0, 0);
       GM.toast(`${this.ports[pl.to].name}行きに乗った`, 2.5);
@@ -799,7 +801,7 @@ export class Airways {
       if (pl.gate && pl.door > 0.85 && !rows && Math.abs(r.lz - DOOR_Z) < 0.75 && (r.lx < -1.85 || (r.lx < -1.3 && mag > 0.05 && lvx < -0.3))) {
         const w = this.toWorld(pl, -R - 0.6, FLOOR + 0.05, DOOR_Z, _v);
         P.pos.copy(w); P.vel.set(0, 0, 0); P.yaw = pl.yaw - Math.PI / 2; P.onGround = true;
-        this.ride = null; this.prompt = null;
+        this.ride = null; this.prompt = null; this.exitLock = true;
         GM.toast(`${this.ports[pl.at].name}で降りた`, 2);
         return false;
       }
