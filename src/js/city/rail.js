@@ -784,6 +784,16 @@ export class Rail {
     const zn = this.zone(x, z, y);
     return zn ? zn.floor : null;
   }
+  // 外からの視点（視点切り替え）: 乗っている車両のまわりを回るカメラの中心と距離
+  // 地下鉄はトンネルの中なので、最後の車両の後ろ（線路の上）に置いた追いかけるカメラ（cam）
+  camTarget() {
+    const tr = this.ride.tr, c = tr.cars[this.ride.k];
+    if (tr.L.elev) return { x: c.x, y: c.y + 2.2, z: c.z, dist: 24 };
+    let tail = tr.cars[0];
+    for (const b of tr.cars) if ((b.s - tail.s) * tr.dir < 0) tail = b;
+    const s = tail.s - tr.dir * (CAR_L / 2 + 10), f = frame(tr.L, s, {}), o = tr.dir * TRACK;
+    return { x: tail.x, y: tail.y + 2.0, z: tail.z, cam: { x: f.x + f.rx * o, y: railY(tr.L, s) + 3.0, z: f.z + f.rz * o } };
+  }
   // カメラを箱の中に（地下・車内）
   clampCam(p, head) {
     if (this.ride) {

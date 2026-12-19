@@ -73,7 +73,7 @@ async function boot() {
         <button type="button" data-b="fire" data-m="foot">攻撃</button><button type="button" data-b="aim" data-m="foot">構え</button>
         <button type="button" data-b="jump" data-m="foot">ジャンプ</button><button type="button" data-b="wpn" data-m="foot">武器</button>
         <button type="button" data-b="hand" data-m="car">サイド</button><button type="button" data-b="horn" data-m="car">♪</button>
-        <button type="button" data-b="cam" data-m="car">視点</button><button type="button" data-b="radio" data-m="radio">ラジオ</button><button type="button" data-b="cannon" data-m="tank">砲撃</button>
+        <button type="button" data-b="cam" data-m="cam">視点</button><button type="button" data-b="radio" data-m="radio">ラジオ</button><button type="button" data-b="cannon" data-m="tank">砲撃</button>
         <button type="button" data-b="up" data-m="air">上昇</button><button type="button" data-b="down" data-m="air">下降</button>
         <button type="button" data-b="enter" class="big">乗る</button><button type="button" data-b="act" class="act" hidden>入る</button>
       </div>
@@ -88,8 +88,8 @@ async function boot() {
     <ul class="howto">
       <li><b>自由に</b>どこまでも続く街を歩いても、どの車に乗ってもいい。止まっている車も、走っている車も F で奪える</li>
       <li><b>仕事</b>スマホ（Tab）から配達・レース・賞金首・タクシー・逃走。報酬の一部はサイトのコインにもなります</li>
-      <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。ドアが開いたらホーム側へ歩いて降りる。地下鉄の駅へは歩道の入口から階段を歩いて下りる</li>
-      <li><b>空の旅</b>島のまわりの海に空港が 4 つある（地図の ✈。幹線道路の端から橋で渡れる）。旅客機は時刻表どおりに島をひと回りしていて、止まっている機体の階段を上がってドアから乗る。中を歩いて E で座る。着いたらドアへ歩くと降りられる。飛んでいるあいだはドアの前で E を押すと飛び降りられる（パラシュートで降りる）。ひとりのときは座ったまま Space（スマホは「ジャンプ」）で着陸まで早送り</li>
+      <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。V（スマホは「視点」）で外から電車を見る視点に切り替えられる。ドアが開いたらホーム側へ歩いて降りる。地下鉄の駅へは歩道の入口から階段を歩いて下りる</li>
+      <li><b>空の旅</b>島の海ぞいの 4 か所に空港がある（地図の ✈）。旅客機は時刻表どおりに島をひと回りしていて、ターミナル前のゲートに止まっている機体の階段を上がってドアから乗る。中を歩いて E で座る。V（スマホは「視点」）で機体の外から見る視点に切り替えられる。着いたらドアへ歩くと降りられる。飛んでいるあいだはドアの前で E を押すと飛び降りられる（パラシュートで降りる）</li>
       <li><b>沖</b>陸からかなり離れた海を泳いだりボートで進んだりすると、サメが寄ってくる。かまれる前に岸へ戻ろう</li>
       <li><b>ヘリ・バイク</b>ときどき屋上にヘリポートがあるビルがある（地図の H）。入口から入って中の階段で屋上へ上がり、F でヘリに乗る。Space 上昇・Shift 下降・W/S 前後・A/D 向き。歩道にはバイクと自転車（Shift でウィリー）。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
       <li><b>オンライン</b>スマホ（Tab）の「オンライン」で部屋を作るか、友だちの部屋コード（4 文字）で入ると、最大 8 人で同じ街を走り回れる。街の車・人・警察もみんなの画面で同じ。撃ち合い・チャット・ボイスチャット（近くの人ほど大きく聞こえる。PC は T でミュート）もできる。ほかの人の車のそばで F（スマホは「乗る」）を押すと助手席に乗れる。部屋を作った人は「サーバー設定」で撃ち合い・警察・時間・天気・車や人の数・最大人数を変えたり、参加者を部屋から出したりできる</li>
@@ -409,8 +409,7 @@ void main(){
     if (P.mech) exitMech(true);
     if (GM.rail) { GM.rail.ride = null; GM.rail.under = null; }
     if (GM.airways) GM.airways.ride = null;
-    const sf = GM.airways && GM.airways.surfAt(x, z);
-    P.pos.set(x, (sf ? sf.h : heightAt(x, z)) + 0.05, z); P.vel.set(0, 0, 0);
+    P.pos.set(x, heightAt(x, z) + 0.05, z); P.vel.set(0, 0, 0);
     const t0 = performance.now();
     while (chunks.update(x, z, 30) > 0 && performance.now() - t0 < 800) { /* 生成 */ }
     camS.init = false;
@@ -439,8 +438,7 @@ void main(){
   function makeCar(type, color, x, z, yaw, speed = 0) {
     const spec = CARS[type];
     const v = new Vehicle(type, spec, { color, scene, plateTex: M.plateTex, darkRims: !!spec.geo.sporty });
-    const sf = GM.airways && GM.airways.surfAt(x, z); // 空港・橋の上（地面の高さでは海の底になる）
-    v.spawn(x, sf ? sf.h : heightAt(x, z), z, yaw, speed);
+    v.spawn(x, heightAt(x, z), z, yaw, speed);
     world.add(v.body);
     return v;
   }
@@ -519,7 +517,7 @@ void main(){
       o.v.addScaledVector(dir, f * 10 * Math.min(1, 1800 / o.mass));
       if (o.sleeping) o.wake();
       const ov = o.userData;
-      if (ov instanceof Vehicle) { ov.health = Math.max(0, ov.health - f * 700 * (ov.spec.armor || 1)); if (ov.health <= 0) { ov.engineDead = true; ov.lastHitBy = byPlayer; } traffic.hit(ov, 12); }
+      if (ov instanceof Vehicle) { ov.health = Math.max(0, ov.health - f * 700 * (ov.spec.armor || 1)); if (ov.blast) ov.blast(p.x, p.y, p.z, f); if (ov.health <= 0) { ov.engineDead = true; ov.lastHitBy = byPlayer; } traffic.hit(ov, 12); }
     }
     chunks.queryStatics(p.x - 7, p.y - 3, p.z - 7, p.x + 7, p.y + 6, p.z + 7, (s) => {
       if (!s.breakable || s.dead) return;
@@ -563,7 +561,7 @@ void main(){
       o.v.addScaledVector(dir, f * 9 * Math.min(1, 1800 / o.mass));
       if (o.sleeping) o.wake();
       const ov = o.userData;
-      if (ov instanceof Vehicle && !ov.exploded) { ov.health = Math.max(0, ov.health - f * 950 * pow * (ov.spec.armor || 1)); if (ov.health <= 0) { ov.engineDead = true; if (byPlayer) ov.lastHitBy = true; } traffic.hit(ov, 12); }
+      if (ov instanceof Vehicle && !ov.exploded) { ov.health = Math.max(0, ov.health - f * 950 * pow * (ov.spec.armor || 1)); if (ov.blast) ov.blast(p.x, p.y, p.z, Math.min(1, f * pow)); if (ov.health <= 0) { ov.engineDead = true; if (byPlayer) ov.lastHitBy = true; } traffic.hit(ov, 12); }
     }
     const q = r * 0.6;
     chunks.queryStatics(p.x - q, p.y - 3, p.z - q, p.x + q, p.y + 5, p.z + q, (s) => {
@@ -1362,11 +1360,29 @@ void main(){
 
   // ---------------------------------------------------------------- カメラ
   const camS = { yaw: 0, pitch: 0.18, init: false, shake: 0, fov: 62, aimK: 0, recoil: 0, y: 0 };
+  let rideView = 0; // 電車・旅客機: 0 = 中から、1 = 外から（視点切り替え）
   const camState = { mode: 0, yaw: 0, oy: 0, op: 0, idle: 9, zoom: 1, init: false, y: 0 };
   const _f = new V(), _l = new V(), _d = new V(), _p = new V(), _r = new V();
   const _qy = new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), Math.PI), _qc = new THREE.Quaternion();
   function angDamp(a, b, rate, dt) { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * (1 - Math.exp(-rate * dt)); }
   function footCamera(dt) {
+    // 電車・旅客機に乗っていて外からの視点: 車両・機体のまわりを回る
+    const rv = rideView && (rail.ride || airways.ride) ? (rail.ride ? rail.camTarget() : airways.camTarget()) : null;
+    if (rv && rv.cam) { camS.y = P.pos.y; camera.position.set(rv.cam.x, rv.cam.y, rv.cam.z); camera.lookAt(rv.x, rv.y, rv.z); return 62; } // 地下鉄（トンネルの中）
+    if (rv) {
+      const pitch = clamp(camS.pitch, -0.6, 1.3), yaw = camS.yaw;
+      const c = _l.set(rv.x, rv.y, rv.z);
+      _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      _p.copy(c).addScaledVector(_d, -rv.dist);
+      const t = chunks.segmentHit(c.x, c.y, c.z, _p.x, _p.y, _p.z);
+      if (t < 1) _p.lerpVectors(c, _p, Math.max(0.1, t - 0.5 / rv.dist));
+      const gh = Math.max(heightAt(_p.x, _p.z), SEA_Y) + 1.0;
+      if (_p.y < gh) _p.y = gh;
+      camS.y = P.pos.y;
+      camera.position.copy(_p);
+      camera.lookAt(c);
+      return 62;
+    }
     const aimK = (camS.aimK = damp(camS.aimK, P.aim ? 1 : 0, 12, dt));
     if (!camS.init) { camS.init = true; camS.y = P.pos.y; }
     camS.y = damp(camS.y, P.pos.y, 14, dt);
@@ -1514,6 +1530,7 @@ void main(){
     const dl = Math.hypot(dx, dz); if (dl > 0) { dx /= dl; dz /= dl; }
     // 電車の中
     const rideSys = rail.ride ? rail : airways.ride ? airways : null; // 電車・旅客機の中
+    if (rideSys && pressed.has('KeyV')) { rideView = rideView ? 0 : 1; ui.toast(rideView ? '視点: 外から' : '視点: 中から', 1.2); }
     if (rideSys && rideSys.rideStep(dt, dx, dz, can ? mag : 0, run, can && pressed.has('KeyE'), can && (pressed.has('Space') || !!(touch && tb.jump && tb.jump.on)))) {
       P.swim = false; P.crouch = false;
       const r = rideSys.ride;
@@ -1845,7 +1862,7 @@ void main(){
     const inTxt = !P.dead && interiors.cur ? interiors.prompt(touch) : null;
     if (interiors.cur && !P.dead) ui.prompt(inTxt); // 建物の中: 外の車・ジムなどは出さない
     else ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}${WALK_IN.has(here.kind) && !P.car ? 'に入る' : ''}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ジムを修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rp.label || (rail.ride && rail.ride.sit ? '立つ' : '座る')) : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.btns.classList.toggle('ride', !!(rail.ride || airways.ride)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rp.label || (rail.ride && rail.ride.sit ? '立つ' : '座る')) : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; tb.btns.querySelector('[data-b="wpn"]').textContent = P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="jump"]').textContent = P.mech ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (interiors.cur && interiors.near && pressed.has('KeyE')) { if (interiors.near.act !== 'exit' && interiors.near.act !== 'tv' && interiors.near.act !== 'fridge') unlock(); interiors.act(); }
     else if (here && pressed.has('KeyE')) { if (WALK_IN.has(here.kind) && !P.car) interiors.enter(here); else { unlock(); ui.openShop(here); } }
@@ -1996,7 +2013,7 @@ void main(){
       if (shadowKeep) { const sc = sun.shadow.camera; _sf.setFromProjectionMatrix(_pv.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse)); }
       chunks.cull(hz, camera.position.x, camera.position.z, keepShadow);
     } else { hz.on = false; chunks.uncull(); }
-    carLod.begin(_frustum);
+    carLod.begin(_frustum, camera.position);
     const hideR2 = (chunks.radius + 120) ** 2;
     for (const c of all) {
       const d2 = c.body.pos.distanceToSquared(camera.position);
@@ -2016,7 +2033,7 @@ void main(){
     carLod.end();
     updateSky(dt, realT);
     updateRain(dt);
-    crowd.begin();
+    crowd.begin(camera.position);
     if (!P.car && !P.mech && !P.pass) {
       crowd.add(P.person);
       // 死んでいる: カメラは崩れた体（骨盤）を追う

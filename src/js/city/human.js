@@ -160,8 +160,13 @@ export class Crowd {
     P('umb', umbG, cloth, 1, true);
     this.n = {};
     this.handR = new THREE.Matrix4();
+    this.ox = 0; this.oy = 0; this.oz = 0;
   }
-  begin() { for (const im of this.parts) im.count = 0; }
+  // o: 描く原点（カメラの近く）。行列は原点からの位置で持つ（島の端のような遠い所でも float32 の丸めでガタガタしない）
+  begin(o) {
+    if (o) { this.ox = Math.round(o.x / 16) * 16; this.oy = Math.round(o.y / 16) * 16; this.oz = Math.round(o.z / 16) * 16; }
+    for (const im of this.parts) { im.count = 0; im.position.set(this.ox, this.oy, this.oz); }
+  }
   end() {
     // 使った分だけ GPU に送る。0 個の部品は描かない
     for (const im of this.parts) {
@@ -175,6 +180,7 @@ export class Crowd {
     if (im.count >= im.instanceMatrix.count) return;
     _l.compose(_v.set(ox, oy, oz), IDQ, _s.set(sx, sy, sz));
     _w.multiplyMatrices(m, _l);
+    const e = _w.elements; e[12] -= this.ox; e[13] -= this.oy; e[14] -= this.oz;
     im.setMatrixAt(im.count, _w);
     im.setColorAt(im.count, _c.setHex(col));
     im.count++;

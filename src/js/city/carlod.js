@@ -119,13 +119,19 @@ export class CarLOD {
     return t;
   }
   // frustum: カメラに映らない車は描かない（true を返すのでふつうのモデルも出さない）
-  begin(frustum) { this.frustum = frustum || null; for (const t of this.T.values()) { t.im.count = 0; t.lamp.count = 0; } }
+  // o: 描く原点（カメラの近く）。行列は原点からの位置で持つ（遠い所で float32 の丸めでガタガタしない）
+  begin(frustum, o) {
+    this.frustum = frustum || null;
+    if (o) { this.ox = Math.round(o.x / 16) * 16; this.oy = Math.round(o.y / 16) * 16; this.oz = Math.round(o.z / 16) * 16; }
+    for (const t of this.T.values()) { t.im.count = 0; t.lamp.count = 0; t.im.position.set(this.ox || 0, this.oy || 0, this.oz || 0); t.lamp.position.copy(t.im.position); }
+  }
   add(car) {
     const t = this.typeOf(car), grp = car.model.group;
     if (this.frustum && !this.frustum.intersectsSphere(_sp.set(car.body.pos, Math.max(3, car.spec.geo.L * 0.6)))) return true;
     if (t.im.count >= this.cap) return false;
     grp.updateMatrix();
     _m.copy(grp.matrix);
+    _m.elements[12] -= this.ox || 0; _m.elements[13] -= this.oy || 0; _m.elements[14] -= this.oz || 0;
     const i = t.im.count++;
     t.im.setMatrixAt(i, _m);
     t.im.setColorAt(i, car.model.paint.color);

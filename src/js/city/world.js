@@ -1,5 +1,6 @@
 // 世界の定義（すべて座標からの決定的な関数）: 都市度・地形の高さ・道路網・街区・信号・地名
 import { simplex2, hash01, smooth } from './noise.js';
+import { airfieldAt, paveAt, AF_M } from './airfield.js';
 
 export const G = 100;          // 道路グリッドの間隔(m)。1チャンク = 1セル = G×G
 export const ART = 6 * G;      // 幹線道路の間隔
@@ -126,6 +127,8 @@ function segExistsSlow(a, i, k) {
   if (x * x + z * z > (COAST_IN - 600) ** 2) {
     const e0x = a === 0 ? L : k * G, e0z = a === 0 ? k * G : L, e1x = a === 0 ? L : (k + 1) * G, e1z = a === 0 ? (k + 1) * G : L;
     if (Math.min(coastDist(x, z), coastDist(e0x, e0z), coastDist(e1x, e1z)) < 230) { segCache.set(key, false); return false; }
+    // 空港の土地には道を通さない（まわりの道は土地のふちで行き止まり）
+    if (airfieldAt(x, z, 30) || airfieldAt(e0x, e0z, 30) || airfieldAt(e1x, e1z, 30)) { segCache.set(key, false); return false; }
   }
   if (c <= 1) v = c === 0 || countySpan(a, i, k);
   else {
@@ -286,9 +289,15 @@ export function lanePoint(a, i, s, dir, lane, out) {
 
 // ---------------------------------------------------------------- セル（街区）
 const cellCache = new Map();
+// 区画（G×G）が空港の土地（と 40m）にかかるか
+function airCell(x0, z0) {
+  if (!airfieldAt(x0 + G / 2, z0 + G / 2, AF_M + 200)) return false;
+  for (let j = 0; j <= 2; j++) for (let i = 0; i <= 2; i++) if (airfieldAt(x0 + i * G / 2, z0 + j * G / 2, 40)) return true;
+  return false;
+}
 function cellType(u) { return u < 0.32 ? 0 : u < 0.5 ? 1 : u < 0.7 ? 2 : 3; } // 0田園 1郊外 2市街 3都心
 export const TYPE_NAME = ['田園', '郊外', '市街地', 'ダウンタウン', '山岳地帯（未開拓地）', '海岸', '湖', '川',
-  'オフィス街', '旧市街', '繁華街', '工業地帯', '港湾地区', '団地', '高級住宅街', '下町', 'リゾート', '住宅街', '商店街'];
+  'オフィス街', '旧市街', '繁華街', '工業地帯', '港湾地区', '団地', '高級住宅街', '下町', 'リゾート', '住宅街', '商店街', '空港'];
 // ---------------------------------------------------------------- 地区（街の性格）: 700m ごとのボロノイ。地区ごとに建物の作り・豊かさが変わる
 export const DISTRICT_TYPE = { cbd: 8, old: 9, ent: 10, ind: 11, port: 12, danchi: 13, rich: 14, dense: 15, resort: 16, sub: 17, mixed: 18 };
 const DS = 700, dsCache = new Map();
@@ -358,7 +367,7 @@ export function cellInfo(cx, cz) {
   if (c) return c;
   const x0 = cx * G, z0 = cz * G;
   const u = urban(x0 + G / 2, z0 + G / 2);
-  const type = cellType(u);
+  const type = airCell(x0, z0) ? 0 : cellType(u); // 空港の土地にかかる区画は建物を建てない
   const h = hash01(cx, cz, 77);
   c = { cx, cz, u, type, h, park: false, lawn: false, block: null, dist: null, wealth: 0.5, fac: null };
   if (type > 0) {
@@ -405,7 +414,16 @@ function surfH(x, z, u, mask, mm = 0, onRoad = false) {
   if (mm > 0) h += mountainHeight(x, z, mm);
   if (u < 0.32) h = carve(x, z, h, onRoad);
   else if (u > 0.3) h = carvePond(x, z, h);
+  // 空港: 土地は平らに、まわり AF_M m で元の地形へなじませる
+  const aq = airfieldAt(x, z);
+  if (aq) h = aq.d <= 0 ? aq.af.H : aq.af.H + (h - aq.af.H) * smooth(0, AF_M, aq.d);
   return h;
+}
+// 地面のメッシュ用: 空港の土地の中（ふちから 6m より内側）は、空港の見た目（airport.js）の下へ沈める（重なってちらつかないように）
+export function airSink(x, z) { const aq = airfieldAt(x, z, 0); return aq && aq.d < -6 ? -8 : 0; }
+// 地面のメッシュの四角を描かないか（4 すみとも空港の土地の中）
+export function airHidden(x0, z0, x1, z1) {
+  return !!(airfieldAt(x0, z0, -0.5) && airfieldAt(x1, z0, -0.5) && airfieldAt(x0, z1, -0.5) && airfieldAt(x1, z1, -0.5));
 }
 // ---------------------------------------------------------------- 水（海・湖・川・池）
 // 湖: 2300m 四方に 1 つあるかどうか。田園・山だけ
@@ -514,6 +532,7 @@ export function waterAt(x, z) {
   WQ.kind = 0; WQ.level = -1e9; WQ.t = 99; WQ.src = null;
   const cd = coastDist(x, z);
   if (cd < 0) { WQ.kind = 1; WQ.level = SEA_Y; WQ.t = 0; return WQ; }
+  if (airfieldAt(x, z, 20)) return null; // 空港の土地に水はない
   const lk = nearestLake(x, z);
   if (lk && lk.t < 1) { WQ.kind = 2; WQ.level = lk.lk.L; WQ.t = lk.t; WQ.src = lk.lk; return WQ; }
   const rv = riverQuery(x, z, 0);
@@ -626,6 +645,7 @@ export function groundInfo(x, z, normal = true, nc = null) {
   }
   if (!onRoad && mm > 0.2 && h > 30) surf = SURF.DIRT; // 山の斜面は土と岩
   if (!onRoad && h < SEA_Y + 2.6 && coastDist(x, z) < BEACH_W + 40) surf = SURF.DIRT; // 砂浜
+  { const aq = airfieldAt(x, z, 0); if (aq) { const pv = paveAt(aq.u, aq.v); surf = pv ? (pv.s ? SURF.CONCRETE : SURF.ASPHALT) : SURF.GRASS; } } // 空港
   GI.h = h; GI.surf = surf; GI.onRoad = onRoad; GI.roadM = roadM; GI.u = u; GI.wild = mm;
   if (normal) {
     if (nc && nc.ok && nc.onRoad === onRoad && (x - nc.x) * (x - nc.x) + (z - nc.z) * (z - nc.z) < 0.16) { GI.nx = nc.nx; GI.ny = nc.ny; GI.nz = nc.nz; return GI; }
@@ -702,6 +722,8 @@ export function placeName(x, z) {
   const rx = Math.floor(x / 500), rz = Math.floor(z / 500);
   const u = urban((rx + 0.5) * 500, (rz + 0.5) * 500);
   if (coastDist(x, z) < BEACH_W + 60) { const a = PRE[Math.floor(hash01(rx, rz, 996) * PRE.length)]; return { key: 'sea,' + rx + ',' + rz, name: a + '・ビーチ', type: 5 }; }
+  const aq = airfieldAt(x, z, 0);
+  if (aq) return { key: 'air' + aq.af.key, name: aq.af.name, type: 19 };
   const wq = waterAt(x, z);
   if (wq && wq.kind === 2) { const a = LAKE_PRE[Math.floor(hash01(Math.round(wq.src.x), Math.round(wq.src.z), 995) * LAKE_PRE.length)]; return { key: 'lake,' + wq.src.x, name: a + '・レイク', type: 6 }; }
   if (wq && wq.kind === 3) return { key: 'river,' + wq.src.id, name: wq.src.name, type: 7 };

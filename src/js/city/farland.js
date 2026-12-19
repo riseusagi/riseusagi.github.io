@@ -1,6 +1,6 @@
 // 遠くの山（未開拓地）を見せる低解像度の地形。チャンクが読み込まれていない外側だけに描く
 import * as THREE from 'three';
-import { smoothHeightAt, wildAt, waterAt, coastDist } from './world.js';
+import { smoothHeightAt, wildAt, waterAt, coastDist, airSink } from './world.js';
 import { wildFog } from './materials.js';
 
 const N = 100, HALF = 3000, ST = (HALF * 2) / N;
@@ -80,7 +80,7 @@ export class FarLand {
       if (J.phase === 0) {
         // 高さ（法線用に 1 マス外側まで）
         const j = J.row;
-        for (let i = 0; i < W; i++) b.H[j * W + i] = smoothHeightAt(x0 + (i - 1) * ST, z0 + (j - 1) * ST);
+        for (let i = 0; i < W; i++) { const x = x0 + (i - 1) * ST, z = z0 + (j - 1) * ST; b.H[j * W + i] = smoothHeightAt(x, z) + airSink(x, z); } // 空港の土地は空港の見た目の下へ
         if (++J.row >= W) { J.phase = 1; J.row = 0; }
       } else {
         const j = J.row, P = b.g.attributes.position.array, Nn = b.g.attributes.normal.array, Cc = b.g.attributes.color.array, Ww = b.g.attributes.wild.array;

@@ -18,7 +18,7 @@ function loadAsset() {
   const base = new URL('./assets/', import.meta.url);
   const tl = new THREE.TextureLoader();
   const tex = (n) => new Promise((ok, ng) => tl.load(new URL(n, base).href, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = true; ok(t); }, undefined, ng));
-  asset = Promise.all([fetch(new URL('gm.json', base)).then((r) => r.json()), tex('gm.png'), tex('gm_emit.png')]);
+  asset = Promise.all([fetch(new URL('gm.json?v=2', base)).then((r) => r.json()), tex('gm.png'), tex('gm_emit.png')]);
   return asset;
 }
 
@@ -43,7 +43,8 @@ export function buildMech([data, map, emit]) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(gd.pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(gd.uv, 2));
-    geo.computeVertexNormals();
+    // 法線: 元モデル（Blockbench）の頂点のつながりでなめらかにしたもの。つながっていない面どうしは角が立つ
+    if (gd.nrm) geo.setAttribute('normal', new THREE.Float32BufferAttribute(gd.nrm, 3)); else geo.computeVertexNormals();
     const m = new THREE.Mesh(geo, gd.glow ? glowMat : mat); m.castShadow = !gd.glow; m.receiveShadow = !gd.glow;
     bones[gd.b].add(m);
   }

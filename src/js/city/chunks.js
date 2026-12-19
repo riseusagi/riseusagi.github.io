@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
-  groundHoles, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
+  groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
   waterAt, shoreLevel, coastDist, pondAt, blobR, SEA_Y, BEACH_W,
 } from './world.js';
 import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
+import { airfieldAt } from './airfield.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
@@ -1041,6 +1042,9 @@ export class ChunkManager {
     const N = 40, st = G / N, W = N + 3;
     const H = new Float32Array(W * W);
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) H[j * W + i] = smoothHeightAt(x0 + (i - 1) * st, z0 + (j - 1) * st, true);
+    // 空港の土地: 中は空港の見た目（airport.js）が地面になるので、この地面は沈めて描かない
+    const air = !!airfieldAt(x0 + G / 2, z0 + G / 2, 75); // 区画が空港の土地にかかる（まわり少しは木も置かない）
+    if (air) for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) H[j * W + i] += airSink(x0 + (i - 1) * st, z0 + (j - 1) * st);
     const mb = B.ground, base = mb.count;
     const wc = Math.max(wildAt(x0 + G / 2, z0 + G / 2), wildAt(x0, z0), wildAt(x0 + G, z0 + G), wildAt(x0 + G, z0), wildAt(x0, z0 + G));
     B.wild = wc > 0.15;
@@ -1056,6 +1060,7 @@ export class ChunkManager {
       mb.v(x, h, z, nx, ny, nz, x / 8, z / 8);
     }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      if (air && airHidden(x0 + i * st, z0 + j * st, x0 + (i + 1) * st, z0 + (j + 1) * st)) continue;
       const A = base + j * (N + 1) + i;
       mb.quad(A, A + N + 1, A + N + 2, A + 1);
     }
@@ -1063,7 +1068,8 @@ export class ChunkManager {
     // 農家
     const excl = [];
     const dry = (x, z, m = 0.4) => { const sl = shoreLevel(x, z); return !sl || smoothHeightAt(x, z) > sl.level + (sl.kind === 1 ? 2.6 : m); };
-    if (info.h < 0.16 && wc < 0.08 && dry(x0 + 50, z0 + 50) && !shoreLevel(x0 + 50, z0 + 50)) {
+    if (air) excl.push([x0 + G / 2, z0 + G / 2, 1e5]); // 空港の土地: 農家・岩・木なし
+    if (info.h < 0.16 && wc < 0.08 && !air && dry(x0 + 50, z0 + 50) && !shoreLevel(x0 + 50, z0 + 50)) {
       const rq = roadQuery(x0 + 50, z0 + 50, 60);
       if (rq && rq.perp - rq.hw > 10) {
         const fx = x0 + 30 + R() * 40, fz = z0 + 30 + R() * 40;

@@ -3,9 +3,64 @@ import * as THREE from 'three';
 import { clamp } from './noise.js';
 
 const shared = {};
+
+// ---------------------------------------------------------------- 傷の見た目
+// ボディとキャビンの頂点ごとに「傷み」dmg（0〜1）を持たせ、シェーダーで塗装に傷を描く。
+// 引っかき傷（前後に長い細い筋・地金の色）、塗装のはがれ（下地のグレー）、すす汚れ、つやが消える。ガラスはひびが入る。
+// 模様は車のモデル座標から作るので、車が動いても傷は同じ所に付いたまま。
+const DMG_NOISE = `
+varying float vDmg; varying vec3 vDP;
+vec3 dmgG(vec3 p) {
+  p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
+  return -1.0 + 2.0 * fract(sin(p) * 43758.5453);
+}
+// 勾配ノイズ（0〜1。格子の形が出ない）
+float dmgN(vec3 p) {
+  vec3 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return 0.5 + 0.5 * mix(
+    mix(mix(dot(dmgG(i), f), dot(dmgG(i + vec3(1, 0, 0)), f - vec3(1, 0, 0)), u.x),
+        mix(dot(dmgG(i + vec3(0, 1, 0)), f - vec3(0, 1, 0)), dot(dmgG(i + vec3(1, 1, 0)), f - vec3(1, 1, 0)), u.x), u.y),
+    mix(mix(dot(dmgG(i + vec3(0, 0, 1)), f - vec3(0, 0, 1)), dot(dmgG(i + vec3(1, 0, 1)), f - vec3(1, 0, 1)), u.x),
+        mix(dot(dmgG(i + vec3(0, 1, 1)), f - vec3(0, 1, 1)), dot(dmgG(i + vec3(1, 1, 1)), f - vec3(1, 1, 1)), u.x), u.y), u.z);
+}
+// 細い線（ノイズの等高線）。線の太さは画面の上でほぼ一定なので、近くでも遠くでもギザギザしない
+float dmgLine(float n, float w) { return 1.0 - smoothstep(0.0, fwidth(n) * w + 0.002, abs(n - 0.5)); }`;
+// 塗装: 前後に長い細い引っかき傷を薄く。傷んだ所はつやが少し落ちる（へこみは形そのものを変える: dentModel）
+const DMG_PAINT = `
+float dmgK = clamp(vDmg, 0.0, 1.0), dmgS = 0.0;
+if (dmgK > 0.01) {
+  float m = smoothstep(0.42, 0.6, dmgN(vDP * 2.2) + dmgK * 0.25) * smoothstep(0.02, 0.3, dmgK);
+  float l1 = dmgLine(dmgN(vec3(vDP.z * 1.2, vDP.y * 16.0 + vDP.x * 9.0, 1.7)), 0.9);
+  float l2 = dmgLine(dmgN(vec3(vDP.z * 0.9 + vDP.y * 2.0, vDP.y * 12.0 - vDP.x * 12.0, 5.3)), 0.8);
+  float scr = max(l1, l2 * 0.7) * m;
+  float lum = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.73, 0.74), scr * 0.22 * smoothstep(0.08, 0.3, lum));
+  dmgS = scr * 0.5;
+}`;
+// ガラス: ひび（へこむほどぶつけた所）
+const DMG_GLASS = `
+float dmgK = clamp(vDmg, 0.0, 1.0), dmgS = 0.0;
+if (dmgK > 0.2) {
+  vec3 q = vDP * 5.0;
+  float cr = max(dmgLine(dmgN(q), 1.0), dmgLine(dmgN(q * 2.3 + 5.0), 0.8) * smoothstep(0.45, 0.6, dmgK)) * smoothstep(0.2, 0.45, dmgK);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.82, 0.85), cr * 0.8);
+  dmgS = cr;
+}`;
+function dmgMat(mat, kind) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float dmg;\nvarying float vDmg; varying vec3 vDP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDmg = dmg; vDP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + DMG_NOISE)
+      .replace('#include <color_fragment>', '#include <color_fragment>' + (kind === 'glass' ? DMG_GLASS : DMG_PAINT))
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ' + (kind === 'glass' ? '0.5' : '0.55') + ', max(dmgS, dmgK * 0.3));');
+    if (kind !== 'glass') sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.6 * clamp(dmgK * 1.5, 0.0, 1.0);\n#endif');
+  };
+  mat.customProgramCacheKey = () => 'dmg_' + kind;
+  return mat;
+}
 function sharedMats() {
   if (shared.glass) return shared;
-  shared.glass = new THREE.MeshStandardMaterial({ color: 0x0b1016, roughness: 0.04, metalness: 0.88, envMapIntensity: 1.3 });
+  shared.glass = dmgMat(new THREE.MeshStandardMaterial({ color: 0x0b1016, roughness: 0.04, metalness: 0.88, envMapIntensity: 1.3 }), 'glass');
   shared.trim = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.45, metalness: 0.2 });
   shared.under = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.9, metalness: 0 });
   shared.chrome = new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.12, metalness: 1 });
@@ -235,7 +290,7 @@ export function buildCarModel(spec, color, opts = {}) {
   const S = carShape(g);
   const m = sharedMats();
   const group = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const paint = dmgMat(new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }), 'paint');
   const headMat = new THREE.MeshStandardMaterial({ color: 0xe8edf2, emissive: 0xfff4e0, emissiveIntensity: 0, roughness: 0.08, metalness: 0.6 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x5a0606, emissive: 0xff1208, emissiveIntensity: 0.0, roughness: 0.2, metalness: 0.2 });
   const revMat = new THREE.MeshStandardMaterial({ color: 0xbfc4c8, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.2 });
@@ -361,6 +416,7 @@ export function buildCarModel(spec, color, opts = {}) {
   for (const d of deform) {
     const p = d.geometry.attributes.position;
     d.userData.orig = Float32Array.from(p.array);
+    d.geometry.setAttribute('dmg', new THREE.BufferAttribute(new Float32Array(p.count), 1));
   }
   return { group, wheels, paint, headMat, tailMat, revMat, deform, detail, shape: S };
 }
@@ -379,23 +435,50 @@ export function dentModel(model, p, dir, amount, radius = 0.7) {
       const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > radius * radius) continue;
       const f = 1 - Math.sqrt(d2) / radius;
-      const k = amount * f * f;
+      // くしゃっとつぶれる: 頂点ごとに押される量をばらつかせる（なめらかなへこみではなく、しわになる）
+      const h = Math.sin(i * 12.9898 + orig[i * 3] * 78.233 + orig[i * 3 + 2] * 37.719) * 43758.5453, rj = h - Math.floor(h);
+      const k = amount * f * f * (0.4 + 1.2 * rj);
       let nx = pos.getX(i) + dir.x * k, ny = pos.getY(i) + dir.y * k, nz = pos.getZ(i) + dir.z * k;
       // 元の位置から離れすぎない
       const ex = nx - orig[i * 3], ey = ny - orig[i * 3 + 1], ez = nz - orig[i * 3 + 2];
       const el = Math.sqrt(ex * ex + ey * ey + ez * ez);
-      if (el > 0.32) { const s = 0.32 / el; nx = orig[i * 3] + ex * s; ny = orig[i * 3 + 1] + ey * s; nz = orig[i * 3 + 2] + ez * s; }
+      if (el > 0.62) { const s = 0.62 / el; nx = orig[i * 3] + ex * s; ny = orig[i * 3 + 1] + ey * s; nz = orig[i * 3 + 2] + ez * s; }
       pos.setXYZ(i, nx, ny, nz);
       changed = true;
     }
     if (changed) { pos.needsUpdate = true; mesh.userData.dirty = true; }
+    // 傷み（塗装の傷・ガラスのひび）はへこみより少し広く
+    scuffMesh(mesh, p, radius * 1.4, 0.3 + amount * 4);
   }
   return changed;
+}
+// 傷だけ付ける（こする・かすった）。p はモデル座標、amount は傷みの増え方
+function scuffMesh(mesh, p, radius, amount) {
+  const pos = mesh.geometry.attributes.position, dm = mesh.geometry.attributes.dmg;
+  if (!dm) return false;
+  const ox = mesh.position.x, oy = mesh.position.y, oz = mesh.position.z, r2 = radius * radius;
+  let ch = false;
+  for (let i = 0; i < pos.count; i++) {
+    const dx = pos.getX(i) + ox - p.x, dy = pos.getY(i) + oy - p.y, dz = pos.getZ(i) + oz - p.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 > r2) continue;
+    const f = 1 - Math.sqrt(d2) / radius;
+    const v = Math.min(1, dm.array[i] + amount * f);
+    if (v !== dm.array[i]) { dm.array[i] = v; ch = true; }
+  }
+  if (ch) dm.needsUpdate = true;
+  return ch;
+}
+export function scuffModel(model, p, radius, amount) {
+  let ch = false;
+  for (const mesh of model.deform) ch = scuffMesh(mesh, p, radius, amount) || ch;
+  return ch;
 }
 export function repairModel(model) {
   for (const mesh of model.deform) {
     const pos = mesh.geometry.attributes.position;
     pos.array.set(mesh.userData.orig); pos.needsUpdate = true;
+    const dm = mesh.geometry.attributes.dmg; if (dm) { dm.array.fill(0); dm.needsUpdate = true; }
     mesh.geometry.computeVertexNormals();
   }
 }
