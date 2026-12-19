@@ -106,7 +106,17 @@ export function ruralFactor(u) { return 1 - smooth(0.2, 0.3, u); }
 
 // ---------------------------------------------------------------- 道路網
 const segCache = new Map();
+// 速い入口: 整数の表（a, i, k → あり/なし）。外れたら Map を見る。タイヤ 1 本ごとに毎刻み何回も呼ばれるので軽くする
+const SF_N = 1 << 15, SF_I = new Int32Array(SF_N), SF_K = new Int32Array(SF_N), SF_V = new Int8Array(SF_N); // V: 0 = 空, 1 = なし, 2 = あり（+4 で a=1）
 export function segExists(a, i, k) {
+  const h = ((Math.imul(i, 73856093) ^ Math.imul(k, 19349663) ^ (a * 83492791)) >>> 0) & (SF_N - 1);
+  const sv = SF_V[h];
+  if (sv !== 0 && SF_I[h] === i && SF_K[h] === k && (sv >> 2) === a) return (sv & 3) === 2;
+  const v = segExistsSlow(a, i, k);
+  SF_I[h] = i; SF_K[h] = k; SF_V[h] = (v ? 2 : 1) + (a << 2);
+  return v;
+}
+function segExistsSlow(a, i, k) {
   const c = lineClass(i);
   const key = ((i + 1e6) * 2e6 + (k + 1e6)) * 2 + a;
   let v = segCache.get(key);
@@ -581,8 +591,10 @@ function mtnMask(x, z, u) {
 }
 export const GI = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, onRoad: false, roadM: 99, u: 0, wild: 0 };
 export function wildAt(x, z) { const u = urban(x, z); return ruralFactor(u) > 0 ? mtnMask(x, z, u) : 0; }
-// 地面の高さ・法線・路面。normal=false なら法線を省く
-export function groundInfo(x, z, normal = true) {
+// 地面の高さ・法線・路面。normal=false なら法線を省く。
+// nc（呼ぶ側ごとの入れ物）を渡すと、前に法線を計った所から 40cm 以内で、路面かどうかが同じなら法線を使い回す
+// （法線は縁石を含まないなめらかな地面の傾きなので、少し動いただけではほぼ変わらない。高さは毎回きちんと計る）
+export function groundInfo(x, z, normal = true, nc = null) {
   const u = urban(x, z);
   const rural = ruralFactor(u);
   const rq = roadQuery(x, z, 40);
@@ -616,20 +628,22 @@ export function groundInfo(x, z, normal = true) {
   if (!onRoad && h < SEA_Y + 2.6 && coastDist(x, z) < BEACH_W + 40) surf = SURF.DIRT; // 砂浜
   GI.h = h; GI.surf = surf; GI.onRoad = onRoad; GI.roadM = roadM; GI.u = u; GI.wild = mm;
   if (normal) {
+    if (nc && nc.ok && nc.onRoad === onRoad && (x - nc.x) * (x - nc.x) + (z - nc.z) * (z - nc.z) < 0.16) { GI.nx = nc.nx; GI.ny = nc.ny; GI.nz = nc.nz; return GI; }
     const e = 0.7;
     const hx = surfH(x + e, z, u, mask, mm, onRoad) - surfH(x - e, z, u, mask, mm, onRoad);
     const hz = surfH(x, z + e, u, mask, mm, onRoad) - surfH(x, z - e, u, mask, mm, onRoad);
     const il = 1 / Math.sqrt(hx * hx + 4 * e * e + hz * hz);
     GI.nx = -hx * il; GI.ny = 2 * e * il; GI.nz = -hz * il;
+    if (nc) { nc.ok = true; nc.x = x; nc.z = z; nc.onRoad = onRoad; nc.nx = GI.nx; nc.ny = GI.ny; nc.nz = GI.nz; }
   }
   return GI;
 }
 export function heightAt(x, z) { return groundInfo(x, z, false).h; }
 // 物理用: y が道（橋）より 1.2m 以上低いなら橋の下の地面（川に落ちた車・橋をくぐるボート）
 const UG = { h: 0, surf: SURF.DIRT, onRoad: false, roadM: 99, u: 0, wild: 0, nx: 0, ny: 1, nz: 0 };
-export function groundAt(x, z, y, normal = true) {
-  for (let i = 0; i < groundHooks.length; i++) { const r = groundHooks[i](x, z, y, normal); if (r) return r; }
-  const g = groundInfo(x, z, normal);
+export function groundAt(x, z, y, normal = true, nc = null) {
+  for (let i = 0; i < groundHooks.length; i++) { const r = groundHooks[i](x, z, y, normal); if (r) { if (nc) nc.ok = false; return r; } }
+  const g = groundInfo(x, z, normal, nc);
   if (y === undefined || !g.onRoad || y > g.h - 1.2) return g;
   const h = smoothHeightAt(x, z, true);
   if (h > g.h - 1.4) return g;

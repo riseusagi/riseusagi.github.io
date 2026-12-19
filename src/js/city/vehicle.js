@@ -29,10 +29,12 @@ function tireCurveLat(s) {
 }
 
 export class Vehicle {
-  constructor(type, spec, { color, scene, plateTex = null, darkRims = false }) {
+  constructor(type, spec, { color, scene, plateTex = null, darkRims = false, model = null }) {
     this.type = type; this.spec = spec;
     const g = spec.geo;
-    this.model = spec.buildModel ? spec.buildModel(color) : buildCarModel(spec, color, { plateTex, darkRims });
+    // model: 交通が消した車の見た目の使い回し（traffic.js の pool）。色だけ塗りなおす
+    if (model) model.paint.color.setHex(color);
+    this.model = model || (spec.buildModel ? spec.buildModel(color) : buildCarModel(spec, color, { plateTex, darkRims }));
     this.color = color;
     scene.add(this.model.group);
     this.scene = scene;
@@ -96,7 +98,16 @@ export class Vehicle {
     this.syncVisual(1);
   }
 
+  // 見た目を使い回しに出す（この車はもう使わない）。出せないときは false
+  release() {
+    if (this.exploded || this.lastDent > 0 || this.dentDirty || this.health < 1000 || this.cop || this.spec.buildModel || this._pooled) return false;
+    this.setLod(false);
+    this.scene.remove(this.model.group); this._imp = false;
+    this._pooled = true;
+    return true;
+  }
   dispose() {
+    if (this._pooled) return; // 見た目は使い回しに出した
     this.scene.remove(this.model.group); this._imp = false;
     this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1] || o.userData.merged)) o.geometry.dispose(); });
     this.model.paint.dispose(); this.model.headMat.dispose(); this.model.tailMat.dispose(); this.model.revMat.dispose();
@@ -172,7 +183,7 @@ export class Vehicle {
 
   // さらに遠くではモデルをシーンから外す（carlod.js がまとめて描く）
   setImpostor(on) {
-    if (!!this._imp === on) return;
+    if (!!this._imp === on || this._pooled) return;
     this._imp = on;
     if (on) this.scene.remove(this.model.group); else this.scene.add(this.model.group);
   }
@@ -253,10 +264,14 @@ export class Vehicle {
       w.mx = _M.x; w.my = _M.y; w.mz = _M.z;
       const len = w.rest + w.R;
       if (up.y < 0.2) { w.contact = false; w.newComp = 0; continue; }
-      let gi = groundAt(_M.x, _M.z, _M.y, false);
-      let t = (_M.y - gi.h) / up.y;
+      // タイヤの真下（車の上下の向きに沿って）の地面。まっすぐ立っている車は前の刻みの高さで当たりをつけて 1 回だけ調べる
+      let gi, t;
+      const nc = w.nc || (w.nc = { ok: false });
+      if (up.y > 0.85 && w.ghH !== undefined && (_M.x - w.ghX) ** 2 + (_M.z - w.ghZ) ** 2 < 1) t = (_M.y - w.ghH) / up.y;
+      else { gi = groundAt(_M.x, _M.z, _M.y, false); t = (_M.y - gi.h) / up.y; }
       const px = _M.x - up.x * t, pz = _M.z - up.z * t;
-      gi = groundAt(px, pz, _M.y, true);
+      gi = groundAt(px, pz, _M.y, true, nc);
+      w.ghH = gi.h; w.ghX = _M.x; w.ghZ = _M.z;
       const den = up.x * gi.nx + up.y * gi.ny + up.z * gi.nz;
       t = ((_M.x - px) * gi.nx + (_M.y - gi.h) * gi.ny + (_M.z - pz) * gi.nz) / den;
       if (t > len || t < -0.5) { w.contact = false; w.newComp = 0; w.len = w.rest; continue; }
@@ -405,6 +420,7 @@ export class Vehicle {
   }
 
   syncVisual(alpha) {
+    if (this._pooled) return;
     const b = this.body, grp = this.model.group;
     const p = _tmp.lerpVectors(b.prevPos, b.pos, alpha);
     grp.quaternion.slerpQuaternions(b.prevQ, b.q, alpha);

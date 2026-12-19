@@ -164,7 +164,9 @@ export class Traffic {
       const type = pickType(urban(px, pz));
       const spec = CARS[type];
       const color = type === 'taxi' ? 0xf2c21b : spec.geo.sporty ? SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)] : type === 'truck' ? 0xe9e9e6 : CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
-      const car = new Vehicle(type, spec, { color, scene: this.scene, plateTex: this.M.plateTex });
+      // 消した車の見た目があれば使い回す（作り直しと GPU への送り直しを省く。参加者が走ると次々に出し消しするので効く）
+      const pl = this.pool && this.pool.get(type);
+      const car = new Vehicle(type, spec, { color, scene: this.scene, plateTex: this.M.plateTex, model: pl && pl.length ? pl.pop() : null });
       const yaw = Math.atan2(_lp.dx, _lp.dz);
       const ai = { drv: 0.88 + Math.random() * 0.22, state: 'drive', stunT: 0, stuckT: 0, waitT: 0, honkT: 0, path: [], pi: 0 };
       car.ai = ai;
@@ -226,7 +228,11 @@ export class Traffic {
   }
   remove(car) {
     this.world.remove(car.body);
-    car.dispose();
+    // へこみ・傷のない車の見た目は取っておく（車種ごとに 6 台まで）
+    const pool = this.pool || (this.pool = new Map());
+    let pl = pool.get(car.type); if (!pl) pool.set(car.type, pl = []);
+    if (pl.length < 6 && car.release()) pl.push(car.model);
+    else car.dispose();
     const i = this.cars.indexOf(car); if (i >= 0) this.cars.splice(i, 1);
   }
   clear() { while (this.cars.length) this.remove(this.cars[0]); }
@@ -258,12 +264,13 @@ export class Traffic {
     for (const c of [...this.cars]) {
       const d = dAll(c.body.pos.x, c.body.pos.z);
       // 遠くの車は物理を止めて道に沿って動かす（ぶつかられたら・近づいたら元に戻す）。
-      // 自分からは 100〜120m、ほかの人からは 60〜75m（ほかの人の画面では影なので、物理で動かすのはぶつかりそうな近くだけでよい）
+      // 自分からは 70〜85m、ほかの人からは 45〜55m（物理で動かす車 1 台ごとにタイヤ・車体の地面の問い合わせが毎秒 120 回 × 9 回あって重い。
+      // 道に沿って動かす車との見た目の差は、この距離ではほぼ見えない。ほかの人の画面では影なので、物理はぶつかりそうな近くだけでよい）
       const ok = !c.keep && c.ai && c.ai.state === 'drive' && !c.exploded && c.health > 300 && c.body.ax[1].y > 0.9;
       const dMe = Math.hypot(c.body.pos.x - pp.x, c.body.pos.z - pp.z), dr = C ? dRem(c.body.pos.x, c.body.pos.z) : 1e9;
       const ga = this.srvArea || 1; // サーバー設定の「参加者のまわりを動かす広さ」
-      if (c.ghost) { if (dMe < 100 || dr < 60 * ga || !ok || !c.body.sleeping) this.unghost(c); }
-      else if (ok && dMe > 120 && dr > 75 * ga) this.ghostify(c);
+      if (c.ghost) { if (dMe < 70 || dr < 45 * ga || !ok || !c.body.sleeping) this.unghost(c); }
+      else if (ok && dMe > 85 && dr > 55 * ga) this.ghostify(c);
       if (c.keep) continue;
       if (d > 360 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
     }

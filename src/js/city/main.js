@@ -214,7 +214,7 @@ void main(){
   chunks.onBase = (cx, cz, st) => farCity.record(cx, cz, st);
   const carLod = new CarLOD(scene);
   const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(); // 前のフレームのカメラで、映らない遠くの車を描かない
-  const world = new World({ ground: (x, z, y) => groundAt(x, z, y, true), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
+  const world = new World({ ground: (x, z, y, n = true, nc) => groundAt(x, z, y, n, nc), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
   const audio = new GameAudio();
   audio.setVolume(CS.opt.volume);
   const effects = new Effects({ scene, M, props: PROPS, world, audio });
