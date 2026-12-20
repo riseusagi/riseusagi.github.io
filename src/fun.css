@@ -1015,3 +1015,221 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-cfgrow input[type=range] { flex: 1; }
 .oc-cfgrow output { width: 3.6em; text-align: right; }
 .oc-kick { margin-left: 6px; padding: 2px 8px; border: 0; border-radius: 8px; background: rgba(255,90,90,.25); color: #fff; font: 700 11px var(--sans); cursor: pointer; }
+
+/* ---------- オンラインの部屋（netroom.js の共通ロビー） ---------- */
+.nr-ov { align-items: start; }
+.nr-lobby { width: min(560px, 100%); margin: auto; display: grid; gap: 12px; text-align: left; }
+.nr-lobby h2 { margin: 0; text-align: center; font-family: "Dela Gothic One", var(--sans); font-weight: 400; font-size: 28px; }
+.nr-lobby > p { margin: 0; color: var(--muted); text-align: center; }
+.nr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+.nr-name { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.nr-name input, .nr-code { height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text); font: 600 15px var(--sans); outline: none; }
+.nr-code { width: 120px; text-transform: uppercase; letter-spacing: .3em; font-family: var(--pixel); }
+.nr-name input:focus, .nr-code:focus { box-shadow: inset 0 0 0 2px var(--blue-hi); }
+.nr-pub { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.nr-step { color: var(--cyan); text-align: center; margin: 0; }
+.nr-err, .mb-err { color: #ff7a7a; margin: 0; }
+.nr-dim { color: var(--dim); font-size: 13px; margin: 0; }
+.nr-list { display: grid; gap: 6px; max-height: 200px; overflow: auto; }
+.nr-room { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border: 0; border-radius: 10px; background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); font: 500 14px var(--sans); cursor: pointer; text-align: left; }
+.nr-room:hover { box-shadow: inset 0 0 0 1px var(--blue-hi); background: rgba(111,127,255,.1); }
+.nr-room span { color: var(--muted); font-family: var(--pixel); font-size: 13px; }
+.nr-codebox { display: flex; align-items: baseline; justify-content: center; gap: 12px; }
+.nr-codebox span { color: var(--muted); }
+.nr-codebox b { font: 700 40px/1 var(--pixel); letter-spacing: .2em; color: #ffd25a; }
+.nr-players { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.nr-players li { padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.06); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nr-players li.me { box-shadow: inset 0 0 0 1px var(--blue-hi); }
+.nr-players li.empty { color: var(--dim); font-weight: 400; background: rgba(255,255,255,.02); }
+.nr-players em { font-style: normal; font-size: 11px; color: #2a1600; background: #ffd25a; border-radius: 6px; padding: 1px 6px; margin-right: 6px; }
+
+/* ---------- マシンバトル ---------- */
+.mb-box { font-family: var(--sans); }
+.mb-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+.mb-layer button, .mb-layer input, .mb-layer select, .mb-layer .mb-pal, .mb-layer .mb-insp, .mb-layer .mb-top, .mb-layer .g3d-ov, .mb-layer .mb-modal { pointer-events: auto; }
+.mb-layer button { font-family: var(--sans); }
+.mb-menu { align-items: center; }
+.mb-menu.g3d-ov { background: radial-gradient(ellipse 60% 70% at 50% 45%, rgba(5,8,16,.25), rgba(5,8,16,.82)); backdrop-filter: none; }
+.mb-home { display: grid; gap: 16px; justify-items: center; width: min(560px, 100%); }
+.mb-logo small { display: block; font: 700 13px var(--pixel); letter-spacing: .5em; color: var(--cyan); }
+.mb-logo h2 { margin: 2px 0 4px; font: 400 clamp(36px, 6vw, 58px)/1.05 "Dela Gothic One", var(--sans); letter-spacing: .04em; text-shadow: 0 4px 0 #0b1340, 0 0 30px rgba(80,120,255,.5); }
+.mb-logo p { margin: 0; color: var(--muted); }
+.mb-note { margin: 0; color: #ffd25a; }
+.mb-slot { display: flex; align-items: center; gap: 10px; }
+.mb-arrow { width: 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: #fff; font-size: 14px; cursor: pointer; }
+.mb-arrow:hover { background: rgba(111,127,255,.35); }
+.mb-slotc { display: grid; min-width: 240px; padding: 10px 18px; border-radius: 14px; background: rgba(10,13,28,.72); box-shadow: inset 0 0 0 1px var(--line-2); }
+.mb-slotc span { font: 600 12px var(--pixel); color: var(--dim); letter-spacing: .1em; }
+.mb-slotc b { font: 400 22px/1.3 "Dela Gothic One", var(--sans); }
+.mb-slotc em { font-style: normal; color: var(--muted); font-size: 13px; }
+.mb-col { display: grid; gap: 10px; justify-items: center; }
+.mb-row3 { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.mb-big { min-width: 280px; font-size: 17px; }
+.mb-panel { width: min(640px, 100%); display: grid; gap: 12px; justify-items: center; }
+.mb-panel h2 { margin: 0; font: 400 30px "Dela Gothic One", var(--sans); }
+.mb-panel > p { margin: 0; color: var(--muted); }
+.mb-form { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; text-align: left; width: 100%; }
+.mb-form label { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.mb-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.mb-seg button { padding: 6px 12px; border: 0; border-radius: 8px; background: rgba(255,255,255,.06); color: var(--text); font: 600 13px var(--sans); cursor: pointer; }
+.mb-seg button.on { background: var(--blue); box-shadow: 0 0 14px -2px var(--blue-glow); }
+.mb-ladder { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; width: 100%; }
+.mb-ladder button { position: relative; display: grid; gap: 2px; padding: 12px; border: 0; border-radius: 12px; background: rgba(10,13,28,.8); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text); text-align: left; cursor: pointer; }
+.mb-ladder button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--blue-hi); }
+.mb-ladder button:disabled { opacity: .45; cursor: default; }
+.mb-ladder span { font: 700 11px var(--pixel); letter-spacing: .15em; color: var(--cyan); }
+.mb-ladder b { font-size: 15px; }
+.mb-ladder em { font-style: normal; font-size: 12px; color: var(--muted); }
+.mb-ladder i { position: absolute; top: 10px; right: 10px; font: 700 11px var(--pixel); font-style: normal; color: #2a1600; background: #ffd25a; padding: 1px 6px; border-radius: 6px; }
+.mb-lobby .nr-lobby { width: min(640px, 100%); }
+.mb-lset { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: rgba(255,255,255,.03); box-shadow: inset 0 0 0 1px var(--line); }
+.mb-lrow { display: flex; align-items: center; gap: 10px; }
+.mb-lrow > span { width: 6.5em; color: var(--muted); font-size: 13px; flex: none; }
+.mb-lrow select { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: #141a33; color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); font: 600 14px var(--sans); }
+.mb-vote { display: flex; flex-wrap: wrap; gap: 6px; }
+.mb-vote button { padding: 6px 12px; border: 0; border-radius: 8px; background: rgba(255,255,255,.06); color: var(--text); cursor: pointer; font: 600 13px var(--sans); }
+.mb-vote button.on { background: var(--blue); }
+.mb-lme { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mb-lme > span { color: var(--muted); font-size: 13px; }
+.mb-lme em { font-style: normal; color: var(--muted); font-size: 13px; }
+.mb-lme button { border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #fff; padding: 4px 10px; cursor: pointer; }
+.mb-linfo { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+
+/* ガレージ */
+.mb-gar .mb-top { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 56px 10px 12px; background: linear-gradient(180deg, rgba(6,8,14,.92), rgba(6,8,14,.6)); }
+.mb-name { width: 200px; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px var(--line-2); color: #fff; font: 400 16px "Dela Gothic One", var(--sans); outline: none; }
+.mb-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.mb-stats b { color: #fff; font: 700 14px var(--pixel); }
+.mb-stats .over b { color: #ff6a6a; }
+.mb-tbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; align-items: center; }
+.mb-tbtns > button, .mb-menu > button { height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: rgba(255,255,255,.08); color: #fff; font: 600 13px var(--sans); cursor: pointer; }
+.mb-tbtns > button:hover, .mb-menu > button:hover { background: rgba(111,127,255,.3); }
+.mb-tbtns .tog.on { background: rgba(51,71,255,.75); }
+.mb-tbtns .pri { background: linear-gradient(180deg, #ffd25a, #e59a1f); color: #2a1600; }
+.mb-tbtns .ok { background: linear-gradient(180deg, #4b5dff, #2c3df0); }
+.mb-gar .mb-menu { position: relative; display: block; }
+.mb-drop { position: absolute; right: 0; top: 40px; z-index: 5; display: grid; min-width: 170px; padding: 6px; border-radius: 12px; background: #0e1224; box-shadow: 0 0 0 1px var(--line-2), 0 20px 40px rgba(0,0,0,.6); }
+.mb-drop[hidden] { display: none; }
+.mb-drop button { padding: 9px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; cursor: pointer; font: 500 14px var(--sans); }
+.mb-drop button:hover { background: rgba(111,127,255,.2); }
+.mb-pal { position: absolute; left: 10px; top: 66px; bottom: 44px; width: 214px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: rgba(8,10,20,.86); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.mb-tools, .mb-cats { display: flex; flex-wrap: wrap; gap: 4px; }
+.mb-tools button { flex: 1; padding: 7px; border: 0; border-radius: 8px; background: rgba(255,255,255,.07); color: #fff; font-weight: 700; cursor: pointer; }
+.mb-cats button { padding: 4px 8px; border: 0; border-radius: 7px; background: rgba(255,255,255,.05); color: var(--muted); font: 600 12px var(--sans); cursor: pointer; }
+.mb-tools button.on, .mb-cats button.on { background: var(--blue); color: #fff; }
+.mb-parts { display: grid; gap: 4px; overflow: auto; flex: 1; align-content: start; }
+.mb-parts button { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 10px; border: 0; border-radius: 9px; background: rgba(255,255,255,.04); color: var(--text); text-align: left; cursor: pointer; font: 500 13px var(--sans); }
+.mb-parts button:hover { background: rgba(111,127,255,.15); }
+.mb-parts button.on { background: rgba(51,71,255,.5); box-shadow: inset 0 0 0 1px var(--blue-hi); }
+.mb-parts span { font: 600 11px var(--pixel); color: #ffd25a; }
+.mb-paint { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.mb-paint span { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.mb-paint button { width: 20px; height: 20px; border: 0; border-radius: 5px; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+.mb-paint button.on { box-shadow: 0 0 0 2px #fff, 0 0 10px rgba(255,255,255,.6); }
+.mb-insp { position: absolute; right: 10px; top: 66px; bottom: 44px; width: 260px; overflow: auto; padding: 12px; border-radius: 14px; background: rgba(8,10,20,.88); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
+.mb-insp[hidden] { display: none; }
+.mb-ih { display: flex; justify-content: space-between; align-items: center; }
+.mb-ih b { font: 400 18px "Dela Gothic One", var(--sans); }
+.mb-ih button { width: 28px; height: 28px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #fff; cursor: pointer; }
+.mb-desc { margin: 4px 0 8px; color: var(--muted); }
+.mb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mb-chips span { padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,.06); font: 600 11px var(--pixel); }
+.mb-insp h4 { margin: 12px 0 6px; font-size: 12px; color: var(--cyan); letter-spacing: .08em; }
+.mb-sl { display: grid; gap: 2px; margin-bottom: 6px; }
+.mb-sl span { display: flex; justify-content: space-between; color: var(--muted); }
+.mb-sl b { color: #fff; font-family: var(--pixel); }
+.mb-sl input { width: 100%; accent-color: #4b5dff; }
+.mb-sel { display: grid; gap: 4px; margin-bottom: 6px; color: var(--muted); }
+.mb-sel select { height: 32px; border: 0; border-radius: 8px; background: #141a33; color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); font: 500 12px var(--sans); }
+.mb-chk { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; color: var(--muted); }
+.mb-key { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; color: var(--muted); }
+.mb-key button { min-width: 90px; padding: 5px 10px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #fff; font: 700 12px var(--pixel); cursor: pointer; }
+.mb-key button.wait { background: #ffd25a; color: #2a1600; animation: mbblink .8s infinite alternate; }
+@keyframes mbblink { to { opacity: .55; } }
+.mb-acts, .mb-move { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; align-items: center; }
+.mb-move span { color: var(--muted); margin-right: 4px; }
+.mb-acts button, .mb-move button { padding: 6px 10px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #fff; font: 600 12px var(--sans); cursor: pointer; }
+.mb-acts button:hover, .mb-move button:hover { background: rgba(111,127,255,.3); }
+.mb-acts .del { background: rgba(255,70,70,.25); }
+.mb-warn { position: absolute; left: 236px; right: 282px; top: 66px; display: grid; gap: 4px; justify-items: center; }
+.mb-warn p { margin: 0; padding: 4px 12px; border-radius: 8px; background: rgba(120,20,20,.75); color: #ffd6d6; font-size: 12px; }
+.mb-help { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: linear-gradient(0deg, rgba(6,8,14,.9), rgba(6,8,14,0)); color: var(--muted); font-size: 12px; text-align: center; }
+.mb-help b { color: #fff; font-family: var(--pixel); margin-left: 6px; }
+.mb-modal { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(5,6,13,.7); backdrop-filter: blur(3px); }
+.mb-mbox { width: min(560px, 92%); max-height: 86%; overflow: auto; padding: 18px; border-radius: 16px; background: #0c1022; box-shadow: 0 0 0 1px var(--line-2); display: grid; gap: 10px; justify-items: center; }
+.mb-mbox h3 { margin: 0; font: 400 22px "Dela Gothic One", var(--sans); }
+.mb-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; width: 100%; }
+.mb-presets button { display: grid; padding: 10px; border: 0; border-radius: 10px; background: rgba(255,255,255,.05); color: var(--text); text-align: left; cursor: pointer; }
+.mb-presets button:hover { background: rgba(111,127,255,.2); }
+.mb-presets span { font-size: 11px; color: var(--muted); }
+.mb-toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); padding: 8px 16px; border-radius: 10px; background: rgba(10,14,30,.92); box-shadow: 0 0 0 1px var(--line-2); font-size: 14px; animation: omipop .3s var(--ease); }
+
+/* 対戦の表示 */
+.mb-hud { font-family: var(--sans); color: #fff; }
+.mb-score { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 6px 16px; border-radius: 12px; background: rgba(5,8,16,.6); white-space: nowrap; }
+.mb-tm { font: 700 16px var(--pixel); }
+.mb-tm b { font-size: 20px; color: #ffd25a; }
+.mb-time { font: 700 20px var(--pixel); color: #fff; }
+.mb-dim { color: var(--muted); font-size: 12px; }
+.mb-feed { position: absolute; top: 60px; right: 12px; display: grid; gap: 4px; justify-items: end; }
+.mb-feed p { margin: 0; padding: 4px 10px; border-radius: 8px; background: rgba(5,8,16,.62); font-size: 13px; }
+.mb-feed i { font-style: normal; color: #ff8a5a; margin: 0 4px; font-size: 11px; }
+.mb-cross { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+.mb-cross i { position: absolute; background: rgba(255,255,255,.85); box-shadow: 0 0 3px rgba(0,0,0,.8); }
+.mb-cross i:nth-child(1) { left: 16px; top: 0; width: 2px; height: 10px; } .mb-cross i:nth-child(2) { left: 16px; bottom: 0; width: 2px; height: 10px; }
+.mb-cross i:nth-child(3) { top: 16px; left: 0; width: 10px; height: 2px; } .mb-cross i:nth-child(4) { top: 16px; right: 0; width: 10px; height: 2px; }
+.mb-cross.on i { background: #ff5a4a; }
+.mb-hitm { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; opacity: 0; border: 2px solid #fff; transform: rotate(45deg) scale(.6); border-radius: 4px; }
+.mb-hitm.show { animation: mbhit .25s ease-out; }
+@keyframes mbhit { 0% { opacity: 1; transform: rotate(45deg) scale(.5); } 100% { opacity: 0; transform: rotate(45deg) scale(1); } }
+.mb-msg { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font: 400 clamp(26px, 4.5vw, 46px) "Dela Gothic One", var(--sans); text-shadow: 0 3px 0 rgba(0,0,0,.6), 0 0 24px rgba(80,120,255,.6); opacity: 0; transform: scale(.9); transition: opacity .25s, transform .25s; }
+.mb-msg.show { opacity: 1; transform: none; }
+.mb-me { position: absolute; left: 14px; bottom: 14px; display: grid; gap: 4px; min-width: 190px; padding: 10px 12px; border-radius: 12px; background: rgba(5,8,16,.6); }
+.mb-core { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.mb-core i { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; }
+.mb-core b { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff4a4a, #ffd25a 50%, #5aff8a); background-size: 190px 100%; transition: width .2s; }
+.mb-parts, .mb-spd { font: 600 13px var(--pixel); }
+.mb-hud .mb-parts { display: block; overflow: visible; }
+.mb-keys { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; max-width: 70%; padding: 8px 14px; border-radius: 12px; background: rgba(5,8,16,.6); font-size: 12px; color: var(--muted); opacity: 0; transition: opacity .6s; }
+.mb-keys.show { opacity: 1; }
+.mb-keys b { color: #fff; font-family: var(--pixel); margin-right: 4px; }
+.mb-board { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px 18px; border-radius: 14px; background: rgba(5,8,16,.88); box-shadow: 0 0 0 1px var(--line-2); }
+.mb-board table, .mb-res { border-collapse: collapse; font-size: 14px; }
+.mb-board th, .mb-board td, .mb-res th, .mb-res td { padding: 5px 12px; text-align: left; }
+.mb-board th, .mb-res th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.mb-board tr.me td, .mb-res tr.me td { background: rgba(51,71,255,.35); }
+.mb-board td:nth-child(n+2), .mb-res td:nth-child(n+3) { font-family: var(--pixel); text-align: right; }
+.mb-board small, .mb-res small { color: var(--dim); font-size: 10px; }
+.mb-pausebtn { position: absolute; top: 10px; left: 10px; width: 38px; height: 38px; border: 0; border-radius: 10px; background: rgba(5,6,13,.55); color: #fff; font-size: 15px; cursor: pointer; }
+.mb-click { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); padding: 6px 14px; border-radius: 10px; background: rgba(5,8,16,.7); font-size: 13px; color: var(--muted); }
+.mb-click[hidden] { display: none; }
+.mb-pause .mb-col { margin-top: 12px; }
+.mb-end .mb-endbox { display: grid; gap: 10px; justify-items: center; }
+.mb-end h2 { margin: 0; font: 400 40px "Dela Gothic One", var(--sans); }
+.mb-ts { margin: 0; font: 700 22px var(--pixel); }
+.mb-touch .g3d-zone { width: 45%; }
+.mb-look { position: absolute; right: 0; top: 0; bottom: 0; width: 55%; pointer-events: auto; }
+.mb-tbtns { pointer-events: auto; }
+.mb-touch .mb-tbtns { position: absolute; right: 12px; bottom: 12px; display: grid; grid-template-columns: repeat(2, 64px); gap: 8px; }
+.mb-touch .mb-tbtns button { width: 64px; height: 64px; border: 0; border-radius: 50%; background: rgba(20,26,60,.6); box-shadow: inset 0 0 0 2px rgba(255,255,255,.3); color: #fff; font: 700 11px var(--sans); touch-action: none; }
+.mb-touch .mb-tbtns button.big { grid-column: span 2; width: 100%; border-radius: 32px; background: rgba(200,50,40,.6); font-size: 15px; }
+.mb-touch .mb-tbtns button.on { background: rgba(51,71,255,.75); }
+@media (max-width: 760px) {
+  .mb-pal { top: auto; bottom: 34px; left: 6px; right: 6px; width: auto; height: 132px; }
+  .mb-parts { grid-auto-flow: column; grid-auto-columns: 128px; grid-template-rows: repeat(2, auto); }
+  .mb-insp { top: 96px; bottom: 176px; width: 210px; }
+  .mb-warn { left: 8px; right: 8px; top: 96px; }
+  .mb-gar .mb-top { padding-right: 50px; }
+  .mb-name { width: 130px; }
+  .mb-keys { display: none; }
+  .mb-me { min-width: 140px; bottom: auto; top: 56px; }
+}
+/* あそぶのタイル: マシンバトル */
+.ft-machine { background: radial-gradient(ellipse 70% 30% at 50% 96%, #2a3354 0 60%, transparent 61%), linear-gradient(180deg, #0b1230 0%, #1b2a5a 60%, #0a0f22 100%); }
+.ft-machine::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(120,160,255,.12) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(0deg, rgba(120,160,255,.12) 1px, transparent 1px) 0 0 / 28px 28px; mask: linear-gradient(0deg, #000 0%, transparent 70%); }
+.ft-machine i:nth-child(1) { left: calc(50% - 70px); bottom: 34%; width: 140px; height: 42px; border-radius: 6px 18px 6px 6px; background: linear-gradient(180deg, #d8dce4, #8d95a3); box-shadow: inset 0 -8px 0 rgba(0,0,0,.2), 0 0 0 2px #2a2f3a; }
+.ft-machine i:nth-child(2), .ft-machine i:nth-child(3) { bottom: calc(34% - 22px); width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle, #7d8696 0 30%, #1b1d22 32% 100%); box-shadow: 0 0 0 2px #0d0f14; }
+.ft-machine i:nth-child(2) { left: calc(50% - 64px); } .ft-machine i:nth-child(3) { left: calc(50% + 20px); }
+.ft-machine i:nth-child(4) { left: calc(50% - 22px); bottom: calc(34% + 42px); width: 48px; height: 24px; border-radius: 8px 8px 2px 2px; background: #c23a32; box-shadow: inset 0 -5px 0 rgba(0,0,0,.25); }
+.ft-machine i:nth-child(5) { left: calc(50% + 18px); bottom: calc(34% + 52px); width: 64px; height: 8px; border-radius: 4px; background: #2b2e33; transform: rotate(-8deg); transform-origin: left center; }
+.ft-machine b { left: calc(50% + 80px); bottom: calc(34% + 54px); width: 120px; height: 4px; background: linear-gradient(90deg, #ffe0a0, rgba(255,160,60,0)); transform: rotate(-8deg); transform-origin: left center; filter: drop-shadow(0 0 6px #ffb040); }
