@@ -613,23 +613,33 @@ export class Battle {
     const ray = this.ray || (this.ray = new THREE.Raycaster());
     ray.set(this.focus, dir.clone().multiplyScalar(-1).normalize());
     ray.far = dist;
-    // カメラが壁にめりこまないように
+    // カメラが壁・柱・岩・地面にめりこまないように: 注目点から後ろへ見て、最初の面の手前で止める
+    // （面の向こうへ押し出すと箱の中に入り、内側は描かれないので地面の下のように見える）
     const hit = ray.intersectObjects(this.solid, false)[0];
-    if (hit) d = Math.max(0.6, hit.distance - 0.4);
-    this.camera.position.copy(this.focus).addScaledVector(dir, -d);
-    // 地面の下に入らない: カメラの真上（注目点の高さ）から下へ床を探して、その上に置く
+    if (hit) d = Math.max(0, hit.distance - 0.35);
+    const cp = this.camera.position.copy(this.focus).addScaledVector(dir, -d);
     {
-      const cp = this.camera.position;
-      if (this.stage.hf) { const gy = this.stage.groundY(cp.x, cp.z) + 0.6; if (cp.y < gy) cp.y = gy; }
-      const top = Math.max(cp.y, this.focus.y) + 0.2;
+      // 足もとが近すぎたら少しだけ持ち上げる（上に物があるときは上げない）
       const dn = this.dnRay || (this.dnRay = new THREE.Raycaster());
-      dn.set(new THREE.Vector3(cp.x, top, cp.z), new THREE.Vector3(0, -1, 0));
-      dn.far = top - cp.y + 0.6;
+      dn.set(new THREE.Vector3(cp.x, cp.y + 0.05, cp.z), new THREE.Vector3(0, -1, 0));
+      dn.far = 0.6;
       const g = dn.intersectObjects(this.solid, false)[0];
-      if (g && g.point.y + 0.5 > cp.y) cp.y = g.point.y + 0.5;
+      if (g) {
+        const lift = g.point.y + 0.45 - cp.y;
+        if (lift > 0) {
+          dn.set(cp.clone(), new THREE.Vector3(0, 1, 0)); dn.far = lift + 0.15;
+          const up = dn.intersectObjects(this.solid, false)[0];
+          const y0 = cp.y;
+          cp.y += up ? Math.max(0, up.distance - 0.15) : lift;
+          // 上げた所から注目点まで、間に面があったら上げない（斜めの板の中に入らないように）
+          // （注目点から見る: 面は表からしか当たらないので、箱に入るなら注目点がわの表に当たる）
+          const go = cp.clone().sub(this.focus), bl = go.length();
+          if (bl > 0.01) { dn.set(this.focus.clone(), go.normalize()); dn.far = bl; if (dn.intersectObjects(this.solid, false).length) cp.y = y0; }
+        }
+      }
     }
     this.camera.lookAt(this.focus.clone().addScaledVector(dir, 30));
-    if (this.fx.shake > 0) { const s = this.fx.shake * 0.25; this.camera.position.x += (Math.random() - 0.5) * s; this.camera.position.y += (Math.random() - 0.5) * s; }
+    if (this.fx.shake > 0) { const s = this.fx.shake * 0.25; this.camera.position.x += (Math.random() - 0.5) * s; this.camera.position.y += Math.random() * s * 0.5; }
     this.S.follow(this.focus);
     // 照準: 画面のまん中の先（自分のマシンは無視）
     ray.set(this.camera.position, dir.clone().normalize());
