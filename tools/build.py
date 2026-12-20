@@ -687,6 +687,8 @@ GAMES = [
     ("machine", "マシンバトル", "装甲・タイヤ・脚・関節・翼・武器など多種多様なパーツを自由に組み立てて、オリジナルのマシンで対戦。CPU 連戦にも、オンラインで友だちとの乱戦・チーム戦・1対1にも。"),
 ]
 GAMES_3D = {"arena", "city", "tower", "machine"}
+# 一時的に「あそぶ」の一覧とサイトマップから外すゲーム（ページは残す）
+HIDDEN_GAMES = {"machine"}
 # three.js は CDN から（import map で "three" の名前で読めるようにする）
 THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
 THREE_ADDONS = "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
@@ -969,6 +971,8 @@ def build_fun(cards, vids, ch):
     <div class="settings"><button class="btn btn-ghost btn-sm" id="mute" type="button">効果音: オン</button><button class="btn btn-ghost btn-sm" id="reset" type="button">データを消す</button></div>
   </div>
 </section>'''
+    for g in HIDDEN_GAMES:
+        body = re.sub(r'\s*<a class="fun-tile[^"]*tile-' + g + r'".*?</a>', '', body, flags=re.S)
     return page(root=root, title="あそぶ", desc=f"{ch['name']} 公式サイトのあそびコーナー。カードガチャ・カード図鑑・ミニゲーム・おみくじ。",
                 body=body, page_id="fun", ch=ch, canonical=SITE_URL + "fun/", nav="fun", scripts=["js/hub.js"])
 
@@ -1067,7 +1071,7 @@ def main():
     day = jst(data.get("updated")).strftime("%Y-%m-%d") if data.get("updated") else ""
     urls = [(SITE_URL, day), (SITE_URL + "videos/", day)] + [
         (f"{SITE_URL}v/{v['id']}/", jst(v["date"]).strftime("%Y-%m-%d") if v.get("date") else day) for v in vids] + [
-        (SITE_URL + u, day) for u, _ in FUN_PAGES]
+        (SITE_URL + u, day) for u, _ in FUN_PAGES if u.strip('/').split('/')[-1] not in HIDDEN_GAMES]
     write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"<url><loc>{esc(u)}</loc>" + (f"<lastmod>{d}</lastmod>" if d else "") + "</url>\n" for u, d in urls)
           + "</urlset>\n")
