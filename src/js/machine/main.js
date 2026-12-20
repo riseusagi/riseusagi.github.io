@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { Garage } from './garage.js';
 import { Battle, MODES } from './battle.js';
 import { STAGES } from './stagedefs.js';
-import { PRESETS, BOT_MACHINES, LADDER, presetByName } from './presets.js';
-import { cleanBlueprint, costOf } from './partdefs.js';
+import { BOT_MACHINES, LADDER, presetByName } from './presets.js';
+import { cleanBlueprint, costOf, newBlueprint } from './partdefs.js';
 import { buildPart } from './look.js';
 import { setupScene } from './view.js';
 
@@ -12,28 +12,55 @@ const RAPIER_URL = 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.
 const J = window.JG, G3 = window.G3D, NR = window.NetRoom;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const KEY = 'jg2-mb';
-const SLOTS = 8;
+const SLOTS = 128;
 export const CAPS = [['s', '小', 60], ['m', '中', 120], ['l', '大', 250], ['u', '無制限', Infinity]];
 const capOf = (id) => (CAPS.find((c) => c[0] === id) || CAPS[1])[2];
 const SKILLS = [[0.25, '弱い'], [0.5, 'ふつう'], [0.8, '強い']];
 const TIMES = [3, 5, 8];
 
 // ---------------------------------------------------------------- 保存
+// 設定は jg2-mb、マシンはスロットごとに jg2-mb-s<番号>（全部まとめると容量があふれやすい）
+const slotKey = (i) => `${KEY}-s${i}`;
 function loadStore() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch { s = null; }
-  if (!s || !Array.isArray(s.slots)) s = { slots: [cleanBlueprint(PRESETS[0])], cur: 0, ladder: -1 };
-  s.slots = Array.from({ length: SLOTS }, (_, i) => (s.slots[i] ? cleanBlueprint(s.slots[i]) : null));
-  if (!s.slots.some(Boolean)) s.slots[0] = cleanBlueprint(PRESETS[0]);
+  if (!s || typeof s !== 'object') s = {};
+  const slots = Array(SLOTS).fill(null);
+  if (Array.isArray(s.slots)) {
+    // 前の形（8 スロットをまとめて保存）から移す
+    s.slots.forEach((b, i) => { if (b && i < SLOTS && !localStorage.getItem(slotKey(i))) { slots[i] = cleanBlueprint(b); try { localStorage.setItem(slotKey(i), JSON.stringify(slots[i])); } catch { /* 入らなければそのまま */ } } });
+    delete s.slots;
+    // 移し終えたら古いまとめ保存を消す（次に開いたとき上書きしないように）
+    try { localStorage.setItem(KEY, JSON.stringify({ cur: s.cur | 0, ladder: s.ladder, free: s.free })); } catch { /* 無視 */ }
+  }
+  for (let i = 0; i < SLOTS; i++) {
+    if (slots[i]) continue;
+    const raw = localStorage.getItem(slotKey(i));
+    if (raw) { try { slots[i] = cleanBlueprint(JSON.parse(raw)); } catch { slots[i] = null; } }
+  }
+  s.slots = slots;
   s.cur = Math.max(0, Math.min(SLOTS - 1, s.cur | 0));
-  if (!s.slots[s.cur]) s.cur = s.slots.findIndex(Boolean);
   s.free = Object.assign({ mode: 'ffa', stage: 'arena', cpu: 3, skill: 0.5, cap: 'm', time: 5 }, s.free || {});
   if (typeof s.ladder !== 'number') s.ladder = -1;
   return s;
 }
 const ST = loadStore();
-const saveStore = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch { /* 保存できなくても遊べる */ } };
-const myBp = () => ST.slots[ST.cur] || cleanBlueprint(PRESETS[0]);
+let warnedFull = false;
+function saveStore() {
+  try { localStorage.setItem(KEY, JSON.stringify({ cur: ST.cur, ladder: ST.ladder, free: ST.free })); } catch { /* 設定は小さいので無視 */ }
+}
+function saveSlot(i) {
+  try {
+    if (ST.slots[i]) localStorage.setItem(slotKey(i), JSON.stringify(ST.slots[i]));
+    else localStorage.removeItem(slotKey(i));
+    warnedFull = false;
+  } catch {
+    if (!warnedFull && J && J.notify) J.notify('保存する場所がいっぱいで、マシンを保存できませんでした。使っていないスロットを消すか、ファイルに保存してください', 'bad', 6000);
+    warnedFull = true;
+  }
+}
+const myBp = () => ST.slots[ST.cur] || newBlueprint();
+const slotInfo = (i) => { const b = ST.slots[i]; return b ? `コスト ${Math.round(costOf(b))} · ${b.parts.length} パーツ` : '空き'; };
 
 // ---------------------------------------------------------------- 画面の準備
 const card = document.querySelector('#game');
@@ -156,7 +183,7 @@ function showMenu(note) {
     ${note ? `<p class="mb-note">${note}</p>` : ''}
     <div class="mb-slot">
       <button type="button" class="mb-arrow" data-m="prev" aria-label="前のスロット">◀</button>
-      <div class="mb-slotc"><span>スロット ${ST.cur + 1} / ${SLOTS}</span><b>${ST.slots[ST.cur] ? esc(bp.name) : '空き'}</b><em>${ST.slots[ST.cur] ? `コスト ${Math.round(costOf(bp))} · ${bp.parts.length} パーツ` : 'ガレージで新しく作れます'}</em></div>
+      <button type="button" class="mb-slotc" data-m="slots" title="スロットの一覧"><span>スロット ${ST.cur + 1} / ${SLOTS} ▾</span><b>${ST.slots[ST.cur] ? esc(bp.name) : '空き'}</b><em>${ST.slots[ST.cur] ? slotInfo(ST.cur) : 'ガレージで新しく作れます'}</em></button>
       <button type="button" class="mb-arrow" data-m="next" aria-label="次のスロット">▶</button>
     </div>
     <div class="mb-col">
@@ -173,10 +200,49 @@ function showMenu(note) {
     if (!b) return;
     const m = b.dataset.m;
     if (m === 'prev' || m === 'next') { ST.cur = (ST.cur + (m === 'next' ? 1 : SLOTS - 1)) % SLOTS; saveStore(); showMenu(); }
+    else if (m === 'slots') slotList();
     else if (m === 'garage') openGarage();
     else if (m === 'ladder') ladderMenu();
     else if (m === 'free') freeMenu();
     else if (m === 'online') online();
+  });
+}
+
+// スロットの一覧（選ぶ・コピー・消す）
+function slotList(page) {
+  const PER = 32, pages = Math.ceil(SLOTS / PER);
+  page = page ?? Math.floor(ST.cur / PER);
+  const from = page * PER;
+  const el = ov(`<div class="mb-panel mb-slots"><h2>スロット</h2>
+    <div class="mb-seg mb-pages">${Array.from({ length: pages }, (_, i) => `<button type="button" data-s="page" data-v="${i}" class="${i === page ? 'on' : ''}">${i * PER + 1}〜${Math.min(SLOTS, (i + 1) * PER)}</button>`).join('')}</div>
+    <div class="mb-slotgrid">${Array.from({ length: Math.min(PER, SLOTS - from) }, (_, k) => {
+      const i = from + k, b = ST.slots[i];
+      return `<button type="button" data-s="pick" data-v="${i}" class="${i === ST.cur ? 'on' : ''}${b ? '' : ' empty'}"><span>${i + 1}</span><b>${b ? esc(b.name) : '空き'}</b><em>${b ? slotInfo(i) : '新しく作れます'}</em></button>`;
+    }).join('')}</div>
+    <div class="mb-row3">
+      <button type="button" class="btn btn-ghost" data-s="copy"${ST.slots[ST.cur] ? '' : ' disabled'}>選んでいるマシンを空きにコピー</button>
+      <button type="button" class="btn btn-ghost" data-s="del"${ST.slots[ST.cur] ? '' : ' disabled'}>選んでいるマシンを消す</button>
+      <button type="button" class="btn btn-primary" data-s="back">決定</button>
+    </div></div>`);
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-s]');
+    if (!b || b.disabled) return;
+    const k = b.dataset.s;
+    if (k === 'page') return slotList(+b.dataset.v);
+    if (k === 'pick') { ST.cur = +b.dataset.v; saveStore(); if (menuView) menuView.set(myBp()); return slotList(page); }
+    if (k === 'copy') {
+      const to = ST.slots.findIndex((x) => !x);
+      if (to < 0) { if (J && J.notify) J.notify('空きスロットがありません', 'bad'); return; }
+      ST.slots[to] = cleanBlueprint({ ...ST.slots[ST.cur], name: (ST.slots[ST.cur].name + ' のコピー').slice(0, 24) });
+      saveSlot(to); ST.cur = to; saveStore(); if (menuView) menuView.set(myBp());
+      return slotList(Math.floor(to / PER));
+    }
+    if (k === 'del') {
+      if (!confirm(`スロット ${ST.cur + 1}「${ST.slots[ST.cur].name}」を消しますか？（元に戻せません）`)) return;
+      ST.slots[ST.cur] = null; saveSlot(ST.cur); if (menuView) menuView.set(myBp());
+      return slotList(page);
+    }
+    showMenu();
   });
 }
 
@@ -190,11 +256,11 @@ function needMachine() {
 function openGarage(opts = {}) {
   clearScreen();
   if (menuView) { menuView.dispose(); menuView = null; }
-  const bp = ST.slots[ST.cur] || cleanBlueprint(PRESETS[0]);
-  if (!ST.slots[ST.cur]) { ST.slots[ST.cur] = bp; saveStore(); }
+  const bp = ST.slots[ST.cur] || newBlueprint();
+  if (!ST.slots[ST.cur]) { ST.slots[ST.cur] = bp; saveSlot(ST.cur); }
   screen = new Garage(app, bp, {
     cap: opts.cap,
-    save: (b) => { if (b) { ST.slots[ST.cur] = b; saveStore(); } },
+    save: (b) => { if (b) { ST.slots[ST.cur] = b; saveSlot(ST.cur); } },
     onExit: () => showMenu(),
     onTest: (b) => testDrive(b),
   });
@@ -385,7 +451,7 @@ function lobbyExtra(L) {
     ${c.mode !== 'duel' ? `<div class="mb-lrow"><span>CPU</span>${sel('cpu', Array.from({ length: Math.max(1, 9 - humans) }, (_, i) => [i, i ? `${i} 機` : 'なし']))}</div>
     <div class="mb-lrow"><span>時間</span>${sel('time', TIMES.map((t) => [t, t + ' 分']))}</div>` : ''}
     ${c.stage === 'vote' ? `<div class="mb-vote">${votes.map(([s, n]) => `<button type="button" data-mb="vote" data-s="${s.id}" class="${L.votes.get(room.id) === s.id ? 'on' : ''}">${s.name} <b>${n}</b></button>`).join('')}</div>` : ''}
-    <div class="mb-lme"><span>あなたのマシン</span><button type="button" data-mb="prev" aria-label="前">◀</button><b>${esc(myBp().name)}</b><em class="${cost > cap ? 'mb-err' : ''}">コスト ${Math.round(cost)}${cost > cap ? '（上限オーバー）' : ''}</em><button type="button" data-mb="next" aria-label="次">▶</button><button type="button" data-mb="file">ファイルを読む</button></div>
+    <div class="mb-lme"><span>あなたのマシン</span><select data-mbslot aria-label="使うマシン">${ST.slots.map((b, i) => (b ? `<option value="${i}"${i === ST.cur ? ' selected' : ''}>${i + 1}. ${esc(b.name)}（${Math.round(costOf(b))}）</option>` : '')).join('')}</select><em class="${cost > cap ? 'mb-err' : ''}">コスト ${Math.round(cost)}${cost > cap ? '（上限オーバー）' : ''}</em><button type="button" data-mb="file">ファイルを読む</button></div>
     ${info.size ? `<div class="mb-linfo">${[...room.players.values()].map((p) => { const x = info.get(p.id); return `<span>${esc(p.name)}: ${x ? `${esc(x[0])}（${x[1]}${x[1] > cap ? ' オーバー' : ''}）` : '準備中'}</span>`; }).join('')}</div>` : ''}
     ${L.err ? `<p class="mb-err">${esc(L.err)}</p>` : ''}
   </div>`;
@@ -409,6 +475,8 @@ function openLobby(L) {
   const el = box.querySelector('.nr-ov');
   el.classList.add('mb-lobby');
   el.addEventListener('change', (e) => {
+    const ms = e.target.closest('[data-mbslot]');
+    if (ms) { ST.cur = +ms.value; saveStore(); if (menuView) menuView.set(myBp()); sendBp(L); L.ctl.render(); return; }
     const s = e.target.closest('[data-mbc]');
     if (!s || !room.isHost) return;
     const k = s.dataset.mbc;
@@ -420,11 +488,7 @@ function openLobby(L) {
     const b = e.target.closest('[data-mb]');
     if (!b) return;
     const k = b.dataset.mb;
-    if (k === 'prev' || k === 'next') {
-      const d = k === 'next' ? 1 : SLOTS - 1;
-      for (let i = 0; i < SLOTS; i++) { ST.cur = (ST.cur + d) % SLOTS; if (ST.slots[ST.cur]) break; }
-      saveStore(); menuView && menuView.set(myBp()); sendBp(L); L.ctl.render();
-    } else if (k === 'vote') {
+    if (k === 'vote') {
       L.votes.set(room.id, b.dataset.s);
       if (room.isHost) lobbyBroadcast(L); else room.send({ t: 'vote', s: b.dataset.s }, true);
       L.ctl.render();
@@ -439,7 +503,7 @@ function openLobby(L) {
           if (!bp) { L.err = 'マシンのファイルではありませんでした'; L.ctl.render(); return; }
           let slot = ST.slots.findIndex((x) => !x);
           if (slot < 0) slot = ST.cur;
-          ST.slots[slot] = bp; ST.cur = slot; saveStore();
+          ST.slots[slot] = bp; ST.cur = slot; saveSlot(slot); saveStore();
           menuView && menuView.set(bp); L.err = ''; sendBp(L); L.ctl.render();
         };
         rd.readAsText(f);
@@ -460,7 +524,7 @@ function hostStart(L) {
   if (c.mode === 'duel' && humans.length > 2) errs.push('1対1 は 2 人までです');
   for (const p of humans) { const bp = L.bps.get(p.id); if (bp && costOf(bp) > cap) errs.push(`${p.name} のマシンがコスト上限をこえています`); }
   if (errs.length) { L.err = errs.join(' / '); openLobby(L); return; }
-  const players = humans.map((p, i) => ({ id: p.id, name: p.name, team: i % 2, bp: L.bps.get(p.id) || cleanBlueprint(PRESETS[0]), bot: null }));
+  const players = humans.map((p, i) => ({ id: p.id, name: p.name, team: i % 2, bp: L.bps.get(p.id) || newBlueprint(), bot: null }));
   const nBots = c.mode === 'duel' ? Math.max(0, 2 - players.length) : Math.min(c.cpu, 8 - players.length);
   pickBots(nBots, cap, 0.5).forEach((b, i) => { b.team = (players.length + i) % 2; b.id = 'cpu' + i; players.push(b); });
   let stage = c.stage;

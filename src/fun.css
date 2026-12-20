@@ -1059,6 +1059,19 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .mb-arrow { width: 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: #fff; font-size: 14px; cursor: pointer; }
 .mb-arrow:hover { background: rgba(111,127,255,.35); }
 .mb-slotc { display: grid; min-width: 240px; padding: 10px 18px; border-radius: 14px; background: rgba(10,13,28,.72); box-shadow: inset 0 0 0 1px var(--line-2); }
+.mb-slotc { border: 0; color: var(--text); font-family: var(--sans); cursor: pointer; text-align: center; }
+.mb-slotc:hover { box-shadow: inset 0 0 0 1px var(--blue-hi); }
+.mb-slots { width: min(860px, 100%); }
+.mb-pages { justify-content: center; }
+.mb-slotgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; width: 100%; max-height: min(42vh, 300px); overflow: auto; padding: 2px; }
+.mb-slotgrid button { display: grid; gap: 1px; padding: 8px 10px; border: 0; border-radius: 10px; background: rgba(10,13,28,.82); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); text-align: left; cursor: pointer; min-width: 0; }
+.mb-slotgrid button:hover { box-shadow: inset 0 0 0 1px var(--blue-hi); }
+.mb-slotgrid button.on { background: rgba(51,71,255,.45); box-shadow: inset 0 0 0 2px var(--blue-hi); }
+.mb-slotgrid button.empty b { color: var(--dim); font-weight: 400; }
+.mb-slotgrid span { font: 700 11px var(--pixel); color: var(--cyan); }
+.mb-slotgrid b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-slotgrid em { font-style: normal; font-size: 11px; color: var(--muted); }
+.mb-lme select { height: 32px; max-width: 240px; padding: 0 8px; border: 0; border-radius: 8px; background: #141a33; color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); font: 600 13px var(--sans); }
 .mb-slotc span { font: 600 12px var(--pixel); color: var(--dim); letter-spacing: .1em; }
 .mb-slotc b { font: 400 22px/1.3 "Dela Gothic One", var(--sans); }
 .mb-slotc em { font-style: normal; color: var(--muted); font-size: 13px; }
@@ -1158,10 +1171,6 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .mb-modal { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(5,6,13,.7); backdrop-filter: blur(3px); }
 .mb-mbox { width: min(560px, 92%); max-height: 86%; overflow: auto; padding: 18px; border-radius: 16px; background: #0c1022; box-shadow: 0 0 0 1px var(--line-2); display: grid; gap: 10px; justify-items: center; }
 .mb-mbox h3 { margin: 0; font: 400 22px "Dela Gothic One", var(--sans); }
-.mb-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; width: 100%; }
-.mb-presets button { display: grid; padding: 10px; border: 0; border-radius: 10px; background: rgba(255,255,255,.05); color: var(--text); text-align: left; cursor: pointer; }
-.mb-presets button:hover { background: rgba(111,127,255,.2); }
-.mb-presets span { font-size: 11px; color: var(--muted); }
 .mb-toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); padding: 8px 16px; border-radius: 10px; background: rgba(10,14,30,.92); box-shadow: 0 0 0 1px var(--line-2); font-size: 14px; animation: omipop .3s var(--ease); }
 
 /* 対戦の表示 */

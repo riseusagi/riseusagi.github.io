@@ -4,7 +4,6 @@ import { buildPart, mats } from './look.js';
 import { analyze } from './sim.js';
 import { setupScene } from './view.js';
 import { PARTS, CATS, JOINT_MODES, PAINT, paramsOf, optsOf, keysOf, statsOf, keyName, costOf, cleanBlueprint, newBlueprint, nodesOf } from './partdefs.js';
-import { PRESETS } from './presets.js';
 import { q4, v3, obbHit, DEG } from './m3.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,6 +67,7 @@ export class Garage {
     this.arrow = ar; this.scene.add(ar);
     this.ray = new THREE.Raycaster();
     this.ghost = null; this.ghostPose = null;
+    this.makeGizmo();
     this.ui();
     this.rebuild();
     this.fitCam();
@@ -89,7 +89,6 @@ export class Garage {
           <div class="mb-menu"><button type="button" data-g="file">ファイル ▾</button>
             <div class="mb-drop" id="mbg-drop" hidden>
               <button type="button" data-g="new">新しく作る</button>
-              <button type="button" data-g="presets">見本から作る</button>
               <button type="button" data-g="save">ファイルに保存</button>
               <button type="button" data-g="load">ファイルを読む</button>
             </div></div>
@@ -113,7 +112,6 @@ export class Garage {
       else if (b.dataset.cat) { this.cat = b.dataset.cat; this.palette(); }
       else if (b.dataset.tool !== undefined) this.setTool(b.dataset.tool || null);
       else if (b.dataset.paint !== undefined) { this.paint = +b.dataset.paint; this.palette(); if (this.tool && this.tool !== '__paint') this.makeGhost(); }
-      else if (b.dataset.preset !== undefined) { this.mark(); this.bp = cleanBlueprint(PRESETS[+b.dataset.preset]); this.$('#mbg-name').value = this.bp.name; this.sel = -1; this.rebuild(); this.fitCam(); this.closeModal(); }
       else if (b.dataset.close !== undefined) this.closeModal();
       else this.inspClick(b);
     });
@@ -162,7 +160,6 @@ export class Garage {
     else if (g === 'snap') { this.snap = !this.snap; b.classList.toggle('on', this.snap); }
     else if (g === 'file') drop.hidden = !drop.hidden;
     else if (g === 'new') { if (confirm('今のマシンを消して、コアだけから作りなおしますか？')) { this.mark(); this.bp = newBlueprint(); this.$('#mbg-name').value = this.bp.name; this.sel = -1; this.rebuild(); this.fitCam(); } }
-    else if (g === 'presets') this.modal(`<h3>見本から作る</h3><p class="nr-dim">見本のマシンを読みこみます（今のマシンは上書きされます）</p><div class="mb-presets">${PRESETS.map((p, i) => `<button type="button" data-preset="${i}"><b>${esc(p.name)}</b><span>コスト ${Math.round(costOf(p))} · ${p.parts.length} パーツ</span></button>`).join('')}</div><button type="button" class="btn btn-ghost" data-close>やめる</button>`);
     else if (g === 'save') this.saveFile();
     else if (g === 'load') this.$('#mbg-file').click();
     else if (g === 'test') { this.flush(); this.opts.onTest(this.bp); }
@@ -285,6 +282,95 @@ export class Garage {
     this.selMesh.position.set(...p.x); this.selMesh.quaternion.set(...p.q);
     this.scene.add(this.selMesh);
   }
+  // ---------------------------------------------------------------- 移動の矢印（赤 X・緑 Y・青 Z をドラッグ）
+  makeGizmo() {
+    const g = new THREE.Group();
+    g.visible = false;
+    this.gizmoPick = [];
+    this.gizmoArrows = [];
+    const cols = [0xff3b3b, 0x35d04a, 0x2f6bff];
+    const dirs = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    dirs.forEach((d, i) => {
+      const a = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: cols[i], depthTest: false, depthWrite: false, transparent: true, opacity: 0.95, toneMapped: false });
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 8), mat);
+      shaft.position.y = 0.5;
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.24, 14), mat);
+      head.position.y = 1.08;
+      const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.3, 6), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.y = 0.6;
+      hit.userData.axis = i;
+      a.add(shaft, head, hit);
+      for (const m of [shaft, head]) m.renderOrder = 1000;
+      a.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...d));
+      g.add(a);
+      this.gizmoPick.push(hit);
+      this.gizmoArrows.push({ mat, col: cols[i] });
+    });
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }));
+    dot.renderOrder = 1000;
+    g.add(dot);
+    this.gizmo = g;
+    this.scene.add(g);
+  }
+  gizmoHit(x, y) {
+    if (!this.gizmo.visible) return -1;
+    const r = this.app.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), this.camera);
+    const h = this.ray.intersectObjects(this.gizmoPick, false)[0];
+    return h ? h.object.userData.axis : -1;
+  }
+  // 軸の線の上で、マウスの線にいちばん近い所（軸の向きの長さ）
+  axisParam(x, y, o, axis) {
+    const r = this.app.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), this.camera);
+    const O = this.ray.ray.origin, D = this.ray.ray.direction;
+    const A = new THREE.Vector3(...[[1, 0, 0], [0, 1, 0], [0, 0, 1]][axis]);
+    const w = new THREE.Vector3(...o).sub(O);
+    const b = A.dot(D), d = A.dot(w), e = D.dot(w);
+    const den = 1 - b * b;
+    if (den < 1e-4) return null;
+    return (b * e - d) / den;
+  }
+  gizmoStart(axis, x, y) {
+    const p = this.bp.parts[this.sel];
+    const t0 = this.axisParam(x, y, p.x, axis);
+    if (t0 == null) return false;
+    const n0 = this.undo.length, redo = this.redo;
+    this.mark();
+    const tw = this.mirror ? this.twinOf(this.sel) : -1;
+    this.gdrag = { axis, t0, start: p.x.slice(), tw, moved: false, pushed: this.undo.length > n0, redo };
+    this.gizmoArrows.forEach((a, i) => a.mat.color.setHex(i === axis ? 0xffe14a : a.col));
+    return true;
+  }
+  gizmoMove(x, y, shift) {
+    const G = this.gdrag, p = this.bp.parts[this.sel];
+    if (!G || !p) return;
+    const t = this.axisParam(x, y, G.start, G.axis);
+    if (t == null) return;
+    let dv = Math.max(-30, Math.min(30, t - G.t0));
+    dv = this.snap && !shift ? Math.round(dv / GRID) * GRID : Math.round(dv * 100) / 100;
+    const nx = G.start.slice(); nx[G.axis] = r3(G.start[G.axis] + dv);
+    if (nx[G.axis] === p.x[G.axis]) return;
+    G.moved = true;
+    p.x = nx;
+    const grp = this.partsGroup.children[this.sel];
+    if (grp) grp.position.set(...p.x);
+    if (G.tw >= 0) {
+      const q = this.bp.parts[G.tw];
+      q.x = mirrorX(p).x;
+      const g2 = this.partsGroup.children[G.tw];
+      if (g2) g2.position.set(...q.x);
+    }
+    if (this.selMesh) this.selMesh.position.set(...p.x);
+  }
+  gizmoEnd() {
+    const G = this.gdrag;
+    this.gdrag = null;
+    this.gizmoArrows.forEach((a) => a.mat.color.setHex(a.col));
+    if (!G) return;
+    if (G.moved) this.rebuild(); else { if (G.pushed) this.undo.pop(); this.redo = G.redo; }
+  }
   fitCam() {
     let r = 1;
     for (const p of this.bp.parts) r = Math.max(r, v3.len(p.x) + 1);
@@ -317,7 +403,7 @@ export class Garage {
         <button type="button" data-a="same">同じものを置く</button>
         ${p.t !== 'core' ? '<button type="button" data-a="del" class="del" title="Delete">消す</button>' : ''}
       </div>
-      <div class="mb-move"><span>移動</span>${[['x', -1, '←'], ['x', 1, '→'], ['z', 1, '前'], ['z', -1, '後'], ['y', 1, '上'], ['y', -1, '下']].map(([a, s, n]) => `<button type="button" data-mv="${a}${s}">${n}</button>`).join('')}</div>`;
+      <p class="mb-desc">動かすときは、パーツから出ている赤・緑・青の矢印をドラッグ（Shift でマス目なし）</p>`;
     el.hidden = false;
   }
   inspClick(b) {
@@ -439,7 +525,29 @@ export class Garage {
     const ax = [q4.rot(q, [1, 0, 0]), q4.rot(q, [0, 1, 0]), q4.rot(q, [0, 0, 1])];
     const ext = h[0] * Math.abs(v3.dot(ax[0], N)) + h[1] * Math.abs(v3.dot(ax[1], N)) + h[2] * Math.abs(v3.dot(ax[2], N));
     const c = v3.add([hit.point.x, hit.point.y, hit.point.z], v3.mul(N, ext));
-    if (aligned && this.snap && !shift) for (let i = 0; i < 3; i++) if (!N[i]) c[i] = Math.round(c[i] / GRID) * GRID;
+    if (aligned && this.snap && !shift) {
+      // くっつける相手の中心・端にそろう位置（同じ大きさなら横にぴったり並ぶ）へ吸いつける
+      const P = this.bp.parts[o.userData.pi];
+      const ph = P ? PARTS[P.t].box(paramsOf(P)) : null;
+      const pax = P ? [q4.rot(P.q, [1, 0, 0]), q4.rot(P.q, [0, 1, 0]), q4.rot(P.q, [0, 0, 1])] : null;
+      for (let i = 0; i < 3; i++) {
+        if (N[i]) continue;
+        const ce = h[0] * Math.abs(ax[0][i]) + h[1] * Math.abs(ax[1][i]) + h[2] * Math.abs(ax[2][i]);
+        if (!P) { c[i] = Math.round(c[i] / GRID) * GRID; continue; }
+        const pe = ph[0] * Math.abs(pax[0][i]) + ph[1] * Math.abs(pax[1][i]) + ph[2] * Math.abs(pax[2][i]);
+        const pc = P.x[i];
+        const cand = [pc, pc - pe + ce, pc + pe - ce];
+        const step = Math.max(GRID, ce * 2);
+        for (let k = 1; k < 40; k++) {
+          const a = pc - pe + ce + k * step, b = pc + pe - ce - k * step;
+          if (a > pc + pe - ce + 1e-6) break;
+          cand.push(a, b);
+        }
+        let best = cand[0];
+        for (const v of cand) if (Math.abs(v - c[i]) < Math.abs(best - c[i])) best = v;
+        c[i] = best;
+      }
+    }
     return { x: c.map(r3), q, N };
   }
   overlaps(part) {
@@ -511,12 +619,22 @@ export class Garage {
     let drag = null;
     H.down = (e) => {
       if (this.bindWait && e.pointerType === 'mouse') return;
+      if (pts.size === 0 && e.button === 0 && !this.tool && this.sel >= 0) {
+        const ax = this.gizmoHit(e.clientX, e.clientY);
+        if (ax >= 0 && this.gizmoStart(ax, e.clientX, e.clientY)) { cv.setPointerCapture(e.pointerId); this.gpid = e.pointerId; return; }
+      }
       cv.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, b: e.button, moved: false, shift: e.shiftKey, touch: e.pointerType !== 'mouse' };
       else { drag = null; this.pinch = this.pinchState(pts); }
     };
     H.move = (e) => {
+      if (this.gdrag) { if (e.pointerId === this.gpid) this.gizmoMove(e.clientX, e.clientY, e.shiftKey); return; }
+      if (e.pointerType === 'mouse' && !this.tool && !drag) {
+        const ax = this.gizmoHit(e.clientX, e.clientY);
+        this.gizmoArrows.forEach((a, i) => a.mat.color.setHex(i === ax ? 0xffffff : a.col));
+        cv.style.cursor = ax >= 0 ? 'grab' : '';
+      }
       if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size >= 2 && this.pinch) {
         const s = this.pinchState(pts);
@@ -538,6 +656,7 @@ export class Garage {
       if (e.pointerType === 'mouse') this.hover(e.clientX, e.clientY, e.shiftKey);
     };
     H.up = (e) => {
+      if (this.gdrag && e.pointerId === this.gpid) { this.gizmoEnd(); return; }
       pts.delete(e.pointerId);
       if (pts.size < 2) this.pinch = null;
       if (drag && !drag.moved && drag.b === 0) {
@@ -626,6 +745,14 @@ export class Garage {
     c.lookAt(o.target);
     this.S.follow(o.target);
     if (this.selMesh) this.selMesh.material.opacity = 0.55 + Math.sin(performance.now() / 160) * 0.3;
+    const sp = !this.tool && this.bp.parts[this.sel];
+    this.gizmo.visible = !!sp;
+    if (sp) {
+      this.gizmo.position.set(...sp.x);
+      const h = PARTS[sp.t].box(paramsOf(sp));
+      const s = Math.max(c.position.distanceTo(this.gizmo.position) * 0.15, Math.hypot(...h) * 1.35);
+      this.gizmo.scale.setScalar(s);
+    }
     void dt;
     this.app.renderer.render(this.scene, c);
   }
