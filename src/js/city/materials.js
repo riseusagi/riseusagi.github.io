@@ -51,6 +51,7 @@ export function makeBuildingMaterial(atlas, night) {
   const m = new THREE.MeshStandardMaterial({
     map: atlas.albedo, roughnessMap: atlas.props, metalnessMap: atlas.props,
     vertexColors: true, roughness: 1, metalness: 1, emissive: 0xffffff, emissiveIntensity: 1,
+    normalMap: atlas.normal || null,
   });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = night.uNight;
@@ -61,7 +62,7 @@ export function makeBuildingMaterial(atlas, night) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 flat varying vec4 vTile; uniform float uNight; uniform float uLitFrac;
-vec4 gProps; float gWr; float gAA; vec2 gWin;
+vec4 gProps; float gWr; float gAA; vec2 gWin; vec2 gAuv; vec2 gGx; vec2 gGy;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`)
       .replace('#include <map_fragment>', `
 {
@@ -72,6 +73,7 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   vec2 auv = (tileOrg + 0.006 + cell * 0.988) * 0.25;
   vec2 gx = dFdx(tuv) * 0.247, gy = dFdy(tuv) * 0.247;
   vec4 sampledDiffuseColor = textureGrad(map, auv, gx, gy);
+  gAuv = auv; gGx = gx; gGy = gy;
   gProps = textureGrad(roughnessMap, auv, gx, gy);
   vec2 wq = tuv * vec2(4.0, vTile.w);
   vec2 fw = fwidth(wq);
@@ -82,6 +84,14 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   diffuseColor *= sampledDiffuseColor;
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * max(gProps.g, 0.04);')
+      // 凹凸はアトラスの中の位置で読む（ふつうの uv はタイルの外へはみ出す）。窓ガラスは 1 枚ずつ少し傾いて付いていて、映りこみが窓ごとに変わる
+      .replace('#include <normal_fragment_maps>', `#ifdef USE_NORMALMAP_TANGENTSPACE
+  vec3 mapN = textureGrad(normalMap, gAuv, gGx, gGy).xyz * 2.0 - 1.0;
+  float wk = step(0.5, gProps.r) * (1.0 - gAA);
+  mapN.xy += (vec2(hash12(gWin * 3.1 + vTile.y), hash12(gWin * 5.7 - vTile.y)) - 0.5) * 0.07 * wk;
+  mapN.xy *= normalScale;
+  normal = normalize(tbn * mapN);
+#endif`)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * gProps.b;')
       .replace('#include <emissivemap_fragment>', `{
   float frac = clamp(uLitFrac * (0.6 + 0.8 * fract(vTile.y * 7.13)), 0.0, 1.0);
@@ -91,7 +101,7 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   totalEmissiveRadiance = wc * gProps.r * lit * uNight * (0.35 + 0.5 * hue);
 }`);
   };
-  m.customProgramCacheKey = () => 'bldg-atlas-v3';
+  m.customProgramCacheKey = () => 'bldg-atlas-v4' + (m.normalMap ? 'n' : '');
   return m;
 }
 
@@ -108,8 +118,35 @@ function makeNeon(night) {
 }
 export { makeNeon };
 
+// 道路: ぬれると全体が暗くなめらかに、くぼみ（ラフネスマップの r）には水たまり＝鏡のように平らに映る
+function roadWet(m, wetU) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uWet = wetU;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uWet; float gPud; float gRgh;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+{
+  vec4 rt = texture2D(roughnessMap, vRoughnessMapUv);
+  float th = 0.8 - 0.22 * uWet;
+  float pf = smoothstep(th, th + 0.06, rt.r);
+  gPud = pf * uWet;
+  gRgh = mix(rt.g, mix(0.45, 0.03, pf), uWet);
+  diffuseColor.rgb *= mix(1.0, 0.62, uWet) * (1.0 - 0.4 * gPud);
+}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRgh;')
+      .replace('#include <normal_fragment_maps>', `#ifdef USE_NORMALMAP_TANGENTSPACE
+  vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+  mapN.xy *= normalScale * (1.0 - gPud);
+  normal = normalize(tbn * mapN);
+#endif`);
+  };
+  m.customProgramCacheKey = () => 'roadwet1' + (m.normalMap ? 'n' : '');
+  return m;
+}
+
 export function createMaterials() {
   const night = { uNight: { value: 0 }, uLitFrac: { value: 0.35 } };
+  const wetU = { value: 0 };
   const roadTex = makeRoadAtlas();
   const walkTex = makeSidewalkTex();
   const groundTex = makeGroundTex();
@@ -118,11 +155,11 @@ export function createMaterials() {
   const smoke = makeSmokeTex();
   const plate = makePlateTex();
   const M = {
-    night, glowTex: glow, smokeTex: smoke, plateTex: plate,
-    road: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.88, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
-    roadMark: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.8, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }),
-    walk: new THREE.MeshStandardMaterial({ map: walkTex, roughness: 0.92, metalness: 0, vertexColors: true }),
-    ground: wildFog(new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.97, metalness: 0, vertexColors: true }), true),
+    night, wet: wetU, glowTex: glow, smokeTex: smoke, plateTex: plate,
+    road: roadWet(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadTex.userData.normal, roughnessMap: roadTex.userData.rough, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), wetU),
+    roadMark: roadWet(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadTex.userData.normal, roughnessMap: roadTex.userData.rough, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }), wetU),
+    walk: new THREE.MeshStandardMaterial({ map: walkTex, normalMap: walkTex.userData.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.92, metalness: 0, vertexColors: true }),
+    ground: wildFog(new THREE.MeshStandardMaterial({ map: groundTex, normalMap: groundTex.userData.normal, roughness: 0.97, metalness: 0, vertexColors: true }), true),
     building: makeBuildingMaterial(atlas, night),
     neon: makeNeon(night),
     prop: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),

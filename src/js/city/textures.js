@@ -30,6 +30,56 @@ function noiseOverlay(ctx, x, y, w, h, amp, seed = 1, colored = 0) {
   ctx.putImageData(img, x, y);
 }
 
+// ---------------------------------------------------------------- 法線マップ・ラフネスマップ
+// 明るさ（0..255）を高さの元にする。canvas の y は下向き・テクスチャは flipY なので v は上向き
+function lumOf(ctx, W, H) {
+  const d = ctx.getImageData(0, 0, W, H).data, L = new Float32Array(W * H);
+  for (let i = 0, j = 0; j < L.length; i += 4, j++) L[j] = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+  return L;
+}
+// 半分の大きさに縮めた明るさ（2×2 の平均）
+function halfLum(L, W, H) {
+  const w = W >> 1, h = H >> 1, o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * 2 * W + x * 2; o[y * w + x] = (L[i] + L[i + 1] + L[i + W] + L[i + W + 1]) * 0.25; }
+  return o;
+}
+// 高さ → タンジェント空間の法線マップ（OpenGL 式: 緑 = +v）。s は強さ（高さの差 1 で傾く量）
+export function normalTex(hgt, W, H, s, { wrapX = true, wrapY = true, aniso = 8 } = {}) {
+  const c = canvas(W, H), ctx = c.getContext('2d'), img = ctx.createImageData(W, H), d = img.data;
+  const at = (x, y) => {
+    x = wrapX ? (x + W) % W : Math.max(0, Math.min(W - 1, x));
+    y = wrapY ? (y + H) % H : Math.max(0, Math.min(H - 1, y));
+    return hgt[y * W + x];
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    // Sobel
+    const tl = at(x - 1, y - 1), t = at(x, y - 1), tr = at(x + 1, y - 1), l = at(x - 1, y), r = at(x + 1, y), bl = at(x - 1, y + 1), b = at(x, y + 1), br = at(x + 1, y + 1);
+    const dx = (tr + 2 * r + br - tl - 2 * l - bl) * 0.125, dy = (bl + 2 * b + br - tl - 2 * t - tr) * 0.125;
+    let nx = -dx * s, ny = dy * s; const k = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+    const i = (y * W + x) * 4;
+    d[i] = (nx * k * 0.5 + 0.5) * 255; d[i + 1] = (ny * k * 0.5 + 0.5) * 255; d[i + 2] = (k * 0.5 + 0.5) * 255; d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tx = tex(c, { srgb: false, aniso });
+  tx.wrapS = wrapX ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tx.wrapT = wrapY ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  return tx;
+}
+// ラフネスなどのデータ画像（r,g,b を 0..1 で返す関数から）
+function dataTex(W, H, fn, wrapX, wrapY) {
+  const c = canvas(W, H), ctx = c.getContext('2d'), img = ctx.createImageData(W, H), d = img.data, o = [0, 0, 0];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    fn(x, y, o);
+    const i = (y * W + x) * 4;
+    d[i] = o[0] * 255; d[i + 1] = o[1] * 255; d[i + 2] = o[2] * 255; d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tx = tex(c, { srgb: false });
+  tx.wrapS = wrapX ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tx.wrapT = wrapY ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  return tx;
+}
+
 // タイル可能なバリューノイズ（周期 p の格子）
 function makeTileNoise(size, period, seed) {
   const r = rng(seed);
@@ -138,6 +188,21 @@ export function makeRoadAtlas() {
   { const [x0, x1] = ROAD_COLS.stop; ctx.fillStyle = 'rgba(235,235,230,0.95)'; ctx.fillRect(x0, 0, x1 - x0, H); }
   const t = tex(c, { aniso: 12 });
   t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping;
+  // 凹凸: 骨材の粒・ひび・補修跡・わだちは明るさのまま（暗い＝低い）、白線は一段高く
+  const L = lumOf(ctx, W, H), hg = new Float32Array(W * H);
+  for (let i = 0; i < hg.length; i++) { const v = L[i]; hg[i] = (Math.min(v, 95) - 50) / 45 * 0.55 + (v > 140 ? 0.35 : 0); }
+  t.userData.normal = normalTex(hg, W, H, 2.2, { wrapX: false, wrapY: true, aniso: 12 });
+  // ツヤ（半分の大きさ）: g = ラフネス（アスファルト 0.85〜0.95、白線 0.55、暗いわだちは少しなめらか）、r = 水たまりのでき方（低周波）
+  const Lh = halfLum(L, W, H), w2 = W >> 1, h2 = H >> 1;
+  const pud = makeTileNoise(h2, 7, 77), pud2 = makeTileNoise(h2, 23, 78), gr = makeTileNoise(h2, 64, 79);
+  t.userData.rough = dataTex(w2, h2, (x, y, o) => {
+    const v = Lh[y * w2 + x], k = y * h2 + (x % h2);
+    const paintK = Math.min(1, Math.max(0, (v - 120) / 60));
+    const rut = Math.min(1, Math.max(0, (52 - v) / 14));
+    o[1] = (0.9 + (gr[k] - 0.5) * 0.1 - rut * 0.12) * (1 - paintK) + 0.55 * paintK;
+    o[0] = Math.min(1, pud[k] * 0.75 + pud2[k] * 0.25 + rut * 0.18);
+    o[2] = 0;
+  }, false, true);
   return t;
 }
 
@@ -157,7 +222,11 @@ export function makeSidewalkTex() {
   }
   ctx.fillStyle = 'rgba(60,60,58,0.75)';
   for (const p of [0, 256]) { ctx.fillRect(p, 0, 3, S); ctx.fillRect(0, p, S, 3); }
-  return tex(c, { repeat: true });
+  const t = tex(c, { repeat: true });
+  // 目地は凹、板ごとの明るさの差は凹凸にしない（粒だけ）
+  const L = lumOf(ctx, S, S);
+  t.userData.normal = normalTex(L.map((v) => Math.min(v, 175) / 255), S, S, 3.2);
+  return t;
 }
 
 // ---------------------------------------------------------------- 地面（色は頂点カラーで付ける）
@@ -181,7 +250,10 @@ export function makeGroundTex() {
   for (let k = 0; k < 2500; k++) {
     const x = r() * S, y = r() * S; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (r() - 0.5) * 3, y - 3 - r() * 5); ctx.stroke();
   }
-  return tex(c, { repeat: true });
+  const t = tex(c, { repeat: true });
+  const L = lumOf(ctx, S, S);
+  t.userData.normal = normalTex(L.map((v) => v / 255), S, S, 2.4);
+  return t;
 }
 
 // ---------------------------------------------------------------- 建物アトラス（4×4 タイル）
@@ -233,7 +305,7 @@ export function makeBuildingAtlas() {
       const tint = r() * 18;
       g.addColorStop(0, `rgb(${58 + tint},${82 + tint},${98 + tint})`); g.addColorStop(1, `rgb(${36 + tint},${52 + tint},${66 + tint})`);
       A.fillStyle = g; A.fillRect(x + 3, y + 3, 122, 98);
-      P.fillStyle = props(0.05, 0.92, 1); P.fillRect(x + 3, y + 3, 122, 98);
+      P.fillStyle = props(0.05, 0.7, 1); P.fillRect(x + 3, y + 3, 122, 98);
       box(x + 62, y + 3, 4, 98, '#8b98a3', props(0.35, 0.9));
       box(x, y + 101, 128, 27, '#2c3640', props(0.4, 0.75));
       box(x, y, 3, 128, '#9aa6ae', props(0.35, 0.9));
@@ -245,7 +317,7 @@ export function makeBuildingAtlas() {
     noisy(ox, oy, 14, 31);
     for (let fy = 0; fy < 4; fy++) {
       const y = fy * 128 + 14;
-      box(0, y, T, 76, '#26323c', props(0.08, 0.6, 1));
+      box(0, y, T, 76, '#26323c', props(0.06, 0.25, 1));
       for (let k = 0; k <= 8; k++) box(k * 64 - 2, y, 4, 76, '#6f7a80', props(0.4, 0.6));
       box(0, y + 76, T, 4, '#a8a296', props(0.7, 0));
     }
@@ -260,7 +332,7 @@ export function makeBuildingAtlas() {
       const x = bx * 128 + 36, y = fy * 128 + 28;
       box(x - 4, y - 8, 64, 8, '#b9b2a4', props(0.8, 0));
       box(x - 3, y, 62, 74, '#e9e5da', props(0.5, 0));
-      box(x + 2, y + 4, 52, 66, '#1f2a33', props(0.1, 0.4, 1));
+      box(x + 2, y + 4, 52, 66, '#1f2a33', props(0.04, 0, 1));
       box(x + 27, y + 4, 3, 66, '#e9e5da', props(0.5, 0));
       box(x + 2, y + 35, 52, 3, '#e9e5da', props(0.5, 0));
       box(x - 6, y + 74, 68, 7, '#b9b2a4', props(0.8, 0));
@@ -273,7 +345,7 @@ export function makeBuildingAtlas() {
     for (let fy = 0; fy < 4; fy++) for (let bx = 0; bx < 4; bx++) {
       const x = bx * 128 + 26, y = fy * 128 + 22;
       box(x, y, 76, 84, '#5e5143', props(0.6, 0));
-      box(x + 5, y + 5, 66, 79, '#22303a', props(0.1, 0.4, 1));
+      box(x + 5, y + 5, 66, 79, '#22303a', props(0.04, 0, 1));
       box(x + 36, y + 5, 3, 79, '#5e5143', props(0.6, 0));
       if ((bx + fy) % 2 === 0) { box(x - 8, y + 58, 92, 4, '#3a3a3a', props(0.5, 0.8)); for (let k = 0; k < 12; k++) box(x - 8 + k * 8, y + 58, 2, 26, '#3a3a3a', props(0.5, 0.8)); box(x - 8, y + 84, 92, 6, '#b8aa8c', props(0.8, 0)); }
     }
@@ -284,7 +356,7 @@ export function makeBuildingAtlas() {
     noisy(ox, oy, 8, 34);
     for (let fy = 0; fy < 4; fy++) for (let k = 0; k < 8; k++) {
       const x = k * 64 + 10, y = fy * 128 + 10;
-      box(x, y, 44, 104, '#1a242d', props(0.06, 0.85, 1));
+      box(x, y, 44, 104, '#1a242d', props(0.05, 0.6, 1));
     }
     for (let k = 0; k < 8; k++) box(k * 64 + 58, 0, 6, T, '#5b5f63', props(0.4, 0.7));
   });
@@ -295,7 +367,7 @@ export function makeBuildingAtlas() {
     for (let fy = 0; fy < 4; fy++) for (let bx = 0; bx < 4; bx++) {
       const x = bx * 128 + 10, y = fy * 128 + 30;
       box(x, y, 108, 60, '#9a9a96', props(0.5, 0));
-      box(x + 4, y + 4, 100, 52, '#202a33', props(0.08, 0.5, 1));
+      box(x + 4, y + 4, 100, 52, '#202a33', props(0.04, 0.1, 1));
     }
   });
   // 6 住宅の下見板（2 階建て・白、頂点カラーで着色）
@@ -310,7 +382,7 @@ export function makeBuildingAtlas() {
       box(x - 18, y - 4, 14, 108, '#3b4d5e', props(0.7, 0));
       box(x + 64, y - 4, 14, 108, '#3b4d5e', props(0.7, 0));
       box(x - 4, y - 6, 68, 112, '#fafaf6', props(0.6, 0));
-      box(x + 2, y, 56, 100, '#26323c', props(0.1, 0.3, 1));
+      box(x + 2, y, 56, 100, '#26323c', props(0.04, 0, 1));
       box(x + 28, y, 4, 100, '#fafaf6', props(0.6, 0));
       box(x + 2, y + 48, 56, 4, '#fafaf6', props(0.6, 0));
     }
@@ -324,7 +396,7 @@ export function makeBuildingAtlas() {
       box(x + 4, 8, 120, 80, signs[Math.floor(r() * signs.length)], props(0.4, 0.1, 0.5));
       A.fillStyle = 'rgba(255,255,255,0.85)';
       for (let k = 0; k < 5; k++) A.fillRect(x + 16 + k * 20 + r() * 4, 34 + r() * 8, 12, 22);
-      box(x + 8, 108, 112, 360, '#2a3540', props(0.05, 0.5, 1));
+      box(x + 8, 108, 112, 360, '#2a3540', props(0.03, 0, 1));
       A.fillStyle = 'rgba(255,255,255,0.06)'; A.fillRect(x + 14, 112, 40, 350);
       box(x + 62, 108, 4, 360, '#3c3c3c', props(0.4, 0.8));
       box(x, 468, 128, 44, '#47433d', props(0.8, 0));
@@ -382,7 +454,7 @@ export function makeBuildingAtlas() {
       const x = bx * 128 + 34, y = fy * 256 + 70;
       box(x - 5, y - 8, 70, 10, '#d8d0c0', props(0.7, 0));
       box(x - 3, y, 66, 104, '#f2efe8', props(0.6, 0));
-      box(x + 3, y + 5, 54, 94, '#24303a', props(0.1, 0.3, 1));
+      box(x + 3, y + 5, 54, 94, '#24303a', props(0.04, 0, 1));
       box(x + 28, y + 5, 4, 94, '#f2efe8', props(0.6, 0));
       box(x - 6, y + 104, 72, 8, '#d8d0c0', props(0.7, 0));
     }
@@ -391,7 +463,7 @@ export function makeBuildingAtlas() {
   at(13, (ox, oy) => {
     for (let x = 0; x < T; x += 2) { const v = 150 + 30 * Math.sin(x / 24 * Math.PI * 2); A.fillStyle = `rgb(${v},${v + 4},${v + 8})`; A.fillRect(x, 0, 2, T); }
     P.fillStyle = props(0.5, 0.5); P.fillRect(0, 0, T, T);
-    box(0, 40, T, 70, '#2b3640', props(0.1, 0.5, 1));
+    box(0, 40, T, 70, '#2b3640', props(0.05, 0.15, 1));
     for (let k = 0; k < 16; k++) box(k * 32, 40, 3, 70, '#8a8f95', props(0.4, 0.7));
     box(0, 110, T, 6, '#6f747a', props(0.5, 0.6));
     noisy(ox, oy, 12, 43);
@@ -415,7 +487,22 @@ export function makeBuildingAtlas() {
 
   const albedo = tex(ca, { aniso: 8 });
   const pr = tex(cp, { srgb: false, aniso: 8 });
-  return { albedo, props: pr };
+  // 凹凸（半分の大きさ）: 窓は奥へ凹ませる、壁の模様は明るさで（レンガは目地が明るいので逆に）
+  const H2 = S >> 1;
+  const sm = canvas(H2, H2), sx = sm.getContext('2d');
+  sx.drawImage(ca, 0, 0, H2, H2);
+  const La = lumOf(sx, H2, H2);
+  sx.clearRect(0, 0, H2, H2); sx.drawImage(cp, 0, 0, H2, H2);
+  const pd = sx.getImageData(0, 0, H2, H2).data;
+  const hg = new Float32Array(H2 * H2), TH = H2 / N;
+  for (let y = 0; y < H2; y++) for (let x = 0; x < H2; x++) {
+    const col = Math.floor(x / TH), row = N - 1 - Math.floor(y / TH), idx = row * N + col;
+    const sign = idx === 2 || idx === 12 ? -1 : 1;
+    const i = y * H2 + x, win = pd[i * 4] / 255;
+    hg[i] = sign * La[i] / 255 * 0.35 - win * 0.7;
+  }
+  const normal = normalTex(hg, H2, H2, 3, { wrapX: false, wrapY: false });
+  return { albedo, props: pr, normal };
 }
 
 // ---------------------------------------------------------------- 小物
