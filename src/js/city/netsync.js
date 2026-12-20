@@ -194,14 +194,14 @@ export class NetSync {
   shellOut(s) {
     s.key = this.me + ':' + (++this.serial);
     const p = s.pos, v = s.vel;
-    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0), snd: s.snd || '' }, true);
+    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0), snd: s.snd || '' }, true);
   }
   shellIn(m) {
     const GM = this.GM;
     if (!vec3(m.p) || !vec3(m.v) || !num(m.g) || typeof m.k !== 'string') return;
     const p = new V(m.p[0], m.p[1], m.p[2]), v = new V(m.v[0], m.v[1], m.v[2]);
     if (p.distanceTo(GM.camera.position) > 3000) return;
-    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), g: clamp(m.g, 0, 30) });
+    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30) });
     if (m.snd === 'cannon') GM.audio.cannon(p); else if (m.snd === 'beam') GM.audio.beam(p);
     const d = v.clone().normalize(), fx = GM.effects;
     for (let k = 0; k < 12; k++) fx.glow.emit(p.x, p.y, p.z, d.x * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, d.y * 6 + (Math.random() - 0.5) * 4, d.z * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, 0.15, 1.2, 0.3, 6, 3, 1.2, 1);
@@ -212,6 +212,7 @@ export class NetSync {
     const m = { t: 'bo', p: [r2(p.x), r2(p.y), r2(p.z)], r: r2(r), pw: r2(pow || 1), fx: opt.noFx ? 0 : 1 };
     if (s) {
       m.sk = s.key || ''; m.dm = Math.round(s.dmg || 700);
+      if (s.burn) m.bn = r2(s.burn); // ロケットの直撃（持ち主の画面で車が爆発する）
       m.fm = s.from && s.from.isMech ? (s.from.pilot ? 2 : 1) : 0;
       if (mk && mk.netProxy) m.hm = [mk.netProxy.owner, mk.netProxy.n];
     }
@@ -227,7 +228,7 @@ export class NetSync {
     if (p.distanceTo(GM.focusPos()) > 1500) return;
     const r = clamp(m.r, 0, 20), pw = clamp(num(m.pw) ? m.pw : 1, 0, 4);
     this.mute = true;
-    try { GM.boom(p, r, false, pw, { remote: true, noFx: m.fx === 0 }); } finally { this.mute = false; }
+    try { GM.boom(p, r, false, pw, { remote: true, noFx: m.fx === 0, burn: clamp(Number(m.bn) || 0, 0, 4) }); } finally { this.mute = false; }
     // ジム・ドム（自分の画面のもの）
     const dm = clamp(Number(m.dm) || 0, 0, 3000);
     if (!dm) return;

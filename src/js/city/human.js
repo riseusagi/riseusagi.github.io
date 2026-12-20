@@ -153,7 +153,7 @@ export class Crowd {
     P('jkTorso', cap(0.5, 1, 14), cloth);
     P('jkArm', upperG, cloth, 2);
     P('pack', box, cloth);
-    P('gun', gunG, gunM, 2, false);
+    P('gun', gunG, gunM, 3, false); // 銃は 1 人 3 個まで（スナイパーのスコープ・ロケットの筒）
     // 小物（スマホ・紙袋・傘の柄）と傘
     P('item', gunG, mat(0.7), 3, false);
     const umbG = new THREE.ConeGeometry(1, 0.34, 14, 1, false); umbG.translate(0, 0.17, 0);
@@ -293,7 +293,7 @@ export class Crowd {
     if (p.aim > 0) {
       const k = p.aim, pitch = p.aimPitch;
       shR = lerp(shR, -Math.PI / 2 - pitch, k); abR = lerp(abR, -0.05, k); elR = lerp(elR, 0, k);
-      if (p.gun === 2) { shL = lerp(shL, -Math.PI / 2 - pitch + 0.25, k); abL = lerp(abL, -0.55, k); elL = lerp(elL, -0.6, k); twist = lerp(0, 0.35, k); }
+      if (p.gun >= 2) { shL = lerp(shL, -Math.PI / 2 - pitch + 0.25, k); abL = lerp(abL, -0.55, k); elL = lerp(elL, -0.6, k); twist = lerp(0, 0.35, k); }
       else { shL = lerp(shL, -Math.PI / 2 - pitch + 0.15, k); abL = lerp(abL, -0.45, k); elL = lerp(elL, -0.35, k); }
       headP = -pitch * 0.6 * k;
     }
@@ -415,11 +415,17 @@ export class Crowd {
       this.put(this.shoe, M[mi === 8 ? 12 : 13], 0, -0.03 * s, 0.04, 0.105, 0.075, 0.18, L.shoes);
     }
     // 手の銃
-    if (p.gun) {
-      const long = p.gun === 2;
-      // 銃身は腕の向き（手の -Y）にそって前へ。握りは手から -Z（構えたとき下）
-      this.put(this.gun, M[7], 0, -0.29 * s - (long ? 0.12 : 0.07), 0.03, 0.04, long ? 0.75 : 0.19, 0.075, 0x1c1c1e);
+    if (p.gun === 4) {
+      // ロケットランチャー: 肩にのせる太い筒（オリーブ色）と、先の弾頭
+      this.put(this.gun, M[7], 0, -0.29 * s - 0.05, 0.1, 0.13, 1.05, 0.13, 0x46502f);
+      this.put(this.gun, M[7], 0, -0.29 * s - 0.62, 0.1, 0.09, 0.14, 0.09, 0x6a6e5a);
       this.put(this.gun, M[7], 0, -0.31 * s, -0.04, 0.035, 0.05, 0.11, 0x1c1c1e);
+    } else if (p.gun) {
+      const long = p.gun >= 2, sn = p.gun === 3;
+      // 銃身は腕の向き（手の -Y）にそって前へ。握りは手から -Z（構えたとき下）
+      this.put(this.gun, M[7], 0, -0.29 * s - (sn ? 0.2 : long ? 0.12 : 0.07), 0.03, 0.04, sn ? 1.0 : long ? 0.75 : 0.19, 0.075, sn ? 0x2a2d24 : 0x1c1c1e);
+      this.put(this.gun, M[7], 0, -0.31 * s, -0.04, 0.035, 0.05, 0.11, 0x1c1c1e);
+      if (sn) this.put(this.gun, M[7], 0, -0.29 * s - 0.1, 0.11, 0.045, 0.3, 0.045, 0x111113); // スコープ
     }
     // 小物
     if (p.phone > 0.5 && !p.aim && !p.sit) this.put(this.item, M[7], 0, -0.31 * s, 0.035, 0.075, 0.15, 0.022, 0x111116);
@@ -443,5 +449,5 @@ export class Crowd {
 // 銃口の位置（右手の先）
 export function muzzleOf(person, long, out) {
   if (!person.handM) return out.set(person.x, person.y + 1.35, person.z);
-  return out.set(0, long ? -0.78 : -0.46, 0.03).applyMatrix4(person.handM);
+  return out.set(0, long === 3 ? -1.0 : long === 4 ? -0.75 : long ? -0.78 : -0.46, long === 4 ? 0.1 : 0.03).applyMatrix4(person.handM);
 }

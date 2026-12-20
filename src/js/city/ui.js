@@ -51,6 +51,7 @@ export class UI {
   <div class="oc-prompt" hidden></div>
   <div class="oc-toast"></div>
   <div class="oc-cross" hidden><i></i></div>
+  <div class="oc-scope" hidden><b></b></div>
   <div class="oc-area"><b></b><span></span></div>
   <div class="oc-song"><b></b><span></span></div>
   <div class="oc-hurt"></div>
@@ -64,7 +65,7 @@ export class UI {
       clock: q('.oc-clock b'), wx: q('.oc-clock span'), stars: q('.oc-stars'), map: q('.oc-map'), street: q('.oc-street'),
       wpn: q('.oc-wpn'), wpnName: q('.oc-wpn b'), wpnAmmo: q('.oc-wpn span'), spd: q('.oc-spd'), spdN: q('.oc-spd b'), dmg: q('.oc-spd i s'),
       job: q('.oc-job'), jobName: q('.oc-job b'), jobInfo: q('.oc-job span'), jobT: q('.oc-job em'),
-      prompt: q('.oc-prompt'), toast: q('.oc-toast'), cross: q('.oc-cross'), area: q('.oc-area'), hurt: q('.oc-hurt'),
+      prompt: q('.oc-prompt'), toast: q('.oc-toast'), cross: q('.oc-cross'), scope: q('.oc-scope'), area: q('.oc-area'), hurt: q('.oc-hurt'),
       big: q('.oc-big'), panel: q('.oc-panel'), phoneBtn: q('.oc-phone-btn'),
       song: q('.oc-song'),
     };
@@ -125,6 +126,7 @@ export class UI {
       e.wpnName.textContent = W.name;
       e.wpnAmmo.textContent = W.melee ? '' : P.reloadT > 0 ? 'リロード中…' : `${P.clip[P.weapon] || 0} / ${Math.max(0, (CS.guns[P.weapon] || 0) - (P.clip[P.weapon] || 0))}`;
     }
+    if (e.scope.hidden === !!GM.scoped) e.scope.hidden = !GM.scoped; // スナイパーのスコープ
     const va = GM.vehAim;
     if (va && va.on) {
       // 戦車・ジム: 大きめの照準。撃てないあいだ（装填中）は薄く
@@ -132,7 +134,7 @@ export class UI {
       e.cross.classList.add('veh'); e.cross.classList.toggle('wait', !va.ready); e.cross.classList.toggle('aim', va.aim);
     } else {
       if (e.cross.classList.contains('veh')) { e.cross.classList.remove('veh', 'wait'); e.cross.style.left = ''; e.cross.style.top = ''; }
-      e.cross.hidden = !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && GM.mouseLocked)));
+      e.cross.hidden = !!GM.scoped || !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && GM.mouseLocked)));
       e.cross.classList.toggle('aim', P.aim);
     }
     // 仕事の時計
@@ -562,7 +564,7 @@ export class UI {
       <h4>操作</h4>
       <table class="oc-keys"><tr><td>WASD</td><td>移動（車: アクセル・ブレーキ・ハンドル）</td></tr><tr><td>Shift</td><td>走る</td></tr><tr><td>Space</td><td>ジャンプ（車: サイドブレーキ）</td></tr>
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
-      <tr><td>1〜5 / ホイール</td><td>武器を変える</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
+      <tr><td>1〜7 / ホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
       <tr><td>V</td><td>車の視点</td></tr><tr><td>B</td><td>車内ラジオ オン/オフ</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
     body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
@@ -627,10 +629,10 @@ export class UI {
     const GM = this.GM, CS = GM.CS, P = GM.P;
     const rows = WEAPON_ORDER.filter((k) => k !== 'fist').map((k) => {
       const W = WEAPONS[k], own = k in CS.guns;
-      return `<div class="oc-item row"><b>${W.name}</b><span>${own ? `弾 ${CS.guns[k]}` : `威力 ${W.dmg}${W.pellets ? '×' + W.pellets : ''} · 装弾 ${W.mag}`}</span>
+      return `<div class="oc-item row"><b>${W.name}</b><span>${own ? `弾 ${CS.guns[k]}` : `${W.rocket ? '爆発' : `威力 ${W.dmg}${W.pellets ? '×' + W.pellets : ''}`} · 装弾 ${W.mag}${W.scope ? ' · スコープ' : ''}`}</span>
         ${own ? `<button type="button" data-ammo="${k}">弾 +${W.ammo[0]}　${yen(W.ammo[1])}</button>` : `<button type="button" data-buy="${k}">買う　${yen(W.price)}</button>`}</div>`;
     }).join('');
-    const e = this.open(`<h3>ガンショップ</h3><p class="oc-note">武器と弾。持っている武器は ${GM.touch ? '「武器」ボタン' : '1〜5 キーかホイール'}で持ちかえ</p><div class="oc-list">${rows}
+    const e = this.open(`<h3>ガンショップ</h3><p class="oc-note">武器と弾。持っている武器は ${GM.touch ? '「武器」ボタン' : '1〜7 キーかホイール'}で持ちかえ</p><div class="oc-list">${rows}
       <div class="oc-item row"><b>防弾ベスト</b><span>アーマー ${Math.round(P.armor)} / 100</span><button type="button" data-armor>着る　${yen(1500)}</button></div></div><p class="oc-wallet">所持金 ${yen(CS.money)}</p>`, 'shop');
     e.querySelectorAll('[data-buy]').forEach((b) => { b.onclick = () => { const k = b.dataset.buy, W = WEAPONS[k]; if (GM.spend(W.price)) { CS.guns[k] = W.mag * 3; P.weapon = k; P.clip[k] = W.mag; GM.save(); GM.toast(`${W.name} を買った`, 1.5); this.gunShop(); } }; });
     e.querySelectorAll('[data-ammo]').forEach((b) => { b.onclick = () => { const k = b.dataset.ammo, W = WEAPONS[k]; if (GM.spend(W.ammo[1])) { CS.guns[k] = Math.min(9999, CS.guns[k] + W.ammo[0]); GM.save(); this.gunShop(); } }; });

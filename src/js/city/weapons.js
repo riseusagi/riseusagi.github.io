@@ -1,4 +1,4 @@
-// 武器: 素手・ピストル・SMG・ショットガン・ライフル。当たり判定（人・車・建物・地面）、弾道・発砲炎・音
+// 武器: 素手・ピストル・SMG・ショットガン・ライフル・スナイパーライフル・ロケットランチャー。当たり判定（人・車・建物・地面）、弾道・発砲炎・音
 import * as THREE from 'three';
 import { heightAt } from './world.js';
 import { clamp } from './noise.js';
@@ -10,8 +10,12 @@ export const WEAPONS = {
   smg: { name: 'サブマシンガン', dmg: 15, rate: 0.075, spread: 0.028, mag: 30, reload: 1.7, range: 70, price: 2600, ammo: [60, 160], gun: 2, auto: true, snd: [4200, 0.11, 0.75] },
   shotgun: { name: 'ショットガン', dmg: 12, pellets: 8, rate: 0.85, spread: 0.075, mag: 6, reload: 2.3, range: 38, price: 3600, ammo: [12, 140], gun: 2, snd: [1800, 0.32, 1.35] },
   rifle: { name: 'ライフル', dmg: 31, rate: 0.11, spread: 0.012, mag: 30, reload: 1.9, range: 170, price: 7200, ammo: [60, 260], gun: 2, auto: true, snd: [3800, 0.18, 1.1] },
+  // 構えるとスコープ（一人称・ホイールで倍率）。構えずに撃つと大きくずれる（hip）
+  sniper: { name: 'スナイパーライフル', dmg: 150, rate: 1.25, spread: 0.0012, hip: 0.05, mag: 5, reload: 2.6, range: 600, price: 15000, ammo: [10, 500], gun: 3, scope: true, snd: [2600, 0.32, 1.7] },
+  // 砲弾（police.addShell）を撃つ。直撃した車は爆発する
+  rocket: { name: 'ロケットランチャー', dmg: 0, rate: 1.4, spread: 0.004, mag: 1, reload: 2.6, range: 400, price: 30000, ammo: [3, 2400], gun: 4, rocket: true, snd: [900, 0.45, 1.5] },
 };
-export const WEAPON_ORDER = ['fist', 'pistol', 'smg', 'shotgun', 'rifle'];
+export const WEAPON_ORDER = ['fist', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'rocket'];
 
 const _o = new V(), _d = new V(), _p = new V(), _q = new V(), _m = new V(), _n = new V();
 const MAXT = 96;

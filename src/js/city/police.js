@@ -734,6 +734,7 @@ export class Police {
     if (o.meteor && !this.meteorGeo) { this.meteorGeo = new THREE.IcosahedronGeometry(1.6, 1); this.meteorMat = new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.95, emissive: 0xff5a10, emissiveIntensity: 1.2, flatShading: true }); }
     const mesh = o.meteor ? new THREE.Mesh(this.meteorGeo, this.meteorMat) : new THREE.Mesh(o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
     mesh.position.copy(pos); mesh.lookAt(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
+    if (o.scale) mesh.scale.setScalar(o.scale); // 人が撃つロケット（モビルスーツ用の弾を小さく）
     this.GM.scene.add(mesh);
     const s = { pos: pos.clone(), vel, t: 0, mesh, ...o };
     this.shells.push(s);
@@ -790,6 +791,11 @@ export class Police {
         if (c === s.from || c.exploded) continue;
         if (segDist2(a, n, c.body.pos, _sd) < (c.spec.tank ? 2.6 : 1.9) ** 2) { hit = _h.lerpVectors(a, n, _sd.t); break; }
       }
+      // 人が撃つロケット: 歩いている人に当たる
+      if (!hit && s.peds) for (const p of GM.peds.list) {
+        if (p.state === 'dead') continue;
+        if (segDist2(a, n, _v.set(p.pos.x, p.pos.y + 1, p.pos.z), _sd) < 0.6 * 0.6) { hit = _h.lerpVectors(a, n, _sd.t); break; }
+      }
       if (!hit && !s.byPlayer && !P.car && !P.mech && !P.dead && segDist2(a, n, _v.set(P.pos.x, P.pos.y + 1, P.pos.z), _sd) < 1.1 * 1.1) hit = _h.lerpVectors(a, n, _sd.t);
       // ほかの人（歩いている）にも当たる
       if (!hit && net) for (const r of net.remotes.values()) {
@@ -820,7 +826,7 @@ export class Police {
       else if (s.meteor) this.meteorTrail(s, n, dt);
       else if (s.rocket) {
         // うしろの噴射と煙の尾
-        const vl = s.vel.length() || 1, bx = n.x - s.vel.x / vl * 1.6, by = n.y - s.vel.y / vl * 1.6, bz = n.z - s.vel.z / vl * 1.6;
+        const vl = (s.vel.length() || 1) / (s.scale || 1), bx = n.x - s.vel.x / vl * 1.6, by = n.y - s.vel.y / vl * 1.6, bz = n.z - s.vel.z / vl * 1.6;
         fx.glow.emit(bx, by, bz, -s.vel.x * 0.05, -s.vel.y * 0.05, -s.vel.z * 0.05, 0.08, 1.4, 0.3, 6, 3, 1, 1, 1.2, 0);
         for (let k = 0; k < 2; k++) { const r = Math.random(); fx.smoke.emit(bx - s.vel.x * dt * r, by - s.vel.y * dt * r, bz - s.vel.z * dt * r, (Math.random() - 0.5) * 1.5, Math.random() * 0.8, (Math.random() - 0.5) * 1.5, 1.2 + Math.random() * 0.8, 1.1, 4, 0.75, 0.73, 0.7, 0.45, 0.9, 0.1); }
       } else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);

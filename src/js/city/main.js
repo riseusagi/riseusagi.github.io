@@ -82,7 +82,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜5 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -553,9 +553,11 @@ void main(){
   GM.boom = (p, r, byPlayer, pow = 1, opt = {}) => {
     if (net.on && !opt.remote) net.sync.boomOut(p, r, pow, opt); // オンライン: みんなの画面でも爆発する
     if (!opt.noFx) { effects.explode(p, _zv); audio.explosion(p); }
+    const burn = opt.burn || (opt.shell && opt.shell.burn) || 0;
     for (const o of world.bodies) {
       if (o.kinematic) continue; // ほかの人の車（影）は持ち主の画面で動く
       const d = o.pos.distanceTo(p);
+      if (burn && d < burn + 1.6 && o.userData instanceof Vehicle && !o.userData.exploded && !o.userData.boat) { explodeCar(o.userData, byPlayer); continue; } // ロケットの直撃
       if (d > r * 1.3) continue;
       const f = 1 - d / (r * 1.3);
       const dir = o.pos.clone().sub(p); dir.y = 0; dir.normalize(); dir.y = 0.7;
@@ -1299,12 +1301,13 @@ void main(){
     const k = 0.0022 * CS.opt.sens;
     if (freeCam) { freeCam.yaw -= mx * k; freeCam.pitch = clamp(freeCam.pitch + my * k, -1.5, 1.5); }
     else if (P.car || P.pass) { camState.oy -= mx * k; camState.op = clamp(camState.op + my * k * 0.8, -0.25, 1.1); camState.idle = 0; }
-    else { camS.yaw -= mx * k * (P.aim ? 0.6 : 1); camS.pitch = clamp(camS.pitch + my * k * (P.aim ? 0.6 : 1), -1.25, 1.3); }
+    else { const a = GM.scoped ? camS.scopeF / 62 : P.aim ? 0.6 : 1; camS.yaw -= mx * k * a; camS.pitch = clamp(camS.pitch + my * k * a, -1.25, 1.3); }
   });
   cv.addEventListener('wheel', (e) => {
     if (!started || GM.paused) return;
     e.preventDefault();
     if (P.car) camState.zoom = clamp(camState.zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08), 0.6, 2.2);
+    else if (GM.scoped) camS.scopeF = clamp(camS.scopeF * (e.deltaY > 0 ? 1.15 : 1 / 1.15), 4, 30); // スコープの倍率
     else cycleWeapon(e.deltaY > 0 ? 1 : -1);
   }, { passive: false });
   // タッチ
@@ -1321,7 +1324,7 @@ void main(){
       const k = 0.0055 * CS.opt.sens;
       if (freeCam) { freeCam.yaw -= dx * k; freeCam.pitch = clamp(freeCam.pitch + dy * k * 0.8, -1.5, 1.5); }
       else if (P.car || P.pass) { camState.oy -= dx * k; camState.op = clamp(camState.op + dy * k * 0.7, -0.25, 1.1); camState.idle = 0; }
-      else { camS.yaw -= dx * k; camS.pitch = clamp(camS.pitch + dy * k * 0.8, -1.25, 1.3); }
+      else { const a = GM.scoped ? camS.scopeF / 62 : 1; camS.yaw -= dx * k * a; camS.pitch = clamp(camS.pitch + dy * k * 0.8 * a, -1.25, 1.3); }
     });
     const endL = (e) => { if (e.pointerId === lid) lid = null; };
     look.addEventListener('pointerup', endL); look.addEventListener('pointercancel', endL);
@@ -1360,7 +1363,8 @@ void main(){
   }
 
   // ---------------------------------------------------------------- カメラ
-  const camS = { yaw: 0, pitch: 0.18, init: false, shake: 0, fov: 62, aimK: 0, recoil: 0, y: 0 };
+  const camS = { yaw: 0, pitch: 0.18, init: false, shake: 0, fov: 62, aimK: 0, recoil: 0, y: 0, scopeF: 14 };
+  GM.scoped = false;
   let rideView = 0; // 電車・旅客機: 0 = 中から、1 = 外から（視点切り替え）
   const camState = { mode: 0, yaw: 0, oy: 0, op: 0, idle: 9, zoom: 1, init: false, y: 0 };
   const _f = new V(), _l = new V(), _d = new V(), _p = new V(), _r = new V();
@@ -1387,6 +1391,17 @@ void main(){
     const aimK = (camS.aimK = damp(camS.aimK, P.aim ? 1 : 0, 12, dt));
     if (!camS.init) { camS.init = true; camS.y = P.pos.y; }
     camS.y = damp(camS.y, P.pos.y, 14, dt);
+    // スナイパーライフル: 構えるとスコープ（目の位置から・倍率はホイール）
+    GM.scoped = P.aim && !!WEAPONS[P.weapon].scope && aimK > 0.55 && !P.dead;
+    if (GM.scoped) {
+      const pitch = camS.pitch - camS.recoil, yaw = camS.yaw;
+      _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      const eye = _l.set(P.pos.x, camS.y + 1.62 - (P.crouch ? 0.42 : 0), P.pos.z).addScaledVector(_d, 0.25);
+      camera.position.copy(eye);
+      camera.lookAt(eye.x + _d.x * 20, eye.y + _d.y * 20, eye.z + _d.z * 20);
+      camS.fov = camS.scopeF; // 寄せる動きはスコープの中では見せない
+      return camS.scopeF;
+    }
     const lie = P.person.lie;
     const yaw = camS.yaw, pitch = camS.pitch - camS.recoil;
     const head = _l.set(P.pos.x, camS.y + 1.58 - (P.crouch ? 0.42 : 0) - lie * 1.0, P.pos.z);
@@ -1681,12 +1696,32 @@ void main(){
     if (!GM.cheats.ammo) { P.clip[P.weapon] = clip - 1; CS.guns[P.weapon] = Math.max(0, (CS.guns[P.weapon] || 0) - 1); }
     P.fireCool = W.rate; P.aimT = 0.8;
     // 体の向きが合うまでは少しずれる
-    const muzzle = muzzleOf(P.person, W.gun === 2, _m);
-    const spread = (P.aim ? 1 : 2.4) * (P.onGround ? 1 : 2) * (P.crouch ? 0.7 : 1) * (1 + Math.hypot(P.vel.x, P.vel.z) * 0.12);
+    const muzzle = muzzleOf(P.person, W.gun >= 3 ? W.gun : W.gun === 2, _m);
+    const spread = (P.aim ? 1 : W.hip ? W.hip / W.spread : 2.4) * (P.onGround ? 1 : 2) * (P.crouch ? 0.7 : 1) * (1 + Math.hypot(P.vel.x, P.vel.z) * (W.scope ? 0.5 : 0.12));
+    if (W.rocket) { fireRocket(muzzle, spread); return; }
     const r = arms.playerFire(P.weapon, muzzle, camera.position, GM.aimRay.d, spread);
-    camS.recoil += (W.gun === 2 ? 0.012 : 0.018) * (W.pellets ? 3 : 1);
+    camS.recoil += W.scope ? 0.05 : (W.gun === 2 ? 0.012 : 0.018) * (W.pellets ? 3 : 1);
     camS.yaw += (Math.random() - 0.5) * 0.006;
     if (r.hit) ui.hitMark(r.killed);
+  }
+
+  // ロケットランチャー: 視線の先へ砲弾（police.addShell）を撃つ。人にも当たり、直撃した車は爆発する
+  function fireRocket(muzzle, spread) {
+    const cp = camera.position, cd = GM.aimRay.d;
+    const toP = (P.pos.x - cp.x) * cd.x + (P.pos.y + 1.4 - cp.y) * cd.y + (P.pos.z - cp.z) * cd.z;
+    const aim = arms.ray(cp, cd, 400, P, Math.max(0.5, toP + 0.4));
+    const tgt = _cd.copy(cp).addScaledVector(cd, aim.t);
+    const d = tgt.sub(muzzle).normalize(), s = 0.004 * spread;
+    d.x += (Math.random() - 0.5) * 2 * s; d.y += (Math.random() - 0.5) * 2 * s; d.z += (Math.random() - 0.5) * 2 * s; d.normalize();
+    const p0 = muzzle.clone().addScaledVector(d, 0.3);
+    police.addShell(p0, d.clone().multiplyScalar(62), { byPlayer: true, rocket: true, g: 1.2, r: 7, dmg: 900, pow: 1.1, snd: 'cannon', life: 6, scale: 0.3, peds: true, burn: 2.8 });
+    audio.cannon(p0);
+    // うしろの噴射（バックブラスト）と煙
+    for (let k = 0; k < 14; k++) effects.smoke.emit(muzzle.x - d.x * 1.2, muzzle.y - d.y * 1.2, muzzle.z - d.z * 1.2, -d.x * (4 + Math.random() * 6) + (Math.random() - 0.5) * 2, (Math.random() - 0.3) * 1.5, -d.z * (4 + Math.random() * 6) + (Math.random() - 0.5) * 2, 1 + Math.random(), 0.4, 2.6, 0.72, 0.7, 0.66, 0.5, 1.4, 0.15);
+    arms.muzzleFx(p0, d);
+    camS.recoil += 0.07; camS.shake = Math.max(camS.shake, 0.25);
+    peds.alarm(muzzle, 70, 2);
+    GM.crime(0, muzzle, 'gun');
   }
 
   // ---------------------------------------------------------------- 運転
@@ -2036,7 +2071,7 @@ void main(){
     updateRain(dt);
     crowd.begin(camera.position);
     if (!P.car && !P.mech && !P.pass) {
-      crowd.add(P.person);
+      if (!GM.scoped) crowd.add(P.person);
       // 死んでいる: カメラは崩れた体（骨盤）を追う
       const rg = P.person.rag;
       if (rg && rg.ready) { P.pos.x = rg.p[0].x; P.pos.z = rg.p[0].z; P.vel.x = P.vel.z = 0; }
