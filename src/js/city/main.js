@@ -367,6 +367,7 @@ void main(){
       ready: false, vel: new V(P.vel.x, Math.max(0, P.vel.y), P.vel.z), push,
       ground: (x, z, y) => floorAt(x, z, y),
       query: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb),
+      bodies: (a, b, c, d, e, f, cb) => { for (const x of world.bodies) if (x.max.x > a && x.min.x < d && x.max.y > b && x.min.y < e && x.max.z > c && x.min.z < f) cb(x); },
     };
     P.vel.set(0, 0, 0);
     const cv = renderer.domElement; cv.style.transition = 'filter 1.4s'; cv.style.filter = 'grayscale(.92) brightness(.82) contrast(1.08)';
@@ -1168,8 +1169,8 @@ void main(){
     effects.setLight(Math.max(dayF * (0.55 + 0.45 * shade), 0.08));
     // ぬれた道
     W.wet = damp(W.wet, W.rain > 0.15 ? 1 : 0, W.rain > 0.15 ? 0.12 : 0.03, dt);
-    M.road.roughness = lerp(0.88, 0.22, W.wet); M.road.metalness = lerp(0, 0.15, W.wet);
-    M.walk.roughness = lerp(0.92, 0.45, W.wet);
+    M.wet.value = W.wet;   // 道路の水たまり・ぬれたツヤは materials.js の roadWet（水は金属ではないので metalness は 0 のまま）
+    M.walk.roughness = lerp(0.92, 0.4, W.wet); M.walk.color.setScalar(lerp(1, 0.68, W.wet));
     SURF_MU[0] = lerp(1, 0.76, W.wet); SURF_MU[1] = lerp(0.92, 0.72, W.wet); SURF_MU[2] = lerp(0.62, 0.5, W.wet);
     envTimer -= dt;
     if (envTimer <= 0 && (Math.abs(GM.hour - envHour) > 0.04 || !envRT || W.changed)) {

@@ -458,7 +458,9 @@ export class Net {
           const vel = r.vel ? new V(r.vel.x, Math.max(0, r.vel.y), r.vel.z) : new V();
           if (vel.length() > 14) vel.setLength(14);
           const ch = this.GM.chunks;
-          ps.rag = { ready: false, vel, push, ground: (x, z, y) => floorAt(x, z, y), query: (a, b, c, d, e, f, cb) => ch.queryStatics(a, b, c, d, e, f, cb) };
+          const wl = this.GM.world;
+          ps.rag = { ready: false, vel, push, ground: (x, z, y) => floorAt(x, z, y), query: (a, b, c, d, e, f, cb) => ch.queryStatics(a, b, c, d, e, f, cb),
+            bodies: (a, b, c, d, e, f, cb) => { for (const x of wl.bodies) if (x.max.x > a && x.min.x < d && x.max.y > b && x.min.y < e && x.max.z > c && x.min.z < f) cb(x); } };
         }
         // 持ち主の画面の倒れ方が届いたら、それに合わせる（届くまでは自分の画面で物理）
         if (s.rp) {

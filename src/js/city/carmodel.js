@@ -5,7 +5,8 @@ import { clamp } from './noise.js';
 const shared = {};
 function sharedMats() {
   if (shared.glass) return shared;
-  shared.glass = new THREE.MeshStandardMaterial({ color: 0x0b1016, roughness: 0.04, metalness: 0.88, envMapIntensity: 1.3 });
+  // ガラスは金属ではない（誘電体）: 正面はほとんど映らず、斜めほど強く映る。上にもう一層のクリアで二重の映りこみ
+  shared.glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1016, roughness: 0.02, metalness: 0, ior: 1.5, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.4 });
   shared.trim = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.45, metalness: 0.2 });
   shared.under = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.9, metalness: 0 });
   shared.chrome = new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.12, metalness: 1 });
@@ -100,7 +101,7 @@ export function carShape(g) {
 }
 
 function lowerBody(g, S) {
-  const NS = 58;
+  const NS = 72; // へこみの細かさ（前後の輪の数）
   const zs = [];
   for (let k = 0; k < NS; k++) zs.push(S.zR + (S.zF - S.zR) * (0.5 - 0.5 * Math.cos(Math.PI * k / (NS - 1))));
   const rings = [];
@@ -109,10 +110,10 @@ function lowerBody(g, S) {
     const hw = S.hw(z), t = S.yt(z), b = S.yb(z);
     const L = [];
     L.push([0, b], [hw * 0.86, b], [hw * S.side(b + 0.03) * 0.985, b + 0.035]);
-    const n = 5;
+    const n = 7;
     for (let k = 0; k < n; k++) { const y = b + 0.07 + (t - 0.08 - b - 0.07) * k / (n - 1); L.push([hw * S.side(y), y]); }
     L.push([hw * S.side(t - 0.02) - 0.012, t - 0.012], [hw * S.side(t) * 0.955 - 0.02, t + crown * 0.25]);
-    L.push([hw * 0.62, t + crown * 0.7], [hw * 0.3, t + crown * 0.93], [0, t + crown]);
+    L.push([hw * 0.79, t + crown * 0.47], [hw * 0.62, t + crown * 0.7], [hw * 0.3, t + crown * 0.93], [hw * 0.14, t + crown * 0.985], [0, t + crown]);
     rings.push({ z, L });
   }
   const K = rings[0].L.length; // 左半分の点数（底中央..天井中央）
@@ -160,7 +161,7 @@ function lowerBody(g, S) {
 }
 
 function greenhouse(g, S) {
-  const NG = 30;
+  const NG = 40;
   const pos = [], groupsIdx = [[], [], []]; // 0 塗装 1 ガラス 2 黒
   const crownR = 0.03 * g.W;
   const zs = [];
@@ -235,7 +236,7 @@ export function buildCarModel(spec, color, opts = {}) {
   const S = carShape(g);
   const m = sharedMats();
   const group = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03 });
   const headMat = new THREE.MeshStandardMaterial({ color: 0xe8edf2, emissive: 0xfff4e0, emissiveIntensity: 0, roughness: 0.08, metalness: 0.6 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x5a0606, emissive: 0xff1208, emissiveIntensity: 0.0, roughness: 0.2, metalness: 0.2 });
   const revMat = new THREE.MeshStandardMaterial({ color: 0xbfc4c8, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.2 });

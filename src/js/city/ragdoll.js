@@ -61,6 +61,22 @@ function step(R, dt) {
   for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
   const S = R._S || (R._S = []); S.length = 0;
   if (R.query) R.query(x0 - 0.2, y0 - 0.5, z0 - 0.2, x1 + 0.2, y1 + 0.3, z1 + 0.2, (s) => { if (!s.pedOnly) S.push(s); });
+  // 車など動く物の体（物理の箱）。死んだときに乗っていた車のように、はじめから体が中にある物は当たらない
+  const B = R._B || (R._B = []); B.length = 0;
+  if (R.bodies) R.bodies(x0 - 0.3, y0 - 0.3, z0 - 0.3, x1 + 0.3, y1 + 0.3, z1 + 0.3, (b) => {
+    if (R.skip && R.skip.has(b)) { // 体がその箱から全部出たら、また当たる
+      for (const p of P) if (insideBody(b, p, 0.15)) return;
+      R.skip.delete(b);
+    }
+    B.push(b);
+  });
+  if (R.t === 0 && B.length) {
+    for (let k = B.length - 1; k >= 0; k--) {
+      let inside = false;
+      for (const p of P) { if (insideBody(B[k], p, -0.15)) { inside = true; break; } }
+      if (inside) { (R.skip || (R.skip = new Set())).add(B[k]); B.splice(k, 1); }
+    }
+  }
   for (let it = 0; it < 8; it++) {
     for (const c of R.C) dist(R, c[0], c[1], c[2], c[3], 0);
     for (const c of R.MIN) dist(R, c[0], c[1], c[2], 1, 1);
@@ -75,6 +91,55 @@ function step(R, dt) {
       if (fw < 0) P[k].addScaledVector(_Z, -fw * 0.5);
     }
     collide(R, S);
+    if (B.length) collideBodies(R, B, dt);
+  }
+}
+
+// 点が体の箱のどれかの中か（m: 余白）
+function insideBody(b, p, m) {
+  const a = b.ax;
+  for (const s of b.shapes) {
+    const dx = p.x - s.wc.x, dy = p.y - s.wc.y, dz = p.z - s.wc.z;
+    if (Math.abs(dx * a[0].x + dy * a[0].y + dz * a[0].z) < s.h[0] + m && Math.abs(dx * a[1].x + dy * a[1].y + dz * a[1].z) < s.h[1] + m && Math.abs(dx * a[2].x + dy * a[2].y + dz * a[2].z) < s.h[2] + m) return true;
+  }
+  return false;
+}
+// 車などの箱（向きのある 3D の箱）から点を押し出し、箱の動きをもらう（走ってきた車に押される・屋根に乗る）
+const _n = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3();
+function collideBodies(R, B, dt) {
+  const P = R.p, Q = R.q;
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i], r = RAD[i];
+    for (const b of B) {
+      if (p.x < b.min.x - r || p.x > b.max.x + r || p.y < b.min.y - r || p.y > b.max.y + r || p.z < b.min.z - r || p.z > b.max.z + r) continue;
+      const a = b.ax;
+      for (const s of b.shapes) {
+        const dx = p.x - s.wc.x, dy = p.y - s.wc.y, dz = p.z - s.wc.z;
+        let best = Infinity, bk = -1, bs = 1;
+        for (let k = 0; k < 3; k++) {
+          const l = dx * a[k].x + dy * a[k].y + dz * a[k].z, pen = s.h[k] + r - Math.abs(l);
+          if (pen <= 0) { bk = -2; break; }
+          if (pen < best) { best = pen; bk = k; bs = l < 0 ? -1 : 1; }
+        }
+        if (bk < 0) continue;
+        _n.copy(a[bk]).multiplyScalar(bs);
+        p.addScaledVector(_n, best);
+        // 箱のその点の速さ（並進＋回転）
+        _w.set(p.x - b.pos.x, p.y - b.pos.y, p.z - b.pos.z);
+        const vx = b.v.x + b.w.y * _w.z - b.w.z * _w.y, vy = b.v.y + b.w.z * _w.x - b.w.x * _w.z, vz = b.v.z + b.w.x * _w.y - b.w.y * _w.x;
+        const q = Q[i];
+        _u.set((p.x - q.x) / dt, (p.y - q.y) / dt, (p.z - q.z) / dt);
+        const un = _u.x * _n.x + _u.y * _n.y + _u.z * _n.z, cn = vx * _n.x + vy * _n.y + vz * _n.z;
+        if (un < cn) _u.addScaledVector(_n, cn - un); // 押される向きは箱の速さに追いつく
+        // こすれる向きは箱の速さに寄せる（屋根に乗れば一緒に運ばれる）
+        const k = 0.35;
+        const tx = vx - cn * _n.x, ty = vy - cn * _n.y, tz = vz - cn * _n.z;
+        const ut = un < cn ? cn : un;
+        const ux = _u.x - ut * _n.x, uy = _u.y - ut * _n.y, uz = _u.z - ut * _n.z;
+        _u.x += (tx - ux) * k; _u.y += (ty - uy) * k; _u.z += (tz - uz) * k;
+        q.set(p.x - _u.x * dt, p.y - _u.y * dt, p.z - _u.z * dt);
+      }
+    }
   }
 }
 
