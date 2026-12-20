@@ -192,11 +192,12 @@ export function navDrive(car, pts, dt, { vmax = 30, aim = null, brakeAt = 0, avo
 }
 
 // ---------------------------------------------------------------- 警察
-const LEVEL_HEAT = [0, 1, 4, 9, 18, 30];
+// ★3 から上は前（9, 18, 30）の 2 倍あばれないと上がらない（2026-12-20）
+const LEVEL_HEAT = [0, 1, 4, 18, 36, 60];
 export class Police {
   constructor(GM) {
     this.GM = GM;
-    this.level = 0; this.heat = 0;
+    this.level = 0; this.heat = 0; this.calmT = 0;
     this.cars = [];
     this.unseenT = 0; this.seenFlag = false; this.spawnT = 0;
     this.lastPos = new V();
@@ -245,7 +246,7 @@ export class Police {
   peace() { const GM = this.GM; return !!(GM.cheats && GM.cheats.peace) || !!(GM.net && GM.net.on && GM.net.cfg.police === false); }
   addHeat(n) {
     if (this.peace()) return;
-    this.heat += n;
+    this.heat += n; this.calmT = 0;
     let L = 0; for (let k = 1; k < LEVEL_HEAT.length; k++) if (this.heat >= LEVEL_HEAT[k]) L = k;
     if (L > this.level) this.setLevel(L);
     this.unseenT = 0;
@@ -888,6 +889,13 @@ export class Police {
   // ------------------------------------------------------------ 毎フレーム
   update(dt) {
     const GM = this.GM, P = GM.P, fp = GM.focusPos();
+    // たまった罪（いまの星より上の分）は、8 秒なにもしなければ少しずつ減る（次の星までの分が 40 秒ほどで消える）
+    this.calmT += dt;
+    const floor = LEVEL_HEAT[this.level];
+    if (this.calmT > 8 && this.heat > floor) {
+      const gap = (LEVEL_HEAT[this.level + 1] ?? floor + 30) - floor;
+      this.heat = Math.max(floor, this.heat - Math.max(0.25, gap / 40) * dt);
+    }
     const tgtCar = P.car;
     // サイレン中のパトカー（一般車がゆずる）
     GM.traffic.sirens = this.level > 0 ? this.cars.filter((c) => c.cop.on && c.cop.mode === 'chase') : null;
