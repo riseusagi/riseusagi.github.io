@@ -69,6 +69,7 @@ export class NetSync {
       if (this.wsT <= 0) { this.wsT = 2; net.broadcast(this.worldState('ws'), true); }
     }
     this.sendImpulses();
+    this.flushImpulses();
     // ジム・ドム
     this.mT -= dt; this.mFar -= dt;
     if (this.mT <= 0) { this.mT = 0.1; const far = this.mFar <= 0; if (far) this.mFar = 0.5; this.sendMechs(far); }
@@ -129,6 +130,7 @@ export class NetSync {
   // 参加者: 参加前の自分の世界を片づける
   // full: ワールドリセット（チート）。チートで出した車も消す（乗っている物は残す）
   resetWorld(full = false) {
+    this.pendCI = [];
     const GM = this.GM, P = GM.P, T = GM.traffic, po = GM.police;
     const keep = (c) => c === P.car || (c.owned && !(full && c.cheat));
     const tryDo = (f) => { try { f(); } catch (e) { console.warn('net reset', e); } };
@@ -245,8 +247,10 @@ export class NetSync {
     const net = this.net;
     const send = (b, to, n) => {
       if (!b || !b.netRec || b.netW <= 0) return;
-      const J = b.netJ;
-      if (J.lengthSq() > 40 * 40) {
+      const J = b.netJ, t = this.GM.world.time;
+      // 1 回の衝突につき 1 回だけ送る（影は毎フレーム持ち主の速さに戻るので、めり込んでいる間ずっと力が出つづける）
+      if (J.lengthSq() > 40 * 40 && !(t - (b.netSentT ?? -9) < 0.6)) {
+        b.netSentT = t;
         const w = b.netW, p = b.netP;
         net.out({ t: 'ci', to, from: this.me, n, j: [r1(J.x), r1(J.y), r1(J.z)], p: [r2(p.x / w), r2(p.y / w), r2(p.z / w)] }, true);
       }
@@ -255,18 +259,40 @@ export class NetSync {
     for (const x of net.world.pc.values()) if (x.car) send(x.car.body, x.owner, x.n);
     for (const r of net.remotes.values()) if (r.car) send(r.car.body, r.id, 0);
   }
+  // 相手の画面で受けた力は少し待ってから効かせる。相手の画面の影は先読みで描くので、自分の画面で当たるより先に知らせが
+  // 届くことがある。待つ間に自分の画面でも同じ相手に当たれば（もう跳ね返っている）捨てる（二重に飛ばされていた）
   impulseIn(m) {
     const GM = this.GM, P = GM.P;
     if (!vec3(m.j) || !vec3(m.p)) return;
     const c = m.n === 0 ? P.car : GM.allCars().find((q) => q.nid === m.n);
     if (!c || c.netProxy) return;
-    const b = c.body;
-    // 自分の画面でも同じ相手に当たっていた（もう跳ね返っている）なら二重にしない
-    if (b.netHitBy === m.from && GM.world.time - b.netHitT < 0.35) return;
+    const b = c.body, t = GM.world.time;
+    if (b.netHitBy === m.from && t - b.netHitT < 0.6) return; // 自分の画面でも当たっていた
+    if (b.netInBy === m.from && t - b.netInT < 0.6) return;   // 同じ相手からの続き
+    const L = this.pendCI || (this.pendCI = []);
+    if (L.some((q) => q.b === b && q.from === m.from)) return;
+    L.push({ c, b, from: m.from, j: m.j.slice(0, 3), p: m.p.slice(0, 3), t });
+  }
+  flushImpulses() {
+    const L = this.pendCI;
+    if (!L || !L.length) return;
+    const t = this.GM.world.time;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const q = L[i], b = q.b;
+      if (b.netHitBy === q.from && b.netHitT >= q.t - 0.6) { L.splice(i, 1); continue; } // 待つ間に自分でも当たった
+      if (t - q.t < 0.25) continue;
+      L.splice(i, 1);
+      b.netInBy = q.from; b.netInT = t;
+      this.applyImpulseIn(q.c, q);
+    }
+  }
+  applyImpulseIn(c, m) {
+    const GM = this.GM, b = c.body;
+    if (!GM.world.bodies.includes(b)) return; // 待つ間に消えた車
     const J = this._v.set(m.j[0], m.j[1], m.j[2]);
-    const max = b.mass * 25; if (J.length() > max) J.setLength(max);
+    const max = b.mass * 14; if (J.length() > max) J.setLength(max);
     const rx = m.p[0] - b.pos.x, ry = m.p[1] - b.pos.y, rz = m.p[2] - b.pos.z;
-    if (rx * rx + ry * ry + rz * rz > 100) return;
+    if (rx * rx + ry * ry + rz * rz > 225) return;
     if (b.sleeping) b.wake();
     b.applyImpulse(J.x, J.y, J.z, rx, ry, rz);
     b.netImp = Math.max(b.netImp || 0, J.length()); (b.netImpP || (b.netImpP = new V())).set(m.p[0], m.p[1], m.p[2]);
