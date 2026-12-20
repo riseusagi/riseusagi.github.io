@@ -80,6 +80,9 @@ export function mats() {
     glowOrange: new THREE.MeshStandardMaterial({ color: 0x331a05, emissive: 0xff8a2a, emissiveIntensity: 2.2 }),
     glowRed: new THREE.MeshStandardMaterial({ color: 0x330505, emissive: 0xff3a2a, emissiveIntensity: 2.4 }),
     glowGreen: new THREE.MeshStandardMaterial({ color: 0x05330a, emissive: 0x3aff7a, emissiveIntensity: 2.2 }),
+    glowPink: new THREE.MeshStandardMaterial({ color: 0x33051a, emissive: 0xff5aa8, emissiveIntensity: 2.4 }),
+    saberCore: new THREE.MeshBasicMaterial({ color: 0xfff0f8 }),
+    saberGlow: new THREE.MeshBasicMaterial({ color: 0xff3d9a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
     glowWhite: new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xfff2d0, emissiveIntensity: 3 }),
     flame: new THREE.MeshBasicMaterial({ color: 0xffa24a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
     flameBlue: new THREE.MeshBasicMaterial({ color: 0x6ad0ff, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -268,19 +271,36 @@ export function buildPart(part) {
       break;
     }
     case 'leg': {
-      add(bevelBox(0.6, 0.4, 0.6, 0.05, paint));
+      const T = p.th, hum = p.style === 'human';
+      add(bevelBox(0.6 * T, 0.4, 0.6 * T, 0.05, paint));
       const hip = new THREE.Group(); hip.position.y = 0.2; add(hip);
       const thigh = new THREE.Group(); hip.add(thigh);
       const a = p.len * 0.5, b = p.len * 0.55;
-      thigh.add(mesh(boxGeo(0.26, a, 0.3), paint, 0, a / 2, 0));
-      thigh.add(mesh(cyl(0.12, 0.4, 12), Mt.steel, 0, 0, 0)).rotation.z = Math.PI / 2;
-      const shin = new THREE.Group(); shin.position.y = a; thigh.add(shin);
-      shin.add(mesh(cyl(0.14, 0.36, 12), Mt.dark)).rotation.z = Math.PI / 2;
-      shin.add(mesh(boxGeo(0.2, b, 0.22), Mt.dark, 0, b / 2, 0));
-      shin.add(mesh(cyl(0.06, b * 0.8, 8), Mt.steel, 0.12, b / 2, 0));
-      const foot = new THREE.Group(); foot.position.y = b; shin.add(foot);
-      foot.add(mesh(boxGeo(0.36, 0.12, 0.5), paint, 0, 0.06, 0.04));
-      anim.leg = { hip, thigh, shin, foot, a, b, phase: 0 };
+      if (hum) {
+        // 人型: 太もも・ひざ当て・すね（装甲）・足首・足
+        thigh.add(bevelBox(0.3 * T, a * 0.92, 0.34 * T, 0.03, paint)).position.y = a / 2;
+        thigh.add(mesh(cyl(0.13 * T, 0.42 * T, 14), Mt.steel)).rotation.z = Math.PI / 2;
+        const shin = new THREE.Group(); shin.position.y = a; thigh.add(shin);
+        shin.add(mesh(cyl(0.15 * T, 0.36 * T, 14), Mt.dark)).rotation.z = Math.PI / 2;
+        shin.add(bevelBox(0.24 * T, 0.2, 0.14 * T, 0.03, paint)).position.set(0, 0.05, 0.16 * T);
+        shin.add(bevelBox(0.34 * T, b * 0.9, 0.38 * T, 0.04, paint)).position.y = b * 0.52;
+        shin.add(mesh(boxGeo(0.36 * T, b * 0.25, 0.06), Mt.dark, 0, b * 0.75, -0.2 * T));
+        const foot = new THREE.Group(); foot.position.y = b; shin.add(foot);
+        foot.add(mesh(cyl(0.1 * T, 0.3 * T, 10), Mt.dark)).rotation.z = Math.PI / 2;
+        foot.add(bevelBox(0.36 * T, 0.14, 0.62 * T, 0.03, paint)).position.set(0, 0.07, 0.08 * T);
+        foot.add(mesh(boxGeo(0.3 * T, 0.06, 0.2 * T), Mt.dark, 0, 0.14, 0.3 * T));
+        anim.leg = { hip, thigh, shin, foot, a, b, phase: 0, hum };
+      } else {
+        thigh.add(mesh(boxGeo(0.26 * T, a, 0.3 * T), paint, 0, a / 2, 0));
+        thigh.add(mesh(cyl(0.12 * T, 0.4 * T, 12), Mt.steel, 0, 0, 0)).rotation.z = Math.PI / 2;
+        const shin = new THREE.Group(); shin.position.y = a; thigh.add(shin);
+        shin.add(mesh(cyl(0.14 * T, 0.36 * T, 12), Mt.dark)).rotation.z = Math.PI / 2;
+        shin.add(mesh(boxGeo(0.2 * T, b, 0.22 * T), Mt.dark, 0, b / 2, 0));
+        shin.add(mesh(cyl(0.06 * T, b * 0.8, 8), Mt.steel, 0.12 * T, b / 2, 0));
+        const foot = new THREE.Group(); foot.position.y = b; shin.add(foot);
+        foot.add(mesh(boxGeo(0.36 * T, 0.12, 0.5 * T), paint, 0, 0.06, 0.04));
+        anim.leg = { hip, thigh, shin, foot, a, b, phase: 0 };
+      }
       break;
     }
     case 'hover': {
@@ -365,6 +385,24 @@ export function buildPart(part) {
       add(mesh(boxGeo(0.12, 0.12, 0.22), Mt.dark, 0.18, 0.15, -0.2));
       break;
     }
+    case 'f_beam': {
+      add(bevelBox(0.3, 0.36, 0.9, 0.03, paint)).position.set(0, 0, -0.35);
+      add(mesh(boxGeo(0.12, 0.26, 0.16), Mt.dark, 0, -0.26, -0.45)).rotation.x = -0.25;
+      const b = add(mesh(cyl(0.06, 0.8, 12), Mt.gun, 0, 0.04, 0.45)); b.rotation.x = Math.PI / 2;
+      add(mesh(boxGeo(0.1, 0.12, 0.32), Mt.dark, 0, 0.23, -0.3));
+      add(mesh(cyl(0.045, 0.08, 10), Mt.glowPink, 0, 0.23, -0.12)).rotation.x = Math.PI / 2;
+      break;
+    }
+    case 'saber': {
+      add(mesh(cyl(0.07, 0.4, 12), Mt.steel, 0, 0, 0)).rotation.x = Math.PI / 2;
+      add(mesh(cyl(0.085, 0.06, 12), Mt.dark, 0, 0, 0.16)).rotation.x = Math.PI / 2;
+      const blade = new THREE.Group(); blade.position.z = 0.22; add(blade);
+      const core = mesh(cyl(0.05, p.len, 10), Mt.saberCore, 0, 0, p.len / 2); core.rotation.x = Math.PI / 2; core.castShadow = false; blade.add(core);
+      const glow = mesh(cyl(0.12, p.len + 0.1, 12), Mt.saberGlow, 0, 0, p.len / 2); glow.rotation.x = Math.PI / 2; glow.castShadow = false; glow.receiveShadow = false; blade.add(glow);
+      blade.visible = false;
+      anim.blade = blade;
+      break;
+    }
     case 'f_cannon': {
       add(bevelBox(0.64, 0.64, 1, 0.05, paint)).position.z = -0.4;
       const b = add(mesh(cyl(0.12, 1, 16), Mt.gun, 0, 0, 0.45)); b.rotation.x = Math.PI / 2;
@@ -415,6 +453,10 @@ export function buildPart(part) {
       break;
     }
     default: add(mesh(boxGeo(...d.box(p).map((x) => x * 2)), paint));
+  }
+  if ((part.t === 'hinge' || part.t === 'turntable') && p.size !== 1) {
+    // 関節は形をそのまま拡大縮小（top は物理で動くので、子の大きさで合わせる）
+    for (const g of [root, top]) if (g) for (const c of g.children) { c.position.multiplyScalar(p.size); c.scale.multiplyScalar(p.size); }
   }
   root.traverse((o) => { o.userData.part = true; });
   if (top) top.traverse((o) => { o.userData.part = true; });

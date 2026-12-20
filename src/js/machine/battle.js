@@ -615,9 +615,19 @@ export class Battle {
     ray.far = dist;
     // カメラが壁にめりこまないように
     const hit = ray.intersectObjects(this.solid, false)[0];
-    if (hit) d = Math.max(1.2, hit.distance - 0.4);
+    if (hit) d = Math.max(0.6, hit.distance - 0.4);
     this.camera.position.copy(this.focus).addScaledVector(dir, -d);
-    if (this.stage.hf) { const gy = this.stage.groundY(this.camera.position.x, this.camera.position.z) + 0.6; if (this.camera.position.y < gy) this.camera.position.y = gy; }
+    // 地面の下に入らない: カメラの真上（注目点の高さ）から下へ床を探して、その上に置く
+    {
+      const cp = this.camera.position;
+      if (this.stage.hf) { const gy = this.stage.groundY(cp.x, cp.z) + 0.6; if (cp.y < gy) cp.y = gy; }
+      const top = Math.max(cp.y, this.focus.y) + 0.2;
+      const dn = this.dnRay || (this.dnRay = new THREE.Raycaster());
+      dn.set(new THREE.Vector3(cp.x, top, cp.z), new THREE.Vector3(0, -1, 0));
+      dn.far = top - cp.y + 0.6;
+      const g = dn.intersectObjects(this.solid, false)[0];
+      if (g && g.point.y + 0.5 > cp.y) cp.y = g.point.y + 0.5;
+    }
     this.camera.lookAt(this.focus.clone().addScaledVector(dir, 30));
     if (this.fx.shake > 0) { const s = this.fx.shake * 0.25; this.camera.position.x += (Math.random() - 0.5) * s; this.camera.position.y += (Math.random() - 0.5) * s; }
     this.S.follow(this.focus);

@@ -349,10 +349,11 @@ export class FX {
   }
   beam(e) {
     const a = new THREE.Vector3(...e.a), b = new THREE.Vector3(...e.b), L = a.distanceTo(b);
-    const mk = (r, m) => { const g = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 8, 1, true), m.clone()); g.geometry.rotateX(Math.PI / 2); g.position.copy(a).add(b).multiplyScalar(0.5); g.lookAt(b); this.scene.add(g); return g; };
-    this.beams.push({ m: [mk(0.16, this.mat.beam), mk(0.05, this.mat.beamCore)], t: 0.22, max: 0.22 });
-    for (let i = 0; i < 12; i++) this.fire.add(e.b, [(Math.random() - 0.5) * 8, Math.random() * 6, (Math.random() - 0.5) * 8], 0.35, 0.35, 0, 0.5, 0.9, 1, 1, 2, 9);
-    this.light(e.b, 0x7fe8ff, 25, 0.15);
+    const pink = e.w === 'beam';
+    const mk = (r, m) => { const g = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 8, 1, true), m.clone()); if (pink && m === this.mat.beam) g.material.color.setHex(0xff5aa8); g.geometry.rotateX(Math.PI / 2); g.position.copy(a).add(b).multiplyScalar(0.5); g.lookAt(b); this.scene.add(g); return g; };
+    this.beams.push({ m: [mk(pink ? 0.2 : 0.16, this.mat.beam), mk(pink ? 0.07 : 0.05, this.mat.beamCore)], t: 0.22, max: 0.22 });
+    for (let i = 0; i < 12; i++) this.fire.add(e.b, [(Math.random() - 0.5) * 8, Math.random() * 6, (Math.random() - 0.5) * 8], 0.35, 0.35, 0, pink ? 1 : 0.5, pink ? 0.45 : 0.9, pink ? 0.75 : 1, 1, 2, 9);
+    this.light(e.b, pink ? 0xff5aa8 : 0x7fe8ff, 25, 0.15);
   }
   spark(e) {
     this.killProj(e.p, e.w);
@@ -562,6 +563,7 @@ export class MachineView {
         void k;
       }
       if (a.leg) this.leg(P, speed, dt);
+      if (a.blade) { a.blade.visible = on; if (on) a.blade.children[1].scale.set(0.9 + Math.random() * 0.25, 1, 0.9 + Math.random() * 0.25); }
       if (a.turret && ms.aim) {
         // 照準の向きを、このパーツのローカルで
         P.root.getWorldPosition(_v); P.root.getWorldQuaternion(_q);
@@ -595,9 +597,16 @@ export class MachineView {
     const cosK = (L.a * L.a + L.b * L.b - dist * dist) / (2 * L.a * L.b);
     const K = Math.PI - Math.acos(Math.max(-1, Math.min(1, cosK)));
     // X まわりに +θ で +Y が -Z 側へ。ひざは後ろ（-Z）に出す
-    L.thigh.rotation.x = -(base + A);
-    L.shin.rotation.x = K;
-    L.foot.rotation.x = base + A - K;
+    if (L.hum) {
+      // 人型: ひざは前（+Z）に出す
+      L.thigh.rotation.x = -(base - A);
+      L.shin.rotation.x = -K;
+      L.foot.rotation.x = base - A + K;
+    } else {
+      L.thigh.rotation.x = -(base + A);
+      L.shin.rotation.x = K;
+      L.foot.rotation.x = base + A - K;
+    }
   }
   dispose(scene) {
     scene.remove(this.group);

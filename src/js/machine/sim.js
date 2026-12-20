@@ -159,6 +159,7 @@ export class Sim {
     const q0 = q4.axis([0, 1, 0], sp.yaw || 0);
     const pose = { p: [sp.p[0], sp.p[1] - minY + 0.4, sp.p[2]], q: q0 };
     m.spawnPose = pose;
+    m.footDrop = Math.max(0.5, -minY);
     const memb = 1 << m.slot, filt = 0xffff & ~memb;
     const G0 = grp(memb, filt);
     // セグメント → 物体
@@ -247,6 +248,8 @@ export class Sim {
     m.totalMass = m.parts.reduce((a, P) => a + (P.alive ? P.mass : 0), 0);
     m.legs = m.parts.filter((P) => P.alive && P.d.kind === 'leg').length;
     m.hovers = m.parts.filter((P) => P.alive && P.d.kind === 'hover').length;
+    m.gyros = m.parts.filter((P) => P.alive && P.d.kind === 'gyro').length;
+    m.drivers = m.parts.filter((P) => P.alive && (P.d.kind === 'tread' || P.d.kind === 'leg' || P.d.kind === 'hover' || P.wi != null)).length;
     m.wheels = m.parts.filter((P) => P.alive && P.wi != null).length;
     this.emit({ k: 'spawn', m: m.id });
   }
@@ -322,6 +325,15 @@ export class Sim {
     const rootPose = this.pose(m.root.body);
     const up = q4.rot(rootPose.q, [0, 1, 0]);
     let shield = 0;
+    m.facing = m.hasAim && m.parts.some((P) => P.alive && P.d.kind === 'gyro' && P.opt.face);
+    // 「歩く」関節はマシンで 1 つの時計にそろえる
+    let wdir = 0, wsp = 0;
+    for (const P of m.parts) if (P.alive && P.joint && P.opt.mode === 'walk') { wsp = Math.max(wsp, P.opt.speed || 1); wdir += (has(P.key.plus) ? 1 : 0) - (has(P.key.minus) ? 1 : 0); }
+    if (wsp) {
+      wdir = Math.sign(wdir);
+      m.gait = (m.gait || 0) + DT * Math.PI * 2 * 0.85 * wsp * wdir;
+      m.gaitAmp = clamp((m.gaitAmp || 0) + DT * (wdir ? 3 : -2.5), 0, 1);
+    }
     for (const P of m.parts) {
       if (!P.alive) continue;
       const d = P.d, o = P.opt, k = P.key;
@@ -374,8 +386,27 @@ export class Sim {
       } else if (d.kind === 'gyro') {
         const b = m.root.body, w = b.angvel();
         const err = v3.cross(up, [0, 1, 0]);
-        const kk = M * 30 * (o.power || 1), cc = M * 7 * (o.power || 1);
+        // 足まわりなしで立つマシン（関節の脚）は倒れやすいので強めに
+        const gb = (o.power || 1) * (m.drivers ? 1 : 2);
+        const kk = M * 30 * gb, cc = M * 7 * gb;
+        const ng = m.gyros || 1;
+        // 左右キー / 照準の方へ: 真上の軸まわりに回す（ジャイロの数で割る）
+        // 脚・タイヤなど自分で曲がる足まわりがあるときは、キーでは回さない
+        let turn = m.drivers ? 0 : (has(k.left) ? 1 : 0) - (has(k.right) ? 1 : 0), want = null;
+        const steering = m.drivers && m.parts.some((x) => x.alive && x.key.left && (has(x.key.left) || has(x.key.right)) && x.d.kind !== 'gyro');
+        if (!turn && !steering && o.face && m.hasAim) {
+          const f = q4.rot(rootPose.q, [0, 0, 1]);
+          const to = [m.aim[0] - rootPose.p[0], 0, m.aim[2] - rootPose.p[2]];
+          if (Math.hypot(to[0], to[2]) > 1) { const e = Math.atan2(f[2] * to[0] - f[0] * to[2], f[0] * to[0] + f[2] * to[2]); want = clamp(e * 6, -2.2, 2.2); }
+        }
         b.addTorque(V([err[0] * kk - w.x * cc, 0, err[2] * kk - w.z * cc]), true);
+        if (turn || want != null) {
+          // 体を回す力は全部の物体に分けてかける（足が地面をつかんでいても回れるように、1 つに集めると暴れる）
+          const rate = want ?? turn * 1.7 * Math.sqrt(o.power || 1);
+          const K = 7 * Math.sqrt(o.power || 1) / ng;
+          for (const B of m.bodies) { const wb = B.body.angvel(); B.body.addTorque(V([0, (rate - wb.y) * B.body.mass() * K, 0]), true); }
+        }
+        if (turn) m.active.add(P.pi);
       } else if (d.kind === 'joint' && P.joint) {
         this.jointCtl(m, P, has, pressed);
       } else if (d.kind === 'weapon') {
@@ -393,6 +424,25 @@ export class Sim {
       }
     }
     m.shield = shield >= 2 ? 0.45 : shield ? 0.3 : 0;
+    if (wsp && m.gaitAmp > 0.05 && !m.drivers) this.walkAssist(m, wdir, wsp, M, rootPose, up);
+  }
+  // 「歩く」関節のマシン: 足が地面についている間、体を進む向きへ押す
+  walkAssist(m, dir, sp, M, rootPose, up) {
+    const body = m.root.body;
+    const hit = this.ray(rootPose.p, [0, -1, 0], (m.footDrop || 2) + 0.8, m);
+    if (!hit) return;
+    const f = q4.rot(rootPose.q, [0, 0, 1]);
+    const fw = v3.norm([f[0], 0, f[2]]);
+    if (!Number.isFinite(fw[0])) return;
+    const v = body.linvel();
+    const vf = v.x * fw[0] + v.z * fw[2];
+    const vmax = 4.2 * sp * m.gaitAmp;
+    const F = clamp((dir * vmax - vf) * M * 2.5, -M * 5, M * 5);
+    // 横すべりも少し止める
+    const lat = [fw[2], 0, -fw[0]], vl = v.x * lat[0] + v.z * lat[2];
+    const FL = clamp(-vl * M * 2, -M * 4, M * 4);
+    body.addForce(V([fw[0] * F + lat[0] * FL, 0, fw[2] * F + lat[2] * FL]), true);
+    void up;
   }
 
   // 地面をつかむ足まわり（キャタピラ・脚・ホバー）
@@ -408,7 +458,7 @@ export class Sim {
       const dir = q4.rot(W.q, [0, 1, 0]);
       const out = [dir[0], 0, dir[2]];
       const L = P.prm.len;
-      origin = v3.add(W.p, v3.mul(out, L * 0.35));
+      origin = v3.add(W.p, v3.mul(out, P.prm.style === 'human' ? L * 0.05 : L * 0.35));
       rest = L * 0.85; reach = L * 1.35;
     } else { rest = o.height || 1.2; reach = rest * 1.8; }
     const hit = this.ray(origin, [0, -1, 0], reach, m);
@@ -443,7 +493,8 @@ export class Sim {
       const wy = v3.dot([w.x, w.y, w.z], up);
       const rate = d.kind === 'tread' ? 1.3 : 1.8;
       const k = d.kind === 'tread' ? share * (1 + P.prm.l * 0.6) * 1.6 : share * 2.2;
-      if (s || d.kind !== 'tread') body.addTorque(V(v3.mul(up, (s * rate * (o.speed || 1) - wy) * k)), true);
+      // 照準へ向くジャイロがあるときは、キーを押していない間の向きはジャイロにまかせる
+      if (s || (d.kind !== 'tread' && !m.facing)) body.addTorque(V(v3.mul(up, (s * rate * (o.speed || 1) - wy) * k)), true);
     }
     if (u || s) m.active.add(P.pi);
   }
@@ -459,6 +510,30 @@ export class Sim {
     const pos = (target) => { j.configureMotorPosition(target, force * 2.5, force * 0.35); j.setMotorMaxForce(force); };
     const vel = (w) => { j.configureMotorVelocity(w, force * 3); j.setMotorMaxForce(force); };
     switch (o.mode) {
+      case 'walk': {
+        const mid = (lo + hi) / 2, amp = (hi - lo) / 2, rest0 = clamp(0, lo, hi);
+        // 右がわ（-X）の関節は自動で半周ずらす（左右対称で作れば交互に歩く）
+        const side = P.p.x[0] < -0.15 ? Math.PI : 0;
+        const wave = mid + amp * Math.sin((m.gait || 0) + (o.phase || 0) * DEG + side);
+        pos(rest0 + (wave - rest0) * (m.gaitAmp || 0));
+        if (m.gaitAmp > 0.05) m.active.add(P.pi);
+        break;
+      }
+      case 'aim': {
+        if (!rev || !m.hasAim) { if (P.hold == null) P.hold = val; pos(P.hold); break; }
+        const A = this.pose(P.body.body);
+        const at = tf.point(A, P.anchor);
+        const aL = q4.rot(q4.inv(A.q), v3.sub(m.aim, at));
+        const ax = P.ax;
+        let ref = [0, 0, 1];
+        if (Math.abs(v3.dot(ref, ax)) > 0.9) ref = [0, 1, 0];
+        const pr = (v) => v3.sub(v, v3.mul(ax, v3.dot(v, ax)));
+        const r1 = pr(ref), a1 = pr(aL);
+        if (v3.len(a1) < 0.3) { pos(clamp(val, lo, hi)); break; }
+        const ang = Math.atan2(v3.dot(ax, v3.cross(r1, a1)), v3.dot(r1, a1));
+        pos(clamp(ang, lo, hi));
+        break;
+      }
       case 'servo': pos(plus ? hi : minus ? lo : clamp(0, lo, hi)); break;
       case 'toggle': if (pressed(k.plus) || pressed(k.minus)) P.tgl = !P.tgl; pos(P.tgl ? hi : lo); break;
       case 'spin': vel(plus ? sp : minus ? -sp : 0); break;
@@ -490,7 +565,13 @@ export class Sim {
       if (du < -0.2) dir = v3.norm(v3.add(dir, v3.mul(upv, -0.2 - du)));
       return { from: v3.add(pivot, v3.mul(dir, P.d.muzzle[2])), dir };
     }
-    return { from: tf.point(Wp, P.d.muzzle), dir: q4.rot(Wp.q, [0, 0, 1]) };
+    // 固定武器: 照準がつつの向きから 6° 以内なら、照準へまっすぐ（腕で狙う人型のため）
+    const from = tf.point(Wp, P.d.muzzle), barrel = q4.rot(Wp.q, [0, 0, 1]);
+    if (m.hasAim) {
+      const to = v3.sub(m.aim, from), L = v3.len(to);
+      if (L > 2) { const t = v3.mul(to, 1 / L); if (v3.dot(t, barrel) > Math.cos(6 * DEG)) return { from, dir: t }; }
+    }
+    return { from, dir: barrel };
     void Wd; void W;
   }
   fire(m, P, W) {
@@ -595,6 +676,7 @@ export class Sim {
     const Wp = this.partWorld(P);
     let center, shape;
     if (P.d.w === 'drill') { center = tf.point(Wp, [0, 0, P.prm.len / 2 + W.reach / 2]); shape = new R.Cuboid(0.28, 0.28, W.reach); }
+    else if (P.d.w === 'saber') { center = tf.point(Wp, [0, 0, 0.22 + P.prm.len / 2]); shape = new R.Cuboid(0.14, 0.14, P.prm.len / 2); }
     else { center = Wp.p; shape = new R.Cylinder(0.12, P.prm.r + W.reach); }
     const rot = P.d.w === 'saw' ? q4.mul(Wp.q, q4.axis([0, 0, 1], Math.PI / 2)) : Wp.q;
     const seen = new Map();
@@ -673,6 +755,8 @@ export class Sim {
     m.totalMass = m.parts.reduce((a, P) => a + (P.alive ? P.mass : 0), 0);
     m.legs = m.parts.filter((P) => P.alive && P.d.kind === 'leg').length;
     m.hovers = m.parts.filter((P) => P.alive && P.d.kind === 'hover').length;
+    m.gyros = m.parts.filter((P) => P.alive && P.d.kind === 'gyro').length;
+    m.drivers = m.parts.filter((P) => P.alive && (P.d.kind === 'tread' || P.d.kind === 'leg' || P.d.kind === 'hover' || P.wi != null)).length;
     m.wheels = m.parts.filter((P) => P.alive && P.wi != null).length;
   }
   dropWheel(m, P) {

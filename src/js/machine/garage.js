@@ -10,8 +10,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const GRID = 0.25;
 const MAX_PARTS = 600;
 // 設定の数値の範囲（partdefs の O にある名前）
-const OPT_NUM = { speed: [0.2, 3, 0.1, '速さ', '倍'], power: [0.2, 3, 0.1, '力', '倍'], min: [-179, 0, 1, '－の限界', '°'], max: [0, 179, 1, '＋の限界', '°'], height: [0.4, 3, 0.1, '浮く高さ', 'm'], angle: [5, 45, 1, '動く角度', '°'] };
-const OPT_BOOL = { inv: '向きを逆にする', steer: '曲がるときタイヤの向きを変える', always: 'キーなしでずっと動かす' };
+const OPT_NUM = { speed: [0.2, 3, 0.1, '速さ', '倍'], power: [0.2, 3, 0.1, '力', '倍'], min: [-179, 0, 1, '－の限界', '°'], max: [0, 179, 1, '＋の限界', '°'], height: [0.4, 3, 0.1, '浮く高さ', 'm'], angle: [5, 45, 1, '動く角度', '°'], phase: [0, 359, 15, '歩くタイミングのずれ', '°'] };
+const OPT_BOOL = { inv: '向きを逆にする', steer: '曲がるときタイヤの向きを変える', always: 'キーなしでずっと動かす', face: '照準の方へ体を向ける' };
 
 function alignQ(N) {
   const y = new THREE.Vector3(...N).normalize();
@@ -214,7 +214,7 @@ export class Garage {
     for (const c of [...this.partsGroup.children]) this.partsGroup.remove(c);
     this.pick = [];
     this.bp.parts.forEach((p, pi) => {
-      const b = buildPart(p);
+      const b = buildPart(p); if (b.anim.blade) b.anim.blade.visible = true;
       const g = new THREE.Group();
       g.position.set(...p.x); g.quaternion.set(...p.q);
       g.add(b.root); if (b.top) g.add(b.top);
@@ -388,7 +388,7 @@ export class Garage {
     for (const [key, v] of Object.entries(d.S || {})) rows.push(`<div class="mb-seg">${v.map(([id, n]) => `<button type="button" data-sp="${key}" data-v="${id}" class="${prm[key] === id ? 'on' : ''}">${n}</button>`).join('')}</div>`);
     const orows = [];
     if ('mode' in o) orows.push(`<label class="mb-sel"><span>動き方</span><select data-opt="mode">${JOINT_MODES.map(([id, n]) => `<option value="${id}"${o.mode === id ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`);
-    for (const [key, v] of Object.entries(OPT_NUM)) if (key in o && !(d.jt === 'pri' && (key === 'min' || key === 'max'))) orows.push(`<label class="mb-sl"><span>${v[3]} <b id="mbo-${key}">${o[key]}${v[4]}</b></span><input type="range" data-opt="${key}" min="${v[0]}" max="${v[1]}" step="${v[2]}" value="${o[key]}"></label>`);
+    for (const [key, v] of Object.entries(OPT_NUM)) if (key in o && !(d.jt === 'pri' && (key === 'min' || key === 'max')) && !(key === 'phase' && o.mode !== 'walk')) orows.push(`<label class="mb-sl"><span>${v[3]} <b id="mbo-${key}">${o[key]}${v[4]}</b></span><input type="range" data-opt="${key}" min="${v[0]}" max="${v[1]}" step="${v[2]}" value="${o[key]}"></label>`);
     for (const [key, n] of Object.entries(OPT_BOOL)) if (key in o) orows.push(`<label class="mb-chk"><input type="checkbox" data-opt="${key}"${o[key] ? ' checked' : ''}> ${n}</label>`);
     const krows = (d.keys || []).map((kk) => `<div class="mb-key"><span>${kk.label}</span><button type="button" data-key="${kk.k}" class="${this.bindWait && this.bindWait.k === kk.k ? 'wait' : ''}">${this.bindWait && this.bindWait.k === kk.k ? 'キーを押す…' : esc(keyName(k[kk.k]))}</button></div>`);
     el.innerHTML = `<div class="mb-ih"><b>${esc(d.name)}</b><button type="button" data-x aria-label="閉じる">×</button></div>
@@ -441,6 +441,7 @@ export class Garage {
       this.edit((q) => { q.o = { ...(q.o || {}), [key]: v }; });
       const lab = this.$('#mbo-' + key); if (lab && OPT_NUM[key]) lab.textContent = v + OPT_NUM[key][4];
       if (done) this.changed();
+      if (key === 'mode') this.insp();
     }
   }
   // 選んでいるパーツ（と左右対称の相手）を変える
@@ -499,7 +500,7 @@ export class Garage {
     if (this.ghost) { this.scene.remove(this.ghost); this.ghost = null; }
     if (!this.tool || this.tool === '__paint') return;
     const part = { t: this.tool, x: [0, 0, 0], q: [0, 0, 0, 1], c: this.paint, p: this.tmpl && this.tmpl.p };
-    const b = buildPart(part);
+    const b = buildPart(part); if (b.anim.blade) b.anim.blade.visible = true;
     const g = new THREE.Group(); g.add(b.root); if (b.top) g.add(b.top);
     g.traverse((o) => { if (o.isMesh) { o.material = mats().ghostOk; o.castShadow = false; } });
     g.visible = false;
@@ -742,6 +743,9 @@ export class Garage {
   frame(dt) {
     const o = this.orbit, c = this.camera;
     c.position.set(o.target.x + Math.sin(o.yaw) * Math.cos(o.pitch) * o.dist, o.target.y + Math.sin(o.pitch) * o.dist, o.target.z + Math.cos(o.yaw) * Math.cos(o.pitch) * o.dist);
+    // 床の下には回りこまない
+    const fy = (this.floorY ?? 0) + 0.25;
+    if (c.position.y < fy) c.position.y = fy;
     c.lookAt(o.target);
     this.S.follow(o.target);
     if (this.selMesh) this.selMesh.material.opacity = 0.55 + Math.sin(performance.now() / 160) * 0.3;

@@ -2,7 +2,7 @@
 import { WEAPONS } from './partdefs.js';
 import { v3, q4 } from './m3.js';
 
-const PREF = { mg: 20, flamer: 7, laser: 50, cannon: 38, missile: 45, rocket: 32, drill: 0, saw: 0 };
+const PREF = { mg: 20, flamer: 7, laser: 50, cannon: 38, missile: 45, rocket: 32, drill: 0, saw: 0, beam: 50, saber: 4 };
 
 export class Bot {
   constructor(sim, id, skill = 0.5) {
@@ -32,6 +32,14 @@ export class Bot {
         c.range = Math.max(c.range, W.melee ? 3 : W.range * 0.85);
         if (W.speed) c.speed = Math.min(c.speed, W.speed);
         n++;
+      } else if (d.kind === 'gyro') {
+        if (k.left) c.left.add(k.left);
+        if (k.right) c.right.add(k.right);
+      } else if (d.kind === 'joint' && o.mode === 'walk') {
+        if (k.plus) c.fwd.add(k.plus);
+        if (k.minus) c.back.add(k.minus);
+      } else if (d.kind === 'joint' && o.mode === 'aim') {
+        c.aimJ = true;
       } else if (d.kind === 'thruster' && k.on) {
         // 噴射口が下を向いていればジャンプ
         const dir = q4.rot(P.p.q, [0, 1, 0]);
@@ -64,7 +72,7 @@ export class Bot {
     let goal;
     let dist = 0, tp = null;
     if (T) {
-      tp = A3(T.root.body.translation());
+      tp = A3(T.root.body.worldCom()); // 重心をねらう（人型は原点が足もとにある）
       dist = v3.dist(pos, tp);
       const to = v3.norm([tp[0] - pos[0], 0, tp[2] - pos[2]]);
       this.strafeT -= dt;
@@ -117,15 +125,16 @@ export class Bot {
         this.aimErr = [(Math.random() - 0.5) * e, (Math.random() - 0.5) * e * 0.6, (Math.random() - 0.5) * e];
         this.next = 0.35 + (1 - this.skill) * 0.5;
       }
-      const want = v3.add(v3.add(tp, [tv.x * lead, 0.6 + tv.y * lead * 0.5, tv.z * lead]), this.aimErr);
+      const want = v3.add(v3.add(tp, [tv.x * lead, 0.2 + tv.y * lead * 0.5, tv.z * lead]), this.aimErr);
       this.aim = this.aim ? v3.lerp(this.aim, want, Math.min(1, dt * (2 + this.skill * 6))) : want;
       aim = this.aim;
       // 撃つ
       if (dist < c.range) {
         let ok = true;
         if (c.fixed && !c.turret) {
-          const to = v3.norm(v3.sub(tp, pos));
-          ok = v3.dot(fwd, to) > 0.93;
+          // 横の向きだけで比べる（重心と足もとの高さの差で外れないように）
+          const to = v3.norm([tp[0] - pos[0], 0, tp[2] - pos[2]]), f2 = v3.norm([fwd[0], 0, fwd[2]]);
+          ok = v3.dot(f2, to) > 0.93;
         }
         if (ok && Math.random() < 0.5 + this.skill * 0.5) for (const k of c.fire) this.keys.add(k);
       }
