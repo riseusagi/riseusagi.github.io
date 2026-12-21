@@ -1,7 +1,7 @@
 // 車両の運動: レイキャスト式サスペンション、合成スリップのタイヤモデル、エンジン・クラッチ・変速機・差動、空力、損傷
 import * as THREE from 'three';
 import { Body } from './physics.js';
-import { buildCarModel, dentModel, repairModel } from './carmodel.js';
+import { buildCarModel, buildCarHD, dentModel, repairModel } from './carmodel.js';
 import { groundInfo, groundAt, SURF_MU, SURF_RR } from './world.js';
 import { clamp, damp } from './noise.js';
 
@@ -101,13 +101,14 @@ export class Vehicle {
   // 見た目を使い回しに出す（この車はもう使わない）。出せないときは false
   release() {
     if (this.exploded || this.lastDent > 0 || this.dentDirty || this.health < 1000 || this.cop || this.spec.buildModel || this._pooled || this.mods) return false;
-    this.setLod(false);
+    this.setLod(false); this.setHD(false);
     this.scene.remove(this.model.group); this._imp = false;
     this._pooled = true;
     return true;
   }
   dispose() {
     if (this._pooled) return; // 見た目は使い回しに出した
+    if (this.model.hd) { this.setHD(false); this.model.hd.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); this.model.hd = null; }
     this.scene.remove(this.model.group); this._imp = false;
     this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1] || o.userData.merged)) o.geometry.dispose(); });
     if (this._modParts) for (const o of this._modParts) { if (o.userData.own) o.geometry.dispose(); if (o.userData.ownMat) o.material.dispose(); }
@@ -188,6 +189,17 @@ export class Vehicle {
     if (!!this._imp === on || this._pooled) return;
     this._imp = on;
     if (on) this.scene.remove(this.model.group); else this.scene.add(this.model.group);
+  }
+  // ハイディテールモード: 近くの車にだけ、継ぎ目・ドアノブ・ワイパーなどの細かい部品をつける（初めて近づいたときに作る）
+  setHD(on) {
+    const M = this.model;
+    if (on && !M.hd) {
+      if (this._noHD || this._pooled) return;
+      M.hd = this.spec.geo && !this.spec.buildModel && M.shape ? buildCarHD(M, this.spec) : null;
+      if (!M.hd) { this._noHD = true; return; }
+    }
+    const h = M.hd; if (!h) return;
+    if (on && !h.parent) M.group.add(h); else if (!on && h.parent) h.parent.remove(h);
   }
   // 遠くでは細かい部品を描かない
   setLod(far) {

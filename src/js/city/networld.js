@@ -241,7 +241,7 @@ export class NetWorld {
     if (near && (x.f & 64 || c.exploded)) GM.effects.damageFx(c, dt);
     if (c.spec.rocket && GM.toys) GM.toys.rocketFx(c, x.f & 256 ? 0.9 : 0, dt);
     if (c.bike) c.spinA += c.speed / 0.33 * dt;
-    if (CARS[x.type] && c.setLod) { const cp = GM.camera.position, iD = GM.Q.impD; c.setLod((b.pos.x - cp.x) ** 2 + (b.pos.z - cp.z) ** 2 > (iD - 15) * (iD - 15)); }
+    if (CARS[x.type] && c.setLod) { const cp = GM.camera.position, iD = GM.Q.impD, d2 = (b.pos.x - cp.x) ** 2 + (b.pos.z - cp.z) ** 2; c.setLod(d2 > (iD - 15) * (iD - 15)); if (c.setHD) c.setHD(!!GM.Q.hd && !c.exploded && d2 < 45 * 45); }
     try { c.syncVisual(1); } catch { /* 見た目だけ */ }
   }
   movePed(x, dt) {

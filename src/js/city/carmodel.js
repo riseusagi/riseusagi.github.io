@@ -363,7 +363,7 @@ export function buildCarModel(spec, color, opts = {}) {
     const p = d.geometry.attributes.position;
     d.userData.orig = Float32Array.from(p.array);
   }
-  return { group, wheels, paint, headMat, tailMat, revMat, deform, detail, shape: S };
+  return { group, wheels, paint, headMat, tailMat, revMat, deform, detail, shape: S, plate: !!opts.plateTex };
 }
 
 // 凹み: モデル座標の点 p、凹む方向 dir（モデル座標・単位）、量 amount(m)
@@ -400,3 +400,151 @@ export function repairModel(model) {
     mesh.geometry.computeVertexNormals();
   }
 }
+
+// ---------------------------------------------------------------- ハイディテール（近くの車だけ）
+// ドアの継ぎ目・ドアノブ・窓下のモール・ワイパー・アンテナ・デイライト・フォグ・グリルの桟・ハイマウントストップ・
+// サイドマーカー・給油口・マフラーの穴・ナンバー枠・ミラーの鏡。材質ごとに 1 つにまとめて、車の group の子にする
+const hdMats = {};
+function hdShared() {
+  if (hdMats.drl) return hdMats;
+  hdMats.drl = new THREE.MeshStandardMaterial({ color: 0xeef4ff, emissive: 0xe8f2ff, emissiveIntensity: 1.6, roughness: 0.2 });
+  hdMats.amber = new THREE.MeshStandardMaterial({ color: 0xc86a10, emissive: 0xff8a10, emissiveIntensity: 0.25, roughness: 0.25 });
+  hdMats.seam = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.9, metalness: 0 });
+  hdMats.mirror = new THREE.MeshStandardMaterial({ color: 0xcfd6dc, roughness: 0.03, metalness: 1 });
+  hdMats.fog = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, emissive: 0xfff2d8, emissiveIntensity: 0.15, roughness: 0.05, metalness: 0.4 });
+  return hdMats;
+}
+// 細い帯（点の列 pts にそって、幅 w、向き n の面）。継ぎ目・モール用
+function ribbon(pts, side, w, nrm) {
+  const pos = [], nor = [], uv = [], idx = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y, z] = pts[i], [sx, sy, sz] = side(i);
+    pos.push(x - sx * w / 2, y - sy * w / 2, z - sz * w / 2, x + sx * w / 2, y + sy * w / 2, z + sz * w / 2);
+    nor.push(...nrm, ...nrm); uv.push(0, i, 1, i);
+  }
+  // 面の向き: 最初の四角の外積が nrm と同じ向きになるように巻く（逆なら裏返す）
+  let flip = false;
+  if (pts.length > 1) {
+    const ax = pos[3] - pos[0], ay = pos[4] - pos[1], az = pos[5] - pos[2], bx = pos[9] - pos[0], by = pos[10] - pos[1], bz = pos[11] - pos[2];
+    flip = (ay * bz - az * by) * nrm[0] + (az * bx - ax * bz) * nrm[1] + (ax * by - ay * bx) * nrm[2] < 0;
+  }
+  for (let i = 1; i < pts.length; i++) { const a = (i - 1) * 2; if (flip) idx.push(a, a + 3, a + 1, a, a + 2, a + 3); else idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+export function buildCarHD(model, spec) {
+  const g = spec.geo, S = model.shape, m = sharedMats(), H = hdShared();
+  const lists = new Map(); // 材質 → 部品
+  const put = (mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    const o = new THREE.Object3D(); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz); o.updateMatrix();
+    let l = lists.get(mat); if (!l) lists.set(mat, l = []); l.push({ geo, matrix: o.matrix });
+  };
+  const box = new THREE.BoxGeometry(1, 1, 1), sph = new THREE.SphereGeometry(1, 12, 8), cyl = new THREE.CylinderGeometry(1, 1, 1, 14);
+  const X = (z, y) => S.hw(z) * S.side(y); // 側面の外側の x
+  // 正面（鼻先）で、横の位置 x のところの z（hw(z) が x になる前後位置）
+  const frontZ = (x) => { let a = S.zF - g.rf * 1.2, b = S.zF; for (let k = 0; k < 18; k++) { const c = (a + b) / 2; if (S.hw(c) >= x) a = c; else b = c; } return a; };
+  const rearZ = (x) => { let a = S.zR + g.rr * 1.2, b = S.zR; for (let k = 0; k < 18; k++) { const c = (a + b) / 2; if (S.hw(c) >= x) a = c; else b = c; } return a; };
+  const seamW = 0.007, out = 0.0025;
+  // ---- ドアの継ぎ目（縦）と、下の線
+  const bP = g.zB + (g.zC - g.zB) * 0.45;
+  const zFront = Math.min(g.zA + 0.04, g.wb / 2 - g.wheelR - 0.12);
+  const zRearLim = -g.wb / 2 + g.wheelR + 0.14;
+  const two = g.sporty || g.truck || g.van || g.pickup;
+  const seams = two ? [zFront, Math.max(zRearLim, bP - 0.28)] : [zFront, bP - 0.02, Math.max(zRearLim, g.zC - 0.12)];
+  for (const s of [1, -1]) {
+    for (const z of seams) {
+      const y0 = S.yb(z) + 0.05, y1 = S.yt(z) - 0.02, pts = [];
+      for (let k = 0; k <= 8; k++) { const y = y0 + (y1 - y0) * k / 8; pts.push([s * (X(z, y) + out), y, z]); }
+      put(H.seam, ribbon(pts, () => [0, 0, 1], seamW, [s, 0, 0]));
+    }
+    // ドアの下の線（前の継ぎ目〜後ろの継ぎ目）
+    const za = seams[0], zb = seams[seams.length - 1], yl = Math.max(S.yb(za), S.yb(zb), S.yb((za + zb) / 2)) + 0.05, pl = [];
+    for (let k = 0; k <= 12; k++) { const z = za + (zb - za) * k / 12; pl.push([s * (X(z, yl) + out), yl, z]); }
+    put(H.seam, ribbon(pl, () => [0, 1, 0], seamW, [s, 0, 0]));
+    // 窓の下のモール（キャビンのすそ）
+    const zm0 = g.zA - 0.04, zm1 = Math.max(g.zD + 0.06, zb - 0.05), pm = [];
+    for (let k = 0; k <= 20; k++) { const z = zm0 + (zm1 - zm0) * k / 20, y = S.yt(z) - 0.016; pm.push([s * (S.hw(z) * S.side(y) + 0.001), y, z]); }
+    put(g.sporty ? m.trim : m.chrome, ribbon(pm, () => [0, 1, 0], 0.014, [s, 0.3, 0]));
+    // ドアノブ（各ドアの後ろ寄り・上の方）
+    for (let i = 0; i < seams.length - 1; i++) {
+      const z = seams[i + 1] + 0.13, y = S.yt(z) - 0.1;
+      put(g.sporty ? paintOf(model) : m.chrome, box, s * (X(z, y) + 0.012), y, z, 0, 0, 0, 0.02, 0.026, 0.15);
+      put(H.seam, box, s * (X(z, y) + 0.003), y - 0.005, z, 0, 0, 0, 0.004, 0.04, 0.19); // 指を入れるくぼみの影
+    }
+    // サイドマーカー（前のフェンダーの角、オレンジ）
+    { const z = S.zF - Math.min(0.32, g.ovF * 0.4), y = S.yt(z) - 0.11; put(H.amber, box, s * (X(z, y) + 0.003), y, z, 0, 0, 0, 0.008, 0.028, 0.07); }
+    // ミラーの鏡（後ろ向きの面）
+    { const z = g.zA - 0.18; put(H.mirror, box, s * (S.hw(z) * 0.94 + 0.08), S.yt(z) + 0.11, z - 0.092, 0, s * 0.2, 0, 0.075, 0.08, 0.006); }
+    // デイライト（ヘッドライトの下の細い光）とフォグランプ
+    {
+      const hz = S.zF - Math.min(0.16, g.rf * 0.4), x = S.hw(hz) * 0.66, z = Math.min(frontZ(x * 0.97), hz + 0.12);
+      put(H.drl, box, s * x, S.yt(hz) - 0.135, z, 0, s * 0.35, 0, g.W * 0.1, 0.014, 0.02);
+      const fx = S.hw(S.zF) * 0.9 + 0.12, fz = frontZ(Math.min(fx, g.W * 0.4)), fy = S.yb(S.zF) + 0.14;
+      put(H.fog, sph, s * Math.min(fx, g.W * 0.4), fy, fz - 0.005, 0, 0, 0, 0.042, 0.03, 0.02);
+      put(m.trim, cyl, s * Math.min(fx, g.W * 0.4), fy, fz - 0.012, Math.PI / 2, 0, 0, 0.055, 0.012, 0.04);
+    }
+  }
+  // ---- 給油口（左の後ろ）
+  { const z = -g.wb / 2 + g.wheelR * 0.2 + (g.truck ? 0.5 : 0), y = S.yt(z) - 0.13, x = X(z, y);
+    put(H.seam, new THREE.TorusGeometry(0.07, 0.004, 4, 24), x + out, y, z, 0, Math.PI / 2, 0); }
+  // ---- ボンネットの継ぎ目（左右の縦線と、前の横線）
+  {
+    const crown = 0.022 * g.W, za = g.zA - 0.02, zb = S.zF - Math.min(0.2, g.rf * 0.45);
+    for (const s of [1, -1]) {
+      const pts = [];
+      for (let k = 0; k <= 12; k++) { const z = za + (zb - za) * k / 12, t = S.yt(z); pts.push([s * S.hw(z) * 0.8, t + crown * 0.5 + 0.002, z]); }
+      put(H.seam, ribbon(pts, () => [1, 0, 0], seamW, [0, 1, 0]));
+    }
+    const pf = [];
+    for (let k = 0; k <= 12; k++) { const x = -1 + 2 * k / 12, hw = S.hw(zb) * 0.8, ax = Math.abs(x) * hw; pf.push([x * hw, S.yt(zb) + crown * (0.5 + 0.5 * (1 - (ax / hw) ** 2)) + 0.002, zb]); }
+    put(H.seam, ribbon(pf, () => [0, 0, 1], seamW, [0, 1, 0]));
+    // トランクの継ぎ目（セダンなど、後ろのデッキ）
+    if (!g.van && !g.truck && !g.pickup && g.zD - S.zR > 0.45) {
+      const zt = g.zD - 0.04, zr = S.zR + Math.min(0.14, g.rr * 0.4);
+      for (const s of [1, -1]) {
+        const pts = [];
+        for (let k = 0; k <= 8; k++) { const z = zt + (zr - zt) * k / 8; pts.push([s * S.hw(z) * 0.78, S.yt(z) + crown * 0.55 + 0.002, z]); }
+        put(H.seam, ribbon(pts, () => [1, 0, 0], seamW, [0, 1, 0]));
+      }
+    }
+  }
+  // ---- ワイパー（フロントガラスの下に 2 本）
+  {
+    const z0 = g.zA - 0.07, y0 = S.roof(z0), y1 = S.roof(z0 - 0.1), ang = Math.atan2(y1 - y0, 0.1);
+    for (const [x, len, ry] of [[-g.W * 0.2, g.W * 0.34, 0.1], [g.W * 0.13, g.W * 0.31, 0.16]]) {
+      put(m.trim, box, x, y0 + 0.018, z0, -ang, ry, 0, len, 0.012, 0.022);
+      put(m.trim, box, x + len * 0.42, y0 + 0.012, z0 + 0.02, -ang, 0, 0, 0.03, 0.02, 0.05); // 根もと
+    }
+  }
+  // ---- アンテナ（屋根の後ろのシャークフィン）
+  put(m.trim, sph, 0, g.roofH + 0.03 * g.W * 0.75 + 0.02, g.zC + 0.08, 0, 0, 0, 0.03, 0.045, 0.1);
+  // ---- グリルの桟とエンブレム
+  {
+    const gy = S.yt(S.zF - 0.05) - 0.17, gh = g.sporty ? 0.09 : 0.15, gw = g.W * 0.4;
+    const n = g.sporty ? 2 : 4;
+    for (let k = 0; k < n; k++) put(m.chrome, box, 0, gy - gh / 2 + gh * (k + 0.5) / n, S.zF + 0.068, 0, 0, 0, gw, 0.008, 0.008);
+    put(m.chrome, cyl, 0, gy + gh / 2 + 0.035, frontZ(0.02) + 0.004, Math.PI / 2, 0, 0, 0.045, 0.008, 0.03);
+  }
+  // ---- ハイマウントストップランプ（後ろの窓の上）
+  if (!g.truck) { const z = g.zC - 0.06; put(model.tailMat, box, 0, S.roof(z) + 0.012, z, 0, 0, 0, g.W * 0.18, 0.018, 0.025); }
+  // ---- マフラーの中の黒い穴
+  for (const s of (g.sporty ? [1, -1, 0.75, -0.75] : [-1])) put(H.seam, cyl, s * 0.36, S.yb(S.zR + 0.2) + 0.08, S.zR - 0.052, Math.PI / 2, 0, 0, 0.032, 0.006, 0.032);
+  // ---- ナンバープレートの枠
+  if (model.plate) {
+    put(m.trim, box, 0, (S.yb(S.zF) + S.yt(S.zF)) / 2 - 0.02, S.zF + 0.066, 0, 0, 0, 0.37, 0.2, 0.01);
+    put(m.trim, box, 0, (S.yb(S.zR) + S.yt(S.zR)) / 2, S.zR - 0.066, 0, 0, 0, 0.37, 0.2, 0.01);
+  }
+  void rearZ;
+  const grp = new THREE.Group(); grp.name = 'hd';
+  for (const [mat, l] of lists) {
+    const mm = new THREE.Mesh(mergeParts(l, false), mat);
+    mm.userData.merged = true; mm.castShadow = false; mm.receiveShadow = true;
+    grp.add(mm);
+  }
+  return grp;
+}
+const paintOf = (model) => model.paint;

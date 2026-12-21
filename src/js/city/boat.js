@@ -187,6 +187,7 @@ export class Boat extends Vehicle {
   }
   repair() { this.health = 1000; this.engineDead = false; }
   setLod() {}
+  setHD() {}
   syncVisual(alpha) {
     const b = this.body, grp = this.model.group;
     grp.position.lerpVectors(b.prevPos, b.pos, alpha);
