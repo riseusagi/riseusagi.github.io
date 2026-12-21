@@ -158,15 +158,8 @@ export class Crowd {
     P('item', gunG, mat(0.7), 3, false);
     const umbG = new THREE.ConeGeometry(1, 0.34, 14, 1, false); umbG.translate(0, 0.17, 0);
     P('umb', umbG, cloth, 1, true);
-    // ハイディテール（近くの人だけ）: 目・眉・鼻・口・耳・指・靴底・ベルト・えり・警官のバッジ
+    // ハイディテール（近くの人だけ）: 靴底・ベルト・えり・警官のバッジ
     const tor = new THREE.TorusGeometry(1, 0.28, 6, 20); tor.rotateX(Math.PI / 2);
-    P('eye', sph(10, 8), mat(0.15), 2, false);
-    P('iris', sph(8, 6), mat(0.1), 2, false);
-    P('brow', box, hairM, 2, false);
-    P('lip', sph(10, 6), mat(0.45), 1, false);
-    P('nose', sph(8, 6), skin, 1, false);
-    P('ear', sph(8, 6), skin, 2, false);
-    P('finger', cap(0.5, 1, 6), skin, 10, false);
     P('sole', box, mat(0.8), 2, false);
     P('belt', new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), mat(0.5), 1, false);
     P('buckle', box, mat(0.25, 0.9), 1, false);
@@ -201,30 +194,8 @@ export class Crowd {
     im.count++;
   }
 
-  // ハイディテールの部品（顔・指・靴底・ベルトなど）。頭の中心は hd の (0, 0.1s, 0)、半径 (0.093, 0.118s, 0.105)、前は +Z
-  addHD(p, L, s, w, pel, ch, hd) {
-    const skin = L.skin;
-    if (L._lip === undefined) { // 唇・鼻の色は肌から（少し赤く・少し濃く）
-      const c = _c.setHex(skin); L._nose = _c.clone().multiplyScalar(0.94).getHex();
-      L._lip = c.setRGB(c.r * 0.86 + 0.06, c.g * 0.62, c.b * 0.62).getHex();
-      L._iris = [0x2a1a10, 0x3a2414, 0x1a1a1c, 0x34482e, 0x3a5a7a][Math.abs(Math.round((L.skin ^ L.hairC) % 5))];
-    }
-    const yE = 0.1 * s - 0.032 * s, kz = 0.105; // 目は前髪（頭の中心から -0.018s まで）より下
-    for (const x of [0.034, -0.034]) {
-      this.put(this.eye, hd, x, yE, kz * 0.84, 0.0135, 0.0085 * s, 0.008, 0xeeebe4);
-      this.put(this.iris, hd, x, yE, kz * 0.84 + 0.0052, 0.0062, 0.0062, 0.0035, L._iris);
-      this.put(this.brow, hd, x * 1.05, yE + 0.021 * s, kz * 0.87 + 0.002, 0.03, 0.0065, 0.008, L.hair === 2 ? 0x4a3a2e : L.hairC);
-      this.put(this.ear, hd, x > 0 ? 0.091 : -0.091, 0.1 * s - 0.04 * s, -0.006, 0.013, 0.03 * s, 0.022, skin);
-    }
-    this.put(this.nose, hd, 0, 0.1 * s - 0.056 * s, kz * 0.86, 0.012, 0.022 * s, 0.018, L._nose);
-    this.put(this.lip, hd, 0, 0.1 * s - 0.087 * s, kz * 0.66, 0.022, 0.0065, 0.008, L._lip);
-    // 指（4 本と親指）: 手の先（前腕の -0.29s）から下へ
-    const af = L.fem ? 0.88 : 1;
-    for (const mi of [5, 7]) {
-      const F = M[mi];
-      for (let k = 0; k < 4; k++) this.put(this.finger, F, (k - 1.5) * 0.017 * af, -0.372 * s, 0.004, 0.0095 * af, 0.026 * s, 0.011 * af, skin);
-      this.put(this.finger, F, 0, -0.29 * s, 0.031, 0.011 * af, 0.02 * s, 0.012 * af, skin);
-    }
+  // ハイディテールの部品（靴底・ベルト・えり・バッジ）。顔と手は今まで通り（ユーザーの希望 2026-12-21）
+  addHD(p, L, s, w, pel, ch) {
     // 靴底（白いスニーカー風か、黒いゴム）
     const sole = L.shoes === 0xe8e8e8 || L.shoes === 0x2a2a34 || L.shoes === 0x3a2a1e ? 0xdcd8cf : 0x1c1a18;
     for (const fi of [12, 13]) this.put(this.sole, M[fi], 0, -0.03 * s - 0.034, 0.04, 0.098, 0.018, 0.35, sole);
@@ -463,7 +434,7 @@ export class Crowd {
       this.put(this.shin, M[mi + 1], 0, 0, 0, 1, s, 1, pants);
       this.put(this.shoe, M[mi === 8 ? 12 : 13], 0, -0.03 * s, 0.04, 0.105, 0.075, 0.18, L.shoes);
     }
-    if (this.hd && (p.x - this.cx) ** 2 + (p.y - this.cy) ** 2 + (p.z - this.cz) ** 2 < this.hdR2) this.addHD(p, L, s, w, pel, ch, hd);
+    if (this.hd && (p.x - this.cx) ** 2 + (p.y - this.cy) ** 2 + (p.z - this.cz) ** 2 < this.hdR2) this.addHD(p, L, s, w, pel, ch);
     // 手の銃
     if (p.gun === 4) {
       // ロケットランチャー: 肩にのせる太い筒（オリーブ色）と、先の弾頭
