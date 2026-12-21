@@ -2,16 +2,18 @@
 // car.mods = { e, b, t, h, n, s, w, f }（ふつうの車は null）。登録した車は CS.cars に一緒に保存し、オンラインでも送る（net.js / networld.js）
 import * as THREE from 'three';
 
-export const MOD_DEF = { e: 0, b: 0, t: 0, h: 0, n: -1, s: 0, w: 0, f: 0 };
+// mm・me・mr: 自分で決める PBR の MER（メタリック・発光・粗さ 0〜100）。-1 なら仕上げ（f）のまま
+export const MOD_DEF = { e: 0, b: 0, t: 0, h: 0, n: -1, s: 0, w: 0, f: 0, mm: -1, me: -1, mr: -1 };
 const ENG = [1, 1.18, 1.38, 1.62], BRK = [1, 1.25, 1.55], TIRE = [1, 1.08, 1.17], HEIGHT = { '-1': 0.62, 0: 1, 1: 1.5, 2: 2.2 };
 export const NEONS = [0xff2a6a, 0x2af0ff, 0x7a3cff, 0x3cff6a, 0xffd23c, 0xff7a1a, 0xffffff];
 // 値の範囲（オンラインで届いた値もここで直す）
-const RANGE = { e: [0, 3], b: [0, 2], t: [0, 2], h: [-1, 2], s: [0, 2], w: [0, 3], f: [0, 3] };
+const RANGE = { e: [0, 3], b: [0, 2], t: [0, 2], h: [-1, 2], s: [0, 2], w: [0, 3], f: [0, 3], mm: [-1, 100], me: [-1, 100], mr: [-1, 100] };
 
 export function cleanMods(o) {
   if (!o || typeof o !== 'object') return null;
   const m = { ...MOD_DEF };
   for (const [k, [a, b]] of Object.entries(RANGE)) { const v = Number(o[k]); if (Number.isFinite(v)) m[k] = Math.max(a, Math.min(b, Math.round(v))); }
+  if (m.mm < 0 || m.me < 0 || m.mr < 0) m.mm = m.me = m.mr = -1; // MER は 3 つそろって使う
   const n = Number(o.n); m.n = Number.isFinite(n) && n >= 0 && n <= 0xffffff ? Math.round(n) : -1;
   return isDefault(m) ? null : m;
 }
@@ -32,11 +34,22 @@ const WIN = [null, { color: 0x030304, roughness: 0.35, metalness: 0.2 }, { color
 const FIN = [{ roughness: 0.3, metalness: 0.5, clearcoat: 1 }, { roughness: 0.78, metalness: 0.05, clearcoat: 0 }, { roughness: 0.22, metalness: 0.92, clearcoat: 1 }, { roughness: 0.04, metalness: 1, clearcoat: 1 }];
 
 // 塗装の仕上げ（修理のあとにも使う）
-export function applyFinish(car) {
+// mer: { m, e, r }（0〜1）を渡すとそれを使う（店のスライダーの見本）。発光は塗装の色で光る
+export function applyFinish(car, mer = null) {
   const p = car.model && car.model.paint; if (!p) return;
-  const F = FIN[(car.mods && car.mods.f) || 0];
-  p.roughness = F.roughness; p.metalness = F.metalness; if ('clearcoat' in p) p.clearcoat = F.clearcoat;
+  const M = car.mods, F = FIN[(M && M.f) || 0];
+  if (!mer && M && M.mm >= 0) mer = { m: M.mm / 100, e: M.me / 100, r: M.mr / 100 };
+  if (mer) {
+    p.metalness = mer.m; p.roughness = Math.max(0.02, mer.r);
+    if ('clearcoat' in p) { p.clearcoat = mer.r < 0.5 ? 1 : 0; p.clearcoatRoughness = 0.03 + mer.r * 0.1; }
+    p.emissive.copy(p.color); p.emissiveIntensity = mer.e * 2.2;
+  } else {
+    p.roughness = F.roughness; p.metalness = F.metalness; if ('clearcoat' in p) { p.clearcoat = F.clearcoat; p.clearcoatRoughness = 0.03; }
+    p.emissiveIntensity = 0;
+  }
 }
+// 発光の色を塗装の色に合わせなおす（色を変えたあと・虹色チート）
+export function syncGlow(car) { const p = car.model && car.model.paint; if (p && p.emissiveIntensity > 0) p.emissive.copy(p.color); }
 
 export function applyMods(car, mods) {
   const m = cleanMods(mods);

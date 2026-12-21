@@ -37,7 +37,7 @@ import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { Police } from './police.js';
 import { Places, shopAt, homePlace } from './places.js';
 import { UI } from './ui.js';
-import { applyMods, applyFinish, cleanMods } from './tuning.js';
+import { applyMods, applyFinish, cleanMods, syncGlow } from './tuning.js';
 
 const V = THREE.Vector3;
 const FDT = 1 / 120;
@@ -509,7 +509,7 @@ void main(){
     const p = c.body.pos.clone();
     effects.explode(p, c.body.v); audio.explosion(p);
     c.body.v.y += 5.5; c.body.w.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3);
-    const pm = c.model.paint; pm.color.setHex(0x1b1917); pm.roughness = 0.95; pm.metalness = 0.15; pm.clearcoat = 0;
+    const pm = c.model.paint; pm.color.setHex(0x1b1917); pm.roughness = 0.95; pm.metalness = 0.15; pm.clearcoat = 0; pm.emissiveIntensity = 0;
     for (const o of world.bodies) {
       if (o === c.body || o.kinematic) continue;
       const d = o.pos.distanceTo(p);
@@ -655,14 +655,14 @@ void main(){
     PENKI: () => {
       const c = P.car || nearestCar(); if (!c || c.netProxy || !c.model || !c.model.paint) return '近くに車がない';
       const col = new THREE.Color().setHSL(Math.random(), 0.75, 0.48).getHex();
-      c.color = col; c.model.paint.color.setHex(col); return 'ペンキで塗り替えた';
+      c.color = col; c.model.paint.color.setHex(col); syncGlow(c); return 'ペンキで塗り替えた';
     },
     BATANKYU: () => { if (P.dead) return 'もうたおれている'; wasted({}); return 'ばたんきゅー'; }, // 自分をたおす
     NITRO: () => toggle('nitro', '車の加速 3 倍 ON', '車の加速 3 倍 OFF'),
     HEIWA: () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
     HAYAOKURI: () => toggle('fast', '時間が 10 倍で進む ON', '時間が 10 倍で進む OFF'),
     IPPATSU: () => toggle('punch', 'パンチ一撃 ON', 'パンチ一撃 OFF'),
-    NIJIIRO: () => { const r = toggle('rainbow', '車が虹色 ON', '車が虹色 OFF'); if (!GM.cheats.rainbow && P.car && !P.car.exploded) P.car.model.paint.color.setHex(P.car.color); return r; },
+    NIJIIRO: () => { const r = toggle('rainbow', '車が虹色 ON', '車が虹色 OFF'); if (!GM.cheats.rainbow && P.car && !P.car.exploded) { P.car.model.paint.color.setHex(P.car.color); syncGlow(P.car); } return r; },
     DOKAN: () => {
       let n = 0;
       for (const c of GM.allCars()) {
@@ -1843,7 +1843,7 @@ void main(){
     if (!GM.cheats.clock) GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1) * (net.on ? net.cfg.time : 1)) % 24; // オンラインはサーバー設定の時間の進み
     if (P.car) {
       P.car.boostK = GM.cheats.nitro ? 3 : 1;
-      if (GM.cheats.rainbow && !P.car.exploded && P.car.model.paint) P.car.model.paint.color.setHSL((realT * 0.25) % 1, 0.85, 0.5);
+      if (GM.cheats.rainbow && !P.car.exploded && P.car.model.paint) { P.car.model.paint.color.setHSL((realT * 0.25) % 1, 0.85, 0.5); syncGlow(P.car); }
     }
     GM.time = simTime;
     updateWeather(dt);

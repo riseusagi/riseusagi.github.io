@@ -229,7 +229,7 @@ export class NetWorld {
     if ((x.f & 16) && !c.exploded) {
       c.exploded = true;
       GM.effects.explode(b.pos, x.vel); GM.audio.explosion(b.pos);
-      if (c.model.paint) c.model.paint.color.setHex(0x161616);
+      if (c.model.paint) { c.model.paint.color.setHex(0x161616); c.model.paint.emissiveIntensity = 0; }
     }
     for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
     tankPose(c, x.tk, dt);
