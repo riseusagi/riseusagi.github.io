@@ -45,7 +45,7 @@
     { id: "heal", name: "休けい", desc: (l) => `ウェーブの合間の回復 +${l * 6}%`, cost: (l) => 25 + l * 25 },
     { id: "luck", name: "運", desc: (l) => `ソウルの量 +${l * 15}%`, cost: (l) => 60 + l * 60 },
     { id: "reroll", name: "引き直し", desc: (l) => `強化の引き直し ${l} 回`, cost: (l) => 80 + l * 100 },
-    { id: "start", name: "スタートダッシュ", desc: (l) => `最初に強化を ${l} つ選ぶ`, cost: (l) => 120 + l * 150 },
+    { id: "start", name: "スタートダッシュ", desc: (l) => `最初に強化を ${l} つ選ぶ`, cost: (l) => 120 + l * 150, max: () => UPS.reduce((a, u) => a + u.max, 0) }, // 強化の総数より多く選んでも意味がない
   ];
 
   // ---------- 画面 ----------
@@ -2102,7 +2102,8 @@
     state = "choose";
     $("#touch").hidden = true;
     const ups = rollUps(3);
-    if (!ups.length) { state = "play"; $("#touch").hidden = !G.touch; after(); return; }
+    // 選べる強化が尽きたら（スタートダッシュが強化の総数より多いときなど）、前の選択画面を消してそのまま始める
+    if (!ups.length) { G.clear(box); state = "play"; $("#touch").hidden = !G.touch; after(); box.focus({ preventScroll: true }); return; }
     const ov = G.overlay(box, `<div class="ar-choose"><h2>${title || "強化を選ぶ"}</h2><p>${count > 1 ? `あと ${count} 回選べます` : "ひとつ選んでください"}</p>
       <div class="ar-ups">${ups.map((u, i) => `<button type="button" data-up="${u.id}" class="${u.rare ? "rare" : ""}"><i>${u.icon}</i><b>${u.name}</b><span>${u.desc}</span><em>Lv ${upLv(u.id)} → ${upLv(u.id) + 1}</em><kbd>${i + 1}</kbd></button>`).join("")}</div>
       ${rerolls > 0 ? `<button type="button" class="btn btn-ghost btn-sm" data-reroll>引き直す（のこり ${rerolls}）</button>` : ""}</div>`, "game-start ar-ov");
@@ -2276,10 +2277,10 @@
     $("#ar-souls").textContent = G.fmt(AR.souls);
     const busy = state === "play" || state === "choose" || state === "pause";
     $("#ar-shop").innerHTML = PERKS.map((p) => {
-      const l = pl(p.id), c = p.cost(l);
+      const l = pl(p.id), c = p.cost(l), full = p.max && l >= p.max();
       return `<div class="ar-perk"><b>${p.name}</b><span class="ar-lv">Lv ${l}</span>
-        <p>${l ? p.desc(l) : "まだ強化していない"}<br><small>次: ${p.desc(l + 1)}</small></p>
-        <button type="button" class="btn btn-sm btn-gold" data-perk="${p.id}" ${busy || AR.souls < c ? "disabled" : ""}>◆ ${G.fmt(c)}</button></div>`;
+        <p>${l ? p.desc(Math.min(l, p.max ? p.max() : l)) : "まだ強化していない"}<br><small>${full ? "これ以上は強化できません" : `次: ${p.desc(l + 1)}`}</small></p>
+        <button type="button" class="btn btn-sm btn-gold" data-perk="${p.id}" ${busy || full || AR.souls < c ? "disabled" : ""}>${full ? "最大" : `◆ ${G.fmt(c)}`}</button></div>`;
     }).join("");
     $("#ar-stats").innerHTML = `<span>挑戦 ${AR.runs} 回</span><span>ベスト WAVE ${AR.bestWave}</span><span>たおした敵 ${G.fmt(AR.kills)}</span><span>たおしたボス ${AR.bosses}</span>`;
     const ICON = { golem: "岩", slimeking: "王", ignis: "炎", zephyr: "剣", arachne: "蜘", frost: "氷", volt: "雷", dragon: "竜", mimic: "宝", shade: "影", maou: "魔" };
@@ -2292,7 +2293,7 @@
     const b = e.target.closest("[data-perk]");
     if (!b || b.disabled) return;
     const p = PERKS.find((x) => x.id === b.dataset.perk), l = pl(p.id), c = p.cost(l);
-    if (AR.souls < c) return;
+    if (AR.souls < c || (p.max && l >= p.max())) return;
     AR.souls -= c;
     AR.perks[p.id] = l + 1;
     J.save();
