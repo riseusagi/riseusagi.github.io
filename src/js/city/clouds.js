@@ -76,7 +76,7 @@ export function cloudTextures() {
 }
 
 // 雲の多さ uCloud（0.3〜0.95）から、天気マップのどこから上を雲にするか
-export const covThr = (uc) => 1.2 - uc * 1.08 - Math.min(1, Math.max(0, (uc - 0.85) / 0.07)) * 0.3; // 雨・嵐は空一面の雲
+export const covThr = (uc) => 1.1 - uc * 1.08 - Math.min(1, Math.max(0, (uc - 0.85) / 0.07)) * 0.3; // 雨・嵐は空一面の雲
 
 // 地面のその場所が雲の影にどれだけ入っているか（0 = 日なた、1 = 濃い影）。sx, sz は太陽の向き（xz）/ 太陽の高さ
 export function cloudShadeAt(x, z, wind, sun, uc) {
@@ -87,7 +87,7 @@ export function cloudShadeAt(x, z, wind, sun, uc) {
   const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
   const at = (a, b) => weather[(((b % WN) + WN) % WN) * WN + (((a % WN) + WN) % WN)];
   const w = (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) + (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty;
-  const t = covThr(uc), c = Math.min(1, Math.max(0, (w - t) / 0.3));
+  const t = covThr(uc), c = Math.min(1, Math.max(0, (w - t) / 0.38));
   return c * c * (3 - 2 * c);
 }
 
@@ -100,7 +100,7 @@ uniform vec2 uWind;
 #define CB ${CB.toFixed(1)}
 #define CT ${CT.toFixed(1)}
 #define WSCALE ${WSCALE.toFixed(1)}
-float covThr(){ return 1.2 - uCloud * 1.08 - clamp((uCloud - 0.85) / 0.07, 0.0, 1.0) * 0.3; }
+float covThr(){ return 1.1 - uCloud * 1.08 - clamp((uCloud - 0.85) / 0.07, 0.0, 1.0) * 0.3; }
 // p での雲の濃さ。fine = 細かい削り込みもするか
 float cloudDen(vec3 p, float fine){
   float hf = (p.y - CB) / (CT - CB);
@@ -108,20 +108,20 @@ float cloudDen(vec3 p, float fine){
   vec2 q = p.xz + uWind;
   float w = texture(uWeather, q / WSCALE).r;
   float thr = covThr();
-  float c = clamp((w - thr) / 0.3, 0.0, 1.0);
+  float c = clamp((w - thr) / 0.38, 0.0, 1.0);
   if (c <= 0.0) return 0.0;
   // 高さの形: 底は平らに、頂上は濃いところほど高く丸く
-  float top = mix(0.18, mix(0.55, 1.0, smoothstep(0.6, 0.95, uCloud)), c);
-  float prof = smoothstep(0.0, 0.16, hf) * (1.0 - smoothstep(top * 0.35, top, hf));
+  float top = mix(0.26, mix(0.6, 1.0, smoothstep(0.6, 0.95, uCloud)), c);
+  float prof = smoothstep(0.0, 0.22, hf) * (1.0 - smoothstep(top * 0.3, top, hf));
   float d = c * prof;
   if (d <= 0.0) return 0.0;
   vec3 dp = vec3(q.x, p.y - uWind.y * 0.15, q.y);
   float n = texture(uDetail, dp / 1300.0).r;
-  d = clamp((d - (1.0 - n) * 0.55) / 0.45, 0.0, 1.0);
+  d = smoothstep(0.0, 0.5, d - (1.0 - n) * 0.36);
   if (fine > 0.0 && d > 0.0) {
-    float m = texture(uDetail, dp / 330.0 + vec3(0.31, 0.17, 0.53)).r;
-    float e = (1.0 - m) * mix(0.5, 0.3, hf) * fine;
-    d = clamp((d - e) / (1.0 - e * 0.65), 0.0, 1.0);
+    float m = texture(uDetail, dp / 480.0 + vec3(0.31, 0.17, 0.53)).r;
+    float e = (1.0 - m) * mix(0.26, 0.14, hf) * fine;
+    d = max(0.0, d - e * (1.0 - d * 0.5));
   }
   return d;
 }
@@ -146,7 +146,7 @@ vec3 cloudMarch(vec3 col, vec3 d, float sd){
   float cth = dot(d, Ld);
   float ph = mix(hgPhase(cth, 0.62), hgPhase(cth, -0.2), 0.35);
   ph = min(ph, 6.0) * 0.5 + 0.5;
-  float sigma = 0.022; // 薄めにして縁をやわらかく
+  float sigma = 0.016; // 薄めにして縁をやわらかく
   vec3 L = vec3(0.0); float T = 1.0;
   for (int i = 0; i < 64 + CSTEPS; i++) {
     if (fineLeft <= 0) {
