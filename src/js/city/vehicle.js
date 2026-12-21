@@ -259,8 +259,8 @@ export class Vehicle {
     } else if (shaftRpm < launch) {
       // 半クラッチ（発進）
       this.rpm = damp(this.rpm, Math.max(launch, shaftRpm), 10, dt);
-      engTq = Math.max(thr * interp(sp.torque, this.rpm) * healthF, thr < 0.05 && !this.brake ? tmax * 0.06 : 0);
-      if (this.brake > 0.2 && thr < 0.05) engTq = 0;
+      // アクセルを踏んでいないときは押さない（クリープはなし。ユーザーの希望 2026-12-21）
+      engTq = thr < 0.05 ? 0 : thr * interp(sp.torque, this.rpm) * healthF;
     } else {
       engaged = true;
       this.rpm = shaftRpm;
