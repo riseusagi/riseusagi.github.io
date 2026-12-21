@@ -9,6 +9,7 @@ import { Horizon } from './occlusion.js';
 import { createMaterials, FOGU, MSFOG } from './materials.js';
 import { FarLand } from './farland.js';
 import { FarCity } from './farcity.js';
+import { CLOUD_GLSL, cloudTextures, cloudDefines, cloudShadeAt } from './clouds.js';
 import { Sea, makeWaterMaterial } from './sea.js';
 import { CarLOD } from './carlod.js';
 import { createPropGeos, createTreeGeos } from './props.js';
@@ -110,10 +111,10 @@ async function boot() {
   // ---------------------------------------------------------------- 描画の準備
   const QUALITY = {
     // propVis: 小物（街灯・消火栓など）を見せる距離、treeHiR: 細かい木の距離、detailVis: 植え込み・路面の線、shadowEvery: 影を何フレームごとに描くか（交互に重くなって歩くとガクガクするので今は使わない）、cars: 車の数の倍率
-    min: { farCity: 800, pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60 },
-    low: { farCity: 1100, pr: 1, shadow: 1024, shadowR: 30, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, cars: 0.8, impD: 55, pedVis: 90 },
-    mid: { farCity: 1600, pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150 },
-    high: { farCity: 2200, pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170 },
+    min: { farCity: 800, pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60, clouds: 0 },
+    low: { farCity: 1100, pr: 1, shadow: 1024, shadowR: 30, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, cars: 0.8, impD: 55, pedVis: 90, clouds: 0 },
+    mid: { farCity: 1600, pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150, clouds: 1 },
+    high: { farCity: 2200, pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170, clouds: 2 },
   };
   // 細かい設定（プリセットの上に上書きする項目。スマホと PC で別々）
   const QCK = touch ? 'qcT' : 'qc';
@@ -159,6 +160,7 @@ float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x *
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+${CLOUD_GLSL}
 void main(){
   vec3 d = normalize(vDir);
   float h = d.y, hb = max(h, 0.0);
@@ -176,6 +178,9 @@ void main(){
     vec3 p = d * 260.0; vec3 c = floor(p); float r = h31(c);
     if (r > 0.996) { float s = smoothstep(0.45, 0.0, length(fract(p) - 0.5)); col += vec3(s * (r - 0.996) * 600.0 * uNight * smoothstep(0.0, 0.2, h)) * (1.0 - uCloud); }
   }
+#if CLOUD_Q > 0
+  col = cloudMarch(col, d, sd);
+#else
   if (h > 0.0) {
     vec2 uv = d.xz / (h + 0.08) * 0.9 + vec2(uTime * 0.0035, uTime * 0.0012);
     float n = fbm(uv);
@@ -183,16 +188,21 @@ void main(){
     vec3 cc = uCloudCol * (0.72 + 0.45 * fbm(uv * 2.0 + 3.0)) + uSunCol * pow(sd, 6.0) * 0.25;
     col = mix(col, cc, cov * 0.92);
   }
+#endif
   gl_FragColor = vec4(col, 1.0);
 }`;
   const skyU = {
     uSun: { value: new V(0, 1, 0) }, uMoon: { value: new V(0, -1, 0) }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
     uGround: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uCloudCol: { value: new THREE.Color() },
     uNight: { value: 0 }, uTime: { value: 0 }, uCloud: { value: 0.42 },
+    uWeather: { value: null }, uDetail: { value: null }, uCam: { value: new V() }, uWind: { value: new THREE.Vector2() },
   };
-  const skyMat = new THREE.ShaderMaterial({ uniforms: skyU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false });
+  { const ct = cloudTextures(); skyU.uWeather.value = ct.weatherTex; skyU.uDetail.value = ct.detailTex; }
+  const skyMat = new THREE.ShaderMaterial({ uniforms: skyU, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false, defines: cloudDefines(Q.clouds ?? 1) });
+  let cloudShade = 0; // 今いる所が雲の影にどれだけ入っているか（太陽の光を弱める）
   const sky = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), skyMat);
   sky.scale.setScalar(100); sky.frustumCulled = false; sky.renderOrder = 999;
+  sky.onBeforeRender = (r, sc, cam) => { skyU.uCam.value.copy(cam.position); };
   scene.add(sky);
   const envScene = new THREE.Scene();
   const envSky = new THREE.Mesh(sky.geometry, skyMat); envSky.scale.setScalar(50); envScene.add(envSky);
@@ -1134,6 +1144,9 @@ void main(){
     skyU.uGlow.value.setRGB(1, 0.42, 0.14).multiplyScalar(ss * 1.1);
     mixC(skyU.uCloudCol.value, [0.02, 0.025, 0.035], [0.95, 0.95, 0.97], dayF).lerp(_c1.setRGB(1, 0.62, 0.45).multiplyScalar(Math.max(dayF, 0.3)), ss * 0.6).multiplyScalar(1 - smooth(0.5, 1, ov) * 0.45);
     skyU.uNight.value = nightF; skyU.uTime.value = realT; skyU.uCloud.value = 0.3 + ov * 0.65;
+    skyU.uWind.value.x += dt * 7; skyU.uWind.value.y += dt * 2.6; // 雲は風でゆっくり流れる
+    { const cs = Q.clouds && e > 0.02 ? cloudShadeAt(camera.position.x, camera.position.z, skyU.uWind.value, sd, skyU.uCloud.value) * (1 - smooth(0.6, 0.95, ov)) : 0;
+      cloudShade = damp(cloudShade, cs, 0.8, dt); }
     scene.fog.color.copy(skyU.uHorizon.value);
     const R = Q.radius, FR = Math.max(R, Q.farCity || 0); // 遠くの街（箱）まで見えるように霧を遠くへ
     scene.fog.near = lerp(R * 0.22 + (FR - R) * 0.12, 12, W.fog) * (1 - W.rain * 0.4);
@@ -1142,7 +1155,7 @@ void main(){
     FOGU.uFarCap.value = lerp(0.4, 1, clamp(Math.max(W.fog * 1.3, W.rain * 0.75), 0, 1));
     const shade = 1 - smooth(0.4, 1, ov) * 0.75;
     if (e > -0.04) {
-      sun.color.copy(skyU.uSunCol.value).multiplyScalar(1 / Math.max(0.001, sunUp)); sun.intensity = 3.1 * smooth(-0.03, 0.14, e) * shade;
+      sun.color.copy(skyU.uSunCol.value).multiplyScalar(1 / Math.max(0.001, sunUp)); sun.intensity = 3.1 * smooth(-0.03, 0.14, e) * shade * (1 - cloudShade * 0.7);
       sun.userData.dir = sd;
     } else {
       sun.color.setRGB(0.55, 0.65, 0.95); sun.intensity = 0.22 * nightF * smooth(0, 0.2, skyU.uMoon.value.y) * shade;
@@ -1802,6 +1815,7 @@ void main(){
     Q = curQ(); GM.Q = Q;
     rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
     bloom.enabled = Q.bloom;
+    { const cd = cloudDefines(Q.clouds ?? 1); if (skyMat.defines.CLOUD_Q !== cd.CLOUD_Q) { skyMat.defines = cd; skyMat.needsUpdate = true; } }
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
     peds.maxCiv = Math.round(Q.peds * O.density);
     traffic.density = O.density * Q.cars;
