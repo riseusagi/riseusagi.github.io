@@ -502,7 +502,7 @@ export class NetWorld {
         else GM.hurtCar(c, clamp(Number(m.dmg) || 0, 0, 300) * 1.6, false);
       }
     } else if (m.t === 'hh') {
-      GM.police.hurtHeli(clamp(Number(m.dmg) || 0, 0, 300), false);
+      GM.police.hurtHeli(clamp(Number(m.dmg) || 0, 0, 900), false); // ロケランは 1 発で落ちる
     } else if (m.t === 'tk') {
       // ほかの人が乗りこむ: 街の車・パトカー・戦車・救急車・だれかの車・チートで出した車・乗り物（ヘリ・バイク・UFO など）を渡す
       // 渡せないときも理由を返す（返さないと相手は「乗りこんでいます…」のまま待ち続けていた）

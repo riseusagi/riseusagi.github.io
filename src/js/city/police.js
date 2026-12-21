@@ -820,7 +820,33 @@ export class Police {
           for (const m of mechs) if (canHit(m) && m.near(_v, s.rocket ? 0.8 : 0.4)) { hit = _h.copy(_v); hitMech = m; break outer; }
         }
       }
+      // 警察のヘリ: 自分（プレイヤー）が撃った弾だけ当たる（ロケランで撃ち落とせる）
+      const H = this.heli;
+      let hitHeli = false;
+      if (!hit && s.byPlayer && H && !H.down && segDist2(a, n, H.pos, _sd) < 9 * 9) {
+        // 機体の形（胴体＋尾＋ローターの円）で、弾の通り道を 0.5m きざみに調べる（ヘリの向きの座標で）
+        const steps = Math.max(1, Math.ceil(a.distanceTo(n) / 0.5)), cy = Math.cos(H.yaw), sy = Math.sin(H.yaw);
+        for (let k = 1; k <= steps; k++) {
+          _v.lerpVectors(a, n, k / steps);
+          const dx = _v.x - H.pos.x, dy = _v.y - H.pos.y, dz = _v.z - H.pos.z;
+          const lx = dx * cy - dz * sy, lz = dx * sy + dz * cy;
+          const inBody = Math.abs(lx) < 1.7 && dy > -1.7 && dy < 1.9 && lz > -7 && lz < 2.7;
+          const inRotor = Math.abs(dy - 1.55) < 0.7 && lx * lx + lz * lz < 5.4 * 5.4;
+          if (inBody || inRotor) { hit = _h.copy(_v); hitHeli = true; break; }
+        }
+      }
+      // オンライン: ほかの人の画面の警察のヘリ（影）にも当たる（傷は持ち主へ知らせる）
+      let hitPH = null;
+      if (!hit && s.byPlayer && net && net.world) for (const x of net.world.ph.values()) {
+        if (x.down || segDist2(a, n, x.pos, _sd) > 3.4 * 3.4) continue;
+        hit = _h.lerpVectors(a, n, _sd.t); hitPH = x; break;
+      }
+      if (hitPH) net.world.hurt({ obj: hitPH, sub: 'heli' }, 900, _v.set(0, 0, 0));
       if (hit || s.t > (s.life || 2.8)) {
+        if (hit && s.byPlayer && H && !H.down) {
+          const dh = hit.distanceTo(H.pos), rr = (s.r || 8.5) * 0.6 + 3;
+          if (hitHeli || dh < rr) this.hurtHeli(hitHeli ? Math.max(s.dmg || 700, 900) : (s.dmg || 700) * 0.5 * (1 - dh / rr), true);
+        }
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech });
           for (const m of mechs) if (!m.netProxy && canHit(m) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
