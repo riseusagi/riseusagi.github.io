@@ -199,7 +199,8 @@ export class Interiors {
     if (sp.act === 'tv') { R.tvOn = !R.tvOn; if (!R.tvOn && R.tv) { R.tv.im.setColorAt(R.tv.i, _c.setHex(0x1a2a3a)); R.tv.im.instanceColor.needsUpdate = true; } }
   }
   // 「E: 〜」の文
-  prompt(touch) { return this.near ? `${touch ? '「入る」' : 'E'}: ${this.near.label}` : null; }
+  btnLabel() { return this.near && this.near.act === 'exit' ? '出る' : '使う'; } // スマホのボタンの文字
+  prompt(touch) { return this.near ? `${touch ? `「${this.btnLabel()}」` : 'E'}: ${this.near.label}` : null; }
 
   // ---------------------------------------------------------------- 毎フレーム
   // remotes: オンラインのほかの人（中にいる人の部屋も作る）
