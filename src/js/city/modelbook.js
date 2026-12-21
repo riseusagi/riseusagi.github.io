@@ -17,6 +17,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const dl = (rows) => `<dl>${rows.filter(Boolean).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
 const ul = (a) => `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
 const p = (t) => `<p>${esc(t)}</p>`;
+const CREDIT = '<p class="mbk-sub">モデリング：じゅうゲーマース2</p>'; // ジム・ドムのモデルの作者
 const kg = (m) => (m >= 10000 ? `${(m / 1000).toFixed(m >= 100000 ? 0 : 1)} t` : `${m.toLocaleString('ja-JP')} kg`);
 
 // エンジンの性能（トルクの表 [[回転数, Nm]] から最大出力と最大トルク）
@@ -179,7 +180,7 @@ export function openModelBook(GM) {
   // ---- モビルスーツ（ゲームの中で見るまで見られない）
   add({
     id: 'gym', cat: 'ms', name: 'ジム', sub: 'モビルスーツ', locked: !has('gym'), lockText: 'まだ見ていません',
-    info: p('白と赤の量産型モビルスーツ。全高 18 m。盾を構え、ビームライフルで射撃して来る。接近するとビームサーベルで斬り掛かる。') + dl([['全高', '18 m'], ['動き', '歩行・ブースト飛行']]) + `<h5>武器</h5>${ul(['ビームライフル', 'ビームサーベル', '盾'])}`,
+    info: CREDIT + p('白と赤の量産型モビルスーツ。全高 18 m。盾を構え、ビームライフルで射撃して来る。接近するとビームサーベルで斬り掛かる。') + dl([['全高', '18 m'], ['動き', '歩行・ブースト飛行']]) + `<h5>武器</h5>${ul(['ビームライフル', 'ビームサーベル', '盾'])}`,
     build: async () => {
       const m = buildMech(await loadMechAsset());
       if (m.bones.saber) m.bones.saber.visible = false;
@@ -193,7 +194,7 @@ export function openModelBook(GM) {
   });
   add({
     id: 'dom', cat: 'ms', name: 'ドム', sub: 'モビルスーツ', locked: !has('dom'), lockText: 'まだ見ていません',
-    info: p('黒と紫の重モビルスーツ。全高 18.6 m。脚部のスカートからジェットを噴射して地面を滑るように走り、水上も進む。3 機（ガイア・マッシュ・オルテガ）で連携し、縦一列に並んで突撃して来る。') + dl([['全高', '18.6 m'], ['動き', 'ホバー走行・跳躍']]) + `<h5>武器</h5>${ul(['ジャイアント・バズ', 'ヒート・サーベル', '胸部の拡散ビーム砲（目眩まし）'])}`,
+    info: CREDIT + p('黒と紫の重モビルスーツ。全高 18.6 m。脚部のスカートからジェットを噴射して地面を滑るように走り、水上も進む。3 機（ガイア・マッシュ・オルテガ）で連携し、縦一列に並んで突撃して来る。') + dl([['全高', '18.6 m'], ['動き', 'ホバー走行・跳躍']]) + `<h5>武器</h5>${ul(['ジャイアント・バズ', 'ヒート・サーベル', '胸部の拡散ビーム砲（目眩まし）'])}`,
     build: async () => {
       const m = buildDom(await loadDomAsset());
       // ゲームと同じ中腰の構え（Dom の pose を止まった状態で回す）
