@@ -291,10 +291,11 @@ export class Crowd {
     if (p.hands > 0) { shL = shR = lerp(shL, -3.0, p.hands); abL = lerp(abL, 0.35, p.hands); abR = lerp(abR, -0.35, p.hands); elL = elR = lerp(elL, -0.4, p.hands); }
     // 構える
     if (p.aim > 0) {
+      // aimPitch は負 = 上（カメラと同じ）。肩は −π/2 が前、−π が真上
       const k = p.aim, pitch = p.aimPitch;
-      shR = lerp(shR, -Math.PI / 2 - pitch, k); abR = lerp(abR, -0.05, k); elR = lerp(elR, 0, k);
-      if (p.gun >= 2) { shL = lerp(shL, -Math.PI / 2 - pitch + 0.25, k); abL = lerp(abL, -0.55, k); elL = lerp(elL, -0.6, k); twist = lerp(0, 0.35, k); }
-      else { shL = lerp(shL, -Math.PI / 2 - pitch + 0.15, k); abL = lerp(abL, -0.45, k); elL = lerp(elL, -0.35, k); }
+      shR = lerp(shR, -Math.PI / 2 + pitch, k); abR = lerp(abR, -0.05, k); elR = lerp(elR, 0, k);
+      if (p.gun >= 2) { shL = lerp(shL, -Math.PI / 2 + pitch + 0.25, k); abL = lerp(abL, -0.55, k); elL = lerp(elL, -0.6, k); twist = lerp(0, 0.35, k); }
+      else { shL = lerp(shL, -Math.PI / 2 + pitch + 0.15, k); abL = lerp(abL, -0.45, k); elL = lerp(elL, -0.35, k); }
       headP = -pitch * 0.6 * k;
     }
     // パンチ: 両こぶしをあごの前に構え、右をまっすぐ突き出して戻す（肩を入れて体ごと前へ）

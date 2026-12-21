@@ -1321,8 +1321,8 @@ void main(){
     mAvg += (m - mAvg) * 0.2;
     const k = 0.0022 * CS.opt.sens;
     if (freeCam) { freeCam.yaw -= mx * k; freeCam.pitch = clamp(freeCam.pitch + my * k, -1.5, 1.5); }
-    else if (P.car || P.pass) { camState.oy -= mx * k; camState.op = clamp(camState.op + my * k * 0.8, -0.25, 1.1); camState.idle = 0; }
-    else { const a = GM.scoped ? camS.scopeF / 62 : P.aim ? 0.6 : 1; camS.yaw -= mx * k * a; camS.pitch = clamp(camS.pitch + my * k * a, -1.25, 1.3); }
+    else if (P.car || P.pass) { camState.oy -= mx * k; camState.op = clamp(camState.op + my * k * 0.8, -2.2, 1.1); camState.idle = 0; }
+    else { const a = GM.scoped ? camS.scopeF / 62 : P.aim ? 0.6 : 1; camS.yaw -= mx * k * a; camS.pitch = clamp(camS.pitch + my * k * a, -1.55, 1.3); }
   });
   cv.addEventListener('wheel', (e) => {
     if (!started || GM.paused) return;
@@ -1344,8 +1344,8 @@ void main(){
       const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
       const k = 0.0055 * CS.opt.sens;
       if (freeCam) { freeCam.yaw -= dx * k; freeCam.pitch = clamp(freeCam.pitch + dy * k * 0.8, -1.5, 1.5); }
-      else if (P.car || P.pass) { camState.oy -= dx * k; camState.op = clamp(camState.op + dy * k * 0.7, -0.25, 1.1); camState.idle = 0; }
-      else { const a = GM.scoped ? camS.scopeF / 62 : 1; camS.yaw -= dx * k * a; camS.pitch = clamp(camS.pitch + dy * k * 0.8 * a, -1.25, 1.3); }
+      else if (P.car || P.pass) { camState.oy -= dx * k; camState.op = clamp(camState.op + dy * k * 0.7, -2.2, 1.1); camState.idle = 0; }
+      else { const a = GM.scoped ? camS.scopeF / 62 : 1; camS.yaw -= dx * k * a; camS.pitch = clamp(camS.pitch + dy * k * 0.8 * a, -1.55, 1.3); }
     });
     const endL = (e) => { if (e.pointerId === lid) lid = null; };
     look.addEventListener('pointerup', endL); look.addEventListener('pointercancel', endL);
@@ -1424,9 +1424,9 @@ void main(){
       return camS.scopeF;
     }
     const lie = P.person.lie;
-    const yaw = camS.yaw, pitch = camS.pitch - camS.recoil;
+    const yaw = camS.yaw, pitch = camS.pitch - camS.recoil, pp = Math.max(pitch, -0.85);
     const head = _l.set(P.pos.x, camS.y + 1.58 - (P.crouch ? 0.42 : 0) - lie * 1.0, P.pos.z);
-    _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    _d.set(Math.sin(yaw) * Math.cos(pp), -Math.sin(pp), Math.cos(yaw) * Math.cos(pp));
     _r.set(-Math.cos(yaw), 0, Math.sin(yaw));
     const dist = lerp(3.4, 1.45, aimK) + lie * 1.5 + (P.dead ? 2.5 : 0);
     const side = lerp(0.42, 0.62, aimK);
@@ -1439,6 +1439,7 @@ void main(){
       if (_p.y < gh) _p.y = gh;
     }
     camera.position.copy(_p);
+    _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)); // 見る向きは本当の角度（真上まで）
     camera.lookAt(pivot.x + _d.x * 20, pivot.y + _d.y * 20, pivot.z + _d.z * 20);
     return 62 - aimK * 16;
   }
@@ -1448,9 +1449,9 @@ void main(){
     const aimK = (camS.aimK = damp(camS.aimK, ms.r || (touch && P.touchAim) ? 1 : 0, 8, dt));
     if (!camS.init) { camS.init = true; camS.y = m.pos.y; }
     camS.y = damp(camS.y, m.pos.y, 7, dt);
-    const yaw = camS.yaw, pitch = camS.pitch;
+    const yaw = camS.yaw, pitch = camS.pitch, pp = Math.max(pitch, -0.6);
     const head = _l.set(m.pos.x, camS.y + 15.5, m.pos.z);
-    _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    _d.set(Math.sin(yaw) * Math.cos(pp), -Math.sin(pp), Math.cos(yaw) * Math.cos(pp));
     _r.set(-Math.cos(yaw), 0, Math.sin(yaw));
     const dist = lerp(30, 17, aimK), side = lerp(4, 8, aimK);
     const pivot = _f.copy(head).addScaledVector(_r, side);
@@ -1460,6 +1461,7 @@ void main(){
     const gh = heightAt(_p.x, _p.z) + 1;
     if (_p.y < gh) _p.y = gh;
     camera.position.copy(_p);
+    _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     camera.lookAt(pivot.x + _d.x * 20, pivot.y + _d.y * 20, pivot.z + _d.z * 20);
     return 64 - aimK * 14;
   }
@@ -1481,17 +1483,18 @@ void main(){
       if (!camState.init) { camState.yaw = hd; camState.init = true; camState.y = grp.position.y; }
       camState.yaw = angDamp(camState.yaw, hd, car.speed > 2 ? 5 : 2.5, dt);
       camState.idle += dt;
-      if (camState.idle > 1.6 && !car.spec.tank) { camState.oy = angDamp(camState.oy, 0, 2.2, dt); camState.op = damp(camState.op, 0, 2.2, dt); }
+      // 上を見ている間（狙うとき）は視点を後ろへ戻さない
+      if (camState.idle > 1.6 && !car.spec.tank && camState.op > -0.35) { camState.oy = angDamp(camState.oy, 0, 2.2, dt); camState.op = damp(camState.op, 0, 2.2, dt); }
       const yaw = camState.yaw + camState.oy + (k('KeyC') ? Math.PI : 0);
       const nearM = camState.mode === 1, highM = camState.mode === 2;
       const dist = (g.L * 0.62 + (highM ? 10.5 : nearM ? 2.4 : 4.3)) * camState.zoom;
       const h = g.truck ? g.boxH : g.roofH;
       const jp = car.jet && camState.idle > 1 ? Math.asin(clamp(_f.y, -1, 1)) * 0.85 : 0; // 戦闘機: 機首を上げ下げするとカメラも
       camState.jp = damp(camState.jp || 0, jp, 4, dt);
-      const pitch = clamp((highM ? 0.62 : nearM ? 0.2 : 0.23) + camState.op - camState.jp, -1.2, 1.25);
+      const pitch = clamp((highM ? 0.62 : nearM ? 0.2 : 0.23) + camState.op - camState.jp, -1.55, 1.25), pp = Math.max(pitch, -0.3);
       camState.y = damp(camState.y, grp.position.y, 9, dt);
       _l.set(grp.position.x, camState.y + h * 0.75 + 0.75, grp.position.z);
-      _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      _d.set(Math.sin(yaw) * Math.cos(pp), -Math.sin(pp), Math.cos(yaw) * Math.cos(pp));
       _p.copy(_l).addScaledVector(_d, -dist);
       const t = chunks.segmentHit(_l.x, _l.y, _l.z, _p.x, _p.y, _p.z);
       if (t < 1) _p.lerpVectors(_l, _p, Math.max(0.06, t - 0.3 / dist));
@@ -1499,7 +1502,14 @@ void main(){
       if (_p.y < gh) _p.y = gh;
       camera.position.copy(_p);
       const ahead = (highM ? 6 : 4) * Math.min(1, camState.zoom);
-      camera.lookAt(_l.x + Math.sin(yaw) * ahead, _l.y - 0.1 + Math.tan(camState.jp || 0) * ahead, _l.z + Math.cos(yaw) * ahead);
+      let tx = _l.x + Math.sin(yaw) * ahead, ty = _l.y - 0.1 + Math.tan(camState.jp || 0) * ahead, tz = _l.z + Math.cos(yaw) * ahead;
+      // 上を見る: 見る先を車の前から「カメラから本当の角度の方向」へ移す（真上まで）
+      const upK = smooth(-0.05, -0.6, pitch);
+      if (upK > 0) {
+        _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+        tx = lerp(tx, _p.x + _d.x * 30, upK); ty = lerp(ty, _p.y + _d.y * 30, upK); tz = lerp(tz, _p.z + _d.z * 30, upK);
+      }
+      camera.lookAt(tx, ty, tz);
       // 降りたときの向きを合わせておく
       camS.yaw = yaw;
     }
@@ -1576,7 +1586,7 @@ void main(){
       ps.speed = r.sit ? 0 : (run ? 3.4 : 1.9) * mag;
       const W = WEAPONS[P.weapon]; ps.gun = W.gun || 0;
       ps.aim = damp(ps.aim, (P.aim || P.aimT > 0) && !W.melee && !r.sit ? 1 : 0, 14, dt);
-      ps.aimPitch = clamp(camS.pitch * 0.9, -1, 1);
+      ps.aimPitch = clamp(camS.pitch * 0.9, -1.4, 1);
       stepAnim(ps, dt);
       foot.speed = 0;
       return;
@@ -1655,7 +1665,7 @@ void main(){
     const W = WEAPONS[P.weapon];
     ps.gun = W.gun || 0;
     ps.aim = damp(ps.aim, (P.aim || P.aimT > 0) && !W.melee && P.reloadT <= 0 && !lying ? 1 : 0, 14, dt);
-    ps.aimPitch = clamp(camS.pitch * 0.9, -1, 1);
+    ps.aimPitch = clamp(camS.pitch * 0.9, -1.4, 1);
     stepAnim(ps, dt);
     foot.speed = Math.hypot(P.vel.x, P.vel.z);
   }
@@ -2114,7 +2124,7 @@ void main(){
       ps.x = gp.x + b.ax[2].x * sz + b.ax[0].x * sx; ps.z = gp.z + b.ax[2].z * sz + b.ax[0].z * sx;
       ps.y = gp.y + b.ax[1].y * (g.hullH + (g.jet ? -0.02 : 0.04)); ps.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       ps.sit = 1; ps.steer = P.car.input.steer; ps.speed = 0; ps.air = 0; ps.lie = 0; ps.crouch = 0; ps.gun = 0;
-      ps.aim = leisure.busy ? 1 : 0; ps.aimPitch = 0.12;
+      ps.aim = leisure.busy ? 1 : 0; ps.aimPitch = -0.12;
       stepAnim(ps, dt);
       crowd.add(ps);
     }

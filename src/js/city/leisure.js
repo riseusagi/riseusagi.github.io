@@ -227,7 +227,7 @@ export class Leisure {
     if (moving || (!!P.car !== F.inBoat && F.t > 0.1)) { this.stop('釣りをやめた'); return; }
     if (F.t === 0) F.inBoat = !!P.car;
     F.t += dt;
-    if (!P.car) { P.person.aim = 1; P.person.aimPitch = 0.12; P.person.gun = 0; }
+    if (!P.car) { P.person.aim = 1; P.person.aimPitch = -0.12; P.person.gun = 0; }
     this.rodBase();
     const bob = this.bob.position;
     const wave = Math.sin(GM.time * 2.1) * 0.02;
