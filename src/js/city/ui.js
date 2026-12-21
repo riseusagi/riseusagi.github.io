@@ -30,6 +30,7 @@ import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
 import { applyMods, applyFinish, MOD_DEF, NEONS } from './tuning.js';
+import { openModelBook, bookCount } from './modelbook.js';
 
 const ROAD_COL = ['#d7dbe2', '#b3bac4', '#8a929d', '#68707b'];
 const _p = { x: 0, z: 0 };
@@ -334,7 +335,7 @@ export class UI {
   get isOpen() { return !this.el.panel.hidden; }
 
   openPhone(tab = 'map') {
-    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['net', 'オンライン'], ['opt', '設定']];
+    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['book', '図鑑'], ['net', 'オンライン'], ['opt', '設定']];
     const e = this.open(`<div class="oc-tabs">${tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><div class="oc-body"></div>`, 'phone');
     this.phoneTab = tab;
     e.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => this.openPhone(b.dataset.tab); });
@@ -343,7 +344,17 @@ export class UI {
     else if (tab === 'jobs') this.jobsTab(body);
     else if (tab === 'cars') this.carsTab(body);
     else if (tab === 'net') this.netTab(body);
+    else if (tab === 'book') this.bookTab(body);
     else this.optTab(body);
+  }
+
+  // 図鑑（modelbook.js）: 街で見た車・乗り物・人などの 3D モデルと説明
+  bookTab(body) {
+    const n = bookCount(this.GM);
+    body.innerHTML = `<p class="oc-note">街で見た車・乗り物・人などを 3D で回転させて見られます。性能や解説も読めます</p>
+      <p class="oc-note">珍しい物の発見数 ${n.found} / ${n.all}</p>
+      <div class="oc-row"><button type="button" data-book>図鑑を開く</button></div>`;
+    body.querySelector('[data-book]').onclick = () => { this.close(); openModelBook(this.GM); };
   }
 
   // サーバー設定（net.js の cfg）。ホストは変えられる、参加者は見るだけ

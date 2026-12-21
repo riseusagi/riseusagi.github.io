@@ -67,6 +67,7 @@ export class Rides {
 
   add(kind, x, z, yaw, opt = {}) {
     const GM = this.GM, sc = GM.scene;
+    if (GM.seen) GM.seen(kind); // 図鑑
     const c = makeRide(kind, opt.color ?? pick(kind === 'heli' ? HELI_COLORS : kind === 'ufo' ? [0xb9c1ca] : kind === 'moto' ? MOTO_COLORS : BIKE_COLORS), sc);
     c.GM = GM;
     c.spawn(x, opt.y ?? heightAt(x, z), z, yaw, opt.speed || 0);

@@ -629,6 +629,7 @@ export class Police {
       for (const o of GM.allCars()) if ((o.body.pos.x - _lp.x) ** 2 + (o.body.pos.z - _lp.z) ** 2 < 18 * 18) { clear = false; break; }
       if (!clear) continue;
       const c = new Vehicle('tank', CARS.tank, { color: 0x4d5636, scene: GM.scene });
+      if (GM.seen) GM.seen('tank'); // 図鑑
       c.spawn(_lp.x, heightAt(_lp.x, _lp.z), _lp.z, Math.atan2(_lp.dx, _lp.dz), 6);
       GM.world.add(c.body);
       c.assist.steer = false;

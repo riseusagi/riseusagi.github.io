@@ -74,6 +74,7 @@ export class Mech {
       this.m = buildMech(a);
       GM.scene.add(this.m.root);
       this.ready = true;
+      if (GM.seen) GM.seen('gym'); // 図鑑
       this.place();
     });
   }

@@ -772,6 +772,7 @@
     e.spd = T.spd * spdMul;
     e.g = new THREE.Group();
     BUILD[type](e, e.g);
+    if (!BOSS[type] && !(AR.seen || (AR.seen = {}))[type]) AR.seen[type] = 1; // 図鑑: 出会ったモンスター
     e.g.position.set(x, 0, z);
     e.g.scale.setScalar(0.01);
     scene.add(e.g);
@@ -2162,7 +2163,7 @@
     G.overlay(box, `<div><h2>ブロックアリーナ</h2><p>押し寄せるモンスターを剣でたおせ。ウェーブをこえるたびに強化を選び、5 ウェーブごとにボスが出ます（全 11 体）。</p>
       <div class="rules"><span>・攻撃は 3 段コンボ。3 段目は回転斬り</span><span>・回避中は無敵。赤い予告から逃げよう</span><span>・攻撃を当てると必殺ゲージがたまる</span><span>・ソウルを集めて、下の「強化」でずっと強くなる</span></div>
       <p class="ar-rec">${AR.bestWave ? `ベスト WAVE ${AR.bestWave} · ` : ""}ソウル ${G.fmt(AR.souls)}</p>
-      <div class="hero-cta">${AR.sus ? `<button class="btn btn-primary" type="button" data-cont>つづきから（WAVE ${AR.sus.wave}）</button><button class="btn btn-ghost" type="button" data-start>はじめから</button>` : `<button class="btn btn-primary" type="button" data-start>スタート</button>`}<button class="btn btn-ghost" type="button" data-set>操作設定</button></div>
+      <div class="hero-cta">${AR.sus ? `<button class="btn btn-primary" type="button" data-cont>つづきから（WAVE ${AR.sus.wave}）</button><button class="btn btn-ghost" type="button" data-start>はじめから</button>` : `<button class="btn btn-primary" type="button" data-start>スタート</button>`}<button class="btn btn-ghost" type="button" data-set>操作設定</button><button class="btn btn-ghost" type="button" data-book>図鑑</button></div>
       ${AR.sus ? `<p class="ar-sus">前回の挑戦が WAVE ${AR.sus.wave} で中断されています。「はじめから」を選ぶと消えます</p>` : ""}</div>`, "game-start ar-ov");
   }
   function pause(on) {
@@ -2417,6 +2418,7 @@
     if (e.target.closest("[data-start]")) newRun(false);
     else if (e.target.closest("[data-cont]")) newRun(true);
     else if (e.target.closest("[data-set]")) settings();
+    else if (e.target.closest("[data-book]")) openBook();
     else if (e.target.closest("[data-setback]")) backFromSet();
     else if (e.target.closest("[data-keyreset]")) { AR.keys = keyCopy(DEF_KEYS); remap(); J.save(); settings(); }
     else if (e.target.closest("[data-layout]")) layoutEdit();
@@ -2438,6 +2440,84 @@
   });
   G.watchVisible(box, (v) => { running = v; if (!v) pause(true); });
   addEventListener("pagehide", () => { if (state === "play" || state === "pause" || state === "choose") J.save(true); });
+
+  // ---------- モデル図鑑（出会ったモンスター・たおしたボスだけ見られる） ----------
+  const BOOK_FOES = {
+    slime: { first: 1, sub: "WAVE 1 から出現", desc: "ぷるぷるのスライム。体当たりしかして来ないが、数で押し寄せて来る。", moves: ["接近して跳躍、体当たり"] },
+    grunt: { first: 2, sub: "WAVE 2 から出現", desc: "棍棒を持った小鬼。足は遅めだが、振り下ろしの一撃は重い。", moves: ["棍棒の振り下ろし"] },
+    archer: { first: 3, sub: "WAVE 3 から出現", desc: "フードを被った弓使い。距離を取って矢を射って来る。", moves: ["遠距離から矢を射る", "接近されると後退する"] },
+    bomber: { first: 4, sub: "WAVE 4 から出現", desc: "頭に導火線の付いた爆弾の魔物。足が速く、側まで来ると爆発する。", moves: ["走って来て自爆"] },
+    knight: { first: 7, sub: "WAVE 7 から出現", desc: "大盾を構えた騎士。正面からの攻撃は盾で防がれ易い。", moves: ["盾で防御", "剣で斬り掛かる"] },
+    spiderling: { boss: "arachne", sub: "女王グモの手下", desc: "女王グモ アラクネが呼び出す子グモ。小さく弱いが、素早い。", moves: ["噛み付き"] },
+    shadeclone: { boss: "shade", sub: "シェイドの分身", desc: "影の剣士シェイドが生み出す半透明の分身。本体より打たれ弱い。", moves: ["剣で斬り掛かる"] },
+  };
+  const BOOK_BOSS = {
+    golem: { desc: "苔生した岩の巨人。胸の核が光っている。最初の関門。", moves: ["叩き付け: 跳び上がり、予告の円に落下", "突進: 赤い線の上を一直線に走る", "地響き: 周囲に衝撃波（強化された周回のみ）", "手下召喚: 体力が半分を切るとスライムを呼ぶ"] },
+    slimeking: { desc: "王冠を被った巨大スライム。体は半透明で、中に核が見える。", moves: ["跳躍: 高く跳んで圧し掛かる", "スライム弾: 粘液を吐き飛ばす", "転がり: 本気になると一直線に転がって来る"] },
+    ignis: { desc: "宙に浮かぶ炎の魔導士。周囲を火球が回っている。", moves: ["火球の連射", "火柱: 足元から炎が噴き上がる", "瞬間移動", "メテオ: 本気になると空から火球が降る", "爆炎: 本気になると周囲を一気に焼き払う"] },
+    zephyr: { desc: "黒い鎧の騎士。剣と盾を使い熟す、正統派の強敵。", moves: ["突進斬り", "剣圧: 斬撃を飛ばす", "防御: 盾で攻撃を受け止める", "回転斬り: 本気になると使用"] },
+    arachne: { desc: "紫の大グモの女王。糸と毒で動きを封じて来る。", moves: ["糸: 当たると暫く動けない", "子グモ召喚", "飛び掛かり", "毒溜まり: 踏むと徐々に体力が減る"] },
+    frost: { desc: "氷を纏った女王。氷の結晶が周囲を回っている。", moves: ["氷の礫", "氷の棘: 地面から突き出す", "氷の罠: 足を凍らせる", "ブリザード: 本気になると使用"] },
+    volt: { desc: "二重の輪を回す雷の精霊。常に宙に浮いている。", moves: ["落雷: 周囲に幾つもの雷が落ちる", "雷のレーザー", "雷球: 追尾して来る", "瞬間移動"] },
+    dragon: { desc: "骨だけになった竜。翼で飛び上がり、上空から襲って来る。", moves: ["ブレス: 扇形に炎を吐く", "急降下: 飛び上がり、予告の円に落下", "尻尾: 近くに居ると薙ぎ払う", "火の雨: 本気になると使用"] },
+    mimic: { desc: "宝箱に化けた魔物の大将。蓋を開けると鋭い歯が並ぶ。", moves: ["噛み付き: 跳ねながら噛み付く", "金貨撃ち: 口から金貨を連射", "爆弾散布", "擬態: 箱に化けて動かなくなり、突然飛び掛かる"] },
+    shade: { desc: "黒い影の剣士。素早い連続攻撃と分身で惑わせて来る。", moves: ["連続斬り", "剣圧: 斬撃を飛ばす", "分身: 体力が減ると 3 体の分身を出す", "回転斬り"] },
+    maou: { desc: "アリーナの最奥で待つ魔王。あらゆる技を操る最強の敵。", moves: ["闇の渦: 弾を渦巻き状に放つ", "闇の流星: 空から降らせる", "闇のレーザー", "手下召喚: 騎士と弓使いを呼ぶ", "叩き付け: 跳び上がって落下"] },
+  };
+  function seenFoes() {
+    const s = Object.assign({}, AR.seen || {});
+    for (const [k, f] of Object.entries(BOOK_FOES)) if ((f.first && AR.bestWave >= f.first) || (f.boss && AR.bossLog[f.boss])) s[k] = 1;
+    return s;
+  }
+  function openBook() {
+    if (book) return;
+    const seen = seenFoes();
+    const dl = (rows) => `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`;
+    const ul = (a) => `<ul>${a.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+    const spdW = (s) => (s >= 5 ? "非常に速い" : s >= 3.3 ? "速い" : s >= 2.8 ? "普通" : "遅い");
+    const anim = (e) => (g, t) => {
+      const s = Math.sin(t * 4) * 0.35;
+      if (e.legL) { e.legL.rotation.x = s; e.legR.rotation.x = -s; }
+      if (e.lg) for (const l of e.lg) l.p.rotation.y = Math.sin(t * 8 + l.ph) * 0.3;
+      if (e.orbit) e.orbit.rotation.y = t * 2;
+      if (e.r1) { e.r1.rotation.y = t * 3; e.r2.rotation.y = -t * 2.2; }
+    };
+    const foeModel = (type) => () => {
+      const e = { type, mats: [], T: TYPES[type] }, g = new THREE.Group();
+      BUILD[type](e, g);
+      if (e.fly) g.position.y = e.fly;
+      g.userData.e = e;
+      return g;
+    };
+    const items = [{
+      id: "hero", cat: "hero", name: "ブロックの騎士", sub: "主人公",
+      info: `<p>このアリーナで戦う主人公。剣と盾を持ったブロックの騎士。</p>${dl([["体力", "100（強化で増加）"], ["攻撃力", "20（強化で増加）"], ["移動", "非常に速い"], ["攻撃", "3 段コンボ"]])}<h5>出来ること</h5>${ul(["3 段コンボ（3 段目は回転斬り）", "回避（回避中は無敵）", "必殺技（ゲージが溜まると使用可能）"])}`,
+      build: () => { const keep = trail, h = makeHero(); trail = keep; h.g.children.filter((m) => m.geometry && m.geometry.type === "RingGeometry").forEach((m) => h.g.remove(m)); return h.g; },
+      tick: (g, t) => { /* 呼吸のように少し上下 */ g.children[0] && (g.position.y = Math.sin(t * 2) * 0.02); },
+    }];
+    for (const [k, f] of Object.entries(BOOK_FOES)) {
+      const T = TYPES[k], ok = !!seen[k];
+      let mk = null;
+      items.push({
+        id: k, cat: "foe", locked: !ok, lockText: f.boss ? "未遭遇（ボス戦で出現）" : "未遭遇", name: ({ slime: "スライム", grunt: "小鬼", archer: "弓使い", bomber: "ボム", knight: "盾の騎士", spiderling: "子グモ", shadeclone: "影の分身" })[k], sub: f.sub,
+        info: `<p>${f.desc}</p>${dl([["体力", T.hp], ["攻撃力", T.dmg], ["移動", spdW(T.spd)], ["落とすジェム数", T.gems]])}<h5>攻撃</h5>${ul(f.moves)}`,
+        build: () => { const g = foeModel(k)(); mk = anim(g.userData.e); return g; },
+        tick: (g, t) => mk && mk(g, t),
+      });
+    }
+    BOSS_ORDER.forEach((k, i) => {
+      const T = TYPES[k], B = BOSS[k], f = BOOK_BOSS[k], n = AR.bossLog[k] || 0;
+      let mk = null;
+      items.push({
+        id: k, cat: "boss", locked: !n, lockText: `WAVE ${(i + 1) * 5} のボス。撃破すると閲覧可能`, name: B.name, sub: `WAVE ${(i + 1) * 5} のボス · 撃破 ${n} 回`,
+        info: `<p>${f.desc}</p>${dl([["体力", `${T.hp}（WAVE が進む程増加）`], ["攻撃力", T.dmg], ["移動", spdW(T.spd)], ["落とすジェム数", T.gems]])}<h5>技</h5>${ul(f.moves)}${k === "golem" ? "" : "<p class=\"mbk-sub\">体力が半分を切ると本気になり、技が増える</p>"}`,
+        build: () => { const g = foeModel(k)(); mk = anim(g.userData.e); return g; },
+        tick: (g, t) => mk && mk(g, t),
+      });
+    });
+    book = G.modelBook({ THREE, box, title: "ブロックアリーナ図鑑", cats: [{ id: "hero", name: "主人公" }, { id: "foe", name: "モンスター" }, { id: "boss", name: "ボス" }], items, onClose: () => { book = null; box.focus({ preventScroll: true }); } });
+  }
+  let book = null;
 
   // ---------- 開始 ----------
   G.overlay(box, `<div><h2>読み込み中…</h2></div>`, "game-start ar-ov");

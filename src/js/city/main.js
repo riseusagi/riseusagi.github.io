@@ -260,6 +260,8 @@ void main(){
     weather: { kind: 'clear', rain: 0, fog: 0, cloud: 0.35, wet: 0, nextT: 120 + Math.random() * 200, target: { rain: 0, fog: 0, cloud: 0.35 } },
     aimRay: { o: new V(), d: new V() },
   };
+  // 図鑑（modelbook.js）: ゲームの中で見た物を記録する
+  GM.seen = (k) => { if (k) (CS.seen ||= {})[k] = 1; };
   const peds = (GM.peds = new Peds(GM));
   const arms = (GM.arms = new Arms(GM));
   const police = (GM.police = new Police(GM));
@@ -602,6 +604,7 @@ void main(){
   };
   const giveCar = (type, color) => {
     const s = beside(P.car ? 9 : 7);
+    GM.seen(type);
     const c = makeCar(type, color, s.x, s.z, s.yaw, 0); c.owned = true; c.cheat = true; traffic.adopt(c); // cheat: オンラインでほかの人も乗れる
     return c;
   };
@@ -845,7 +848,7 @@ void main(){
     if (c.amb && amb.list.includes(c)) { amb.detach(c); police.crime(1, c.body.pos, 'jack'); }
     if (c.spec.tank && !c.owned) { police.stoleTank(); ui.toast(touch ? '戦車を奪った！ 「砲撃」ボタンで撃つ' : '戦車を奪った！ 左クリックで砲撃（マウスで砲塔を回す）', 4); }
     const ji = places.jobCars.indexOf(c); if (ji >= 0) places.jobCars.splice(ji, 1);
-    P.car = c; c.keep = false;
+    P.car = c; c.keep = false; GM.seen(c.type);
     applyCarAssist(c);
     c.input.up = 0; c.input.down = 0; c.input.hand = 0;
     P.aim = false; P.reloadT = 0;

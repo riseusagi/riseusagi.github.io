@@ -201,6 +201,7 @@ export class NetWorld {
     } catch { return; }
     if (x.cop && CARS[x.type]) { try { GM.police.livery(c); } catch { /* 形が違う */ } }
     c.netProxy = x; c.remote = true; c.health = 1000;
+    if (GM.seen) GM.seen(x.type); // 図鑑: ほかの人が出した物も見たことになる
     if (x.md) applyMods(c, x.md);
     const b = c.body;
     b.setKinematic(true); b.netOwnerId = x.owner; b.setPose(x.tgt, x.q); GM.world.add(b);

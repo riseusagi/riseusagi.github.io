@@ -101,6 +101,7 @@ export class Dom {
       this.m = buildDom(a);
       GM.scene.add(this.m.root);
       this.ready = true;
+      if (GM.seen) GM.seen('dom'); // 図鑑
       this.place();
     });
   }
