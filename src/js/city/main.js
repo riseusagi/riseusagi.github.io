@@ -83,7 +83,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ・段差をよじ登る Space · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -1606,10 +1606,10 @@ void main(){
     const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-(GM.cheats.jet ? 5 : 1.5) * dt);
     if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
     else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
-    // Space: 目の前に手の届く段差があれば、よじ登る。なければジャンプ
+    // Space: 地面ではジャンプ。空中（ジャンプ中）にもう一度押すと、目の前に手の届く段差があればよじ登る
     const jumpKey = can && pressed.has('Space');
     let climbed = false;
-    if (jumpKey && !P.crouch && !P.swim && !P.chute && !GM.cheats.jet && (P.onGround || P.vel.y > -7)) {
+    if (jumpKey && !P.onGround && !P.crouch && !P.swim && !P.chute && !GM.cheats.jet && P.vel.y > -7) {
       const L = findLedge(dx, dz, mag);
       if (L) { startClimb(L); climbed = true; }
     }
