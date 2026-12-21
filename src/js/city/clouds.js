@@ -3,8 +3,8 @@
 // 地面の雲の影も同じ天気マップで出す（cloudShadeAt）。
 import * as THREE from 'three';
 
-export const CB = 1150, CT = 2500; // 雲の底と、いちばん高い雲の頂上（m）
-export const WSCALE = 15000; // 天気マップ 1 枚が地面で何 m 四方か
+export const CB = 1150, CT = 2400; // 雲の底と、いちばん高い雲の頂上（m）
+export const WSCALE = 7000; // 天気マップ 1 枚が地面で何 m 四方か
 const WN = 256, DN = 64;
 
 // つなぎ目なしでくり返す値ノイズ（周期 per）
@@ -87,7 +87,7 @@ export function cloudShadeAt(x, z, wind, sun, uc) {
   const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
   const at = (a, b) => weather[(((b % WN) + WN) % WN) * WN + (((a % WN) + WN) % WN)];
   const w = (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) + (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty;
-  const t = covThr(uc), c = Math.min(1, Math.max(0, (w - t) / 0.22));
+  const t = covThr(uc), c = Math.min(1, Math.max(0, (w - t) / 0.3));
   return c * c * (3 - 2 * c);
 }
 
@@ -108,19 +108,19 @@ float cloudDen(vec3 p, float fine){
   vec2 q = p.xz + uWind;
   float w = texture(uWeather, q / WSCALE).r;
   float thr = covThr();
-  float c = clamp((w - thr) / 0.22, 0.0, 1.0);
+  float c = clamp((w - thr) / 0.3, 0.0, 1.0);
   if (c <= 0.0) return 0.0;
   // 高さの形: 底は平らに、頂上は濃いところほど高く丸く
-  float top = mix(0.22, 1.0, c * c * (1.5 - 0.5 * c) + 0.12 * smoothstep(0.75, 1.0, uCloud));
-  float prof = smoothstep(0.0, 0.06, hf) * (1.0 - smoothstep(top * 0.45, top, hf));
+  float top = mix(0.18, mix(0.55, 1.0, smoothstep(0.6, 0.95, uCloud)), c);
+  float prof = smoothstep(0.0, 0.16, hf) * (1.0 - smoothstep(top * 0.35, top, hf));
   float d = c * prof;
   if (d <= 0.0) return 0.0;
   vec3 dp = vec3(q.x, p.y - uWind.y * 0.15, q.y);
-  float n = texture(uDetail, dp / 2300.0).r;
-  d = clamp((d - (1.0 - n) * 0.62) / 0.38, 0.0, 1.0);
+  float n = texture(uDetail, dp / 1300.0).r;
+  d = clamp((d - (1.0 - n) * 0.55) / 0.45, 0.0, 1.0);
   if (fine > 0.0 && d > 0.0) {
-    float m = texture(uDetail, dp / 520.0 + vec3(0.31, 0.17, 0.53)).r;
-    float e = (1.0 - m) * mix(0.45, 0.2, hf) * fine;
+    float m = texture(uDetail, dp / 330.0 + vec3(0.31, 0.17, 0.53)).r;
+    float e = (1.0 - m) * mix(0.5, 0.3, hf) * fine;
     d = clamp((d - e) / (1.0 - e * 0.65), 0.0, 1.0);
   }
   return d;
@@ -142,11 +142,11 @@ vec3 cloudMarch(vec3 col, vec3 d, float sd){
   int fineLeft = 0, used = 0;
   bool day = uSun.y > -0.06;
   vec3 Ld = day ? uSun : uMoon;
-  vec3 Lc = (uSunCol * 1.7 + vec3(0.05, 0.062, 0.09) * uNight * smoothstep(0.0, 0.25, uMoon.y)) * (1.0 - smoothstep(0.8, 0.95, uCloud) * 0.7); // 厚い雨雲の日は日が差さない
+  vec3 Lc = (uSunCol * 1.6 + vec3(0.05, 0.062, 0.09) * uNight * smoothstep(0.0, 0.25, uMoon.y)) * (1.0 - smoothstep(0.8, 0.95, uCloud) * 0.7); // 厚い雨雲の日は日が差さない
   float cth = dot(d, Ld);
   float ph = mix(hgPhase(cth, 0.62), hgPhase(cth, -0.2), 0.35);
   ph = min(ph, 6.0) * 0.5 + 0.5;
-  float sigma = 0.038;
+  float sigma = 0.022; // 薄めにして縁をやわらかく
   vec3 L = vec3(0.0); float T = 1.0;
   for (int i = 0; i < 64 + CSTEPS; i++) {
     if (fineLeft <= 0) {
@@ -167,10 +167,11 @@ vec3 cloudMarch(vec3 col, vec3 d, float sd){
         od += cloudDen(p + Ld * lt, 0.0) * float(2 * j - 1) * LSTEP;
       }
       od *= sigma;
-      float lT = max(exp(-od), exp(-od * 0.25) * 0.65);
+      float lT = max(exp(-od), exp(-od * 0.2) * 0.75);
       float hf = clamp((p.y - CB) / (CT - CB), 0.0, 1.0);
       float pw = mix(1.0, 1.0 - exp(-od * 2.0 - den * 4.0), 0.55 * (1.0 - max(cth, 0.0)));
-      vec3 amb = uCloudCol * mix(0.2, 0.55, hf * hf) + uZenith * mix(0.06, 0.2, hf);
+      // 影の側は空の青を受けて、うすい紫がかった灰色に
+      vec3 amb = uCloudCol * mix(0.3, 0.58, hf) * vec3(0.88, 0.88, 1.0) + uZenith * mix(0.35, 0.5, hf);
       vec3 S = Lc * lT * ph * pw + amb;
       float ext = den * sigma;
       float tr = exp(-ext * dt);
