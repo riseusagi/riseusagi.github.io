@@ -873,6 +873,8 @@ void main(){
     if (c.boat && !CS.boatTip) { CS.boatTip = 1; ui.toast(`${c.spec.name}: ${touch ? 'ペダル' : 'W/S'} で進む・バック、${touch ? 'ハンドル' : 'A/D'} で曲がる`, 3.5); }
     doorSound();
   }
+  // 走っている車から飛び降りたときのけが: 90km/h を超えると急に重くなる（180km/h でほぼ助からない）
+  const jumpOutDmg = (sp) => sp * 0.9 + Math.max(0, sp - 25) ** 2 * 0.15;
   function exitCar(force) {
     const c = P.car; if (!c) return;
     if (c.bike) c.input.up = 0;
@@ -907,7 +909,7 @@ void main(){
     if (c.cop && c.cop.mode === 'stolen') { c.cop.mode = 'stolen'; }
     if (!c.boat && !c.special) traffic.adopt(c);
     else { c.input.lift = 0; c.input.wheelie = 0; c.input.up = 0; c.input.down = 0; c.input.steer = 0; }
-    if (fast) { c.input.hand = 0; c.input.down = 0; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); GM.damagePlayer(c.speed * 0.9); }
+    if (fast) { c.input.hand = 0; c.input.down = 0; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); GM.damagePlayer(jumpOutDmg(c.speed)); }
     camS.yaw = Math.atan2(b.ax[2].x, b.ax[2].z); camS.pitch = 0.18; camS.init = false;
     doorSound();
   }
@@ -948,7 +950,14 @@ void main(){
       P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       const air = c.air && (c.alt || 0) > 4;
       if (air) { P.vel.copy(b.v).multiplyScalar(0.85); ui.toast(touch ? '飛び降りた！ 「ジャンプ」でパラシュート' : '飛び降りた！ Space でパラシュート', 3); }
-      else { P.pos.y = Math.max(P.pos.y - 0.4, heightAt(P.pos.x, P.pos.z)); P.vel.set(0, 0, 0); }
+      else {
+        P.pos.y = Math.max(P.pos.y - 0.4, heightAt(P.pos.x, P.pos.z));
+        const sp = c.speed || 0;
+        if (sp > 7) { // 走っている車から飛び降りる: 運転席と同じく転がって大けが
+          P.vel.copy(b.v).multiplyScalar(0.7); P.vel.y = 0; if (P.vel.lengthSq() > 625) P.vel.setLength(25);
+          knockPlayer(new V(-b.ax[0].x, 0, -b.ax[0].z), 1, 1.6); GM.damagePlayer(jumpOutDmg(sp));
+        } else P.vel.set(0, 0, 0);
+      }
       P.onGround = false;
       camS.yaw = P.yaw; camS.pitch = 0.18; camS.init = false;
     }
@@ -961,7 +970,7 @@ void main(){
     const b = r.car.body;
     P.pos.copy(b.pos); P.vel.copy(r.vel); P.onGround = true;
     P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt;
-    if (pressed.has('KeyF') && !P.freeze) { if (r.car.speed < 25 || r.car.air) leavePass(); else ui.toast('速すぎて降りられない', 1.2); }
+    if (pressed.has('KeyF') && !P.freeze) leavePass(); // 速くても降りられる（そのぶん転がって大けが）
   }
   // ---- ジム（隠し要素）: 足もとで F を押すと乗っ取れる
   function nearestMech() {
@@ -1953,7 +1962,7 @@ void main(){
       readCar(dt); P.car.lights = !P.car.exploded && night;
       if (P.car.tank) police.playerTank(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
       else if (P.car.ufo || P.car.spec.fire) toys.vehicleFire(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
-      if (pressed.has('KeyF') && !P.freeze) { if (P.car.speed < 25 || P.car.air) exitCar(false); else ui.toast('速すぎて降りられない', 1.2); }
+      if (pressed.has('KeyF') && !P.freeze) exitCar(false); // 速くても降りられる（そのぶん転がって大けが）
     } else if (P.mech) {
       readMech(dt);
       if (pressed.has('KeyF') && !P.freeze) exitMech(false);
