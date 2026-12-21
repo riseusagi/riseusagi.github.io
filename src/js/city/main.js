@@ -902,14 +902,13 @@ void main(){
       doorSound();
       return;
     }
-    P.vel.copy(b.v).multiplyScalar(fast ? 0.7 : 0); P.vel.y = 0;
-    if (P.vel.lengthSq() > 625) P.vel.setLength(25); // 超高速の車から降りても、体が何百 m も飛んでいかないように
+    P.vel.copy(b.v).multiplyScalar(fast ? 1 : 0); P.vel.y = 0; // 速く走っていれば車の速さをそのまま引き継ぐ
     P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
     P.car = null;
     if (c.cop && c.cop.mode === 'stolen') { c.cop.mode = 'stolen'; }
     if (!c.boat && !c.special) traffic.adopt(c);
     else { c.input.lift = 0; c.input.wheelie = 0; c.input.up = 0; c.input.down = 0; c.input.steer = 0; }
-    if (fast) { c.input.hand = 0; c.input.down = 0; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); GM.damagePlayer(jumpOutDmg(c.speed)); }
+    if (fast) { c.input.hand = 0; c.input.down = 0; const vx = P.vel.x, vz = P.vel.z; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); P.vel.x += vx; P.vel.z += vz; P.vel.y = 2.2; P.onGround = false; P.fallDmg = jumpOutDmg(c.speed); } // けがは地面に当たったとき
     camS.yaw = Math.atan2(b.ax[2].x, b.ax[2].z); camS.pitch = 0.18; camS.init = false;
     doorSound();
   }
@@ -954,8 +953,8 @@ void main(){
         P.pos.y = Math.max(P.pos.y - 0.4, heightAt(P.pos.x, P.pos.z));
         const sp = c.speed || 0;
         if (sp > 7) { // 走っている車から飛び降りる: 運転席と同じく転がって大けが
-          P.vel.copy(b.v).multiplyScalar(0.7); P.vel.y = 0; if (P.vel.lengthSq() > 625) P.vel.setLength(25);
-          knockPlayer(new V(-b.ax[0].x, 0, -b.ax[0].z), 1, 1.6); GM.damagePlayer(jumpOutDmg(sp));
+          P.vel.copy(b.v); P.vel.y = 0; // 車の速さをそのまま引き継ぐ
+          const vx = P.vel.x, vz = P.vel.z; knockPlayer(new V(-b.ax[0].x, 0, -b.ax[0].z), 1, 1.6); P.vel.x += vx; P.vel.z += vz; P.vel.y = 2.2; P.fallDmg = jumpOutDmg(sp); // けがは地面に当たったとき
         } else P.vel.set(0, 0, 0);
       }
       P.onGround = false;
@@ -1647,6 +1646,8 @@ void main(){
     if (GM.cheats.jet && can && !P.chute && P.ragT <= 0 && !P.dead) toys.jet(dt, k('Space') || !!(touch && tb.jump && tb.jump.on)); // ジェットパック
     const vyBefore = P.vel.y;
     const hit = moveHuman(chunks, P, dt, cars);
+    // 走っている車から飛び降りた: 地面に当たったときにけが（水に落ちればけがなし）
+    if (P.fallDmg > 0 && (P.onGround || P.swim || P.dead)) { if (P.onGround && !P.swim && !P.dead) { GM.damagePlayer(P.fallDmg); GM.thud(P.pos, Math.min(30, P.fallDmg * 0.3)); } P.fallDmg = 0; }
     if (P.swim && P.pos.y < wl - 1.25) { P.pos.y = wl - 1.25; if (P.vel.y < 0) P.vel.y = 0; P.onGround = true; }
     if (wq && wq.kind === 1) {
       const pcd = coastDist(P.pos.x, P.pos.z);
