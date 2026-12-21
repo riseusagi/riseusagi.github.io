@@ -83,7 +83,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ・段差をよじ登る Space · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -248,7 +248,7 @@ void main(){
     person: makePerson(CS.look), hp: CS.maxHp, maxHp: CS.maxHp, armor: CS.armor || 0,
     car: null, mech: null, ragT: 0, dead: false, inv: 0, freeze: 0, crouch: false,
     aim: false, aimT: 0, weapon: 'fist', clip: {}, reloadT: 0, fireCool: 0, punchHit: false,
-    lastHurt: 99, shotCop: false, airVy: 0,
+    lastHurt: 99, shotCop: false, airVy: 0, climb: null,
   };
   P.person.look = CS.look;
   // 歩いている自分（交通 AI の前の障害物として。W がないと幅の判定が NaN になって無視されていた）
@@ -1591,6 +1591,8 @@ void main(){
       foot.speed = 0;
       return;
     }
+    // よじ登り中: 決まった道すじで段の上へ（物理は止める）
+    if (P.climb) { if (climbStep(dt)) return; }
     // 水: 地面より 1.25m 以上深い水の中だけ泳ぐ（橋の上・浅瀬・水の外では泳がない）
     const wq = waterAt(P.pos.x, P.pos.z);
     const wl = wq ? wq.level : -1e9;
@@ -1604,7 +1606,15 @@ void main(){
     const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-(GM.cheats.jet ? 5 : 1.5) * dt);
     if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
     else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
-    if (can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = GM.cheats.jump ? 15 : 4.8; P.onGround = false; }
+    // Space: 目の前に手の届く段差があれば、よじ登る。なければジャンプ
+    const jumpKey = can && pressed.has('Space');
+    let climbed = false;
+    if (jumpKey && !P.crouch && !P.swim && !P.chute && !GM.cheats.jet && (P.onGround || P.vel.y > -7)) {
+      const L = findLedge(dx, dz, mag);
+      if (L) { startClimb(L); climbed = true; }
+    }
+    if (!climbed && can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = GM.cheats.jump ? 15 : 4.8; P.onGround = false; }
+    if (climbed) { if (climbStep(dt)) return; }
     // パラシュート: 高い所から落ちているとき Space で開く。開くと前へ滑空し、A/D で曲がる・W で速く降りる・S でゆっくり
     const gAlt = P.pos.y - Math.max(GM.mechFloor(P.pos.x, P.pos.z), wl);
     P.canChute = can && !GM.cheats.jet && !P.chute && !P.onGround && !P.swim && gAlt > 9 && P.vel.y < -3;
@@ -1669,12 +1679,65 @@ void main(){
     stepAnim(ps, dt);
     foot.speed = Math.hypot(P.vel.x, P.vel.z);
   }
+  // ---------------------------------------------------------------- よじ登り
+  // 目の前（10cm きざみで 0.9m 先まで）の段の上の高さを調べる。ひざ〜2.4m で、上に立てる広さと頭の上のすき間があれば登れる
+  const inStatic = (s, x, z, m) => { const dx = x - s.c.x, dz = z - s.c.z; return Math.abs(dx * s.ax[0].x + dz * s.ax[0].z) < s.h[0] + m && Math.abs(dx * s.ax[2].x + dz * s.ax[2].z) < s.h[2] + m; };
+  function findLedge(dx, dz, mag) {
+    // 向き: 入力があればその向き、なければ体の向き
+    const yaw = mag > 0 ? Math.atan2(dx, dz) : P.yaw;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), y0 = P.pos.y;
+    for (let d = 0.35; d <= 0.95; d += 0.1) {
+      const qx = P.pos.x + fx * d, qz = P.pos.z + fz * d;
+      let top = -Infinity, tall = false;
+      chunks.queryStatics(qx - 0.02, y0 + 0.45, qz - 0.02, qx + 0.02, y0 + 2.6, qz + 0.02, (s) => {
+        if (s.pedOnly || !inStatic(s, qx, qz, 0)) return;
+        if (s.maxY > y0 + 2.45) tall = true; else if (s.maxY > top) top = s.maxY;
+      });
+      if (tall) return null;
+      if (top < y0 + 0.5) continue;
+      // 上がった先（段の角から 45cm 奥）: 足場がある・頭の上があいている
+      const lx = qx + fx * 0.45, lz = qz + fz * 0.45;
+      let ground = false, blocked = false;
+      chunks.queryStatics(lx - 0.35, top - 0.2, lz - 0.35, lx + 0.35, top + 1.8, lz + 0.35, (s) => {
+        if (s.pedOnly) return;
+        if (s.maxY <= top + 0.12) { if (s.maxY > top - 0.12 && inStatic(s, lx, lz, -0.05)) ground = true; return; }
+        if (s.minY < top + 1.8 && inStatic(s, lx, lz, 0.3)) blocked = true;
+      });
+      if (!ground && Math.abs(floorAt(lx, lz, top + 0.3) - top) < 0.12) ground = true;
+      if (!ground || blocked) return null;
+      return { yaw, wx: qx - fx * 0.34, wz: qz - fz * 0.34, lx, lz, top };
+    }
+    return null;
+  }
+  function startClimb(L) {
+    const h = L.top - P.pos.y;
+    P.climb = { t: 0, dur: 0.7 + h * 0.3, sx: P.pos.x, sy: P.pos.y, sz: P.pos.z, wx: L.wx, wz: L.wz, lx: L.lx, lz: L.lz, top: L.top, h };
+    P.yaw = L.yaw; P.vel.set(0, 0, 0); P.crouch = false; P.aim = false;
+  }
+  // 1 フレーム進める。登っている間は true（歩きの処理を飛ばす）
+  function climbStep(dt) {
+    const C = P.climb, ps = P.person;
+    if (P.dead || P.ragT > 0 || P.car || P.mech) { P.climb = null; ps.climb = 0; return false; }
+    C.t += dt;
+    const c = Math.min(1, C.t / C.dur);
+    const toWall = smooth(0, 0.18, c), up = smooth(0.06, 0.7, c), fw = smooth(0.52, 0.95, c);
+    const bx = lerp(C.sx, C.wx, toWall), bz = lerp(C.sz, C.wz, toWall);
+    P.pos.set(lerp(bx, C.lx, fw), lerp(C.sy, C.top, up), lerp(bz, C.lz, fw));
+    P.vel.set(0, 0, 0); P.onGround = false; P.swim = false;
+    ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw;
+    ps.sit = 0; ps.bike = 0; ps.chute = 0; ps.lie = 0; ps.air = 0; ps.crouch = 0; ps.speed = 0; ps.aim = 0;
+    ps.climb = Math.max(c, 0.001); ps.climbH = C.h;
+    stepAnim(ps, dt);
+    foot.speed = 0;
+    if (c >= 1) { P.climb = null; ps.climb = 0; P.onGround = true; P.pos.y = C.top; }
+    return true;
+  }
   // 攻撃
   function updateCombat(dt) {
     const W = WEAPONS[P.weapon];
     P.fireCool -= dt; P.aimT = Math.max(0, P.aimT - dt);
     P.person.punch = Math.max(0, P.person.punch - dt * 3); // 殴る動き（約 0.33 秒）
-    const can = !P.dead && P.ragT <= 0 && !P.car && !P.freeze;
+    const can = !P.dead && P.ragT <= 0 && !P.car && !P.freeze && !P.climb;
     P.aim = can && (ms.r || (touch && P.touchAim)) && !W.melee;
     const fire = can && (ms.l || (tb.fire && tb.fire.on));
     // 武器の切り替え

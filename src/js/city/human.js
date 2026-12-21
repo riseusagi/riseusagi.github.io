@@ -280,6 +280,27 @@ export class Crowd {
       shL = shR = -2.75; abL = 0.32; abR = -0.32; elL = elR = -0.25;
       hipL = -0.12; hipR = -0.25; kneeL = 0.22; kneeR = 0.35; footFlat = 0; footL = footR = 0.4; lean = 0;
     }
+    // よじ登り（climb: 0→1）: 段の角に両手をかけ、体を引き上げ、左ひざをのせて立ち上がる
+    if (p.climb > 0) {
+      const c = p.climb, H = p.climbH || 1.5;
+      const k = 1 - smooth(0.8, 1, c); // 最後はふつうの立ち姿へ
+      const rise = smooth(0.06, 0.7, c), fw = smooth(0.52, 0.95, c);
+      // 手: 段の角（体の前・段の上）を肩から見た向き。届くときはひじを曲げる
+      const f = 0.4 * s * (1 - fw) + 0.12 * s, dv = H * (1 - rise) - 1.42 * s + 0.03, LA = 0.62 * s;
+      const th = Math.atan2(f, -dv), dist = Math.hypot(f, dv);
+      const bend = dist < LA ? Math.acos(clamp(dist / LA, 0, 1)) * 2 : 0;
+      const sh = -th + bend * 0.5, el = -bend;
+      const hk = k * smooth(0, 0.12, c);
+      shL = lerp(shL, sh, hk); shR = lerp(shR, sh, hk); abL = lerp(abL, 0.22, hk); abR = lerp(abR, -0.22, hk); elL = lerp(elL, el, hk); elR = lerp(elR, el, hk);
+      // 脚: 右はぶら下がり、左ひざを高く上げて段にのせる
+      const lk = smooth(0.18, 0.48, c) * (1 - smooth(0.72, 0.95, c)), rk = smooth(0.04, 0.25, c) * (1 - smooth(0.78, 1, c));
+      hipL = lerp(hipL, -1.85, lk); kneeL = lerp(kneeL, 2.15, lk);
+      hipR = lerp(hipR, 0.12, rk); kneeR = lerp(kneeR, 0.45, rk);
+      if (lk > 0.05 || rk > 0.05) { footFlat = 0; footL = lerp(footL, 0.3, lk); footR = lerp(footR, 0.5, rk); }
+      lean = lerp(lean, 0.55, smooth(0.25, 0.6, c) * (1 - smooth(0.72, 0.97, c)));
+      headP -= 0.35 * (1 - smooth(0.12, 0.45, c));
+      bob = 0;
+    }
     if (p.lookY) headY += p.lookY * 0.9;
     // スマホを見る
     if (p.phone > 0 && !p.aim && !p.sit) { const k = p.phone; shR = lerp(shR, -0.5, k); abR = lerp(abR, 0.32, k); elR = lerp(elR, -1.8, k); headP += 0.38 * k; }
