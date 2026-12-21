@@ -1797,7 +1797,7 @@ void main(){
     rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
     bloom.enabled = Q.bloom;
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
-    chunks.hd = !!Q.hd; crowd.hd = !!Q.hd; // ハイディテール: 近くの建物・人に細かい部品（車は描くループで）
+    chunks.hd = !!Q.hd; // ハイディテール: 近くの建物に細かい部品（車は描くループで。人は今まで通り）
     peds.maxCiv = Math.round(Q.peds * O.density);
     traffic.density = O.density * Q.cars;
     renderer.shadowMap.type = Q.shadow >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;

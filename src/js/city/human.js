@@ -158,21 +158,13 @@ export class Crowd {
     P('item', gunG, mat(0.7), 3, false);
     const umbG = new THREE.ConeGeometry(1, 0.34, 14, 1, false); umbG.translate(0, 0.17, 0);
     P('umb', umbG, cloth, 1, true);
-    // ハイディテール（近くの人だけ）: 靴底・ベルト・えり・警官のバッジ
-    const tor = new THREE.TorusGeometry(1, 0.28, 6, 20); tor.rotateX(Math.PI / 2);
-    P('sole', box, mat(0.8), 2, false);
-    P('belt', new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), mat(0.5), 1, false);
-    P('buckle', box, mat(0.25, 0.9), 1, false);
-    P('collar', tor, cloth, 1, false);
-    P('badge', box, mat(0.3, 0.9), 1, false);
-    this.hd = false; this.hdR2 = 22 * 22; this.cx = 0; this.cy = 0; this.cz = 0;
     this.n = {};
     this.handR = new THREE.Matrix4();
     this.ox = 0; this.oy = 0; this.oz = 0;
   }
   // o: 描く原点（カメラの近く）。行列は原点からの位置で持つ（島の端のような遠い所でも float32 の丸めでガタガタしない）
   begin(o) {
-    if (o) { this.cx = o.x; this.cy = o.y; this.cz = o.z; this.ox = Math.round(o.x / 16) * 16; this.oy = Math.round(o.y / 16) * 16; this.oz = Math.round(o.z / 16) * 16; }
+    if (o) { this.ox = Math.round(o.x / 16) * 16; this.oy = Math.round(o.y / 16) * 16; this.oz = Math.round(o.z / 16) * 16; }
     for (const im of this.parts) { im.count = 0; im.position.set(this.ox, this.oy, this.oz); }
   }
   end() {
@@ -192,18 +184,6 @@ export class Crowd {
     im.setMatrixAt(im.count, _w);
     im.setColorAt(im.count, _c.setHex(col));
     im.count++;
-  }
-
-  // ハイディテールの部品（靴底・ベルト・えり・バッジ）。顔と手は今まで通り（ユーザーの希望 2026-12-21）
-  addHD(p, L, s, w, pel, ch) {
-    // 靴底（白いスニーカー風か、黒いゴム）
-    const sole = L.shoes === 0xe8e8e8 || L.shoes === 0x2a2a34 || L.shoes === 0x3a2a1e ? 0xdcd8cf : 0x1c1a18;
-    for (const fi of [12, 13]) this.put(this.sole, M[fi], 0, -0.03 * s - 0.034, 0.04, 0.098, 0.018, 0.35, sole);
-    // ベルトとバックル、シャツのえり
-    this.put(this.belt, pel, 0, 0.075 * s, 0, 0.168 * w, 0.032, 0.108 * w, L.cop ? 0x111111 : 0x2a2018);
-    this.put(this.buckle, pel, 0, 0.075 * s, 0.108 * w + 0.002, 0.032, 0.024, 0.008, 0xbfbab0);
-    if (!L.jk) this.put(this.collar, ch, 0, 0.425 * s, 0.004, 0.06, 0.045, 0.064, L.shirt);
-    if (L.cop) this.put(this.badge, ch, 0.075 * w, 0.31 * s, 0.108 * w, 0.03, 0.036, 0.006, 0xd4af37);
   }
 
   // 1 人分の部品を書き込む。base を渡すと（車の座席など）その行列の中に置く
@@ -434,7 +414,6 @@ export class Crowd {
       this.put(this.shin, M[mi + 1], 0, 0, 0, 1, s, 1, pants);
       this.put(this.shoe, M[mi === 8 ? 12 : 13], 0, -0.03 * s, 0.04, 0.105, 0.075, 0.18, L.shoes);
     }
-    if (this.hd && (p.x - this.cx) ** 2 + (p.y - this.cy) ** 2 + (p.z - this.cz) ** 2 < this.hdR2) this.addHD(p, L, s, w, pel, ch);
     // 手の銃
     if (p.gun === 4) {
       // ロケットランチャー: 肩にのせる太い筒（オリーブ色）と、先の弾頭
