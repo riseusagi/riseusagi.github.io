@@ -110,14 +110,13 @@ async function boot() {
   // ---------------------------------------------------------------- 描画の準備
   const QUALITY = {
     // propVis: 小物（街灯・消火栓など）を見せる距離、treeHiR: 細かい木の距離、detailVis: 植え込み・路面の線、shadowEvery: 影を何フレームごとに描くか（交互に重くなって歩くとガクガクするので今は使わない）、cars: 車の数の倍率
-    min: { farCity: 800, pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60 , hd: false },
-    low: { farCity: 1100, pr: 1, shadow: 1024, shadowR: 30, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, cars: 0.8, impD: 55, pedVis: 90 , hd: false },
-    mid: { farCity: 1600, pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150 , hd: false },
-    high: { farCity: 2200, pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170 , hd: false },
+    min: { farCity: 800, pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60 },
+    low: { farCity: 1100, pr: 1, shadow: 1024, shadowR: 30, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, cars: 0.8, impD: 55, pedVis: 90 },
+    mid: { farCity: 1600, pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150 },
+    high: { farCity: 2200, pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170 },
   };
   // 細かい設定（プリセットの上に上書きする項目。スマホと PC で別々）
   const QCK = touch ? 'qcT' : 'qc';
-  const HD_CAR_R = 45; // ハイディテールの車の細部を描く距離
   const curQ = () => { const base = QUALITY[CS.opt[QK]] || QUALITY.mid, c = CS.opt[QCK]; return c && Object.keys(c).length ? Object.assign({}, base, c) : base; };
   let Q = curQ();
   let renderer;
@@ -622,6 +621,8 @@ void main(){
       save(); return '銃ぜんぶ＋弾たっぷり';
     },
     MUGENDAN: () => toggle('ammo', '弾が減らない ON', '弾が減らない OFF'),
+    RIRODONASHI: () => { const r = toggle('noreload', 'リロードなしで撃ち放題 ON', 'リロードなし OFF'); if (GM.cheats.noreload) P.reloadT = 0; return r; },
+    RENSHA: () => toggle('rapid', '連射（武器の待ち時間なし）ON', '連射 OFF'),
     NIGEKIRI: () => { if (police.level === 0) return '手配されていない'; police.clear('手配が消えた'); return '手配を消した'; },
     OIKAKETE: () => { police.setLevel(Math.min(5, police.level + 1)); return `手配 ★${police.level}`; },
     SENSHA: () => {
@@ -1212,7 +1213,10 @@ void main(){
   let rainSnd = null;
   function updateRain(dt) {
     const W = GM.weather, k = W.rain;
-    rain.visible = k > 0.03 && !GM.inside; // 建物の中では降らない
+    // 建物の中・地下（地下鉄の駅・トンネル・地下を走る電車）では降らない
+    const rl = GM.rail, cp0 = camera.position;
+    const under = !!(rl && (rl.under || (rl.ride && !rl.ride.tr.L.elev))) || cp0.y < heightAt(cp0.x, cp0.z) - 2.5;
+    rain.visible = k > 0.03 && !GM.inside && !under;
     if (audio.ctx && audio.ctx.state === 'running') {
       if (!rainSnd) {
         const s = audio.ctx.createBufferSource(); s.buffer = audio.white; s.loop = true;
@@ -1221,7 +1225,7 @@ void main(){
         s.connect(f).connect(g).connect(audio.master); s.start();
         rainSnd = g;
       }
-      rainSnd.gain.setTargetAtTime(k * (P.car ? 0.09 : GM.inside ? 0.04 : 0.16), audio.ctx.currentTime, 0.4);
+      rainSnd.gain.setTargetAtTime(k * (under ? 0.015 : P.car ? 0.09 : GM.inside ? 0.04 : 0.16), audio.ctx.currentTime, 0.4);
     }
     if (!rain.visible) return;
     rainMat.opacity = 0.32 * k * (0.5 + GM.day * 0.5);
@@ -1650,7 +1654,8 @@ void main(){
     // 武器の切り替え
     for (let i = 0; i < WEAPON_ORDER.length; i++) if (pressed.has('Digit' + (i + 1))) setWeapon(WEAPON_ORDER[i]);
     if (pressed.has('KeyQ')) cycleWeapon(-1);
-    // リロード
+    // リロード（リロードなしのチート中はしない）
+    if (GM.cheats.noreload) P.reloadT = 0;
     if (P.reloadT > 0) {
       P.reloadT -= dt;
       if (P.reloadT <= 0) { const have = CS.guns[P.weapon] || 0; P.clip[P.weapon] = Math.min(W.mag, have); }
@@ -1659,7 +1664,7 @@ void main(){
     if (can && !W.melee && pressed.has('KeyR') && (P.clip[P.weapon] || 0) < Math.min(W.mag, CS.guns[P.weapon] || 0)) { P.reloadT = W.reload; arms.reloadSound(); }
     if (!fire || P.fireCool > 0) { if (!ms.l) P.semi = false; return; }
     if (W.melee) {
-      P.fireCool = W.rate; P.person.punch = 1; P.aimT = 0.4;
+      P.fireCool = GM.cheats.rapid ? 0.08 : W.rate; P.person.punch = 1; P.aimT = 0.4;
       setTimeout(() => {
         const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
         let hitL = false;
@@ -1687,15 +1692,16 @@ void main(){
       }, 140);
       return;
     }
-    if (!W.auto && P.semi && !touch) return;
+    if (!W.auto && P.semi && !touch && !GM.cheats.rapid) return; // 連射チート: 単発の銃も押しっぱなしで撃てる
     P.semi = true;
+    if (GM.cheats.noreload) { P.reloadT = 0; P.clip[P.weapon] = W.mag; } // リロードなし: 弾がなくてもいつも満タン
     const clip = P.clip[P.weapon] || 0;
     if (clip <= 0) {
       if ((CS.guns[P.weapon] || 0) > 0) { P.reloadT = W.reload; arms.reloadSound(); } else { arms.click(); P.fireCool = 0.3; ui.toast('弾がない（ガンショップで買える）', 1.5); }
       return;
     }
-    if (!GM.cheats.ammo) { P.clip[P.weapon] = clip - 1; CS.guns[P.weapon] = Math.max(0, (CS.guns[P.weapon] || 0) - 1); }
-    P.fireCool = W.rate; P.aimT = 0.8;
+    if (!GM.cheats.ammo && !GM.cheats.noreload) { P.clip[P.weapon] = clip - 1; CS.guns[P.weapon] = Math.max(0, (CS.guns[P.weapon] || 0) - 1); }
+    P.fireCool = GM.cheats.rapid ? (W.rocket ? 0.05 : 0) : W.rate; P.aimT = 0.8; // 連射: 毎フレーム撃てる（ロケットだけ重くならないよう 0.05 秒）
     // 体の向きが合うまでは少しずれる
     const muzzle = muzzleOf(P.person, W.gun >= 3 ? W.gun : W.gun === 2, _m);
     const spread = (P.aim ? 1 : W.hip ? W.hip / W.spread : 2.4) * (P.onGround ? 1 : 2) * (P.crouch ? 0.7 : 1) * (1 + Math.hypot(P.vel.x, P.vel.z) * (W.scope ? 0.5 : 0.12));
@@ -1797,7 +1803,6 @@ void main(){
     rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
     bloom.enabled = Q.bloom;
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
-    chunks.hd = !!Q.hd; // ハイディテール: 近くの建物に細かい部品（車は描くループで。人は今まで通り）
     peds.maxCiv = Math.round(Q.peds * O.density);
     traffic.density = O.density * Q.cars;
     renderer.shadowMap.type = Q.shadow >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
@@ -2068,7 +2073,6 @@ void main(){
       const iD = Q.impD, imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.special && !c.spec.tank && d2 > (c._imp ? (iD - 10) * (iD - 10) : iD * iD) && carLod.add(c);
       c.setImpostor(!!imp);
       if (!imp) c.setLod(d2 > (iD - 15) * (iD - 15));
-      c.setHD(!imp && Q.hd && !c.exploded && d2 < HD_CAR_R * HD_CAR_R);
     }
     carLod.end();
     updateSky(dt, realT);

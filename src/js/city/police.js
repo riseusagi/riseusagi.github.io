@@ -1,6 +1,6 @@
 // 道の地図（A*）・目的地へ走る運転・手配度と警察（パトカー・警官・ヘリ）・サイレン
 import * as THREE from 'three';
-import { G, ROADS, lineClass, segExists, lineCenter, roadQuery, lanePoint, heightAt, groundInfo, urban, coastDist, waterAt } from './world.js';
+import { G, ROADS, lineClass, segExists, lineCenter, roadQuery, lanePoint, heightAt, groundInfo, floorAt, urban, coastDist, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
@@ -778,7 +778,12 @@ export class Police {
       let hit = null, hitMech = false;
       const f = GM.segHit(a.x, a.y, a.z, n.x, n.y, n.z);
       if (f < 0.999) hit = _h.lerpVectors(a, n, Math.max(0, f - 0.02));
-      if (!hit) { const gh = groundInfo(n.x, n.z, false).h; if (n.y < gh + 0.05) hit = _h.set(n.x, gh + 0.2, n.z); }
+      if (!hit) {
+        // 地下（地下鉄の駅・トンネル）では地下の床で当たる。トンネルの外へ出たら（土の中）地上の高さになるので、そこで当たる
+        let gh = groundInfo(n.x, n.z, false).h;
+        if (a.y < gh - 1.2) gh = floorAt(n.x, n.z, a.y);
+        if (n.y < gh + 0.05) hit = _h.set(n.x, Math.max(n.y, gh + 0.2), n.z);
+      }
       // 見た目だけの弾: 建物・地面で消えるだけ（爆発は持ち主の知らせで起きる）
       if (s.ghost) {
         if (hit || s.t > 3.2) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }

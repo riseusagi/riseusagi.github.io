@@ -11,7 +11,6 @@ import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
 import { ownedWalkways, walkwayBlocked } from './walkways.js';
-import { buildChunkHD } from './chunkhd.js';
 
 export const DETAIL_R = 270, DROP_R = 340, TREE_HI_R = 230;
 
@@ -60,14 +59,11 @@ export function n2w(fp, nx, ny, nz) {
   const c = Math.cos(fp.yaw), s = Math.sin(fp.yaw);
   return [nx * c + nz * s, ny, -nx * s + nz * c];
 }
-// ハイディテール用: buildBase のあいだ、建物の壁（足もと・てっぺん・模様・色）を覚えておく（近づいたら細かい部品をつける）
-let FAC = null;
 export function setTile(mb, tile, seed, tint) { mb.ex = [tile.i, seed, 0, tile.fl]; mb.col = tint; }
 
 // 箱の 4 面（fp: x,z,hx,hz,yaw）。vBase は窓の段の基準高さ
 export function walls(mb, fp, y0, y1, tile, vBase, seed, tint) {
   setTile(mb, tile, seed, tint);
-  if (FAC && mb.ex && y1 - y0 > 1.5) FAC.push({ x: fp.x, z: fp.z, hx: fp.hx, hz: fp.hz, yaw: fp.yaw || 0, y0, y1, tile, vBase, tint: tint || [1, 1, 1], roof: false });
   const sides = [[1, 0, fp.hx, fp.hz], [-1, 0, fp.hx, fp.hz], [0, 1, fp.hz, fp.hx], [0, -1, fp.hz, fp.hx]];
   const v0 = (y0 - vBase) / tile.hm, v1 = (y1 - vBase) / tile.hm;
   for (const [nx, nz, dist, half] of sides) {
@@ -88,9 +84,7 @@ export function roofTop(mb, fp, y, tile, seed, tint) {
   mb.face(P[0], P[1], P[2], P[3], 0, 1, 0, U);
 }
 export function boxPart(mb, fp, y0, y1, wallTile, roof, vBase, seed, tint, roofTint) {
-  const n0 = FAC ? FAC.length : 0;
   walls(mb, fp, y0, y1, wallTile, vBase, seed, tint);
-  if (roof && FAC && FAC.length > n0) FAC[FAC.length - 1].roof = true;
   if (roof) roofTop(mb, fp, y1, roof, seed, roofTint || tint);
 }
 // 切妻屋根（棟はローカル x 方向）
@@ -140,8 +134,6 @@ export class ChunkManager {
     this.genTime = 0;
     this.foreign = new Map(); // 自分のチャンクの外にはみ出した当たり判定（曲がった道の壁・橋の欄干）
     // 軽量化: 画質ごとに、小物・細かい木・植え込みと路面の線を見せる距離
-    this.hd = false; this.hdVis = 130; this.hdBudget = 1;
-    this.hdMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05 });
     this.propVis = opts.propVis || 270; this.treeHiR = opts.treeHiR || TREE_HI_R; this.detailVis = opts.detailVis || 300;
   }
   // チャンクの中身の見せる・隠す（距離で）
@@ -154,12 +146,7 @@ export class ChunkManager {
     if (ch.props) { const pv = show && d < this.propVis; if (ch.props.visible !== pv) ch.props.visible = pv; }
     const dv = d < this.detailVis;
     if (ch.detailVis !== dv) { ch.detailVis = dv; for (const m of ch.details) m.visible = dv; }
-    // ハイディテール: 近くのチャンクの建物に細かい部品（初めて近づいたときに 1 フレーム 1 つずつ作る）
-    const hv = this.hd && show && d < this.hdVis;
-    if (hv && ch.hdMesh === undefined && ch.base && this.hdBudget > 0) { this.hdBudget--; ch.hdMesh = this.buildHD(ch); }
-    if (ch.hdMesh && ch.hdMesh.visible !== hv) ch.hdMesh.visible = hv;
   }
-  buildHD(ch) { return buildChunkHD(ch, this.hdMat) || null; }
   key(cx, cz) { return (cx + 50000) * 100000 + (cz + 50000); }
   get(cx, cz) { return this.chunks.get(this.key(cx, cz)); }
 
@@ -172,7 +159,6 @@ export class ChunkManager {
   // ホストがみんなのまわりの車・人を動かすので、建物・街灯などに正しく当たる
   update(px, pz, budgetMs = 6, centers = null) {
     const t0 = performance.now();
-    this.hdBudget = 1;
     // sr: ほかの人のまわりで読む半径。物理で動かす車はその人から 75m 以内、人は 170m くらいまでなので 190m（280m だと重かった）
     const r = this.radius, sr = this.srvR || 190, C = centers && centers.length ? centers : null;
     const dOther = (cx, cz) => { let m = Infinity; if (C) for (const c of C) { const d = this.chunkDist(cx, cz, c.x, c.z); if (d < m) m = d; } return m; };
@@ -332,12 +318,8 @@ export class ChunkManager {
       statics: [], R: rng(hashi(cx, cz, 1234)),
     };
     this.buildRoads(ch, info, B);
-    FAC = ch.fac = [];
-    try {
-      if (info.block) this.buildBlock(ch, info, B);
-      else this.buildRural(ch, info, B);
-    } finally { FAC = null; }
-    if (!ch.fac.length) ch.fac = null;
+    if (info.block) this.buildBlock(ch, info, B);
+    else this.buildRural(ch, info, B);
     for (const w of ownedWalkways(cx, cz)) this.buildWalkway(B, w);
 
     const grp = new THREE.Group();

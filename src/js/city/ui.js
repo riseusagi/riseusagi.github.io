@@ -553,7 +553,6 @@ export class UI {
       ['peds', '歩く人の数', [[30, '30'], [45, '45'], [90, '90'], [120, '120']]],
       ['cars', '車の数', [[0.55, '少'], [0.8, '中'], [1, '多']]],
       ['impD', '遠くの車をまとめる距離', [[40, '40m'], [55, '55m'], [85, '85m'], [100, '100m']]],
-      ['hd', 'ハイディテールモード（近くの車・建物を細かく）', [[false, 'オフ'], [true, 'オン']]],
     ];
     const qrow = ([k, t, list]) => `<div class="oc-qrow"><span>${t}</span><div class="oc-seg" data-qc="${k}">${list.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(Q[k] ?? (k === 'shadowEvery' ? 0 : '')) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
     body.innerHTML = `<h4>画質（プリセット）</h4>${preset}

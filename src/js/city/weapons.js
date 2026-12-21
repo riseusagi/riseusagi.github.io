@@ -1,6 +1,6 @@
 // 武器: 素手・ピストル・SMG・ショットガン・ライフル・スナイパーライフル・ロケットランチャー。当たり判定（人・車・建物・地面）、弾道・発砲炎・音
 import * as THREE from 'three';
-import { heightAt } from './world.js';
+import { heightAt, floorAt } from './world.js';
 import { clamp } from './noise.js';
 
 const V = THREE.Vector3;
@@ -49,8 +49,10 @@ export class Arms {
     if (f < 1) { best = f * range; hit = { kind: 'world', t: best, obj: null }; }
     // 地面
     if (d.y < -0.002) {
-      let t = (o.y - heightAt(o.x, o.z)) / -d.y;
-      for (let k = 0; k < 2 && t < best; k++) t = (o.y - heightAt(o.x + d.x * t, o.z + d.z * t)) / -d.y;
+      // 地下（地下鉄）では地下の床
+      const ug = o.y < heightAt(o.x, o.z) - 1.2, gh = ug ? (x, z) => floorAt(x, z, o.y) : heightAt;
+      let t = (o.y - gh(o.x, o.z)) / -d.y;
+      for (let k = 0; k < 2 && t < best; k++) t = (o.y - gh(o.x + d.x * t, o.z + d.z * t)) / -d.y;
       if (t > tmin && t < best) { best = t; hit = { kind: 'ground', t, obj: null }; }
     }
     // 人
