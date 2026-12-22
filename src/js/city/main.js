@@ -9,6 +9,7 @@ import { Horizon } from './occlusion.js';
 import { createMaterials, FOGU, MSFOG } from './materials.js';
 import { FarLand } from './farland.js';
 import { FarCity } from './farcity.js';
+import { ATMO_GLSL, SUN_I, atmoJS } from './atmo.js';
 import { CLOUD_GLSL, cloudTextures, cloudDefines, cloudShadeAt } from './clouds.js';
 import { Sea, makeWaterMaterial } from './sea.js';
 import { CarLOD } from './carlod.js';
@@ -169,24 +170,30 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
   const SKY_VERT = 'varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }';
   const SKY_FRAG = `
 uniform vec3 uSun, uMoon, uZenith, uHorizon, uGround, uSunCol, uGlow, uCloudCol;
-uniform float uNight, uTime, uCloud;
+uniform float uNight, uTime, uCloud, uOver;
 varying vec3 vDir;
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+#if CLOUD_Q > 0
+#define ATMO_N 12
+#else
+#define ATMO_N 7
+#endif
+${ATMO_GLSL}
 ${CLOUD_GLSL}
 void main(){
   vec3 d = normalize(vDir);
   float h = d.y, hb = max(h, 0.0);
-  vec3 col = mix(uHorizon, uZenith, pow(hb, 0.55));
-  if (h < 0.0) col = mix(uHorizon, uGround, smoothstep(0.0, 0.1, -h));
+  // 晴れ: 大気の散乱（atmo.js）。夜は暗い紺のグラデーションを足す。曇り・霧は灰色のグラデーションへ寄せる
+  vec3 da = normalize(vec3(d.x, hb + 0.002, d.z)); // 地平線より下は地平線の色
+  vec3 clear = atmo(da, uSun, 300.0) * ${SUN_I.toFixed(1)} + mix(vec3(0.016, 0.019, 0.03), vec3(0.003, 0.005, 0.012), pow(hb, 0.55)) * uNight;
+  vec3 col = mix(clear, mix(uHorizon, uZenith, pow(hb, 0.55)), uOver);
+  if (h < 0.0) col = mix(col, uGround, smoothstep(0.0, 0.1, -h));
   float sd = max(dot(d, uSun), 0.0);
-  vec2 dh = normalize(d.xz + vec2(1e-5)), sh = normalize(uSun.xz + vec2(1e-5));
-  float az = max(dot(dh, sh), 0.0);
-  col += uGlow * pow(az, 4.0) * exp(-abs(h) * 7.0);
-  col += uSunCol * (pow(sd, 8.0) * 0.12 + pow(sd, 90.0) * 0.45) * (1.0 - uCloud * 0.6);
+  col += uSunCol * (pow(sd, 8.0) * 0.12 + pow(sd, 90.0) * 0.45) * uOver * (1.0 - uCloud * 0.6); // 曇りのときの太陽のにじみ（晴れは大気が出す）
   col += uSunCol * smoothstep(0.99962, 0.99985, sd) * 40.0 * (1.0 - smoothstep(0.55, 0.9, uCloud));
   float md = max(dot(d, uMoon), 0.0);
   col += vec3(0.85, 0.9, 1.0) * (smoothstep(0.99975, 0.99992, md) * 3.0 + pow(md, 60.0) * 0.05) * uNight * (1.0 - uCloud * 0.8);
@@ -210,7 +217,7 @@ void main(){
   const skyU = {
     uSun: { value: new V(0, 1, 0) }, uMoon: { value: new V(0, -1, 0) }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
     uGround: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uCloudCol: { value: new THREE.Color() },
-    uNight: { value: 0 }, uTime: { value: 0 }, uCloud: { value: 0.42 },
+    uNight: { value: 0 }, uTime: { value: 0 }, uCloud: { value: 0.42 }, uOver: { value: 0 },
     uWeather: { value: null }, uDetail: { value: null }, uCam: { value: new V() }, uWind: { value: new THREE.Vector2() },
   };
   { const ct = cloudTextures(); skyU.uWeather.value = ct.weatherTex; skyU.uDetail.value = ct.detailTex; }
@@ -1135,6 +1142,7 @@ void main(){
 
   // ---------------------------------------------------------------- 時刻・空・天気
   const _c1 = new THREE.Color();
+  const _hz = [0, 0, 0], _ha = [0, 0, 0];
   const mixC = (out, a, b, t) => out.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
   // 目の慣れ（自動露出）: 日なたから日かげ・屋根の下・地下へ入ると少しずつ明るく見える
   const eye = { v: 1, t: 0, tgt: 1 };
@@ -1175,7 +1183,19 @@ void main(){
     skyU.uWind.value.x += dt * 7; skyU.uWind.value.y += dt * 2.6; // 雲は風でゆっくり流れる
     { const cs = Q.clouds && e > 0.02 ? cloudShadeAt(camera.position.x, camera.position.z, skyU.uWind.value, sd, skyU.uCloud.value) * (1 - smooth(0.6, 0.95, ov)) : 0;
       cloudShade = damp(cloudShade, cs, 0.8, dt); }
-    scene.fog.color.copy(skyU.uHorizon.value);
+    // 霧の色 = 地平線の空の色（大気の計算を、太陽の方・反対・横の 3 方向で平均）。曇り・霧は灰色へ
+    {
+      const over = clamp(smooth(0.45, 1, ov) * 0.9 + W.fog * 0.8, 0, 1); skyU.uOver.value = over;
+      const sx = sd.x, sz = sd.z, hl = Math.hypot(sx, sz) || 1, ax = sx / hl, az = sz / hl;
+      _hz[0] = _hz[1] = _hz[2] = 0;
+      for (const [x, z, w] of [[ax, az, 0.15], [-ax, -az, 0.35], [-az, ax, 0.25], [az, -ax, 0.25]]) {
+        atmoJS(x * 0.9992, 0.04, z * 0.9992, sd.x, sd.y, sd.z, 300, _ha);
+        for (let k = 0; k < 3; k++) _hz[k] += Math.min(_ha[k] * SUN_I, 1.6) * w;
+      }
+      _c1.setRGB(_hz[0] + 0.016 * nightF, _hz[1] + 0.019 * nightF, _hz[2] + 0.03 * nightF);
+      scene.fog.color.copy(_c1).lerp(skyU.uHorizon.value, over);
+      skyU.uGround.value.copy(scene.fog.color).multiplyScalar(0.35);
+    }
     const R = Q.radius, FR = Math.max(R, Q.farCity || 0); // 遠くの街（箱）まで見えるように霧を遠くへ
     scene.fog.near = lerp(R * 0.22 + (FR - R) * 0.12, 12, W.fog) * (1 - W.rain * 0.4);
     scene.fog.far = lerp(FR * 0.96, 140, W.fog) * (1 - W.rain * 0.35);
