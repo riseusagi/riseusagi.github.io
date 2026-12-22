@@ -124,12 +124,12 @@ function segExistsSlow(a, i, k) {
   if (v !== undefined) return v;
   const s = (k + 0.5) * G, L = i * G;
   const x = a === 0 ? L : s, z = a === 0 ? s : L;
+  const e0x = a === 0 ? L : k * G, e0z = a === 0 ? k * G : L, e1x = a === 0 ? L : (k + 1) * G, e1z = a === 0 ? (k + 1) * G : L;
   if (x * x + z * z > (COAST_IN - 600) ** 2) {
-    const e0x = a === 0 ? L : k * G, e0z = a === 0 ? k * G : L, e1x = a === 0 ? L : (k + 1) * G, e1z = a === 0 ? (k + 1) * G : L;
     if (Math.min(coastDist(x, z), coastDist(e0x, e0z), coastDist(e1x, e1z)) < 230) { segCache.set(key, false); return false; }
-    // 空港の土地には道を通さない（まわりの道は土地のふちで行き止まり）
-    if (airfieldAt(x, z, 30) || airfieldAt(e0x, e0z, 30) || airfieldAt(e1x, e1z, 30)) { segCache.set(key, false); return false; }
   }
+  // 空港の土地には道を通さない（まわりの道は土地のふちで行き止まり）。島の中ほどの空港もあるので、海の近くに限らず見る
+  if (airfieldAt(x, z, 30) || airfieldAt(e0x, e0z, 30) || airfieldAt(e1x, e1z, 30)) { segCache.set(key, false); return false; }
   if (c <= 1) v = c === 0 || countySpan(a, i, k);
   else {
     const u = urban(x, z);
