@@ -85,7 +85,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜8 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -1841,7 +1841,7 @@ void main(){
     // 体の向きが合うまでは少しずれる
     const muzzle = muzzleOf(P.person, W.gun >= 3 ? W.gun : W.gun === 2, _m);
     const spread = (P.aim ? 1 : W.hip ? W.hip / W.spread : 2.4) * (P.onGround ? 1 : 2) * (P.crouch ? 0.7 : 1) * (1 + Math.hypot(P.vel.x, P.vel.z) * (W.scope ? 0.5 : 0.12));
-    if (W.rocket) { fireRocket(muzzle, spread); return; }
+    if (W.rocket) { fireRocket(muzzle, spread, W.homing); return; }
     const r = arms.playerFire(P.weapon, muzzle, camera.position, GM.aimRay.d, spread);
     camS.recoil += W.scope ? 0.05 : (W.gun === 2 ? 0.012 : 0.018) * (W.pellets ? 3 : 1);
     camS.yaw += (Math.random() - 0.5) * 0.006;
@@ -1849,7 +1849,8 @@ void main(){
   }
 
   // ロケットランチャー: 視線の先へ砲弾（police.addShell）を撃つ。人にも当たり、直撃した車は爆発する
-  function fireRocket(muzzle, spread) {
+  // homing: 照準の近く（約 28° 以内・600m）の車・飛行機・ヘリ・ジムを追いかける（戦闘機のミサイルと同じ選び方）
+  function fireRocket(muzzle, spread, homing) {
     const cp = camera.position, cd = GM.aimRay.d;
     const toP = (P.pos.x - cp.x) * cd.x + (P.pos.y + 1.4 - cp.y) * cd.y + (P.pos.z - cp.z) * cd.z;
     const aim = arms.ray(cp, cd, 400, P, Math.max(0.5, toP + 0.4));
@@ -1857,7 +1858,9 @@ void main(){
     const d = tgt.sub(muzzle).normalize(), s = 0.004 * spread;
     d.x += (Math.random() - 0.5) * 2 * s; d.y += (Math.random() - 0.5) * 2 * s; d.z += (Math.random() - 0.5) * 2 * s; d.normalize();
     const p0 = muzzle.clone().addScaledVector(d, 0.3);
-    police.addShell(p0, d.clone().multiplyScalar(62), { byPlayer: true, rocket: true, g: 1.2, r: 7, dmg: 900, pow: 1.1, snd: 'cannon', life: 6, scale: 0.3, peds: true, burn: 2.8 });
+    const home = homing ? toys.novaTarget({ body: { pos: muzzle }, far: 600 }, cd) : null;
+    if (homing) ui.toast(home ? 'ロックオン' : '目標なし（まっすぐ飛ぶ）', 0.8);
+    police.addShell(p0, d.clone().multiplyScalar(homing ? 95 : 62), { byPlayer: true, rocket: true, g: homing ? 0 : 1.2, r: 7, dmg: 900, pow: 1.1, snd: 'cannon', life: homing ? 8 : 6, scale: 0.3, peds: true, burn: 2.8, home, turn: 4.5 });
     audio.cannon(p0);
     // うしろの噴射（バックブラスト）と煙
     for (let k = 0; k < 14; k++) effects.smoke.emit(muzzle.x - d.x * 1.2, muzzle.y - d.y * 1.2, muzzle.z - d.z * 1.2, -d.x * (4 + Math.random() * 6) + (Math.random() - 0.5) * 2, (Math.random() - 0.3) * 1.5, -d.z * (4 + Math.random() * 6) + (Math.random() - 0.5) * 2, 1 + Math.random(), 0.4, 2.6, 0.72, 0.7, 0.66, 0.5, 1.4, 0.15);

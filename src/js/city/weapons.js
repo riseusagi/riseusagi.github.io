@@ -1,4 +1,4 @@
-// 武器: 素手・ピストル・SMG・ショットガン・ライフル・スナイパーライフル・ロケットランチャー。当たり判定（人・車・建物・地面）、弾道・発砲炎・音
+// 武器: 素手・ピストル・SMG・ショットガン・ライフル・スナイパーライフル・ロケットランチャー・ホーミングランチャー。当たり判定（人・車・建物・地面）、弾道・発砲炎・音
 import * as THREE from 'three';
 import { heightAt, floorAt } from './world.js';
 import { clamp } from './noise.js';
@@ -14,8 +14,10 @@ export const WEAPONS = {
   sniper: { name: 'スナイパーライフル', dmg: 150, rate: 1.25, spread: 0.0012, hip: 0.05, mag: 5, reload: 2.6, range: 600, price: 15000, ammo: [10, 500], gun: 3, scope: true, snd: [2600, 0.32, 1.7] },
   // 砲弾（police.addShell）を撃つ。直撃した車は爆発する
   rocket: { name: 'ロケットランチャー', dmg: 0, rate: 1.4, spread: 0.004, mag: 1, reload: 2.6, range: 400, price: 30000, ammo: [3, 2400], gun: 4, rocket: true, snd: [900, 0.45, 1.5] },
+  // 照準の近くの車・飛行機・ヘリ・ジムを追いかける（toys.novaTarget で選ぶ）
+  homing: { name: 'ホーミングランチャー', dmg: 0, rate: 1.6, spread: 0.004, mag: 1, reload: 2.8, range: 600, price: 60000, ammo: [3, 4500], gun: 4, rocket: true, homing: true, snd: [900, 0.45, 1.5] },
 };
-export const WEAPON_ORDER = ['fist', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'rocket'];
+export const WEAPON_ORDER = ['fist', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'rocket', 'homing'];
 
 const _o = new V(), _d = new V(), _p = new V(), _q = new V(), _m = new V(), _n = new V();
 const MAXT = 96;

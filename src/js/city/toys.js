@@ -576,7 +576,7 @@ export class Toys {
   novaTarget(c, dir) {
     const GM = this.GM, b = c.body;
     let best = null, bs = Infinity;
-    const far = c.air ? 1500 : 450; // 飛行機から撃つときは遠くまで
+    const far = c.far || (c.air ? 1500 : 450); // 飛行機から撃つときは遠くまで
     const look = (o, pos, w) => {
       const dx = pos.x - b.pos.x, dy = pos.y - b.pos.y, dz = pos.z - b.pos.z, d = Math.hypot(dx, dy, dz);
       if (d < 8 || d > far) return;
