@@ -767,7 +767,7 @@ export class Police {
       // 追いかけるミサイル（ノヴァ・インフィニティ）: 目標へ向きを寄せる（速さはそのまま）
       if (s.home && !s.ghost) {
         const tg = s.home.body ? s.home.body.pos : s.home.pos;
-        if (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down) s.home = null;
+        if (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down || (s.home.st && (s.home.st.dead || s.home.st.car || GM.time - s.home.seen > 3))) s.home = null; // プレイヤー（オンライン）: 倒れた・乗った・いなくなった
         else {
           const sp = s.vel.length(), dx = tg.x - s.pos.x, dy = tg.y + 1 - s.pos.y, dz = tg.z - s.pos.z, dl = Math.hypot(dx, dy, dz) || 1;
           const k = Math.min(1, (s.turn || 4) * dt);

@@ -593,7 +593,10 @@ export class Toys {
     // オンライン: ほかのプレイヤーが乗っている飛行機・車（見た目の影）と、ほかの人の画面の警察のヘリ。当たると爆発の知らせで持ち主の画面でも壊れる
     const net = GM.net && GM.net.on ? GM.net : null;
     if (net) {
-      for (const r of net.remotes.values()) if (r.car && !r.car.exploded) look(r.car, r.car.body.pos, r.car.air ? 0.35 : 0.6);
+      for (const r of net.remotes.values()) {
+        if (r.car && !r.car.exploded) look(r.car, r.car.body.pos, r.car.air ? 0.35 : 0.6);
+        else if (r.st && !r.st.car && !r.st.pass && !r.st.dead && GM.time - r.seen < 3) look(r, r.pos, 0.5); // 歩いているプレイヤー
+      }
       if (net.world) for (const x of net.world.ph.values()) if (!x.down) look(x, x.pos, 0.5);
     }
     return best;
