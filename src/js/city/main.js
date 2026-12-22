@@ -518,7 +518,7 @@ void main(){
     const ride = !!RIDES[o.type]; // バイク・自転車
     const c = ride ? rides.add(o.type, sp.x, sp.z, sp.yaw, { color: o.color }) : makeCar(o.type, o.color, sp.x, sp.z, sp.yaw, 0);
     c.owned = true; c.reg = o;
-    if (ride) applyFinish(c);
+    if (ride) applyMods(c, o.mods); // バイク・自転車は塗装（仕上げ・MER）だけ
     else { if (o.mods) applyMods(c, o.mods); traffic.adopt(c); }
     places.waypoint = { x: sp.x, z: sp.z, col: 0x5aff8a, r: 3, label: ride ? `自分の${RIDES[o.type].name}` : '自分の車' }; places.routeT = 0;
     ui.toast(`${(CARS[o.type] || RIDES[o.type]).name} を近くの道に届けた（地図の目印）`, 3);

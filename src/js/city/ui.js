@@ -697,6 +697,7 @@ export class UI {
     const merOn = M.mm >= 0, pp = car.model.paint;
     const mer = merOn ? { m: M.mm, e: M.me, r: M.mr } : { m: Math.round(pp.metalness * 100), e: 0, r: Math.round(pp.roughness * 100) };
     const canMod = !car.spec.buildModel && !car.boat && !car.heli && !car.tank && !car.bike && !car.air; // ふつうの車だけ
+    const canFin = canMod || !!car.bike; // 仕上げ・MER はバイク・自転車も
     // 段階のボタン: [値, 名前, 値段]
     const seg = (k, opts) => `<div class="oc-seg" data-mk="${k}">${opts.map(([v, t, pr]) => `<button type="button" data-v="${v}" data-p="${pr}" class="${M[k] === v ? 'on' : ''}">${t}${pr && M[k] !== v ? `<em>${yen(pr)}</em>` : ''}</button>`).join('')}</div>`;
     const tabs = `<div class="oc-tabs oc-gtabs">${[['fix', '修理・登録'], ['paint', '塗装'], ['perf', '性能'], ['look', '見た目']].map(([k, t]) => `<button type="button" data-gt="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
@@ -706,12 +707,12 @@ export class UI {
       <button type="button" class="oc-item buy" data-reg><b>${car.reg ? '登録ずみ' : 'この車を登録'}</b><span>${car.reg ? '改造・塗装も覚えています' : 'スマホからいつでも呼べる（最大 8 台）。改造も一緒に覚える'}</span><em>${yen(0)}</em></button></div>`;
     else if (tab === 'paint') body = `<h4>色（${yen(500)}）</h4><div class="oc-pal">${cols.map((c) => `<button type="button" data-c="${c}" style="background:${hex(c)}" class="${car.color === c ? 'on' : ''}"></button>`).join('')}<input type="color" data-free value="${hex(car.color >>> 0 & 0xffffff)}" title="好きな色"></div>
       <p class="oc-note">右の四角で好きな色を選べます</p>
-      ${canMod ? `<h4>仕上げ</h4>${seg('f', [[0, 'ツヤ', 600], [1, 'マット', 600], [2, 'メタリック', 900], [3, 'クローム', 2500]])}
+      ${canFin ? `<h4>仕上げ</h4>${seg('f', [[0, 'ツヤ', 600], [1, 'マット', 600], [2, 'メタリック', 900], [3, 'クローム', 2500]])}
       <h4>PBR を自分で決める（MER）</h4>
       ${[['m', 'M メタリック', mer.m], ['e', 'E 発光', mer.e], ['r', 'R 粗さ', mer.r]].map(([k, t, v]) => `<label class="oc-vrow"><span style="min-width:7.5em">${t}</span><input type="range" min="0" max="100" value="${v}" data-mer="${k}"><output>${v}</output></label>`).join('')}
       <div class="oc-row"><button type="button" data-merok>決定（${yen(1500)}）</button>${merOn ? '<button type="button" class="ghost" data-meroff>仕上げに戻す</button>' : ''}</div>
-      <p class="oc-note">${merOn ? '今は MER を使っています（仕上げより優先）。' : ''}動かすと車に見本が出ます。決定するまでお金はかかりません</p>` : ''}`;
-    else if (!canMod) body = '<p class="oc-note">この乗り物は改造できない（ふつうの車だけ）</p>';
+      <p class="oc-note">${merOn ? '今は MER を使っています（仕上げより優先）。' : ''}動かすと${car.bike ? '' : '車に'}見本が出ます。決定するまでお金はかかりません</p>` : ''}`;
+    else if (!canMod) body = `<p class="oc-note">${car.bike ? 'バイク・自転車は塗装（色・仕上げ・MER）だけ変えられます' : 'この乗り物は改造できない（ふつうの車だけ）'}</p>`;
     else if (tab === 'perf') body = `<h4>エンジン（加速・最高速）</h4>${seg('e', [[0, 'ノーマル', 0], [1, 'Lv1', 2500], [2, 'Lv2', 6000], [3, 'Lv3', 12000]])}
       <h4>ブレーキ</h4>${seg('b', [[0, 'ノーマル', 0], [1, 'スポーツ', 1500], [2, 'レース', 4000]])}
       <h4>タイヤ（グリップ）</h4>${seg('t', [[0, 'ノーマル', 0], [1, 'スポーツ', 1500], [2, 'レース', 4500]])}

@@ -51,8 +51,14 @@ export function applyFinish(car, mer = null) {
 // 発光の色を塗装の色に合わせなおす（色を変えたあと・虹色チート）
 export function syncGlow(car) { const p = car.model && car.model.paint; if (p && p.emissiveIntensity > 0) p.emissive.copy(p.color); }
 
+// 塗装だけの乗り物（バイク・自転車）: 仕上げと MER だけを持つ
+const PAINT_KEYS = ['f', 'mm', 'me', 'mr'];
 export function applyMods(car, mods) {
-  const m = cleanMods(mods);
+  let m = cleanMods(mods);
+  if (car.bike) {
+    if (m) { const o = { ...MOD_DEF }; for (const k of PAINT_KEYS) o[k] = m[k]; m = isDefault(o) ? null : o; }
+    car.mods = m; applyFinish(car); return;
+  }
   car.mods = m;
   const M = m || MOD_DEF;
   // 性能（vehicle.js が使う）
