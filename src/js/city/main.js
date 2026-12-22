@@ -125,6 +125,21 @@ async function boot() {
     renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, powerPreference: 'high-performance' });
   } catch (e) { G3.failed(box); return; }
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // 発光（信号・ネオン・ランプなど）の色が白っぽくならないように: ACES は明るい部分を白へ寄せるので、
+  // 明るくて鮮やかな色だけは「色合いと鮮やかさはそのまま、明るさだけ ACES と同じ」にする（ff0000 はちゃんと ff0000 に光る）
+  if (!THREE.ShaderChunk.tonemapping_pars_fragment.includes('ACESFilmicToneMapping0')) {
+    THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 ACESFilmicToneMapping( vec3 color ) {', 'vec3 ACESFilmicToneMapping0( vec3 color ) {') + `
+vec3 ACESFilmicToneMapping( vec3 color ) {
+	vec3 a = ACESFilmicToneMapping0( color );
+	vec3 c = max( color, vec3( 0.0 ) ) * toneMappingExposure;
+	float m = max( max( c.r, c.g ), c.b ), n = min( min( c.r, c.g ), c.b );
+	if ( m < 1e-4 ) return a;
+	float w = smoothstep( 0.5, 0.88, ( m - n ) / m ) * smoothstep( 0.9, 2.4, m );
+	vec3 hp = c / m * max( max( a.r, a.g ), a.b );
+	return mix( a, hp, w );
+}
+`;
+  }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
