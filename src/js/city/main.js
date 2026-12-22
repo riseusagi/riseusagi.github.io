@@ -1849,7 +1849,7 @@ void main(){
   }
 
   // ロケットランチャー: 視線の先へ砲弾（police.addShell）を撃つ。人にも当たり、直撃した車は爆発する
-  // homing: 照準の近く（約 28° 以内・600m）の車・飛行機・ヘリ・ジムを追いかける（戦闘機のミサイルと同じ選び方）
+  // homing: 照準の近く（約 28° 以内・1500m）の車・飛行機・ヘリ・ジムを追いかける（戦闘機のミサイルと同じ選び方）
   function fireRocket(muzzle, spread, homing) {
     const cp = camera.position, cd = GM.aimRay.d;
     const toP = (P.pos.x - cp.x) * cd.x + (P.pos.y + 1.4 - cp.y) * cd.y + (P.pos.z - cp.z) * cd.z;
@@ -1858,9 +1858,9 @@ void main(){
     const d = tgt.sub(muzzle).normalize(), s = 0.004 * spread;
     d.x += (Math.random() - 0.5) * 2 * s; d.y += (Math.random() - 0.5) * 2 * s; d.z += (Math.random() - 0.5) * 2 * s; d.normalize();
     const p0 = muzzle.clone().addScaledVector(d, 0.3);
-    const home = homing ? toys.novaTarget({ body: { pos: muzzle }, far: 600 }, cd) : null;
+    const home = homing ? toys.novaTarget({ body: { pos: muzzle }, far: 1500 }, cd) : null; // 戦闘機のミサイルと同じ（1500m・曲がる強さ 7・170m/s）
     if (homing) ui.toast(home ? 'ロックオン' : '目標なし（まっすぐ飛ぶ）', 0.8);
-    police.addShell(p0, d.clone().multiplyScalar(homing ? 95 : 62), { byPlayer: true, rocket: true, g: homing ? 0 : 1.2, r: 7, dmg: 900, pow: 1.1, snd: 'cannon', life: homing ? 8 : 6, scale: 0.3, peds: true, burn: 2.8, home, turn: 4.5 });
+    police.addShell(p0, d.clone().multiplyScalar(homing ? 170 : 62), { byPlayer: true, rocket: true, g: homing ? 0 : 1.2, r: 7, dmg: 900, pow: 1.1, snd: 'cannon', life: homing ? 8 : 6, scale: 0.3, peds: true, burn: 2.8, home, turn: 7 });
     audio.cannon(p0);
     // うしろの噴射（バックブラスト）と煙
     for (let k = 0; k < 14; k++) effects.smoke.emit(muzzle.x - d.x * 1.2, muzzle.y - d.y * 1.2, muzzle.z - d.z * 1.2, -d.x * (4 + Math.random() * 6) + (Math.random() - 0.5) * 2, (Math.random() - 0.3) * 1.5, -d.z * (4 + Math.random() * 6) + (Math.random() - 0.5) * 2, 1 + Math.random(), 0.4, 2.6, 0.72, 0.7, 0.66, 0.5, 1.4, 0.15);
