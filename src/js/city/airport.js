@@ -5,7 +5,7 @@
 // 地上の動き: ゲート → 駐機場 → 平行誘導路 → 滑走路の内陸側の端で向きを変え、海へ向かって離陸。
 // 着陸は海の側から内陸へ向かって降り、広い出口から誘導路へ出てゲートへ。
 // 見た目: 空港ごとに 1 つのグループ。舗装と芝は重ならない四角に分けた 1 枚の面（ちらつかない）で、線や記号は絵（テクスチャ）に描く。
-// 建物・止まっている機体・駐車場の車は材質ごとに 1 つにまとめ、灯火は InstancedMesh。遠いと描かない。
+// 建物は材質ごとに 1 つにまとめ、灯火は InstancedMesh。遠いと描かない。
 import * as THREE from 'three';
 import { G, heightAt, floorHooks, SEA_Y } from './world.js';
 import { makeStatic } from './chunks.js';
@@ -326,7 +326,7 @@ function portMats() {
     facade: new THREE.MeshStandardMaterial({ map: T.facade, roughness: 0.12, metalness: 0.55 }),
     door: new THREE.MeshStandardMaterial({ map: T.door, roughness: 0.55, metalness: 0.4 }),
     fence: new THREE.MeshStandardMaterial({ map: T.fence, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.5 }),
-    car: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.4 }), carGlass: std(0x1d2630, 0.1, 0.6),
+    carGlass: std(0x1d2630, 0.1, 0.6),
     lWhite: glow(2.4, 2.2, 1.6), lBlue: glow(0.25, 0.6, 3), lGreen: glow(0.3, 3, 0.6), lRed: glow(3, 0.25, 0.2), lFlood: glow(3, 2.8, 2.2),
   };
   return PM;
@@ -500,13 +500,11 @@ export class Airways {
     const s2 = new THREE.Mesh(new THREE.PlaneGeometry(48, 12), sm); s2.position.set((T0.u0 + T0.u1) / 2, 15, -(T0.v1 + 18.6)); s2.rotation.y = Math.PI; g.add(s2);
     bx(PMt.dark, (hu0 + hu1) / 2 - 37, (hu0 + hu1) / 2 + 37, T0.v0 + 5.6, T0.v0 + 6.2, T0.h + 13.5, T0.h + 31.5);
     bx(PMt.dark, (T0.u0 + T0.u1) / 2 - 25, (T0.u0 + T0.u1) / 2 + 25, T0.v1 + 18, T0.v1 + 18.4, 8.8, 21.2);
-    // 止まっている機体（ほかのゲート）と、そこへの搭乗橋
+    // ほかのゲートの搭乗橋。そこに止まっている機体は乗れる旅客機（parkTick が置く）
+    ap.parks = [];
     for (const pu of PARK_U) {
-      const m = buildAirliner(AIRFIELDS[(AIRFIELDS.indexOf(af) + 1 + PARK_U.indexOf(pu)) % 4].col, {});
-      m.group.position.set(pu, 0, -GATE_V); m.group.rotation.y = -Math.PI / 2; // 機首を -u へ
-      g.add(m.group); B.addObject(m.group, g); g.remove(m.group);
-      solid(pu - Z1 - 4, pu - Z0 + 7, GATE_V - R, GATE_V + R, 0, CY + R);
-      solid(pu - 6, pu + 9, GATE_V - 15, GATE_V + 15, 1.6, 2.8);
+      const [px, pz] = afWorld(af, pu, GATE_V);
+      ap.parks.push({ x: px, z: pz, yaw: Math.atan2(-af.ux, -af.uz), col: AIRFIELDS[(AIRFIELDS.indexOf(af) + 1 + PARK_U.indexOf(pu)) % 4].col, ride: null, away: true });
       // 搭乗橋（ターミナルからドアへ）
       const du = pu - DOOR_Z;
       bx(PMt.wall, du - 1.6, du + 1.6, GATE_V + R + 0.6, T0.v0, FLOOR - 0.2, FLOOR + 2.8);
@@ -578,20 +576,6 @@ export class Airways {
     }
     { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(fu, 2)); gg.computeVertexNormals(); const m = new THREE.Mesh(gg, PMt.fence); g.add(m); }
     B.build(g);
-    // --- 駐車場の車（色ちがいの InstancedMesh）
-    {
-      const rr = mulberry(af.x | 0), spots = [];
-      const pv0 = TERM.v1 + 24;
-      for (let row = 0; row * 16 + 16 <= 285 - pv0; row++) for (const off of [2.5, 13.5]) for (let u = -1098.75; u < -441; u += 2.5) if (rr() < 0.42) spots.push([u, pv0 + row * 16 + off, rr() < 0.5 ? 0 : Math.PI]);
-      const body = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.75, 4.4), PMt.car, spots.length), cab = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.6, 2.3), PMt.carGlass, spots.length);
-      const cols = [0xf2f2f2, 0x1d1f22, 0x9ba1a8, 0x2a4f8f, 0xa52a2a, 0x6b7b52, 0xd8d2c0];
-      const c = new THREE.Color();
-      spots.forEach(([u, v, ry], i) => {
-        body.setMatrixAt(i, M4(u, 0.62, -v, 0, ry)); cab.setMatrixAt(i, M4(u, 1.3, -v + (ry ? 0.2 : -0.2), 0, ry));
-        body.setColorAt(i, c.setHex(cols[Math.floor(rr() * cols.length)]));
-      });
-      body.receiveShadow = true; body.castShadow = true; g.add(body, cab);
-    }
     // --- 灯火（光る小さな箱。種類ごとに InstancedMesh）
     const lights = { lWhite: [], lBlue: [], lGreen: [], lRed: [] };
     for (let u = -RW_U + 40; u <= RW_U - 40; u += 60) for (const s of [-1, 1]) lights.lWhite.push([u, RW_V + s * (RW_HW + 1.5), 0.3]);
@@ -722,6 +706,8 @@ export class Airways {
       pl.m.strobe.emissiveIntensity = (t % 1.3) < 0.08 ? 6 : 0;
       pl.m.headMat.emissiveIntensity = pl.alt < 300 && !pl.gate ? 3 : 0;
     }
+    this.parkT = (this.parkT || 0) - dt;
+    if (this.parkT <= 0) { this.parkT = 1; this.parkTick(); }
     // 乗っている
     if (this.ride) this.rideTick();
     else if (!P.car && !P.mech && !P.pass && !P.dead) this.footInteract(dt);
@@ -732,6 +718,23 @@ export class Airways {
     const ap = this.portAt(P.pos.x, P.pos.z);
     if (ap && !this.told.has(ap.key) && !this.ride) { this.told.add(ap.key); GM.toast('旅客機で島のほかの空港へ行けます（ターミナル前のゲートの階段から）', 4); }
     if (!ap) this.told.clear();
+  }
+  // ほかのゲートの使われていない旅客機: 近くに来たら本物の乗り物（rides の liner）を置く。F で操縦席に乗って飛べる。
+  // 持っていかれたら、いちど離れてから戻ると新しいのが来る（屋上のヘリと同じ）
+  parkTick() {
+    const GM = this.GM, P = GM.P, rides = GM.rides; if (!rides) return;
+    const fp = GM.focusPos ? GM.focusPos() : P.pos, far = 700;
+    for (const ap of this.ports) for (const k of ap.parks || []) {
+      const d = Math.hypot(k.x - fp.x, k.z - fp.z), c = k.ride;
+      if (c && (!rides.list.includes(c) || c === P.car || Math.hypot(c.body.pos.x - k.x, c.body.pos.z - k.z) > 20)) { c.padKey = null; k.ride = null; } // 乗っていかれた
+      if (d > far) {
+        k.away = true;
+        if (k.ride) { rides.remove(k.ride); k.ride = null; }
+      } else if (!k.ride && k.away && d < far - 50 && !(GM.net && GM.net.on && GM.net.world.proxyNear(k.x, k.z, 25))) { // オンライン: ほかの人の機体が置いてあれば出さない
+        k.ride = rides.add('liner', k.x, k.z, k.yaw, { color: k.col, y: ap.H });
+        k.ride.padKey = 'park'; k.away = false;
+      }
+    }
   }
   // 地上: 乗りこみ・ゲートの案内・動いている機体にぶつかる
   footInteract() {

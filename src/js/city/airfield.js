@@ -11,7 +11,7 @@ export const TW_V = -80, TW_HW = 11.5;                       // 平行誘導路
 export const APRON = { u0: -1160, u1: -380, v0: TW_V + TW_HW, v1: 80 };
 export const TERM = { u0: -1100, u1: -440, v0: 80, v1: 135, h: 22 }; // ターミナルビル
 export const GATE_U = -800, GATE_V = 40;                     // 旅客機が止まる所（機首は -u）
-export const PARK_U = [-1060, -440];                         // ほかのゲートに止まっている機体（飾り）
+export const PARK_U = [-1060, -440];                         // ほかのゲートに止まっている機体（乗れる旅客機。airport.js の parkTick）
 
 export const AIRFIELDS = [
   { key: 'E', name: 'イーストベイ空港', x: 21069, z: -2579, ang: 9, H: 3, col: 0x1f6fd0 },

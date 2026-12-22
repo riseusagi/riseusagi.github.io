@@ -849,7 +849,7 @@ void main(){
       // 車の箱からの距離
       const lx = Math.abs(dx * b.ax[0].x + dz * b.ax[0].z) - c.spec.geo.W / 2, lz = Math.abs(dx * b.ax[2].x + dz * b.ax[2].z) - c.spec.geo.L / 2;
       const d = Math.hypot(Math.max(0, lx), Math.max(0, lz));
-      if (d < 2.2 && d < bd && Math.abs(b.pos.y - P.pos.y) < 2.5) { bd = d; best = c; }
+      if (d < 2.2 && d < bd && Math.abs(b.pos.y - P.pos.y) < (c.air ? 4.5 : 2.5)) { bd = d; best = c; } // 飛行機は機体の中心が高い（旅客機は地面から 3m）
     }
     // オンライン: ほかの人の画面の車（乗るときは引き渡してもらう）
     if (net.on) { const nb = net.world.nearestProxyCar(P.pos); if (nb && nb.d < bd) best = nb.car; }
