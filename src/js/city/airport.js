@@ -1,4 +1,4 @@
-// 空港と旅客機（空の旅）。島の陸の上に空港が 4 つ（土地は airfield.js: 地形を平らにし、道・建物・木・水をどけてある）。
+// 空港と旅客機（空の旅）。島の陸の上に空港が 5 つ（土地は airfield.js: 地形を平らにし、道・建物・木・水をどけてある）。
 // 旅客機は時計（ラジオと同じ。オンラインはホストに合わせた時計）で決まる時刻表どおりに島をひと回りするので、
 // だれの画面でも同じ所を飛ぶ（メッセージはいらない）。乗っている人だけ m.ar（機体の番号と機内の位置）を送る。
 // 乗り方: ターミナル前のゲートに止まっている旅客機の階段を上がってドアへ。中を歩いて座れる。飛んでいる間はドアから飛び降りられる。
@@ -504,7 +504,7 @@ export class Airways {
     ap.parks = [];
     for (const pu of PARK_U) {
       const [px, pz] = afWorld(af, pu, GATE_V);
-      ap.parks.push({ x: px, z: pz, yaw: Math.atan2(-af.ux, -af.uz), col: AIRFIELDS[(AIRFIELDS.indexOf(af) + 1 + PARK_U.indexOf(pu)) % 4].col, ride: null, away: true });
+      ap.parks.push({ x: px, z: pz, yaw: Math.atan2(-af.ux, -af.uz), col: AIRFIELDS[(AIRFIELDS.indexOf(af) + 1 + PARK_U.indexOf(pu)) % AIRFIELDS.length].col, ride: null, away: true });
       // 搭乗橋（ターミナルからドアへ）
       const du = pu - DOOR_Z;
       bx(PMt.wall, du - 1.6, du + 1.6, GATE_V + R + 0.6, T0.v0, FLOOR - 0.2, FLOOR + 2.8);
