@@ -81,7 +81,7 @@ function step(R, dt) {
     for (const c of R.C) dist(R, c[0], c[1], c[2], c[3], 0);
     for (const c of R.MIN) dist(R, c[0], c[1], c[2], 1, 1);
     for (const c of APART) dist(R, c[0], c[1], c[2], 1, 2);
-    limits(P);
+    limits(P, Q);
     collide(R, S);
     if (B.length) collideBodies(R, B, dt);
   }
@@ -92,16 +92,22 @@ const LIM = {
   neck: 1.2,                                  // 首: 胴の上向きから 70° まで
   hip: { fl: 2.2, ex: -0.75, ab: 1.35, ad: -0.5 }, // 股: 前へ 125°・後ろへ 43°・外へ 77°・内へ 29°
   sh: { in: -0.55, back: -0.8 },              // 肩: 胸の前を横切るのは 33° まで・真後ろへは 53° まで（上や横は自由）
-  hinge: 0.04,                                // ひじ・ひざ: 逆向きに曲がるのは 4cm ぶんだけ
 };
-const _d = new THREE.Vector3(), _c = new THREE.Vector3(), _t = new THREE.Vector3();
-// 子の点を、関節からの向きを直した位置へ半分寄せる（長さは今のまま）
-function aim(P, j, c, x, y, z) {
-  const L = P[c].distanceTo(P[j]);
-  _t.copy(_X).multiplyScalar(x).addScaledVector(_Y, y).addScaledVector(_Z, z).normalize().multiplyScalar(L).add(P[j]);
-  P[c].lerp(_t, 0.5);
+const _d = new THREE.Vector3(), _c = new THREE.Vector3(), _t = new THREE.Vector3(), _m = new THREE.Vector3(), _k = new THREE.Vector3();
+// 可動域の直しは、1 回に動かす量をおさえ、摩擦で速さを落とす（無理な姿勢から一気に戻して体が飛んだり、ほかの制約と押し合って暴れたりしないように）
+const MAXMOVE = 0.01, TAU = Math.PI * 2;
+function nudge(P, Q, i, v, k) {
+  const l = v.length() * k; if (l < 1e-6) return;
+  const s = Math.min(k, MAXMOVE / (v.length() || 1));
+  _m.copy(v).multiplyScalar(s); P[i].add(_m); Q[i].lerp(P[i], 0.15); // 関節の摩擦（直している点の速さを少し落とす）
 }
-function limits(P) {
+// 子の点を、関節からの向きを直した位置へ寄せる（長さは今のまま）
+function aim(P, Q, j, c, x, y, z) {
+  const L = P[c].distanceTo(P[j]);
+  _t.copy(_X).multiplyScalar(x).addScaledVector(_Y, y).addScaledVector(_Z, z).normalize().multiplyScalar(L).add(P[j]).sub(P[c]);
+  nudge(P, Q, c, _t, 0.5);
+}
+function limits(P, Q) {
   _Y.subVectors(P[1], P[0]).normalize();
   _X.subVectors(P[9], P[13]).add(_c.subVectors(P[3], P[6]));
   _X.addScaledVector(_Y, -_X.dot(_Y)).normalize();
@@ -111,15 +117,20 @@ function limits(P) {
   const nc = Math.acos(Math.max(-1, Math.min(1, _d.dot(_Y))));
   if (nc > LIM.neck) {
     const x = _d.dot(_X), z = _d.dot(_Z), h = Math.hypot(x, z) || 1, s = Math.sin(LIM.neck);
-    aim(P, 1, 2, x / h * s, Math.cos(LIM.neck), z / h * s);
+    aim(P, Q, 1, 2, x / h * s, Math.cos(LIM.neck), z / h * s);
   }
   // 股（9 左・10 左ひざ / 13 右・14 右ひざ）。外向きは左脚 +X・右脚 −X
   for (const [h, k, side] of [[9, 10, 1], [13, 14, -1]]) {
     _d.subVectors(P[k], P[h]).normalize();
     const x = _d.dot(_X) * side, y = _d.dot(_Y), z = _d.dot(_Z);
-    const fl = Math.atan2(z, -y), ab = Math.asin(Math.max(-1, Math.min(1, x)));
-    const fl2 = Math.max(LIM.hip.ex, Math.min(LIM.hip.fl, fl)), ab2 = Math.max(LIM.hip.ad, Math.min(LIM.hip.ab, ab));
-    if (fl2 !== fl || ab2 !== ab) { const r = Math.cos(ab2); aim(P, h, k, Math.sin(ab2) * side, -Math.cos(fl2) * r, Math.sin(fl2) * r); }
+    const ab = Math.asin(Math.max(-1, Math.min(1, x))), ab2 = Math.max(LIM.hip.ad, Math.min(LIM.hip.ab, ab));
+    // 前後の角度は、脚が真横に近いと決まらない（少しの揺れで大きく変わる）ので、そのときは見ない
+    let fl = Math.atan2(z, -y), fl2 = fl;
+    if (Math.hypot(y, z) > 0.35) {
+      // 範囲の外では、近いほうの端へ（真後ろ・真上の境目で反対の端へ跳ばない）
+      if (fl > LIM.hip.fl || fl < LIM.hip.ex) { const dA = (fl - LIM.hip.fl + TAU) % TAU, dB = (LIM.hip.ex - fl + TAU) % TAU; fl2 = dA < dB ? LIM.hip.fl : LIM.hip.ex; }
+    }
+    if (fl2 !== fl || ab2 !== ab) { const r = Math.cos(ab2); aim(P, Q, h, k, Math.sin(ab2) * side, -Math.cos(fl2) * r, Math.sin(fl2) * r); }
   }
   // 肩（3 左肩・4 左ひじ / 6 右肩・7 右ひじ）
   for (const [sh, el, side] of [[3, 4, 1], [6, 7, -1]]) {
@@ -127,17 +138,14 @@ function limits(P) {
     let x = _d.dot(_X) * side, y = _d.dot(_Y), z = _d.dot(_Z);
     if (x >= LIM.sh.in && z >= LIM.sh.back) continue;
     x = Math.max(LIM.sh.in, x); z = Math.max(LIM.sh.back, z);
-    aim(P, sh, el, x * side, y, z);
+    aim(P, Q, sh, el, x * side, y, z);
   }
-  // ひじ・ひざ: 決まった向きにだけ曲がる（ひじは関節が後ろ・ひざは前へ出る向き）
-  for (const [a, m, b, sg] of [[3, 4, 5, 1], [6, 7, 8, 1], [9, 10, 11, -1], [13, 14, 15, -1]]) {
-    _d.subVectors(P[b], P[a]); const l2 = _d.lengthSq() || 1e-6;
-    _c.crossVectors(_X, _d).multiplyScalar(sg);
-    const cl = _c.length(); if (cl * cl < l2 * 0.05) continue; // 腕・脚が真横を向いているときは決めない
-    _c.divideScalar(cl);
-    _o.subVectors(P[m], P[a]); _o.addScaledVector(_d, -_o.dot(_d) / l2); // 関節の、根元→先の線からのずれ
-    const fw = _o.dot(_c) + LIM.hinge;
-    if (fw < 0) { P[m].addScaledVector(_c, -fw * 0.5); P[b].addScaledVector(_c, fw * 0.25); }
+  // ひざは前にだけ曲がる（後ろに曲がったら前へ戻す）。ひじは肩でねじれるので向きは決めない（決めると体と押し合って暴れる）
+  for (const [h, k, a] of [[9, 10, 11], [13, 14, 15]]) {
+    _d.subVectors(P[a], P[h]); const l2 = _d.lengthSq() || 1e-6;
+    _o.subVectors(P[k], P[h]); _o.addScaledVector(_d, -_o.dot(_d) / l2); // ひざの、股→足首の線からのずれ
+    const fw = _o.dot(_Z);
+    if (fw < 0) { _k.copy(_Z).multiplyScalar(-fw); nudge(P, Q, k, _k, 0.5); }
   }
 }
 
