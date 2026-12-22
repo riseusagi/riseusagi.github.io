@@ -1460,7 +1460,7 @@ void main(){
     // スナイパーライフル: 構えるとスコープ（目の位置から・倍率はホイール）
     GM.scoped = P.aim && !!WEAPONS[P.weapon].scope && aimK > 0.55 && !P.dead;
     if (GM.scoped) {
-      const pitch = camS.pitch - camS.recoil, yaw = camS.yaw;
+      const pitch = clamp(camS.pitch - camS.recoil, -1.55, 1.55), yaw = camS.yaw; // 反動で真上を越えると視線が裏返る
       _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       const eye = _l.set(P.pos.x, camS.y + 1.62 - (P.crouch ? 0.42 : 0), P.pos.z).addScaledVector(_d, 0.25);
       camera.position.copy(eye);
@@ -1469,7 +1469,7 @@ void main(){
       return camS.scopeF;
     }
     const lie = P.person.lie;
-    const yaw = camS.yaw, pitch = camS.pitch - camS.recoil, pp = Math.max(pitch, -0.85);
+    const yaw = camS.yaw, pitch = clamp(camS.pitch - camS.recoil, -1.55, 1.55), pp = Math.max(pitch, -0.85); // 反動で真上を越えると視線が裏返って後ろへ撃つ
     const head = _l.set(P.pos.x, camS.y + 1.58 - (P.crouch ? 0.42 : 0) - lie * 1.0, P.pos.z);
     _d.set(Math.sin(yaw) * Math.cos(pp), -Math.sin(pp), Math.cos(yaw) * Math.cos(pp));
     _r.set(-Math.cos(yaw), 0, Math.sin(yaw));
