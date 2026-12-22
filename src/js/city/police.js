@@ -767,7 +767,7 @@ export class Police {
       // 追いかけるミサイル（ノヴァ・インフィニティ）: 目標へ向きを寄せる（速さはそのまま）
       if (s.home && !s.ghost) {
         const tg = s.home.body ? s.home.body.pos : s.home.pos;
-        if (!tg || s.home.exploded || s.home.dead || s.home.gone) s.home = null;
+        if (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down) s.home = null;
         else {
           const sp = s.vel.length(), dx = tg.x - s.pos.x, dy = tg.y + 1 - s.pos.y, dz = tg.z - s.pos.z, dl = Math.hypot(dx, dy, dz) || 1;
           const k = Math.min(1, (s.turn || 4) * dt);
@@ -796,7 +796,7 @@ export class Police {
       }
       if (!hit) for (const c of cars) {
         if (c === s.from || c.exploded) continue;
-        if (segDist2(a, n, c.body.pos, _sd) < (c.spec.tank ? 2.6 : 1.9) ** 2) { hit = _h.lerpVectors(a, n, _sd.t); break; }
+        if (segDist2(a, n, c.body.pos, _sd) < (c.spec.tank ? 2.6 : c.air ? (c.type === 'liner' ? 9 : 4.5) : 1.9) ** 2) { hit = _h.lerpVectors(a, n, _sd.t); break; } // 飛行機は翼があるので広め
       }
       // 人が撃つロケット: 歩いている人に当たる
       if (!hit && s.peds) for (const p of GM.peds.list) {

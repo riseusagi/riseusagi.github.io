@@ -332,8 +332,8 @@ export const RIDES = {
     geo: geo({ L: 1.8, W: 0.6, wb: 1.04, wheelR: 0.34, roofH: 1.3, yCowl: 1.05, zB: -0.3, yNose: 0.7, seatY: 0.93, seatZ: -0.22, boxY: 0.68, boxH: 0.22 }) }),
 };
 RIDES.ufo = Object.assign({}, RIDES.heli, { name: 'UFO', ufo: true, mass: 2200, idle: 3000, redline: 7000, tone: 2.2, geo: geo({ L: 8.4, W: 8.4, roofH: 2.6, yCowl: 1.6, zB: 0.2, yNose: 0.8 }) });
-// 戦闘機: 左クリック（スマホは「砲撃」）で追いかけるミサイル（toys.vehicleFire の homing）
-RIDES.jet = Object.assign({}, BASE, { name: '戦闘機', air: true, jet: true, fire: 'homing', mass: 9000, cgH: 1.6, idle: 3200, redline: 9800, cyl: 1, tone: 0.75, torque: [[800, 200], [6000, 260]],
+// 戦闘機: 左クリック（スマホは「砲撃」）で追いかけるミサイル。オメガ・ノヴァと同じ 4 発ずつ（toys.vehicleFire の omega）
+RIDES.jet = Object.assign({}, BASE, { name: '戦闘機', air: true, jet: true, fire: 'omega', mass: 9000, cgH: 1.6, idle: 3200, redline: 9800, cyl: 1, tone: 0.75, torque: [[800, 200], [6000, 260]],
   geo: geo({ L: 15, W: 10.8, roofH: 3.4, yCowl: 2.2, zB: 3.8, yNose: 2.0 }) });
 // 飛行船: ヘリと同じ操作で、ゆっくり・傾けずに進む
 RIDES.blimp = Object.assign({}, RIDES.heli, { name: '飛行船', blimp: true, mass: 3200, cgH: 3, idle: 1100, redline: 2600, tone: 0.8, geo: geo({ L: 30, W: 8.4, roofH: 10.6, yCowl: 2, zB: 0, yNose: 6 }) });

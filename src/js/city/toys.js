@@ -576,9 +576,10 @@ export class Toys {
   novaTarget(c, dir) {
     const GM = this.GM, b = c.body;
     let best = null, bs = Infinity;
+    const far = c.air ? 1500 : 450; // 飛行機から撃つときは遠くまで
     const look = (o, pos, w) => {
       const dx = pos.x - b.pos.x, dy = pos.y - b.pos.y, dz = pos.z - b.pos.z, d = Math.hypot(dx, dy, dz);
-      if (d < 8 || d > 450) return;
+      if (d < 8 || d > far) return;
       const cos = (dx * dir.x + dy * dir.y + dz * dir.z) / d;
       if (cos < 0.88) return;
       const sc = d * (2 - cos) * w;
@@ -587,6 +588,14 @@ export class Toys {
     for (const m of GM.police.mechs) if (m.ready && !m.dead && !m.gone && m !== GM.P.mech) look(m, m.pos, 0.4);
     for (const x of GM.police.cars) if (!x.exploded && x !== c) look(x, x.body.pos, 0.7);
     for (const x of GM.allCars()) if (!x.exploded && x !== c && !x.cop) look(x, x.body.pos, 1);
+    // 警察のヘリ
+    const H = GM.police.heli; if (H && !H.down) look(H, H.pos, 0.5);
+    // オンライン: ほかのプレイヤーが乗っている飛行機・車（見た目の影）と、ほかの人の画面の警察のヘリ。当たると爆発の知らせで持ち主の画面でも壊れる
+    const net = GM.net && GM.net.on ? GM.net : null;
+    if (net) {
+      for (const r of net.remotes.values()) if (r.car && !r.car.exploded) look(r.car, r.car.body.pos, r.car.air ? 0.35 : 0.6);
+      if (net.world) for (const x of net.world.ph.values()) if (!x.down) look(x, x.pos, 0.5);
+    }
     return best;
   }
   // オメガ・ノヴァ: 1 フレームに 40m 以上進むので、建物・地面をすり抜けないように線で確かめる
