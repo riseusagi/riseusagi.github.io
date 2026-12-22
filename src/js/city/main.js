@@ -1367,7 +1367,7 @@ void main(){
     const k = 0.0022 * CS.opt.sens;
     if (freeCam) { freeCam.yaw -= mx * k; freeCam.pitch = clamp(freeCam.pitch + my * k, -1.5, 1.5); }
     else if (P.car || P.pass) { camState.oy -= mx * k; camState.op = clamp(camState.op + my * k * 0.8, -2.2, 1.1); camState.idle = 0; }
-    else { const a = GM.scoped ? camS.scopeF / 62 : P.aim ? 0.6 : 1; camS.yaw -= mx * k * a; camS.pitch = clamp(camS.pitch + my * k * a, -1.55, 1.3); }
+    else { const a = GM.scoped ? camS.scopeF / 62 : P.aim ? 0.6 : 1; camS.yaw -= mx * k * a; camS.pitch = clamp(camS.pitch + my * k * a, -1.55, 1.55); } // 真上・真下まで（89°）
   });
   cv.addEventListener('wheel', (e) => {
     if (!started || GM.paused) return;
@@ -1390,7 +1390,7 @@ void main(){
       const k = 0.0055 * CS.opt.sens;
       if (freeCam) { freeCam.yaw -= dx * k; freeCam.pitch = clamp(freeCam.pitch + dy * k * 0.8, -1.5, 1.5); }
       else if (P.car || P.pass) { camState.oy -= dx * k; camState.op = clamp(camState.op + dy * k * 0.7, -2.2, 1.1); camState.idle = 0; }
-      else { const a = GM.scoped ? camS.scopeF / 62 : 1; camS.yaw -= dx * k * a; camS.pitch = clamp(camS.pitch + dy * k * 0.8 * a, -1.55, 1.3); }
+      else { const a = GM.scoped ? camS.scopeF / 62 : 1; camS.yaw -= dx * k * a; camS.pitch = clamp(camS.pitch + dy * k * 0.8 * a, -1.55, 1.55); }
     });
     const endL = (e) => { if (e.pointerId === lid) lid = null; };
     look.addEventListener('pointerup', endL); look.addEventListener('pointercancel', endL);
@@ -1631,7 +1631,7 @@ void main(){
       ps.speed = r.sit ? 0 : (run ? 3.4 : 1.9) * mag;
       const W = WEAPONS[P.weapon]; ps.gun = W.gun || 0;
       ps.aim = damp(ps.aim, (P.aim || P.aimT > 0) && !W.melee && !r.sit ? 1 : 0, 14, dt);
-      ps.aimPitch = clamp(camS.pitch * 0.9, -1.4, 1);
+      ps.aimPitch = clamp(camS.pitch * 0.9, -1.4, 1.4);
       stepAnim(ps, dt);
       foot.speed = 0;
       return;
@@ -1722,7 +1722,7 @@ void main(){
     const W = WEAPONS[P.weapon];
     ps.gun = W.gun || 0;
     ps.aim = damp(ps.aim, (P.aim || P.aimT > 0) && !W.melee && P.reloadT <= 0 && !lying ? 1 : 0, 14, dt);
-    ps.aimPitch = clamp(camS.pitch * 0.9, -1.4, 1);
+    ps.aimPitch = clamp(camS.pitch * 0.9, -1.4, 1.4);
     stepAnim(ps, dt);
     foot.speed = Math.hypot(P.vel.x, P.vel.z);
   }
