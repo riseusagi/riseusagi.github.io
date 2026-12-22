@@ -28,6 +28,7 @@ function terrColor(x, z) {
 import { SHOPS, shopAt, homePlace } from './places.js';
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
+import { RIDES } from './aircraft.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
 import { applyMods, applyFinish, MOD_DEF, NEONS } from './tuning.js';
 import { openModelBook, bookCount } from './modelbook.js';
@@ -538,7 +539,7 @@ export class UI {
   carsTab(body) {
     const GM = this.GM, CS = GM.CS, P = GM.P;
     body.innerHTML = `<p class="oc-note">登録した車は、どこにいても呼べます（¥200）。車屋で買うか、セーフハウス・修理工場で乗っている車を登録できます</p>
-      <div class="oc-list">${CS.cars.map((c, i) => `<div class="oc-item row"><i class="sw" style="background:#${c.color.toString(16).padStart(6, '0')}"></i><b>${CARS[c.type]?.name || c.type}</b><button type="button" data-call="${i}">呼ぶ</button><button type="button" class="ghost" data-del="${i}">手放す</button></div>`).join('') || '<p class="oc-note">まだ車がありません</p>'}</div>
+      <div class="oc-list">${CS.cars.map((c, i) => `<div class="oc-item row"><i class="sw" style="background:#${c.color.toString(16).padStart(6, '0')}"></i><b>${CARS[c.type]?.name || RIDES[c.type]?.name || c.type}</b><button type="button" data-call="${i}">呼ぶ</button><button type="button" class="ghost" data-del="${i}">手放す</button></div>`).join('') || '<p class="oc-note">まだ車がありません</p>'}</div>
       ${P.car ? '' : ''}`;
     body.querySelectorAll('[data-call]').forEach((b) => { b.onclick = () => { this.close(); GM.callCar(Number(b.dataset.call)); }; });
     body.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { CS.cars.splice(Number(b.dataset.del), 1); GM.save(); this.openPhone('cars'); }; });

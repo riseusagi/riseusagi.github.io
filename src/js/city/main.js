@@ -18,6 +18,7 @@ import { World, boxBox } from './physics.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
 import { Vehicle } from './vehicle.js';
 import { CARS, SPORT_COLORS, CAR_COLORS } from './cars.js';
+import { RIDES } from './aircraft.js';
 import { Ambulance } from './ambulance.js';
 import { Traffic } from './traffic.js';
 import { Effects, BREAK_SPEED } from './effects.js';
@@ -477,13 +478,13 @@ void main(){
   };
   GM.registerCar = (c) => {
     if (!c) return;
-    if (c.boat || c.special) { ui.toast(`${c.spec.name}は登録できない`, 2); return; }
+    if (c.boat || (c.special && !c.bike)) { ui.toast(`${c.spec.name}は登録できない`, 2); return; } // バイク・自転車は登録できる
     if (CS.cars.length >= 8) { ui.toast('登録できるのは 8 台まで（スマホで手放せます）', 2.5); return; }
     const o = { type: c.type === 'taxi' ? 'sedan' : c.type, color: c.color };
     if (c.mods) o.mods = { ...c.mods };
     CS.cars.push(o);
     c.owned = true; c.reg = o; // 改造・塗装したら登録の中身も変える（ui.js の garage）
-    ui.toast(`${CARS[c.type].name} を登録した`, 2); save();
+    ui.toast(`${(CARS[c.type] || c.spec).name} を登録した`, 2); save();
   };
   // 道の上の、見えにくい場所に車を出す
   function roadSpawnNear(minD, maxD) {
@@ -507,12 +508,13 @@ void main(){
     if (!GM.spend(200)) return;
     const sp = roadSpawnNear(30, 70);
     if (!sp) { CS.money += 200; ui.toast('近くに道がない', 2); return; }
-    const c = makeCar(o.type, o.color, sp.x, sp.z, sp.yaw, 0);
+    const ride = !!RIDES[o.type]; // バイク・自転車
+    const c = ride ? rides.add(o.type, sp.x, sp.z, sp.yaw, { color: o.color }) : makeCar(o.type, o.color, sp.x, sp.z, sp.yaw, 0);
     c.owned = true; c.reg = o;
-    if (o.mods) applyMods(c, o.mods);
-    traffic.adopt(c);
-    places.waypoint = { x: sp.x, z: sp.z, col: 0x5aff8a, r: 3, label: '自分の車' }; places.routeT = 0;
-    ui.toast(`${CARS[o.type].name} を近くの道に届けた（地図の目印）`, 3);
+    if (ride) applyFinish(c);
+    else { if (o.mods) applyMods(c, o.mods); traffic.adopt(c); }
+    places.waypoint = { x: sp.x, z: sp.z, col: 0x5aff8a, r: 3, label: ride ? `自分の${RIDES[o.type].name}` : '自分の車' }; places.routeT = 0;
+    ui.toast(`${(CARS[o.type] || RIDES[o.type]).name} を近くの道に届けた（地図の目印）`, 3);
   };
   GM.buyCar = (type, shop) => {
     const cols = CARS[type].geo.sporty ? [0xc4161c, 0xf2b705, 0x1b4fd1, 0x101214] : [0xe9e9e6, 0x15171a, 0x1c2f55, 0x7b1414];
