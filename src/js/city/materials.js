@@ -84,13 +84,17 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   diffuseColor *= sampledDiffuseColor;
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * max(gProps.g, 0.04);')
-      // 凹凸はアトラスの中の位置で読む（ふつうの uv はタイルの外へはみ出す）。窓ガラスは 1 枚ずつ少し傾いて付いていて、映りこみが窓ごとに変わる
+      // 凹凸はアトラスの中の位置で読む（ふつうの uv はタイルの外へはみ出す）。ガラスの面は平ら（枠の凹凸をにじませない）で、1 枚ずつほんの少しだけ傾ける。遠くは凹凸を消し、残ったゆらぎは粗さにまわす（反射がちらつかない）
       .replace('#include <normal_fragment_maps>', `#ifdef USE_NORMALMAP_TANGENTSPACE
   vec3 mapN = textureGrad(normalMap, gAuv, gGx, gGy).xyz * 2.0 - 1.0;
-  float wk = step(0.5, gProps.r) * (1.0 - gAA);
-  mapN.xy += (vec2(hash12(gWin * 3.1 + vTile.y), hash12(gWin * 5.7 - vTile.y)) - 0.5) * 0.07 * wk;
+  float glass = smoothstep(0.25, 0.75, gProps.r) * (1.0 - smoothstep(0.1, 0.25, gProps.g));
+  float px = max(length(gGx), length(gGy)) * 1024.0; // 1 画素に入る法線の画素数
+  mapN.xy *= (1.0 - glass) * (1.0 - smoothstep(0.8, 3.0, px));
+  mapN.xy += (vec2(hash12(gWin * 3.1 + vTile.y), hash12(gWin * 5.7 - vTile.y)) - 0.5) * 0.012 * glass * (1.0 - gAA);
   mapN.xy *= normalScale;
   normal = normalize(tbn * mapN);
+  vec3 dnx = dFdx(normal), dny = dFdy(normal);
+  roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + min(dot(dnx, dnx) + dot(dny, dny), 0.2), 0.0, 1.0));
 #endif`)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * gProps.b;')
       .replace('#include <emissivemap_fragment>', `{
@@ -101,7 +105,7 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   totalEmissiveRadiance = wc * gProps.r * lit * uNight * (0.35 + 0.5 * hue);
 }`);
   };
-  m.customProgramCacheKey = () => 'bldg-atlas-v4' + (m.normalMap ? 'n' : '');
+  m.customProgramCacheKey = () => 'bldg-atlas-v5' + (m.normalMap ? 'n' : '');
   return m;
 }
 

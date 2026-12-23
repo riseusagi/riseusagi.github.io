@@ -20,6 +20,8 @@ struct SsrU { sampler2D map; mat4 rv; mat4 proj; vec4 p; vec4 k; };
 uniform SsrU uSsr;
 float ssrDepth(vec2 uv) { ivec2 s = textureSize(uSsr.map, 0); return texelFetch(uSsr.map, clamp(ivec2(uv * vec2(s)), ivec2(0), s - 1), 0).a; }
 float ssrEdge(vec2 uv) { vec2 e = smoothstep(vec2(0.0), vec2(0.07, 0.05), uv) * smoothstep(vec2(0.0), vec2(0.07, 0.05), 1.0 - uv); return e.x * e.y; }
+// 画面の位置と奥行きから、前のフレームの視点での位置
+vec3 ssrPos(vec2 uv, float w) { return vec3((uv * 2.0 - 1.0 + vec2(uSsr.proj[2][0], uSsr.proj[2][1])) * w / vec2(uSsr.proj[0][0], uSsr.proj[1][1]), -w); }
 // 戻り値: rgb 映りこみの色、a どれだけ使うか
 vec4 ssrTrace(vec3 V, vec3 N, float rough) {
   float rk = 1.0 - smoothstep(0.25, 0.5, rough);
@@ -27,7 +29,8 @@ vec4 ssrTrace(vec3 V, vec3 N, float rough) {
   mat3 rot = mat3(uSsr.rv);
   vec3 O = (uSsr.rv * vec4(-vViewPosition, 1.0)).xyz, R = normalize(rot * reflect(-V, N));
   float d0 = -O.z;
-  O += rot * N * (0.03 + d0 * 0.003);
+  vec3 O0 = O, Nv = rot * N;
+  O += Nv * (0.03 + d0 * 0.003);
   float len = 600.0;
   if (R.z > 0.0) len = min(len, (-0.15 - O.z) / R.z);
   if (len <= 0.0) return vec4(0.0);
@@ -40,6 +43,9 @@ vec4 ssrTrace(vec3 V, vec3 N, float rough) {
   if (abs(ds.y) > 1e-6) tm = min(tm, ((ds.y > 0.0 ? 1.0 : 0.0) - s0.y) / ds.y);
   float lod = min(rough * 9.0, 4.5);
   float n = uSsr.p.y, jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+#if SSR_KIND == 3
+  jit = 0.5; // 平らなガラスでは、ばらつかせると点々に見える
+#endif
   float tp = 0.0, wp = c0.w, bt = -1.0, dp = -1.0;
   for (int i = 0; i < 64; i++) {
     if (float(i) >= n) break;
@@ -47,6 +53,9 @@ vec4 ssrTrace(vec3 V, vec3 N, float rough) {
     float w = 1.0 / mix(k0, k1, t), df = w - ssrDepth(s0 + ds * t) - w * 0.004 - 0.02; // 奥行きの細かさの分だけ余裕を見る
 #if SSR_KIND == 0
     if (float(i) < 2.0 && df < w * 0.1) df = min(df, 0.0); // 水面は自分自身を拾わない
+#elif SSR_KIND == 3
+    // 平らな壁は、同じ壁の面にある物を拾わない（遠くの壁が点々になる）
+    if (df > 0.0) { vec2 q = s0 + ds * t; if (dot(ssrPos(q, ssrDepth(q)) - O0, Nv) < 0.15 + d0 * 0.012) df = 0.0; }
 #endif
     if (df > 0.0 && df < abs(w - wp) * 1.5 + 0.35 + w * 0.02) {
       // 当たった区間を半分ずつせばめて、ぴったりの位置へ
@@ -66,7 +75,9 @@ vec4 ssrTrace(vec3 V, vec3 N, float rough) {
     if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0 && ssrDepth(uv) > d0 + 300.0) return vec4(min(textureLod(uSsr.map, uv, lod).rgb, vec3(4.0)), ssrEdge(uv) * rk);
   }
   // 何かの裏へ入ったきり出てこない: 空がのぞいて白く抜けないよう、入った所の色で埋める
+#if SSR_KIND != 3
   if (bt > 0.0) { vec2 uv = s0 + ds * bt; return vec4(min(textureLod(uSsr.map, uv, lod + 1.0).rgb, vec3(4.0)), ssrEdge(uv) * rk * 0.85); }
+#endif
   return vec4(0.0);
 }
 `;
