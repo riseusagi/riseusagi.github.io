@@ -96,7 +96,7 @@ async function boot() {
       <li><b>電車</b>高架の「セントラル線」と地下鉄「メトロ1号線」が走っている。駅の階段をのぼってホームで待ち、ドアが開いたら歩いて乗りこむ。車内は歩けて、E で座る。V（スマホは「視点」）で外から電車を見る視点に切り替えられる。ドアが開いたらホーム側へ歩いて降りる。地下鉄の駅へは歩道の入口から階段を歩いて下りる</li>
       <li><b>空の旅</b>島の海ぞいの 4 か所と、中心の近くの 1 か所に空港がある（地図の ✈）。旅客機は時刻表どおりに島をひと回りしていて、ターミナル前のゲートに止まっている機体の階段を上がってドアから乗る。中を歩いて E で座る。V（スマホは「視点」）で機体の外から見る視点に切り替えられる。着いたらドアへ歩くと降りられる。飛んでいるあいだはドアの前で E を押すと飛び降りられる（パラシュートで降りる）</li>
       <li><b>沖</b>陸からかなり離れた海を泳いだりボートで進んだりすると、サメが寄ってくる。かまれる前に岸へ戻ろう</li>
-      <li><b>ヘリ・バイク</b>ときどき屋上にヘリポートがあるビルがある（地図の H）。入口から入って中の階段で屋上へ上がり、F でヘリに乗る。Space 上昇・Shift 下降・W/S 前後・A/D 向き。歩道にはバイクと自転車（Shift でウィリー）。空で F を押すと飛び降りて、Space でパラシュート（スマホは 上昇/下降・ジャンプ ボタン）</li>
+      <li><b>ヘリ・バイク</b>ときどき屋上にヘリポートがあるビルがある（地図の H）。入口から入って中の階段で屋上へ上がり、F でヘリに乗る。Space 上昇・Shift 下降・W/S 前後・A/D 向き。歩道にはバイクと自転車（Shift でウィリー）。空で F を押すと飛び降りて、Space でパラシュート、もう一度押すと途中でしまえる（スマホは 上昇/下降・ジャンプ ボタン）</li>
       <li><b>オンライン</b>スマホ（Tab）の「オンライン」で部屋を作るか、友だちの部屋コード（4 文字）で入ると、最大 8 人で同じ街を走り回れる。街の車・人・警察もみんなの画面で同じ。撃ち合い・チャット・ボイスチャット（近くの人ほど大きく聞こえる。PC は T でミュート）もできる。ほかの人の車のそばで F（スマホは「乗る」）を押すと助手席に乗れる。部屋を作った人は「サーバー設定」で撃ち合い・警察・時間・天気・車や人の数・最大人数を変えたり、参加者を部屋から出したりできる</li>
       <li><b>水辺</b>海・湖・川では泳げる。岸につないである水上バイクやモーターボートにも F で乗れる。水の前で E を押すと釣り（ウキが沈んだら E）。魚は売れて、種類を集められる</li>
       <li><b>お店</b>銃・服・食事・修理と塗装・車屋・病院。地図のアイコンを目印に。ガンショップ・服屋・ダイナー・病院・セーフハウスは E で中に入れて、カウンターで買い物。銃を持ってダイナーや服屋に入ると強盗もできる（★★）</li>
@@ -1678,10 +1678,13 @@ void main(){
     }
     if (!climbed && can && pressed.has('Space') && P.onGround && !P.crouch && !P.swim) { P.vel.y = GM.cheats.jump ? 15 : 4.8; P.onGround = false; }
     if (climbed) { if (climbStep(dt)) return; }
-    // パラシュート: 高い所から落ちているとき Space で開く。開くと前へ滑空し、A/D で曲がる・W で速く降りる・S でゆっくり
+    // パラシュート: 高い所から落ちているとき Space で開く。開くと前へ滑空し、A/D で曲がる・W で速く降りる・S でゆっくり。もう一度 Space でしまう
     const gAlt = P.pos.y - Math.max(GM.mechFloor(P.pos.x, P.pos.z), wl);
     P.canChute = can && !GM.cheats.jet && !P.chute && !P.onGround && !P.swim && gAlt > 9 && P.vel.y < -3;
-    if (P.canChute && pressed.has('Space')) { P.chute = true; P.chuteT = 0; if (audio.ctx && audio.ctx.state === 'running') audio.noiseBurst(audio.out(P.pos), audio.ctx.currentTime, 0.35, 'bandpass', 700, 300, 1.2, 0.5); }
+    if (P.chute && P.chuteT > 0.7 && jumpKey) { // もう一度押すとしまう（そのまま落ちる。高ければまた開ける）
+      P.chute = false; P.canChute = false;
+      if (audio.ctx && audio.ctx.state === 'running') audio.noiseBurst(audio.out(P.pos), audio.ctx.currentTime, 0.25, 'bandpass', 420, 800, 1.2, 0.35);
+    } else if (P.canChute && pressed.has('Space')) { P.chute = true; P.chuteT = 0; if (audio.ctx && audio.ctx.state === 'running') audio.noiseBurst(audio.out(P.pos), audio.ctx.currentTime, 0.35, 'bandpass', 700, 300, 1.2, 0.5); }
     if (P.chute && (P.onGround || P.swim || P.ragT > 0 || P.dead)) P.chute = false;
     if (P.chute) {
       P.chuteT += dt;
@@ -2070,7 +2073,7 @@ void main(){
     const pm = P.mech;
     const air = P.car && P.car.air ? P.car : null;
     const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `${air.blimp || air.hover ? 'エンジン' : 'ローター'} ${Math.round(air.rotorK * 100)}%　` : ''}${air.jet ? `速さ ${Math.round(air.speed * 3.6)}km/h　スロットル ${Math.round(air.thr * 100)}%${air.ab > 0.5 ? '＋AB' : ''}　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
-    const chuteTxt = !P.car && !P.mech && P.canChute ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを開く` : null;
+    const chuteTxt = !P.car && !P.mech && (P.chute || P.canChute) ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを${P.chute ? 'しまう' : '開く'}` : null;
     const inTxt = !P.dead && interiors.cur ? interiors.prompt(touch) : null;
     if (interiors.cur && !P.dead) ui.prompt(inTxt); // 建物の中: 外の車・ジムなどは出さない
     else ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}${WALK_IN.has(here.kind) && !P.car ? 'に入る' : ''}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ジムに乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ジムを修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
