@@ -416,6 +416,25 @@ void main(){
     if (places.job) places.endJob(false, null, true);
     setTimeout(() => respawn('hospital'), 5600);
   }
+  // 倒れた体（ラグドール）は、生き返ったあとも 3 分その場に残る（いちばん新しい 8 人まで）。車などが当たれば動く
+  const corpses = [];
+  GM.leaveCorpse = (ps) => {
+    const R = ps.rag;
+    if (!R || !R.ready || GM.inside) return;
+    if (R.tgt) { R.tgt = null; R.p.forEach((p, i) => R.q[i].copy(p)); R.acc = 0; } // オンラインの相手: ここからは自分の画面の物理
+    let mv = 0; R.p.forEach((p, i) => { mv = Math.max(mv, p.distanceToSquared(R.q[i])); });
+    if (mv > 0.05 * 0.05) return; // まだ落ちている途中（空中）なら残さない
+    corpses.push({ ps: { ...ps, look: { ...ps.look }, rag: R, handM: null, chuteOff: null }, t: 0 });
+    if (corpses.length > 8) corpses.shift();
+  };
+  function drawCorpses(dt) {
+    for (let i = corpses.length - 1; i >= 0; i--) {
+      const c = corpses[i], p = c.ps.rag.p[0]; c.t += dt;
+      if (c.t > 180) { corpses.splice(i, 1); continue; }
+      if (p.distanceToSquared(camera.position) > 120 * 120) continue; // 遠く: 描かず、動かさない（足もとの建物が無くなっても落ちない）
+      stepAnim(c.ps, dt); crowd.add(c.ps);
+    }
+  }
   function clearDeathFx() { P.person.rag = null; const cv = renderer.domElement; cv.style.transition = ''; cv.style.filter = ''; }
   GM.busted = () => {
     if (P.dead || P.mech) return;
@@ -443,6 +462,7 @@ void main(){
     const fee = Math.min(CS.money, kind === 'jail' ? 500 + Math.round(CS.money * 0.04) : 300 + Math.round(CS.money * 0.02));
     CS.money -= fee;
     police.clear(null);
+    if (kind !== 'jail') GM.leaveCorpse(P.person);
     const s = kind === 'jail' ? places.sidewalkSpot(120, 200) : nearestHospital();
     placePlayer(s.x + (s.fx || 0) * 1.4, s.z + (s.fz || 0) * 1.4);
     if (s.fx !== undefined) { P.yaw = Math.atan2(s.fx, s.fz); camS.yaw = P.yaw; camS.pitch = 0.15; }
@@ -2287,6 +2307,7 @@ void main(){
     airways.draw(crowd, camera.position);
     net.draw(crowd, dt, camera, box);
     interiors.draw(crowd, dt); // 店員
+    drawCorpses(dt);
     crowd.end();
     // 影
     {

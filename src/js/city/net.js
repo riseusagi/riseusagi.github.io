@@ -469,7 +469,7 @@ export class Net {
         }
         stepAnim(ps, dt);
         crowd.add(ps);
-      } else if (ps.rag) ps.rag = null;
+      } else if (ps.rag) { this.GM.leaveCorpse(ps); ps.rag = null; } // 生き返った: 体はしばらく残る
       if (show && s.dead && !s.car && !s.mech && !s.pass) { /* 上で描いた */ }
       else if (show && !s.mech && !s.pass && (!s.car || (r.car && r.car.bike))) {
         if (s.car && r.car && r.car.bike) { r.car.riderPose(ps); }
