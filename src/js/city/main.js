@@ -422,7 +422,10 @@ void main(){
     P.dead = true;
     if (P.car) exitCar(false);
     P.person.hands = 1;
-    ui.big('逮捕された', '罰金を払って釈放', 'fail', 4);
+    // 武器と弾は全部取り上げ（すぐ保存: 釈放の前に読み込み直しても戻らない）
+    const armed = Object.keys(CS.guns).length > 0;
+    CS.guns = {}; P.clip = {}; P.weapon = 'fist'; P.reloadT = 0; save();
+    ui.big('逮捕された', armed ? '武器は没収。罰金を払って釈放' : '罰金を払って釈放', 'fail', 4);
     if (places.job) places.endJob(false, null, true);
     setTimeout(() => respawn('jail'), 3600);
   };

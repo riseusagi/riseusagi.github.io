@@ -655,7 +655,7 @@ export class UI {
     const e = this.open(`<h3>ガンショップ</h3><p class="oc-note">武器と弾。持っている武器は ${GM.touch ? '「武器」ボタン' : '1〜7 キーかホイール'}で持ちかえ</p><div class="oc-list">${rows}
       <div class="oc-item row"><b>防弾ベスト</b><span>アーマー ${Math.round(P.armor)} / 100</span><button type="button" data-armor>着る　${yen(1500)}</button></div></div><p class="oc-wallet">所持金 ${yen(CS.money)}</p>`, 'shop');
     e.querySelectorAll('[data-buy]').forEach((b) => { b.onclick = () => { const k = b.dataset.buy, W = WEAPONS[k]; if (GM.spend(W.price)) { CS.guns[k] = W.mag * 3; P.weapon = k; P.clip[k] = W.mag; GM.save(); GM.toast(`${W.name} を買った`, 1.5); this.gunShop(); } }; });
-    e.querySelectorAll('[data-ammo]').forEach((b) => { b.onclick = () => { const k = b.dataset.ammo, W = WEAPONS[k]; if (GM.spend(W.ammo[1])) { CS.guns[k] = Math.min(9999, CS.guns[k] + W.ammo[0]); GM.save(); this.gunShop(); } }; });
+    e.querySelectorAll('[data-ammo]').forEach((b) => { b.onclick = () => { const k = b.dataset.ammo, W = WEAPONS[k]; if (GM.spend(W.ammo[1])) { CS.guns[k] = Math.min(9999, (CS.guns[k] || 0) + W.ammo[0]); GM.save(); this.gunShop(); } }; });
     e.querySelector('[data-armor]').onclick = () => { if (P.armor < 100 && GM.spend(1500)) { P.armor = 100; CS.armor = 100; GM.save(); this.gunShop(); } };
   }
   // 服屋（free: 家のクローゼットはただ）
