@@ -1415,7 +1415,8 @@ void main(){
     for (const b of T.querySelectorAll('[data-b]')) {
       const k = b.dataset.b;
       tb[k] = G3.hold(b, () => {
-        if (k === 'enter') pressed.add('KeyF');
+        if (k === 'fire') P.tapFire = !P.car && !P.mech; // 短く押しても必ず 1 発（重くて 1 コマの間に離しても撃つ）
+        else if (k === 'enter') pressed.add('KeyF');
         else if (k === 'jump') pressed.add('Space');
         else if (k === 'wpn') { if (P.mech) pressed.add('KeyE'); else cycleWeapon(1); }
         else if (k === 'act') pressed.add('KeyE');
@@ -1807,7 +1808,8 @@ void main(){
     P.person.punch = Math.max(0, P.person.punch - dt * 3); // 殴る動き（約 0.33 秒）
     const can = !P.dead && P.ragT <= 0 && !P.car && !P.freeze && !P.climb;
     P.aim = can && (ms.r || (touch && P.touchAim)) && !W.melee;
-    const fire = can && (ms.l || (tb.fire && tb.fire.on));
+    const fire = can && (ms.l || (tb.fire && tb.fire.on) || P.tapFire);
+    P.tapFire = false;
     // 武器の切り替え
     for (let i = 0; i < WEAPON_ORDER.length; i++) if (pressed.has('Digit' + (i + 1))) setWeapon(WEAPON_ORDER[i]);
     if (pressed.has('KeyQ')) cycleWeapon(-1);
@@ -1863,7 +1865,7 @@ void main(){
     const muzzle = muzzleOf(P.person, W.gun >= 3 ? W.gun : W.gun === 2, _m);
     const spread = (P.aim ? 1 : W.hip ? W.hip / W.spread : 2.4) * (P.onGround ? 1 : 2) * (P.crouch ? 0.7 : 1) * (1 + Math.hypot(P.vel.x, P.vel.z) * (W.scope ? 0.5 : 0.12));
     if (W.rocket) { fireRocket(muzzle, spread, W.homing); return; }
-    const r = arms.playerFire(P.weapon, muzzle, camera.position, GM.aimRay.d, spread);
+    const r = arms.playerFire(P.weapon, muzzle, camera.position, GM.aimRay.d, spread, GM.scoped);
     camS.recoil += W.scope ? 0.05 : (W.gun === 2 ? 0.012 : 0.018) * (W.pellets ? 3 : 1);
     camS.yaw += (Math.random() - 0.5) * 0.006;
     if (r.hit) ui.hitMark(r.killed);

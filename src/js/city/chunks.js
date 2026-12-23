@@ -254,7 +254,8 @@ export class ChunkManager {
     }
   }
   // 細い線分（カメラ用）が建物に当たる距離 (0..1)
-  segmentHit(ax, ay, az, bx, by, bz) {
+  // pad: 建物の箱を太らせる量（カメラが壁にめり込まないように 0.4。弾は 0 で見た目どおり）
+  segmentHit(ax, ay, az, bx, by, bz, pad = 0.4) {
     let best = 1;
     const minX = Math.min(ax, bx), maxX = Math.max(ax, bx), minZ = Math.min(az, bz), maxZ = Math.max(az, bz);
     const minY = Math.min(ay, by), maxY = Math.max(ay, by);
@@ -266,7 +267,7 @@ export class ChunkManager {
       const ox = ax - s.c.x, oy = ay - s.c.y, oz = az - s.c.z;
       for (let k = 0; k < 3; k++) {
         const A = s.ax[k];
-        const o = ox * A.x + oy * A.y + oz * A.z, d = dx * A.x + dy * A.y + dz * A.z, h = s.h[k] + 0.4;
+        const o = ox * A.x + oy * A.y + oz * A.z, d = dx * A.x + dy * A.y + dz * A.z, h = s.h[k] + pad;
         if (Math.abs(d) < 1e-9) { if (o < -h || o > h) return; continue; }
         let ta = (-h - o) / d, tb = (h - o) / d;
         if (ta > tb) { const t = ta; ta = tb; tb = t; }

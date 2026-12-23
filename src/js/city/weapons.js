@@ -47,15 +47,30 @@ export class Arms {
     const GM = this.GM;
     let best = range, hit = { kind: null, t: range, obj: null, head: false };
     // 建物
-    const f = GM.chunks.segmentHit(o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range);
+    const f = GM.chunks.segmentHit(o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range, 0);
     if (f < 1) { best = f * range; hit = { kind: 'world', t: best, obj: null }; }
-    // 地面
-    if (d.y < -0.002) {
+    // 地面（坂や丘も、弾の道にそって調べる）
+    if (o.y < heightAt(o.x, o.z) - 1.2) {
       // 地下（地下鉄）では地下の床
-      const ug = o.y < heightAt(o.x, o.z) - 1.2, gh = ug ? (x, z) => floorAt(x, z, o.y) : heightAt;
-      let t = (o.y - gh(o.x, o.z)) / -d.y;
-      for (let k = 0; k < 2 && t < best; k++) t = (o.y - gh(o.x + d.x * t, o.z + d.z * t)) / -d.y;
-      if (t > tmin && t < best) { best = t; hit = { kind: 'ground', t, obj: null }; }
+      if (d.y < -0.002) {
+        const gh = (x, z) => floorAt(x, z, o.y);
+        let t = (o.y - gh(o.x, o.z)) / -d.y;
+        for (let k = 0; k < 2 && t < best; k++) t = (o.y - gh(o.x + d.x * t, o.z + d.z * t)) / -d.y;
+        if (t > tmin && t < best) { best = t; hit = { kind: 'ground', t, obj: null }; }
+      }
+    } else if (d.y < 0.5) {
+      const above = (t) => o.y + d.y * t - heightAt(o.x + d.x * t, o.z + d.z * t);
+      let a = Math.max(0, tmin), c = above(a);
+      while (c > 0 && a < best) {
+        const b = Math.min(best, a + clamp(c * 0.8, 1, 12)), cb = above(b);
+        if (cb <= 0) {
+          let lo = a, hi = b;
+          for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; if (above(m) > 0) lo = m; else hi = m; }
+          best = hi; hit = { kind: 'ground', t: hi, obj: null };
+          break;
+        }
+        a = b; c = cb;
+      }
     }
     // 人
     const dxz = d.x * d.x + d.z * d.z;
@@ -122,21 +137,23 @@ export class Arms {
   }
 
   // ------------------------------------------------------------ プレイヤーの発砲
-  playerFire(w, muzzle, camPos, camDir, spreadMul) {
+  // scoped: スコープ。目の位置から赤い点へまっすぐ飛ぶ（銃口は目より低く、手前の物に引っかかるので使わない。ばらつきもなし）
+  playerFire(w, muzzle, camPos, camDir, spreadMul, scoped = false) {
     const GM = this.GM, W = WEAPONS[w];
     const n = W.pellets || 1;
     // 照準点: カメラの視線で最初に当たる場所（プレイヤーより手前は無視）
     const toPlayer = (GM.P.pos.x - camPos.x) * camDir.x + (GM.P.pos.y + 1.4 - camPos.y) * camDir.y + (GM.P.pos.z - camPos.z) * camDir.z;
-    const aim = this.ray(camPos, camDir, W.range + 10, GM.P, Math.max(0.5, toPlayer + 0.4));
+    const aim = scoped ? { t: W.range } : this.ray(camPos, camDir, W.range + 10, GM.P, Math.max(0.5, toPlayer + 0.4));
     _q.copy(camPos).addScaledVector(camDir, aim.t);
     let hitAny = false, killed = false;
     for (let k = 0; k < n; k++) {
-      _d.subVectors(_q, muzzle).normalize();
-      const s = W.spread * spreadMul;
+      const from = scoped ? camPos : muzzle;
+      _d.subVectors(_q, from).normalize();
+      const s = scoped ? 0 : W.spread * spreadMul;
       _d.x += (Math.random() - 0.5) * 2 * s; _d.y += (Math.random() - 0.5) * 2 * s; _d.z += (Math.random() - 0.5) * 2 * s;
       _d.normalize();
-      const h = this.ray(muzzle, _d, W.range, GM.P, 0.05);
-      _p.copy(muzzle).addScaledVector(_d, h.t);
+      const h = this.ray(from, _d, W.range, GM.P, 0.05);
+      _p.copy(from).addScaledVector(_d, h.t);
       this.tracer(muzzle, _p, k === 0 ? 1 : 0.5);
       const r = this.impact(h, _p, _d, W.dmg, true);
       if (r) { hitAny = true; if (r === 2) killed = true; }
