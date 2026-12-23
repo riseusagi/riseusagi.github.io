@@ -98,6 +98,7 @@ export class CarLOD {
       const lp = new THREE.Mesh(new THREE.CylinderGeometry(g.wheelR, g.wheelR, g.wheelW, 10).rotateZ(Math.PI / 2), t.material);
       t.parent.add(lp); tires.push(lp);
     }
+    for (const d of model.deform.slice(0, 2)) if (d.userData.tpl) d.geometry = d.userData.tpl.hi; // 減面は細かい形から（箱は軽い形のまま）
     const geo = concat(simplify(bake(model, [...model.deform]), 0.16), bake(model, tires));
     for (const t of tires) t.geometry.dispose();
     // ライト（前は白、後ろは赤）

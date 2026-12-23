@@ -1,6 +1,7 @@
 // 車のモデルを断面のロフトで手続き生成（ボディ・キャビン・灯火・ホイール）と、衝突による凹み
 import * as THREE from 'three';
 import { clamp } from './noise.js';
+import { makeTemplate, deformMesh } from './carmesh.js';
 
 const shared = {};
 function sharedMats() {
@@ -157,7 +158,19 @@ function lowerBody(g, S) {
   geo.setIndex(idx);
   for (const [s, c, m] of groups) geo.addGroup(s, c, m);
   geo.computeVertexNormals();
-  return geo;
+  return makeTemplate(geo, { R: all.length, C: ringN + 1, at: (s, k) => s * ringN + k % ringN, mat: (s, k) => (k < 2 || k >= ringN - 2 ? 1 : 0), keep: [ringN / 2] }, [{ c: ci, row: 0, flip: true }, { c: cf, row: all.length - 1 }]);
+}
+
+// 形は車種ごとに 1 回だけ作る
+const tplCache = new WeakMap();
+function templates(g, S) {
+  let t = tplCache.get(g);
+  if (!t) {
+    t = { body: lowerBody(g, S), gh: greenhouse(g, S) };
+    if (g.truck) { const d = [g.W + 0.05, g.boxH - g.yBelt + 0.35, g.boxZ - S.zR]; t.box = { hi: new THREE.BoxGeometry(...d, 8, 10, 16), low: new THREE.BoxGeometry(...d) }; for (const q of [t.box.hi, t.box.low]) q.clearGroups(); }
+    tplCache.set(g, t);
+  }
+  return t;
 }
 
 function greenhouse(g, S) {
@@ -173,7 +186,7 @@ function greenhouse(g, S) {
     for (let k = 0; k < 6; k++) pos.push(L[k][0], L[k][1], z);
     for (let k = 4; k >= 0; k--) pos.push(-L[k][0], L[k][1], z);
   }
-  const RN = 11;
+  const RN = 11, mats = [];
   const bP = g.zB + (g.zC - g.zB) * 0.45;
   for (let s = 0; s < NG - 1; s++) {
     const zm = (zs[s] + zs[s + 1]) / 2;
@@ -191,7 +204,7 @@ function greenhouse(g, S) {
         else m = (zm > g.zD + (g.zC - g.zD) * 0.5 && !g.van) ? 1 : 0;
       }
       const a = s * RN + k, b = s * RN + k + 1, c = (s + 1) * RN + k + 1, d = (s + 1) * RN + k;
-      groupsIdx[m].push(a, b, c, a, c, d);
+      groupsIdx[m].push(a, b, c, a, c, d); mats[s * RN + k] = m;
     }
   }
   // 後端（ピックアップ・バン・トラックは垂直の後窓）
@@ -202,7 +215,7 @@ function greenhouse(g, S) {
   groupsIdx.forEach((L, m) => { if (L.length) { idx.push(...L); geo.addGroup(o, L.length, m); o += L.length; } });
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  return geo;
+  return makeTemplate(geo, { R: NG, C: RN, at: (s, k) => s * RN + k, mat: (s, k) => mats[s * RN + k], keep: [5] });
 }
 
 const wheelCache = new Map();
@@ -234,17 +247,17 @@ function wheelGeos(R, W, sporty) {
 export function buildCarModel(spec, color, opts = {}) {
   const g = spec.geo;
   const S = carShape(g);
-  const m = sharedMats();
+  const m = sharedMats(), TP = templates(g, S);
   const group = new THREE.Group();
   const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03 });
   const headMat = new THREE.MeshStandardMaterial({ color: 0xe8edf2, emissive: 0xfff4e0, emissiveIntensity: 0, roughness: 0.08, metalness: 0.6 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x5a0606, emissive: 0xff1208, emissiveIntensity: 0.0, roughness: 0.2, metalness: 0.2 });
   const revMat = new THREE.MeshStandardMaterial({ color: 0xbfc4c8, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.2 });
 
-  const body = new THREE.Mesh(lowerBody(g, S), [paint, m.under]);
+  const body = deformMesh(TP.body, [paint, m.under]);
   body.castShadow = true; body.receiveShadow = true;
   group.add(body);
-  const gh = new THREE.Mesh(greenhouse(g, S), [paint, m.glass, m.trim]);
+  const gh = deformMesh(TP.gh, [paint, m.glass, m.trim]);
   gh.castShadow = true; gh.receiveShadow = true;
   group.add(gh);
   const deform = [body, gh];
@@ -312,7 +325,7 @@ export function buildCarModel(spec, color, opts = {}) {
   if (g.truck) {
     const z0 = g.boxZ, len = z0 - zR;
     keep = true;
-    const bx = add(new THREE.BoxGeometry(g.W + 0.05, g.boxH - g.yBelt + 0.35, len, 8, 10, 16), m.boxWhite, 0, (g.boxH + g.yBelt - 0.35) / 2, z0 - len / 2, 0, 0, 0, true);
+    const bx = deformMesh(TP.box, m.boxWhite); bx.position.set(0, (g.boxH + g.yBelt - 0.35) / 2, z0 - len / 2); bx.castShadow = true; group.add(bx);
     bx.receiveShadow = true;
     deform.push(bx);
     keep = false;
@@ -360,58 +373,5 @@ export function buildCarModel(spec, color, opts = {}) {
     }
   }
 
-  for (const d of deform) {
-    const p = d.geometry.attributes.position;
-    d.userData.orig = Float32Array.from(p.array);
-  }
   return { group, wheels, paint, headMat, tailMat, revMat, deform, detail, shape: S };
-}
-
-// 凹み: モデル座標の点 p、凹む方向 dir（モデル座標・単位）、量 amount(m)、半径 radius(m)
-// へこみの中心は p にいちばん近い頂点（半径が小さくても必ずどこかがへこむ）。
-// reach: ぶつかったときの届く距離。近い頂点まで離れているほど浅くする（0 なら amount のまま）
-export function dentModel(model, p, dir, amount, radius = 0.35, reach = 0) {
-  let best = 1e9, cx = 0, cy = 0, cz = 0;
-  for (const mesh of model.deform) {
-    const a = mesh.geometry.attributes.position.array, o = mesh.position;
-    for (let i = 0; i < a.length; i += 3) {
-      const x = a[i] + o.x, y = a[i + 1] + o.y, z = a[i + 2] + o.z, d2 = (x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2;
-      if (d2 < best) { best = d2; cx = x; cy = y; cz = z; }
-    }
-  }
-  if (best > 1) return false; // 面から遠すぎる
-  if (reach) {
-    const d0 = Math.sqrt(best); if (d0 >= reach) return false;
-    amount *= (1 - d0 / reach) ** 2;
-  }
-  let changed = false;
-  for (const mesh of model.deform) {
-    const pos = mesh.geometry.attributes.position, orig = mesh.userData.orig;
-    // メッシュのローカル座標へ（ボディは原点、箱はずれている）
-    const ox = mesh.position.x, oy = mesh.position.y, oz = mesh.position.z;
-    let hit = false;
-    for (let i = 0; i < pos.count; i++) {
-      const dx = pos.getX(i) + ox - cx, dy = pos.getY(i) + oy - cy, dz = pos.getZ(i) + oz - cz;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 >= radius * radius) continue;
-      const f = 1 - Math.sqrt(d2) / radius;
-      const k = amount * f * f;
-      let nx = pos.getX(i) + dir.x * k, ny = pos.getY(i) + dir.y * k, nz = pos.getZ(i) + dir.z * k;
-      // 元の位置から離れすぎない
-      const ex = nx - orig[i * 3], ey = ny - orig[i * 3 + 1], ez = nz - orig[i * 3 + 2];
-      const el = Math.sqrt(ex * ex + ey * ey + ez * ez);
-      if (el > 0.32) { const s = 0.32 / el; nx = orig[i * 3] + ex * s; ny = orig[i * 3 + 1] + ey * s; nz = orig[i * 3 + 2] + ez * s; }
-      pos.setXYZ(i, nx, ny, nz);
-      hit = true;
-    }
-    if (hit) { pos.needsUpdate = true; mesh.userData.dirty = true; changed = true; }
-  }
-  return changed;
-}
-export function repairModel(model) {
-  for (const mesh of model.deform) {
-    const pos = mesh.geometry.attributes.position;
-    pos.array.set(mesh.userData.orig); pos.needsUpdate = true;
-    mesh.geometry.computeVertexNormals();
-  }
 }

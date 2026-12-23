@@ -1,7 +1,8 @@
 // 車両の運動: レイキャスト式サスペンション、合成スリップのタイヤモデル、エンジン・クラッチ・変速機・差動、空力、損傷
 import * as THREE from 'three';
 import { Body } from './physics.js';
-import { buildCarModel, dentModel, repairModel } from './carmodel.js';
+import { buildCarModel } from './carmodel.js';
+import { dentModel, repairModel, smoothDents } from './carmesh.js';
 import { groundInfo, groundAt, SURF_MU, SURF_RR } from './world.js';
 import { clamp, damp } from './noise.js';
 import { disposeMods } from './tuning.js';
@@ -110,7 +111,7 @@ export class Vehicle {
   dispose() {
     if (this._pooled) return; // 見た目は使い回しに出した
     this.scene.remove(this.model.group); this._imp = false;
-    this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1] || o.userData.merged)) o.geometry.dispose(); });
+    this.model.group.traverse((o) => { if (o.isMesh && (o.userData.own || o.userData.merged)) o.geometry.dispose(); });
     disposeMods(this);
     this.model.paint.dispose(); this.model.headMat.dispose(); this.model.tailMat.dispose(); this.model.revMat.dispose();
   }
@@ -467,7 +468,7 @@ export class Vehicle {
     this.model.revMat.emissiveIntensity = this.gear === -1 ? 2.2 : 0;
     if (this.dentDirty && this.time - this.lastDent > 0.05) {
       this.dentDirty = false;
-      for (const m of this.model.deform) if (m.userData.dirty) { m.geometry.computeVertexNormals(); m.userData.dirty = false; }
+      smoothDents(this.model);
     }
   }
 }
