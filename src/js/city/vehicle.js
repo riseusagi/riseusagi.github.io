@@ -4,6 +4,7 @@ import { Body } from './physics.js';
 import { buildCarModel, dentModel, repairModel } from './carmodel.js';
 import { groundInfo, groundAt, SURF_MU, SURF_RR } from './world.js';
 import { clamp, damp } from './noise.js';
+import { disposeMods } from './tuning.js';
 
 const V = THREE.Vector3;
 const _M = new V(), _P = new V(), _vel = new V(), _wf = new V(), _wl = new V(), _n = new V(), _tmp = new V();
@@ -110,8 +111,7 @@ export class Vehicle {
     if (this._pooled) return; // 見た目は使い回しに出した
     this.scene.remove(this.model.group); this._imp = false;
     this.model.group.traverse((o) => { if (o.isMesh && (o === this.model.deform[0] || o === this.model.deform[1] || o.userData.merged)) o.geometry.dispose(); });
-    if (this._modParts) for (const o of this._modParts) { if (o.userData.own) o.geometry.dispose(); if (o.userData.ownMat) o.material.dispose(); }
-    if (this._winMat) this._winMat.dispose();
+    disposeMods(this);
     this.model.paint.dispose(); this.model.headMat.dispose(); this.model.tailMat.dispose(); this.model.revMat.dispose();
   }
 
@@ -119,7 +119,7 @@ export class Vehicle {
   ratio(gear = this.gear) {
     if (gear === 0) return 0;
     const sp = this.spec;
-    return (gear < 0 ? -sp.gears[0] * 1.05 : sp.gears[gear - 1]) * sp.final;
+    return (gear < 0 ? -sp.gears[0] * 1.05 : sp.gears[gear - 1]) * sp.final * (this.tn ? this.tn.gx : 1);
   }
 
   // 運転操作 → スロットル・ブレーキ・ギア
@@ -175,7 +175,7 @@ export class Vehicle {
   shiftDown() { if (this.shiftT > 0) return; if (this.gear > -1) { if (this.gear === 1 && this.vf > 2) return; this.shift(this.gear - 1); } }
 
   // 速度に応じたハンドルの最大切れ角（高速では前輪が限界を大きく超えないように）
-  maxSteer() { return this.spec.steer * Math.max(0.22, 1 / (1 + (Math.abs(this.vf) / 15) ** 1.7)); }
+  maxSteer() { return this.spec.steer * (this.tn ? this.tn.sa : 1) * Math.max(0.22, 1 / (1 + (Math.abs(this.vf) / 15) ** 1.7)); }
 
   drivenOmega() {
     let s = 0;
@@ -213,12 +213,13 @@ export class Vehicle {
     const as = Math.abs(this.vf);
     const maxA = this.maxSteer();
     let target = -this.input.steer * maxA;
-    if (this.assist.steer && as > 4) {
+    if (this.assist.steer && as > 4 && (!this.tn || this.tn.ca || this.ai)) {
       const vl = b.v.dot(left);
       const beta = Math.atan2(vl, Math.max(Math.abs(this.vf), 1));
       target += clamp(beta, -0.5, 0.5) * 0.45 * (1 - Math.abs(this.input.steer) * 0.5);
     }
-    target = clamp(target, -sp.steer, sp.steer);
+    const T = this.tn, sm = sp.steer * (T ? T.sa : 1); // T: 改造のセッティング（tuning.js）
+    target = clamp(target, -sm, sm);
     const rate = 2.6;
     this.steerAngle += clamp(target - this.steerAngle, -rate * dt, rate * dt);
     const d = this.steerAngle;
@@ -240,7 +241,8 @@ export class Vehicle {
     const launch = sp.idle * 1.25 + thr * (sp.redline * 0.42 - sp.idle * 1.25);
     const tmax = interp(sp.torque, sp.redline * 0.7);
     const eb = tmax * 0.13 * (0.3 + 0.7 * this.rpm / sp.redline);
-    const healthF = (this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300) * (this.boostK || 1) * (this.tuneE || 1); // boostK: チートの NITRO。tuneE: 改造したエンジン
+    const turbo = T && T.turbo ? 1 + (T.turbo === 1 ? 0.18 : 0.34) * clamp((this.rpm / sp.redline - 0.4) / 0.3, 0, 1) : 1;
+    const healthF = turbo * (this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300) * (this.boostK || 1) * (this.tuneE || 1); // boostK: チートの NITRO。tuneE: 改造したエンジン
     if (this.gear === 0 || shifting) {
       const free = sp.idle + thr * (sp.redline * 1.02 - sp.idle);
       this.rpm = damp(this.rpm, shifting ? Math.max(sp.idle, shaftRpm * 0.85 + thr * 600) : free, shifting ? 14 : 6, dt);
@@ -288,7 +290,7 @@ export class Vehicle {
     const arb = [0, 0];
     for (let a = 0; a < 2; a++) {
       const L = this.wheels[a * 2], R = this.wheels[a * 2 + 1];
-      arb[a] = (L.newComp - R.newComp) * sp.arb[a];
+      arb[a] = (L.newComp - R.newComp) * sp.arb[a] * (T ? T.arb : 1);
     }
     // タイヤ
     let slipMax = 0, tcsK = 0;
@@ -300,7 +302,7 @@ export class Vehicle {
       let Td = 0;
       if (w.driven) {
         let share = 1 / this.nDriven;
-        if (sp.drive === 2) share = (w.front ? sp.frontSplit : 1 - sp.frontSplit) / 2;
+        if (T ? T.drive === 2 : sp.drive === 2) { const fs = sp.frontSplit ?? 0.4; share = (w.front ? fs : 1 - fs) / 2; }
         Td = wheelTq * share;
       }
       // LSD（左右の回転差を抑える）
@@ -308,9 +310,9 @@ export class Vehicle {
         const o = this.wheels[w.i ^ 1];
         Td -= clamp((w.omega - o.omega) * 40, -400, 400);
       }
-      let Tb = this.brake * (w.front ? sp.brake[0] : sp.brake[1]) * (this.tuneB || 1);
+      let Tb = this.brake * (w.front ? sp.brake[0] : sp.brake[1]) * (this.tuneB || 1) * (T ? (w.front ? T.bf : T.br) : 1);
       // ABS: ロックしかけたら圧を抜く（車輪ごとに 10Hz 程度で脈動）
-      if (this.assist.abs && this.speed > 2.5 && !(this.hand > 0.1 && !w.front)) Tb *= w.absF;
+      if (this.assist.abs && (!T || T.abs) && this.speed > 2.5 && !(this.hand > 0.1 && !w.front)) Tb *= w.absF;
       if (!w.front) Tb += this.hand * sp.hand;
       const I = w.I + (w.driven ? Ieng : 0);
       if (!w.contact) {
@@ -336,7 +338,7 @@ export class Vehicle {
       b.velAt(w.cp.x, w.cp.y, w.cp.z, _vel);
       const vx = _vel.dot(_wf), vy = _vel.dot(_wl);
       const Fz = Math.min(Fs, w.Fz0 * 3.2);
-      const mu = sp.mu * (this.tuneG || 1) * SURF_MU[w.surf] * (1 - 0.1 * (Fz / w.Fz0 - 1));
+      const mu = sp.mu * (this.tuneG || 1) * (T ? (w.front ? T.gf : T.gr) : 1) * (T && T.off && w.surf > 1 ? 0.9 : SURF_MU[w.surf]) * (1 - 0.1 * (Fz / w.Fz0 - 1));
       const Fmax = mu * Fz;
       // 車輪の回転とタイヤ力を同時に解く（陰的）:
       //   ω' = ブレーキ(ω + Td·dt/I − Fx·R·dt/I)、κ' = (ω'R − vx)/vd、Fx = タイヤ(κ', 横滑り)
@@ -378,15 +380,22 @@ export class Vehicle {
       b.addForceAtPoint(_wf.x * Fx + _wl.x * Fy, _wf.y * Fx + _wl.y * Fy, _wf.z * Fx + _wl.z * Fy, ax, ay, az);
     }
     this.slipMax = slipMax;
-    if (this.assist.tcs && tcsK > 0.14 && Math.max(this.input.up, this.input.down) > 0.05) this.tcsCut = Math.min(0.9, this.tcsCut + dt * (3 + (tcsK - 0.14) * 30));
+    if (this.assist.tcs && (!T || T.tcs) && tcsK > 0.14 && Math.max(this.input.up, this.input.down) > 0.05) this.tcsCut = Math.min(0.9, this.tcsCut + dt * (3 + (tcsK - 0.14) * 30));
     else this.tcsCut = Math.max(0, this.tcsCut - dt * 2.2);
+    // ニトロ（改造）: 使うと減り、離すとゆっくり戻る
+    if (this.nitroMax) {
+      const on = this.nosFire = !!this.nosOn && this.nitro > 0 && this.gear > 0 && !this.engineDead && this.wheels.some((w) => w.contact);
+      if (on) { this.nitro = Math.max(0, this.nitro - dt / (this.nitroMax === 1 ? 2.5 : 4.5)); b.v.addScaledVector(fwd, (this.nitroMax === 1 ? 7 : 11) * clamp(1.15 - this.vf / 95, 0, 1) * dt); }
+      else if (!this.nosOn) this.nitro = Math.min(1, this.nitro + dt / 14);
+    }
     // 空力
     const v2 = b.v.lengthSq(), vl = Math.sqrt(v2);
     if (vl > 0.5) {
-      const k = 0.5 * 1.225 * sp.cda * vl;
+      const k = 0.5 * 1.225 * (sp.cda + (T ? T.cda : 0)) * vl;
       b.f.x -= b.v.x * k; b.f.y -= b.v.y * k; b.f.z -= b.v.z * k;
-      if (sp.cl > 0 && !this.flying) { // flying: ギャラクシーロケットが翼で飛んでいる（toys.js）
-        const df = 0.5 * 1.225 * sp.cl * this.vf * this.vf;
+      const cl = sp.cl + (T ? T.cl : 0);
+      if (cl > 0 && !this.flying) { // flying: ギャラクシーロケットが翼で飛んでいる（toys.js）
+        const df = 0.5 * 1.225 * cl * this.vf * this.vf;
         b.localToWorld(0, 0, g.wb / 2 - this.comZ, _P); b.addForceAtPoint(-up.x * df * 0.45, -up.y * df * 0.45, -up.z * df * 0.45, _P.x, _P.y, _P.z);
         b.localToWorld(0, 0, -g.wb / 2 - this.comZ, _P); b.addForceAtPoint(-up.x * df * 0.55, -up.y * df * 0.55, -up.z * df * 0.55, _P.x, _P.y, _P.z);
       }

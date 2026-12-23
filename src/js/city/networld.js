@@ -15,7 +15,7 @@ import { tankPose } from './net.js';
 import { makePerson, stepAnim } from './human.js';
 import { nearestRoute } from './actors.js';
 import { clamp } from './noise.js';
-import { applyMods, cleanMods, modsKey } from './tuning.js';
+import { applyMods, cleanMods, modsKey, packMods } from './tuning.js';
 
 const V = THREE.Vector3;
 // R_CAR・R_PED: 送る範囲（いちど送った物は +40m / +25m まで送り続ける＝境目で出たり消えたりしない）。
@@ -98,7 +98,7 @@ export class NetWorld {
         | (c.health < 450 ? 64 : 0) | (c.health < 100 || c.burnT > 0 ? 128 : 0) | (c.rocketOn > 0.05 ? 256 : 0); // 煙・火・ロケットの炎
       const e = [this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)];
       const M = c.model; if (M && M.turret) e.push([Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, r2(M.barrel.position.z)]); // 戦車の砲塔
-      if (c.mods) { if (e.length < 15) e.push(0); e.push(c.mods); } // 改造（tuning.js）
+      if (c.mods) { if (e.length < 15) e.push(0); e.push(packMods(c.mods)); } // 改造（tuning.js）
       cars.push(e);
     }
     for (const p of GM.peds.list) {
@@ -306,7 +306,7 @@ export class NetWorld {
     const d = {
       type: c.type, color: num(c.color) ? c.color : 0x888888, cop: c.cop ? 1 : 0, hp: Math.round(c.health || 1000), park: c.ai && c.ai.state === 'parked' ? 1 : 0,
       p: [r2(b.pos.x), r2(b.pos.y), r2(b.pos.z)], q: [r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w)], v: [r1(b.v.x), r1(b.v.y), r1(b.v.z)], w: [r2(b.w.x), r2(b.w.y), r2(b.w.z)],
-      tank: c.tank ? 1 : 0, cheat: c.cheat ? 1 : 0, md: c.mods || 0,
+      tank: c.tank ? 1 : 0, cheat: c.cheat ? 1 : 0, md: packMods(c.mods) || 0,
     };
     this.net.out({ t: 'g', to, from: this.net.id, k: 'c', n: this.nid(c), d, enter: enter ? 1 : 0 }, true);
     const R = this.GM.rides;

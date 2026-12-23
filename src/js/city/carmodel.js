@@ -24,7 +24,7 @@ function sharedMats() {
 }
 
 // 軽量化: いくつもの形を 1 つにまとめる（描く回数を減らす）。list: { geo, matrix?, color? }
-function mergeParts(list, withColor) {
+export function mergeParts(list, withColor) {
   const pos = [], nor = [], uv = [], col = [];
   const allUv = list.every((it) => it.geo.attributes.uv);
   for (const it of list) {
@@ -279,6 +279,7 @@ export function buildCarModel(spec, color, opts = {}) {
   // ナンバープレート
   if (opts.plateTex) {
     const pm = new THREE.MeshStandardMaterial({ map: opts.plateTex, roughness: 0.4, metalness: 0.2 });
+    pm.name = 'plate'; // tuning.js がナンバーの文字を変える
     add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zF) + S.yt(zF)) / 2 - 0.02, zF + 0.072);
     add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zR) + S.yt(zR)) / 2, zR - 0.072, 0, Math.PI, 0);
   }
@@ -336,7 +337,7 @@ export function buildCarModel(spec, color, opts = {}) {
     if (left < 0) cal.scale.x = -1;
     pivot.add(cal); detail.push(cal);
     group.add(pivot);
-    wheels.push({ pivot, spin });
+    wheels.push({ pivot, spin, rim: wd, cal });
   }
 
   // 車体についた小物（ライト・グリル・ミラー・ナンバーなど）を、材質と遠くで消すかどうかが同じものごとに 1 つにまとめる

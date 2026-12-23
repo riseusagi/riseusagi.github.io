@@ -13,7 +13,7 @@ import { floorAt } from './world.js';
 import { NetWorld, safeLook } from './networld.js';
 import { NetSync } from './netsync.js';
 import { Canopy } from './rides.js';
-import { applyMods, cleanMods, modsKey } from './tuning.js';
+import { applyMods, cleanMods, modsKey, packMods } from './tuning.js';
 import { BOATS, Boat } from './boat.js';
 import { Voice, addVoiceSlots, openVoiceSlots, packSdp, unpackSdp } from './voice.js';
 
@@ -370,7 +370,7 @@ export class Net {
       m.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       m.car = c.type; m.col = c.color; m.q = [b.q.x, b.q.y, b.q.z, b.q.w].map((v) => Math.round(v * 1e4) / 1e4);
       if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
-      if (c.mods) m.md = c.mods; // 改造（tuning.js）
+      if (c.mods) m.md = packMods(c.mods); // 改造（tuning.js）
       if (c.health < 450) m.hp = Math.round(c.health); // 煙・火（ほかの人の画面にも）
       if (c.burnT > 0) m.bu = 1;
       if (c.rocketOn > 0.05) m.rk = Math.round(c.rocketOn * 100) / 100; // ロケットの炎

@@ -294,7 +294,7 @@ export class Effects {
             const r = Math.random();
             S.emit(w.cp.x + (Math.random() - 0.5) * 0.3, w.cp.y + 0.25, w.cp.z + (Math.random() - 0.5) * 0.3,
               b.v.x * 0.25 + (Math.random() - 0.5) * 1.6, 0.5 + Math.random() * 0.7, b.v.z * 0.25 + (Math.random() - 0.5) * 1.6,
-              1.6 + r * 1.6, 0.6, 3.0 + r * 1.6, 0.86, 0.86, 0.88, 0.22, 1.3, 0.12, 0.08);
+              1.6 + r * 1.6, 0.6, 3.0 + r * 1.6, ...(car.smokeC ? [car.smokeC.r, car.smokeC.g, car.smokeC.b, 0.4] : [0.86, 0.86, 0.88, 0.22]), 1.3, 0.12, 0.08);
           }
         } else if (!paved && (car.speed > 4 || slip > 3)) {
           const rate = clamp(car.speed / 25 + slip / 12, 0, 1.2) * (w.surf === SURF.DIRT ? 50 : 22) * dt;

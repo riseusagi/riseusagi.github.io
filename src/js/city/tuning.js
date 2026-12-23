@@ -1,55 +1,202 @@
-// 車の改造（修理・塗装の店）: 性能（エンジン・ブレーキ・タイヤ・車高）と見た目（塗装の仕上げ・ネオン・スポイラー・窓）。
-// car.mods = { e, b, t, h, n, s, w, f }（ふつうの車は null）。登録した車は CS.cars に一緒に保存し、オンラインでも送る（net.js / networld.js）
+// 車の改造（修理・塗装の店）: 性能・足まわりのセッティング・塗装と模様・外装・ホイール・光。
+// car.mods は MOD_DEF と同じ形（ふつうの車は null）。登録した車は CS.cars に一緒に保存し、オンラインでは変えた所だけ送る（packMods）
 import * as THREE from 'three';
+import { patchPaint, setPattern, buildParts, wheelDesign, plateTexture, neonTexture } from './tuneparts.js';
 
-// mm・me・mr: 自分で決める PBR の MER（メタリック・発光・粗さ 0〜100）。-1 なら仕上げ（f）のまま
-export const MOD_DEF = { e: 0, b: 0, t: 0, h: 0, n: -1, s: 0, w: 0, f: 0, mm: -1, me: -1, mr: -1 };
-const ENG = [1, 1.18, 1.38, 1.62], BRK = [1, 1.25, 1.55], TIRE = [1, 1.08, 1.17], HEIGHT = { '-1': 0.62, 0: 1, 1: 1.5, 2: 2.2 };
-export const NEONS = [0xff2a6a, 0x2af0ff, 0x7a3cff, 0x3cff6a, 0xffd23c, 0xff7a1a, 0xffffff];
+// 初めの値。mm・me・mr: 自分で決める PBR の MER（メタリック・発光・粗さ 0〜100）で、-1 なら仕上げ（f）のまま。色は -1 が「なし・元のまま」
+export const MOD_DEF = {
+  // 性能
+  e: 0, tb: 0, nt: 0, b: 0, t: 0, dv: 0, h: 0,
+  // セッティング（スライダー）
+  hf: 0, hr: 0, sk: 100, dm: 100, rl: 100, gx: 100, bb: 0, gf: 100, gb: 100, df: 0, sa: 100, tc: 1, ab: 1, ca: 1,
+  // 塗装
+  f: 0, mm: -1, me: -1, mr: -1, pt: 0, pc: 0xffffff, ps: 100, rc: -1, pe: -1,
+  // 外装
+  fb: 0, ss: 0, rb: 0, of: 0, ho: 0, ro: 0, s: 0, sh: 100, sw: 100, ex: 0, ac: 0, kc: 0, kk: 0xd8b13c, rh: 100, pl: '',
+  // ホイール
+  wd: 0, wc: -1, ws: 100, ww: 100, tw: 0, cb: 0, cc: -1, sm: -1,
+  // 光・窓・音
+  n: -1, nm: 0, hc: -1, w: 0, wk: 0x7a3cff, hn: 0, ep: 100,
+};
+const COL = 0xffffff;
 // 値の範囲（オンラインで届いた値もここで直す）
-const RANGE = { e: [0, 3], b: [0, 2], t: [0, 2], h: [-1, 2], s: [0, 2], w: [0, 3], f: [0, 3], mm: [-1, 100], me: [-1, 100], mr: [-1, 100] };
+const RANGE = {
+  e: [0, 4], tb: [0, 2], nt: [0, 2], b: [0, 2], t: [0, 4], dv: [0, 3], h: [-1, 2],
+  hf: [-40, 120], hr: [-40, 120], sk: [60, 250], dm: [50, 220], rl: [0, 300], gx: [60, 160], bb: [-30, 30], gf: [50, 110], gb: [50, 110], df: [0, 100], sa: [60, 170], tc: [0, 1], ab: [0, 1], ca: [0, 1],
+  f: [0, 3], mm: [-1, 100], me: [-1, 100], mr: [-1, 100], pt: [0, 10], pc: [0, COL], ps: [40, 250], rc: [-1, COL], pe: [-1, COL],
+  fb: [0, 4], ss: [0, 3], rb: [0, 3], of: [0, 3], ho: [0, 4], ro: [0, 6], s: [0, 6], sh: [50, 300], sw: [60, 130], ex: [0, 6], ac: [0, 6], kc: [0, 4], kk: [0, COL], rh: [60, 140],
+  wd: [0, 7], wc: [-1, COL], ws: [80, 150], ww: [70, 200], tw: [0, 30], cb: [-5, 25], cc: [-1, COL], sm: [-1, COL],
+  n: [-1, COL], nm: [0, 3], hc: [-1, COL], w: [0, 4], wk: [0, COL], hn: [0, 5], ep: [60, 150],
+};
+const KEYS = Object.keys(MOD_DEF);
+export const NEONS = [0xff2a6a, 0x2af0ff, 0x7a3cff, 0x3cff6a, 0xffd23c, 0xff7a1a, 0xffffff];
 
+// ナンバーの文字: 記号などは消して 8 文字まで
+export const cleanPlate = (s) => (typeof s === 'string' ? Array.from(s.replace(/[^\p{L}\p{N}・ー\- ]/gu, '')).slice(0, 8).join('') : '');
 export function cleanMods(o) {
   if (!o || typeof o !== 'object') return null;
   const m = { ...MOD_DEF };
-  for (const [k, [a, b]] of Object.entries(RANGE)) { const v = Number(o[k]); if (Number.isFinite(v)) m[k] = Math.max(a, Math.min(b, Math.round(v))); }
+  for (const [k, [a, b]] of Object.entries(RANGE)) { if (o[k] === undefined || o[k] === null) continue; const v = Number(o[k]); if (Number.isFinite(v)) m[k] = Math.max(a, Math.min(b, Math.round(v))); }
   if (m.mm < 0 || m.me < 0 || m.mr < 0) m.mm = m.me = m.mr = -1; // MER は 3 つそろって使う
-  const n = Number(o.n); m.n = Number.isFinite(n) && n >= 0 && n <= 0xffffff ? Math.round(n) : -1;
+  m.pl = cleanPlate(o.pl);
   return isDefault(m) ? null : m;
 }
-export function isDefault(m) { return !m || Object.keys(MOD_DEF).every((k) => m[k] === MOD_DEF[k]); }
-export function modsKey(m) { return m ? Object.keys(MOD_DEF).map((k) => m[k]).join(',') : ''; }
+export function isDefault(m) { return !m || KEYS.every((k) => m[k] === MOD_DEF[k]); }
+export function modsKey(m) { return m ? KEYS.map((k) => (m[k] === MOD_DEF[k] ? '' : m[k])).join(',') : ''; }
+// 変えた所だけの小さな形（送る・保存する用。cleanMods で元に戻る）
+export function packMods(m) { if (!m) return null; const o = {}; for (const k of KEYS) if (m[k] !== MOD_DEF[k]) o[k] = m[k]; return o; }
 
-let neonTex = null;
-function neonTexture() {
-  if (neonTex) return neonTex;
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-  neonTex = new THREE.CanvasTexture(c);
-  return neonTex;
+// ---------------------------------------------------------------- 店の品ぞろえ（ui.js の garage がこの表から画面を作る）
+// 段階: { k, t, o: [[値, 名前, 値段]] }　色: { k, t, c: 値段, off: 「なし」の名前 }　スライダー: { k, t, r: [最小, 最大, きざみ], p: 値段, u: 単位 }　if: 出す条件
+const SW = (t, k) => ({ k, t, o: [[1, 'あり', 0], [0, 'なし', 0]] });
+export const SHOP = {
+  body: [
+    { k: 'fb', t: 'フロント', o: [[0, 'ノーマル', 0], [1, 'リップ', 900], [2, 'スプリッター', 1800], [3, 'カナード付き', 2600], [4, 'バンパーガード', 1500]] },
+    { k: 'ss', t: 'サイド', o: [[0, 'ノーマル', 0], [1, 'スカート', 900], [2, '張り出し', 1600], [3, 'ステップ', 1000]] },
+    { k: 'rb', t: 'リア', o: [[0, 'ノーマル', 0], [1, 'アンダー', 900], [2, 'ディフューザー', 2200], [3, 'バンパーガード', 1300]] },
+    { k: 'of', t: 'オーバーフェンダー', o: [[0, 'なし', 0], [1, '細め', 1500], [2, '太め', 2600], [3, 'ビス留め', 3200]] },
+    { k: 'ho', t: 'ボンネット', o: [[0, 'ノーマル', 0], [1, 'スクープ', 1200], [2, 'ダクト', 1400], [3, 'エンジンむき出し', 4800], [4, 'バルジ', 1000]] },
+    { k: 'ro', t: '屋根', o: [[0, 'なし', 0], [1, 'キャリア', 900], [2, 'エアスクープ', 1300], [3, 'ライトバー', 1800], [4, 'フィン', 1200], [5, '荷物を積む', 1500], [6, 'サーフボード', 1600]] },
+    { k: 'rh', t: '屋根の高さ', r: [60, 140, 2], p: 2500, u: '%', if: (m, g) => !g.truck && !g.rack && !g.taxi },
+    { k: 's', t: 'スポイラー', o: [[0, 'なし', 0], [1, '小', 1000], [2, '大', 2000], [4, 'ダックテール', 1400], [3, 'GT ウイング', 3500], [5, '二段', 4200], [6, '屋根の後ろ', 1200]] },
+    { k: 'sh', t: 'スポイラーの高さ', r: [50, 300, 5], p: 500, u: '%', if: (m) => m.s && m.s !== 4 && m.s !== 6 },
+    { k: 'sw', t: 'スポイラーの幅', r: [60, 130, 2], p: 500, u: '%', if: (m) => m.s },
+    { k: 'ex', t: 'マフラー', o: [[0, 'ノーマル', 0], [1, '2 本', 900], [2, '4 本', 1600], [3, '極太', 1400], [4, 'サイド出し', 2000], [5, '煙突', 2400], [6, '竹やり', 3000]] },
+    { k: 'ac', t: '飾り', o: [[0, 'なし', 0], [1, '旗', 500], [2, 'ネコ耳', 900], [3, '王冠', 2500], [4, 'ゼンマイ', 1200], [5, '背びれ', 1200], [6, '角', 1400]] },
+    { k: 'kc', t: '部品の色', o: [[0, '車体と同じ', 0], [1, '黒', 600], [2, 'カーボン', 2400], [3, 'クローム', 1800], [4, '好きな色', 900]] },
+    { k: 'kk', t: '部品の好きな色', c: 0, if: (m) => m.kc === 4 },
+    { k: 'pl', t: 'ナンバーの文字（8 文字まで）', text: 800 },
+  ],
+  wheel: [
+    { k: 'wd', t: 'デザイン', o: [[0, 'ノーマル', 0], [1, '5 本スポーク', 1600], [2, 'メッシュ', 2200], [3, 'ディッシュ', 1800], [4, '深リム', 3000], [5, '星形', 2600], [6, 'ワイヤー', 2400], [7, 'タービン', 2800]] },
+    { k: 'wc', t: 'ホイールの色', c: 700, off: '元の色' },
+    { k: 'cc', t: 'ブレーキキャリパーの色', c: 500, off: '元の色' },
+    { k: 'ws', t: 'タイヤの大きさ', r: [80, 150, 1], p: 2000, u: '%' },
+    { k: 'ww', t: 'タイヤの太さ', r: [70, 200, 5], p: 1500, u: '%' },
+    { k: 'tw', t: '張り出し', r: [0, 30, 1], p: 1200, u: 'cm' },
+    { k: 'cb', t: 'キャンバー角（ハの字）', r: [-5, 25, 1], p: 900, u: '°' },
+    { k: 'sm', t: 'タイヤの煙の色', c: 1200, off: '白' },
+  ],
+  light: [
+    { k: 'n', t: 'ネオン（車の下が光る）', c: 1200, off: 'なし', pal: NEONS },
+    { k: 'nm', t: 'ネオンの光り方', o: [[0, '点灯', 0], [1, '点滅', 600], [2, 'ゆっくり明滅', 600], [3, '虹色', 1500]], if: (m) => m.n >= 0 },
+    { k: 'hc', t: 'ヘッドライトの色', c: 900, off: '元の色' },
+    { k: 'w', t: '窓', o: [[0, 'ふつう', 0], [1, '真っ黒', 600], [2, 'ミラー', 900], [3, 'ブルー', 900], [4, '好きな色', 1200]] },
+    { k: 'wk', t: '窓の好きな色', c: 0, if: (m) => m.w === 4 },
+    { k: 'hn', t: 'クラクション', o: [[0, 'ノーマル', 0], [1, '大型トラック', 700], [2, '小型車', 500], [3, '和音', 900], [4, 'サイレン風', 1200], [5, 'メロディ', 2000]] },
+    { k: 'ep', t: 'エンジン音の高さ', r: [60, 150, 2], p: 800, u: '%' },
+  ],
+  perf: [
+    { k: 'e', t: 'エンジン（加速・最高速）', o: [[0, 'ノーマル', 0], [1, 'Lv1', 2500], [2, 'Lv2', 6000], [3, 'Lv3', 12000], [4, 'Lv4', 24000]] },
+    { k: 'tb', t: 'ターボ（高い回転で伸びる）', o: [[0, 'なし', 0], [1, 'シングル', 5000], [2, 'ツイン', 11000]] },
+    { k: 'nt', t: 'ニトロ', o: [[0, 'なし', 0], [1, '小', 4000], [2, '大', 9000]] },
+    { k: 'b', t: 'ブレーキ', o: [[0, 'ノーマル', 0], [1, 'スポーツ', 1500], [2, 'レース', 4000]] },
+    { k: 't', t: 'タイヤ', o: [[0, 'ノーマル', 0], [1, 'スポーツ', 1500], [2, 'レース', 4500], [3, 'ドリフト', 2500], [4, 'オフロード', 2500]] },
+    { k: 'dv', t: '駆動方式', o: [[0, '元のまま', 0], [1, '前輪 FF', 5000], [2, '後輪 FR', 5000], [3, '四輪 4WD', 8000]] },
+    { k: 'h', t: '車高', o: [[-1, 'シャコタン', 800], [0, 'ノーマル', 0], [1, '高め', 800], [2, 'リフトアップ', 1500]] },
+  ],
+  setup: [
+    { k: 'hf', t: '車高（前）', r: [-40, 120, 2], u: '%' }, { k: 'hr', t: '車高（後ろ）', r: [-40, 120, 2], u: '%' },
+    { k: 'sk', t: 'ばねの硬さ', r: [60, 250, 5], u: '%' }, { k: 'dm', t: 'ダンパーの強さ', r: [50, 220, 5], u: '%' }, { k: 'rl', t: '傾きの抑え（スタビライザー）', r: [0, 300, 10], u: '%' },
+    { k: 'gx', t: 'ギア比（低い＝最高速、高い＝加速）', r: [60, 160, 2], u: '%' }, { k: 'bb', t: 'ブレーキの配分（＋で前寄り）', r: [-30, 30, 2], u: '%' },
+    { k: 'gf', t: '前タイヤのグリップ', r: [50, 110, 1], u: '%' }, { k: 'gb', t: '後ろタイヤのグリップ（低いと滑る）', r: [50, 110, 1], u: '%' },
+    { k: 'df', t: 'ダウンフォース', r: [0, 100, 5], u: '%' }, { k: 'sa', t: 'ハンドルの切れ角', r: [60, 170, 5], u: '%' },
+    SW('空転を抑える（TCS）', 'tc'), SW('ブレーキのロックを防ぐ（ABS）', 'ab'), SW('滑ったときの自動カウンター', 'ca'),
+  ],
+};
+export const PAINT_ROWS = [
+  { k: 'pt', t: '模様', o: [[0, 'なし', 0], [1, '2 本線', 900], [2, '横のライン', 700], [3, 'ツートン', 900], [4, 'グラデーション', 1500], [5, '市松', 1400], [6, '迷彩', 1600], [7, '炎', 2200], [8, 'ゼブラ', 1600], [9, '水玉', 1200], [10, '斜め', 1200]] },
+  { k: 'pc', t: '模様の色', c: 300, if: (m) => m.pt > 0 },
+  { k: 'ps', t: '模様の大きさ', r: [40, 250, 5], p: 200, u: '%', if: (m) => m.pt > 0 },
+  { k: 'rc', t: '屋根の色', c: 700, off: '車体と同じ' },
+  { k: 'pe', t: 'パール（見る角度で変わる色）', c: 1800, off: 'なし' },
+];
+export const FINISH_ROW = { k: 'f', t: '仕上げ', o: [[0, 'ツヤ', 600], [1, 'マット', 600], [2, 'メタリック', 900], [3, 'クローム', 2500]] };
+const ALL = [...Object.values(SHOP).flat(), ...PAINT_ROWS, FINISH_ROW];
+// from から to へ変えたときの値段（初めの値に戻すのは 0）
+export function modCost(from, to) {
+  const A = from || MOD_DEF, B = to || MOD_DEF; let n = 0, y = 0;
+  for (const R of ALL) {
+    const k = R.k; if (A[k] === B[k]) continue; n++;
+    if (R.o) y += (R.o.find((o) => o[0] === B[k]) || [0, 0, 0])[2];
+    else if (B[k] !== MOD_DEF[k]) y += R.c || R.p || R.text || 0;
+  }
+  if (A.mm !== B.mm || A.me !== B.me || A.mr !== B.mr) { n++; if (B.mm >= 0) y += 1500; }
+  return { n, yen: y };
 }
-const WIN = [null, { color: 0x030304, roughness: 0.35, metalness: 0.2 }, { color: 0xc9cdd2, roughness: 0.03, metalness: 1 }, { color: 0x2a5ad8, roughness: 0.05, metalness: 0.9 }];
+// 見た目をおまかせで決める（性能・セッティングはそのまま）
+export function randomLook(base) {
+  const m = { ...(base || MOD_DEF) }, R = Math.random, pick = (a) => a[Math.floor(R() * a.length)], col = () => new THREE.Color().setHSL(R(), 0.55 + R() * 0.45, 0.3 + R() * 0.4).getHex();
+  for (const row of [...SHOP.body, ...SHOP.wheel, ...SHOP.light, ...PAINT_ROWS, FINISH_ROW]) {
+    if (['pl', 'hn', 'ep', 'rh', 'cb'].includes(row.k)) continue;
+    if (row.o) m[row.k] = R() < 0.35 ? MOD_DEF[row.k] : pick(row.o)[0];
+    else if (row.r) { const [a, b] = row.r, d = MOD_DEF[row.k]; m[row.k] = Math.round(d + (R() < 0.5 ? a - d : b - d) * R() * 0.4); }
+    else m[row.k] = R() < 0.4 ? MOD_DEF[row.k] : col();
+  }
+  m.mm = m.me = m.mr = -1;
+  return { mods: m, color: col() };
+}
+
+// ---------------------------------------------------------------- 車に反映
+const ENG = [1, 1.18, 1.38, 1.62, 2], BRK = [1, 1.25, 1.55], TIRE = [1, 1.08, 1.17, 1.02, 0.96], HEIGHT = { '-1': 0.62, 0: 1, 1: 1.5, 2: 2.2 };
+const WIN = [null, { color: 0x030304, roughness: 0.35, metalness: 0.2 }, { color: 0xc9cdd2, roughness: 0.03, metalness: 1 }, { color: 0x2a5ad8, roughness: 0.05, metalness: 0.9 }, { color: 0, roughness: 0.05, metalness: 0.85 }];
 const FIN = [{ roughness: 0.3, metalness: 0.5, clearcoat: 1 }, { roughness: 0.78, metalness: 0.05, clearcoat: 0 }, { roughness: 0.22, metalness: 0.92, clearcoat: 1 }, { roughness: 0.04, metalness: 1, clearcoat: 1 }];
 
 // 塗装の仕上げ（修理のあとにも使う）
-// mer: { m, e, r }（0〜1）を渡すとそれを使う（店のスライダーの見本）。発光は塗装の色で光る
-export function applyFinish(car, mer = null) {
-  const p = car.model && car.model.paint; if (!p) return;
-  const M = car.mods, F = FIN[(M && M.f) || 0];
-  if (!mer && M && M.mm >= 0) mer = { m: M.mm / 100, e: M.me / 100, r: M.mr / 100 };
-  if (mer) {
-    p.metalness = mer.m; p.roughness = Math.max(0.02, mer.r);
-    if ('clearcoat' in p) { p.clearcoat = mer.r < 0.5 ? 1 : 0; p.clearcoatRoughness = 0.03 + mer.r * 0.1; }
-    p.emissive.copy(p.color); p.emissiveIntensity = mer.e * 2.2;
-  } else {
-    p.roughness = F.roughness; p.metalness = F.metalness; if ('clearcoat' in p) { p.clearcoat = F.clearcoat; p.clearcoatRoughness = 0.03; }
-    p.emissiveIntensity = 0;
+export function applyFinish(car) {
+  const p0 = car.model && car.model.paint; if (!p0) return;
+  const M = car.mods, F = FIN[(M && M.f) || 0], mer = M && M.mm >= 0 ? { m: M.mm / 100, e: M.me / 100, r: M.mr / 100 } : null;
+  for (const p of car._roofMat ? [p0, car._roofMat] : [p0]) {
+    if (mer) {
+      p.metalness = mer.m; p.roughness = Math.max(0.02, mer.r);
+      if ('clearcoat' in p) { p.clearcoat = mer.r < 0.5 ? 1 : 0; p.clearcoatRoughness = 0.03 + mer.r * 0.1; }
+      p.emissive.copy(p.color); p.emissiveIntensity = mer.e * 2.2; // 発光は塗装の色で光る
+    } else {
+      p.roughness = F.roughness; p.metalness = F.metalness; if ('clearcoat' in p) { p.clearcoat = F.clearcoat; p.clearcoatRoughness = 0.03; }
+      p.emissiveIntensity = 0;
+    }
   }
 }
 // 発光の色を塗装の色に合わせなおす（色を変えたあと・虹色チート）
 export function syncGlow(car) { const p = car.model && car.model.paint; if (p && p.emissiveIntensity > 0) p.emissive.copy(p.color); }
+
+// 走りの数字（vehicle.js が使う。null ならふつうの車）
+function applyDrive(car, M, on) {
+  car.tuneE = ENG[M.e]; car.tuneB = BRK[M.b]; car.tuneG = TIRE[M.t];
+  if (!car.wheels) return;
+  const sp = car.spec;
+  if (!on && !car.tn && !car._drv) return;
+  car._drv = on;
+  const drive = M.dv ? [0, 1, 0, 2][M.dv] : sp.drive;
+  car.tn = on ? {
+    gx: M.gx / 100, gf: M.gf / 100, gr: M.gb / 100 * (M.t === 3 ? 0.76 : 1), bf: 1 + M.bb / 50, br: 1 - M.bb / 50, arb: M.rl / 100,
+    cl: M.df / 100 * 1.8 + (M.s === 3 || M.s === 5 ? 0.35 : M.s ? 0.12 : 0) + (M.fb === 2 || M.fb === 3 ? 0.12 : 0), cda: M.df / 100 * 0.25, sa: M.sa / 100, drive, turbo: M.tb, off: M.t === 4, tcs: M.tc, abs: M.ab, ca: M.ca,
+  } : null;
+  car.nitroMax = M.nt; if (!M.nt) car.nosOn = false; else if (car.nitro === undefined) car.nitro = 1;
+  car.smokeC = M.sm >= 0 ? new THREE.Color(M.sm) : null;
+  const g = sp.geo, bot = Math.max(g.clear, 0.17) - 0.07; // これ以上下げると腹をこする
+  for (const w of car.wheels) {
+    if (!w.o) w.o = { rest: w.rest, k: w.k, c: w.c, R: w.R, I: w.I, driven: w.driven };
+    const o = w.o, s = M.ws / 100, kk = M.sk / 100;
+    w.rest = o.rest * Math.max(0.3, HEIGHT[M.h] + (w.front ? M.hf : M.hr) / 100);
+    w.k = o.k * kk; w.c = o.c * Math.sqrt(kk) * M.dm / 100;
+    w.R = o.R * s; w.I = o.I * s * s;
+    w.rest = Math.max(0.08, w.rest, o.rest - w.Fz0 / o.k - bot - (w.R - o.R) + w.Fz0 / w.k);
+    w.x = (w.left ? 1 : -1) * (g.track / 2 + M.tw / 100);
+    w.driven = M.dv ? (drive === 2 || (drive === 1) === w.front) : o.driven;
+    w.nc = null; w.ghH = undefined;
+  }
+  car.nDriven = car.wheels.filter((w) => w.driven).length;
+}
+// 止まっている世界（店の見本）で、車高とタイヤの大きさに合わせて車体の高さを置き直す
+export function settle(car, before) {
+  if (!car.wheels || !before) return;
+  let d = 0;
+  for (const w of car.wheels) { const st = w.Fz0 / w.k; d += (w.rest + w.R - Math.min(st, w.rest * 0.9) - before[w.i]) / 4; }
+  car.body.pos.y += d; car.body.prevPos.y += d;
+  for (const w of car.wheels) { w.comp = Math.max(0, w.rest + w.R - before[w.i] - d); w.contact = true; }
+}
+export const stance = (car) => (car.wheels && car.wheels.length === 4 && car.wheels[0].Fz0 ? car.wheels.map((w) => w.rest + w.R - (w.contact ? w.comp : 0)) : null);
 
 // 塗装だけの乗り物（バイク・自転車）: 仕上げと MER だけを持つ
 const PAINT_KEYS = ['f', 'mm', 'me', 'mr'];
@@ -61,38 +208,79 @@ export function applyMods(car, mods) {
   }
   car.mods = m;
   const M = m || MOD_DEF;
-  // 性能（vehicle.js が使う）
-  car.tuneE = ENG[M.e]; car.tuneB = BRK[M.b]; car.tuneG = TIRE[M.t];
-  if (car.wheels) for (const w of car.wheels) { if (w.rest0 === undefined) w.rest0 = w.rest; w.rest = w.rest0 * HEIGHT[M.h]; }
+  if (!car.spec.buildModel) applyDrive(car, M, !!m);
   const model = car.model, grp = model && model.group;
   if (!grp) return;
+  const S = model.shape, g = car.spec.geo, gh = model.deform && model.deform[1];
+  const full = S && S.zR !== undefined && !car.spec.buildModel; // 手続き生成のふつうの車だけ部品が付く
+  if (full) {
+    // 屋根の色（キャビンの塗装だけ別の材質に）と高さ
+    if (gh && Array.isArray(gh.material)) {
+      if (M.rc >= 0) { if (!car._roofMat) car._roofMat = new THREE.MeshPhysicalMaterial(); car._roofMat.color.setHex(M.rc); gh.material[0] = car._roofMat; }
+      else gh.material[0] = model.paint;
+      const k = g.truck || g.rack || g.taxi ? 1 : M.rh / 100; gh.scale.y = k; gh.position.y = g.yBelt * (1 - k);
+    }
+    if (M.pt || M.pe >= 0 || car._pu) { if (!car._pu) car._pu = model.paint.userData.pu || (model.paint.userData.pu = patchPaint(model.paint, g, S)); setPattern(car._pu, M); }
+    if (M.hc >= 0) model.headMat.emissive.setHex(M.hc); else model.headMat.emissive.setHex(0xfff4e0);
+  }
   applyFinish(car);
   // 前に付けた部品を外す
-  if (car._modParts) { for (const o of car._modParts) { grp.remove(o); if (o.geometry && o.userData.own) o.geometry.dispose(); if (o.material && o.userData.ownMat) o.material.dispose(); } }
-  car._modParts = [];
-  const S = model.shape, g = car.spec.geo;
+  dropParts(car);
   const add = (o) => { grp.add(o); car._modParts.push(o); return o; };
   // 窓
-  if (!car._glass) { car._glass = []; grp.traverse((o) => { if (o.isMesh && Array.isArray(o.material)) o.material.forEach((mt, i) => { if (mt && mt.name !== 'modWin' && mt.metalness > 0.8 && mt.roughness < 0.1 && mt.color.getHex() === 0x0b1016) car._glass.push([o, i, mt]); }); }); }
+  if (!car._glass) { car._glass = []; grp.traverse((o) => { if (o.isMesh && Array.isArray(o.material)) o.material.forEach((mt, i) => { if (mt && mt.name !== 'modWin' && mt.color.getHex() === 0x0b1016 && mt.roughness < 0.1) car._glass.push([o, i, mt]); }); }); }
   for (const [o, i, mt0] of car._glass) {
     const W = WIN[M.w];
     if (!W) { o.material[i] = mt0; continue; }
     if (!car._winMat) { car._winMat = mt0.clone(); car._winMat.name = 'modWin'; }
-    car._winMat.color.setHex(W.color); car._winMat.roughness = W.roughness; car._winMat.metalness = W.metalness;
+    car._winMat.color.setHex(M.w === 4 ? M.wk : W.color); car._winMat.roughness = W.roughness; car._winMat.metalness = W.metalness;
     o.material[i] = car._winMat;
   }
-  // スポイラー（車体の色）
-  if (M.s > 0 && S && S.zR !== undefined && g) {
-    const big = M.s === 2, z = S.zR + (big ? 0.32 : 0.22), y0 = S.yt(z), hh = big ? 0.42 : 0.12, w = (g.W || 1.8) * (big ? 0.92 : 0.8);
-    const wing = add(new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, big ? 0.38 : 0.26), model.paint)); wing.position.set(0, y0 + hh, z); wing.rotation.x = -0.08; wing.userData.own = true; wing.castShadow = true;
-    for (const s of [1, -1]) { const st = add(new THREE.Mesh(new THREE.BoxGeometry(0.05, hh, 0.12), model.paint)); st.position.set(s * w * 0.32, y0 + hh / 2, z); st.userData.own = true; }
-    if (big) for (const s of [1, -1]) { const ep = add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.42), model.paint)); ep.position.set(s * w / 2, y0 + hh + 0.06, z); ep.userData.own = true; }
+  if (!full) return;
+  // ナンバー
+  for (const o of model.detail) if (o.userData.pm || o.material.name === 'plate') { o.userData.pm = o.userData.pm || o.material; if (!M.pl) o.material = o.userData.pm; else { if (!car._plateMat || car._plateMat.userData.t !== M.pl) { if (car._plateMat) { car._plateMat.map.dispose(); car._plateMat.dispose(); } car._plateMat = o.userData.pm.clone(); car._plateMat.map = plateTexture(M.pl); car._plateMat.userData.t = M.pl; } o.material = car._plateMat; } }
+  // ホイール
+  for (const mw of model.wheels) {
+    const rim = mw.rim, cal = mw.cal;
+    mw.pivot.scale.set(M.ww / 100, M.ws / 100, M.ws / 100);
+    mw.pivot.rotation.z = (mw.pivot.position.x > 0 ? 1 : -1) * M.cb * Math.PI / 180;
+    if (rim) {
+      if (!rim.userData.o) rim.userData.o = [rim.geometry, rim.material];
+      if (M.wd || M.wc >= 0) {
+        if (!car._rimMat) car._rimMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.85, side: THREE.DoubleSide });
+        car._rimMat.color.setHex(M.wc >= 0 ? M.wc : 0xc4c7cb);
+        rim.geometry = wheelDesign(g.wheelR, g.wheelW, !!g.sporty, M.wd); rim.material = car._rimMat;
+      } else [rim.geometry, rim.material] = rim.userData.o;
+    }
+    if (cal) {
+      if (!cal.userData.m) cal.userData.m = cal.material;
+      if (M.cc >= 0) { if (!car._calMat) car._calMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 }); car._calMat.color.setHex(M.cc); cal.material = car._calMat; } else cal.material = cal.userData.m;
+    }
   }
+  // 外装の部品
+  if (m) for (const o of buildParts(M, g, S, model.paint)) add(o);
   // ネオン（車の下の光。光源は使わない＝軽い）
-  if (M.n >= 0 && g) {
+  if (M.n >= 0) {
     const w0 = car.wheels && car.wheels[0], gy = w0 ? w0.y - w0.rest * 0.55 + car.cgH - w0.R : 0;
-    const mat = new THREE.MeshBasicMaterial({ map: neonTexture(), color: new THREE.Color(M.n).multiplyScalar(2.2), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const pl = add(new THREE.Mesh(new THREE.PlaneGeometry((g.W || 1.8) * 1.9, (g.L || 4.4) * 1.25), mat));
-    pl.rotation.x = -Math.PI / 2; pl.position.set(0, gy + 0.04, (S ? (S.zF + S.zR) / 2 : 0)); pl.userData.own = true; pl.userData.ownMat = true; pl.renderOrder = 2;
+    const mat = new THREE.MeshBasicMaterial({ map: neonTexture(), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const c0 = new THREE.Color(M.n), paint = () => {
+      const t = performance.now() / 1000, k = M.nm === 1 ? (t * 3 % 1 < 0.5 ? 2.4 : 0.05) : M.nm === 2 ? 1.2 + 1.1 * Math.sin(t * 2.4) : 2.2;
+      if (M.nm === 3) mat.color.setHSL(t * 0.25 % 1, 1, 0.5); else mat.color.copy(c0);
+      mat.color.multiplyScalar(k);
+    };
+    paint();
+    const pl = add(new THREE.Mesh(new THREE.PlaneGeometry(g.W * 1.9, g.L * 1.25), mat));
+    pl.rotation.x = -Math.PI / 2; pl.position.set(0, gy + 0.04, (S.zF + S.zR) / 2); pl.userData.own = true; pl.userData.ownMat = true; pl.renderOrder = 2;
+    if (M.nm) pl.onBeforeRender = paint;
   }
+}
+function dropParts(car) {
+  if (car._modParts) for (const o of car._modParts) { if (o.parent) o.parent.remove(o); if (o.geometry && o.userData.own) o.geometry.dispose(); if (o.material && o.userData.ownMat) o.material.dispose(); }
+  car._modParts = [];
+}
+// 車を消すとき（vehicle.js の dispose）
+export function disposeMods(car) {
+  dropParts(car);
+  for (const k of ['_winMat', '_roofMat', '_rimMat', '_calMat']) if (car[k]) { car[k].dispose(); car[k] = null; }
+  if (car._plateMat) { car._plateMat.map.dispose(); car._plateMat.dispose(); car._plateMat = null; }
 }

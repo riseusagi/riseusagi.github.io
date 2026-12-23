@@ -42,7 +42,7 @@ export class GameAudio {
     this.turboOsc = ctx.createOscillator(); this.turboOsc.type = 'sine'; this.turboG = gain(); this.turboOsc.connect(this.turboG).connect(this.master); this.turboOsc.start();
     // クラクション
     this.hornG = gain(); const hf = filt('lowpass', 2200, 0.8); hf.connect(this.hornG).connect(this.master);
-    for (const f of [415, 523]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; const g2 = gain(0.25); o.connect(g2).connect(hf); o.start(); }
+    this.hornO = [415, 523, 0].map((f) => { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; const g = gain(f ? 0.25 : 0); o.connect(g).connect(hf); o.start(); return { o, g }; });
     // 自車のエンジン
     this.eng = this.makeVoice(false);
     for (let i = 0; i < 4; i++) this.npcVoices.push(this.makeVoice(true));
@@ -147,7 +147,7 @@ export class GameAudio {
     if (!v.src) return;
     const t = this.ctx.currentTime, sp = car.spec;
     const rpm = car.engineDead ? 0 : Math.max(car.rpm, sp.idle * 0.95);
-    v.src.playbackRate.setTargetAtTime(Math.max(0.05, rpm / R0), t, 0.02);
+    v.src.playbackRate.setTargetAtTime(Math.max(0.05, rpm / R0 * (car.mods ? car.mods.ep / 100 : 1)), t, 0.02);
     const load = clamp(car.throttle * (car.gear === 0 || car.shiftT > 0 ? 0.6 : 1), 0, 1);
     const r = rpm / sp.redline;
     const base = (0.28 + 0.5 * r) * (0.75 + 0.35 * sp.tone) * gainMul * (car.engineDead || sp.silent ? 0 : 1); // 自転車は音なし
@@ -212,9 +212,20 @@ export class GameAudio {
     const rev = player.gear === -1 ? clamp(Math.abs(player.vf) / 8, 0, 1) : 0;
     this.whineOsc.frequency.setTargetAtTime(300 + Math.abs(player.vf) * 120, t, 0.05);
     this.whineG.gain.setTargetAtTime(rev * 0.05 * vol, t, 0.05);
-    const turbo = player.type === 'hatch' || player.spec.diesel ? clamp(player.rpm / player.spec.redline, 0, 1) * player.throttle : 0;
+    const tn = player.tn && player.tn.turbo;
+    const turbo = tn || player.type === 'hatch' || player.spec.diesel ? (tn ? 1.6 : 1) * clamp(player.rpm / player.spec.redline, 0, 1) * player.throttle : 0;
     this.turboOsc.frequency.setTargetAtTime(2600 + 5200 * (player.rpm / player.spec.redline), t, 0.08);
     this.turboG.gain.setTargetAtTime(turbo * 0.018 * vol, t, 0.12);
+    // クラクション（改造で音を変えられる）
+    if (horn && !this.hornOn) this.hornT = t;
+    this.hornOn = horn;
+    if (horn) {
+      const kind = player.mods ? player.mods.hn : 0, ht = t - this.hornT;
+      let F = [[415, 523, 0], [147, 175, 220], [780, 930, 0], [392, 494, 587]][kind];
+      if (kind === 4) { const s = 640 + 260 * Math.sin(ht * 5); F = [s, s * 1.01, 0]; }
+      if (kind === 5) { const n = [523, 659, 784, 659, 880, 784, 659, 587][Math.floor(ht / 0.17) % 8]; F = [n, n * 1.25, 0]; }
+      this.hornO.forEach((h, i) => { if (F[i]) h.o.frequency.setTargetAtTime(F[i], t, 0.004); h.g.gain.setTargetAtTime(F[i] ? 0.25 : 0, t, 0.004); });
+    }
     this.hornG.gain.setTargetAtTime(horn ? 0.32 * vol : 0, t, 0.015);
     // 擦れ
     this.scrapeG.gain.setTargetAtTime(clamp(this.scrapeLevel || 0, 0, 1) * 0.35, t, 0.04);

@@ -759,7 +759,7 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .oc-song.on { opacity: 1; }
 .oc-song b { display: block; max-width: 60vw; font: 400 24px/1.15 var(--display, var(--sans)); letter-spacing: .02em; }
 .oc-song span { font-size: 12px; color: var(--oc-gold); }
-.oc-scope { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, transparent calc(min(42vw, 42vh) - 2px), #000 calc(min(42vw, 42vh)), #000 100%); }
+.oc-scope { position: absolute; inset: 0; z-index: 7; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, transparent calc(min(42vw, 42vh) - 2px), #000 calc(min(42vw, 42vh)), #000 100%); }
 .oc-scope::before, .oc-scope::after { content: ""; position: absolute; left: 50%; top: 50%; background: rgba(0,0,0,.85); }
 .oc-scope::before { width: min(84vw, 84vh); height: 1.5px; transform: translate(-50%, -50%); }
 .oc-scope::after { width: 1.5px; height: min(84vw, 84vh); transform: translate(-50%, -50%); }
@@ -889,6 +889,9 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb.driving.tank [data-m="tank"] { display: block; }
 .oc-tb [data-m="air"] { display: none; }
 .oc-tb.driving.air [data-m="air"] { display: block; }
+.oc-hud.scoped :is(.oc-bl, .oc-tl, .oc-tr) { visibility: hidden; }
+.oc-tb [data-m="nos"] { display: none; }
+.oc-tb.driving.nitro [data-m="nos"] { display: block; }
 .oc-tb [data-m="radio"] { display: none; }
 .oc-tb [data-m="cam"] { display: none; }
 .oc-tb.driving [data-m="cam"], .oc-tb.ride [data-m="cam"] { display: block; } /* 視点: 車・電車・旅客機 */
@@ -1012,6 +1015,32 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-voice { margin: 8px 0; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.05); }
 .oc-vrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
 .oc-vrow input[type=range] { flex: 1; }
+/* 修理・改造の店: 車を見ながら選べるように、パネルは横（たて画面では下）に寄せて後ろをぼかさない */
+.oc-nos s { background: #4ac8ff; }
+.oc-panel.garage { background: none; backdrop-filter: none; justify-items: end; align-items: stretch; touch-action: none; cursor: grab; }
+.oc-panel.garage .oc-card { width: min(520px, 48%); height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 16px 16px 12px; background: rgba(14,18,28,.88); cursor: default; touch-action: manipulation; min-width: 0; min-height: 0; }
+.oc-panel.garage .oc-note { margin: 0 0 8px; }
+.oc-panel.garage .oc-tabs { flex: none; margin: 0 0 8px; }
+.oc-box:has(.oc-panel.garage:not([hidden])) :is(.oc-hud, .oc-touch) { visibility: hidden; }
+.oc-box:has(.oc-panel.garage:not([hidden])) .oc-hud .oc-toast { visibility: visible; }
+.oc-gbody { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 4px 10px 2px; }
+.oc-gbody h4:first-child { margin-top: 4px; }
+.oc-gbody h4 small { margin-left: 8px; font-weight: 400; color: var(--oc-green); }
+.oc-gfoot { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--oc-line); }
+.oc-gfoot .oc-wallet { margin: 0 0 0 auto; }
+.oc-gfoot button { border: 0; border-radius: 10px; padding: 11px 14px; background: rgba(255,255,255,.1); color: #fff; font: 700 14px var(--sans); cursor: pointer; white-space: nowrap; }
+.oc-gfoot button.ok { background: var(--blue, #3347ff); }
+.oc-gfoot button:disabled { opacity: .4; cursor: default; }
+.oc-trow > span { width: 11em; flex: none; line-height: 1.25; }
+.oc-trow > output { width: 3.6em; text-align: right; }
+.oc-trow input[type=range] { min-width: 0; }
+.oc-pal .oc-off { width: auto; padding: 0 10px; background: #222; color: #fff; font: 700 12px var(--sans); }
+.oc-gtext { width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: rgba(255,255,255,.08); color: #fff; font: 700 16px var(--sans); }
+.oc-panel.garage.low .oc-card > :is(h3, .oc-note) { display: none; }
+.oc-panel.garage.low .oc-tabs { margin-right: 44px; }
+.oc-panel.garage.low .oc-card { padding: 12px 12px 8px; }
+.oc-panel.garage.port { align-items: end; }
+.oc-panel.garage.port .oc-card { width: 100%; height: 56%; }
 /* オンラインのサーバー設定（city/ui.js srvCfgHtml） */
 .oc-srv { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.05); }
 .oc-srv summary { cursor: pointer; font-weight: 700; }
