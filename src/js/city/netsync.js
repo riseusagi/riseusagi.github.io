@@ -22,7 +22,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000;
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'dt']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -218,18 +218,6 @@ export class NetSync {
       if (mk && mk.netProxy) m.hm = [mk.netProxy.owner, mk.netProxy.n];
     }
     this.net.out(m, true);
-  }
-  // 素手で車をへこませた: みんなの画面の同じ車（種類が同じで、いちばん近い車）もへこむ。傷は持ち主の画面で
-  dentOut(c, p, dir, a) { const b = c.body.pos; this.net.out({ t: 'dt', c: c.type, w: [r2(b.x), r2(b.y), r2(b.z)], p: [r2(p.x), r2(p.y), r2(p.z)], d: [r2(dir.x), r2(dir.y), r2(dir.z)], a: r2(a) }, true); }
-  dentIn(m) {
-    const GM = this.GM;
-    if (!vec3(m.w) || !vec3(m.p) || !vec3(m.d) || !num(m.a)) return;
-    const w = new V(...m.w), d = new V(...m.d); if (d.lengthSq() < 0.1) return;
-    let best = null, bd = 16;
-    for (const c of [...GM.allCars(), ...this.net.cars()]) { const q = c.type === m.c && c.dent && !c._pooled ? c.body.pos.distanceToSquared(w) : 1e9; if (q < bd) { bd = q; best = c; } }
-    if (!best || !best.dent(new V(...m.p), d.normalize(), clamp(m.a, 0, 0.3), m.a > 0.1 ? 0.5 : 0.24)) return;
-    GM.audio.dent(best.body.pos);
-    if (!best.body.kinematic) GM.hurtCar(best, 6, false);
   }
   // 車の爆発・ヘリの墜落（GM.blast だけのもの）
   blastOut(p, r, kind) { this.net.out({ t: 'bo', p: [r2(p.x), r2(p.y), r2(p.z)], r: r2(r), pw: 1, fx: kind === 'car' ? 0 : 1 }, true); }
@@ -484,7 +472,6 @@ export class NetSync {
       case 'bk': this.breakIn(m.p, true); break;
       case 'sl': this.shellIn(m); break;
       case 'bo': this.boomIn(m); break;
-      case 'dt': this.dentIn(m); break;
       case 'm': this.mechIn(m); break;
       case 'mh': this.mechHurtIn(m); break;
       case 'ci': this.impulseIn(m); break;
