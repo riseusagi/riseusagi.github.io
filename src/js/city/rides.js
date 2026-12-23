@@ -67,7 +67,7 @@ export class Rides {
 
   add(kind, x, z, yaw, opt = {}) {
     const GM = this.GM, sc = GM.scene;
-    if (GM.seen) GM.seen(kind); // 図鑑
+    if (GM.seen && !opt.quiet) GM.seen(kind); // 図鑑（quiet: 出しただけでは記録しない＝隠してある物）
     const c = makeRide(kind, opt.color ?? pick(kind === 'heli' ? HELI_COLORS : kind === 'ufo' ? [0xb9c1ca] : kind === 'moto' ? MOTO_COLORS : BIKE_COLORS), sc);
     c.GM = GM;
     c.spawn(x, opt.y ?? heightAt(x, z), z, yaw, opt.speed || 0);
@@ -109,11 +109,11 @@ export class Rides {
 
   update(dt) {
     const GM = this.GM, P = GM.P, fp = GM.focusPos();
-    for (const c of this.list) c.occupied = c === P.car;
+    for (const c of this.list) c.occupied = c === P.car || !!c.npc; // npc: 飛行船（secrets.js が動かす）
     if ((P.car || P.mech) && (P.chute || this.chuteC.k > 0)) { P.chute = false; this.drawCanopy(false, 0, 0, 0, 0, 0, 1); }
     // 遠くの物を片づける（乗っている物・目印にした物は別）
     for (const c of [...this.list]) {
-      if (c === P.car || c.padKey) continue; // 屋上に置いたままのヘリは updatePads が片づける
+      if (c === P.car || c.padKey || c.npc) continue; // 屋上に置いたままのヘリは updatePads が片づける
       const d = Math.hypot(c.body.pos.x - fp.x, c.body.pos.z - fp.z);
       if (d > (c.air ? 1500 : 450) || (c.exploded && d > 200)) this.remove(c);
     }

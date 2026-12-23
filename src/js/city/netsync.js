@@ -212,6 +212,7 @@ export class NetSync {
     const m = { t: 'bo', p: [r2(p.x), r2(p.y), r2(p.z)], r: r2(r), pw: r2(pow || 1), fx: opt.noFx ? 0 : 1 };
     if (s) {
       m.sk = s.key || ''; m.dm = Math.round(s.dmg || 700);
+      if (s.hand) m.pk = r2(s.hand); // 人が撃つロケット: 市民へのダメージの倍率
       if (s.burn) m.bn = r2(s.burn); // ロケットの直撃（持ち主の画面で車が爆発する）
       m.fm = s.from && s.from.isMech ? (s.from.pilot ? 2 : 1) : 0;
       if (mk && mk.netProxy) m.hm = [mk.netProxy.owner, mk.netProxy.n];
@@ -228,7 +229,7 @@ export class NetSync {
     if (p.distanceTo(GM.focusPos()) > 1500) return;
     const r = clamp(m.r, 0, 20), pw = clamp(num(m.pw) ? m.pw : 1, 0, 4);
     this.mute = true;
-    try { GM.boom(p, r, false, pw, { remote: true, noFx: m.fx === 0, burn: clamp(Number(m.bn) || 0, 0, 4) }); } finally { this.mute = false; }
+    try { GM.boom(p, r, false, pw, { remote: true, noFx: m.fx === 0, pk: num(m.pk) ? clamp(m.pk, 0, 1) : 1, burn: clamp(Number(m.bn) || 0, 0, 4) }); } finally { this.mute = false; }
     // ジム・ドム（自分の画面のもの）
     const dm = clamp(Number(m.dm) || 0, 0, 3000);
     if (!dm) return;

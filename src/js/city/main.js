@@ -31,6 +31,7 @@ import { Rail } from './rail.js';
 import { Airways } from './airport.js';
 import { Sharks } from './sharks.js';
 import { Rides } from './rides.js';
+import { Secrets } from './secrets.js';
 import { Interiors, WALK_IN } from './interiors.js';
 import { Net } from './net.js';
 import { Toys } from './toys.js';
@@ -85,7 +86,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜8 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -569,12 +570,12 @@ void main(){
     if (byPlayer) police.crime(c.cop ? 6 : 2.5, p, c.cop ? 'copcar' : 'boom');
   }
   GM.explodeCar = explodeCar;
-  GM.blast = (p, r, byPlayer, pow = 1) => {
+  GM.blast = (p, r, byPlayer, pow = 1, pk = 1) => { // pk: 市民へのダメージの倍率
     peds.alarm(p, 70, 2);
     for (const pd of [...peds.list]) {
       const d = pd.pos.distanceTo(p); if (d > r) continue;
       const f = 1 - d / r, dir = new V(pd.pos.x - p.x, 0, pd.pos.z - p.z).normalize();
-      peds.hurt(pd, f * 170, { byPlayer, dir, knock: 3 + f * 5 });
+      peds.hurt(pd, f * 170 * pk, { byPlayer, dir, knock: 3 + f * 5 });
     }
     if (!P.car && !P.mech && !P.dead && P.inv <= 0) {
       const d = P.pos.distanceTo(p);
@@ -608,7 +609,7 @@ void main(){
       chunks.breakStatic(s);
       effects.spawnDebris(s, null, new V(s.c.x - p.x, 0, s.c.z - p.z).normalize().multiplyScalar(8), s.c);
     });
-    GM.blast(p, r, byPlayer, pow);
+    GM.blast(p, r, byPlayer, pow, opt.pk ?? ((opt.shell && opt.shell.hand) || 1));
     camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
   };
   // ---------------------------------------------------------------- チートコード（一時停止メニューから入力）
@@ -632,6 +633,11 @@ void main(){
     const c = makeCar(type, color, s.x, s.z, s.yaw, 0); c.owned = true; c.cheat = true; traffic.adopt(c); // cheat: オンラインでほかの人も乗れる
     return c;
   };
+  // 島に隠してある物と NPC の飛行船（secrets.js）
+  const secrets = GM.secrets = new Secrets(GM, {
+    makeCar: (type, color, x, z, yaw) => { const c = makeCar(type, color, x, z, yaw, 0); c.cheat = true; traffic.adopt(c); return c; }, // cheat: オンラインでほかの人も乗れる
+    onLauncher: (n) => { ui.big('ホーミングランチャー', `見つけた！　弾 +${n}${touch ? '' : '　8 キーで持ちかえ'}`, 'ok', 3.5); if (J.sfx.win) J.sfx.win(); save(); },
+  });
   let quakeT = 0; // 地震の残り時間
   // ワールドリセット: 街の車・人・警察・壊れた物・置いた物・チートで出した車を片づける。ひとりは自由、オンラインはホストだけ
   const worldReset = () => {
@@ -1422,7 +1428,7 @@ void main(){
     setWeapon(own[i]);
   }
   function setWeapon(w) {
-    if (w !== 'fist' && !(w in CS.guns)) { ui.toast(`${WEAPONS[w].name} は持っていない（ガンショップで買える）`, 2); return; }
+    if (w !== 'fist' && !(w in CS.guns)) { if (!WEAPONS[w].secret) ui.toast(`${WEAPONS[w].name} は持っていない（ガンショップで買える）`, 2); return; }
     if (P.weapon === w) return;
     P.weapon = w; P.reloadT = 0;
     if (w !== 'fist' && P.clip[w] === undefined) P.clip[w] = Math.min(WEAPONS[w].mag, CS.guns[w]);
@@ -1833,7 +1839,7 @@ void main(){
     if (GM.cheats.noreload) { P.reloadT = 0; P.clip[P.weapon] = W.mag; } // リロードなし: 弾がなくてもいつも満タン
     const clip = P.clip[P.weapon] || 0;
     if (clip <= 0) {
-      if ((CS.guns[P.weapon] || 0) > 0) { P.reloadT = W.reload; arms.reloadSound(); } else { arms.click(); P.fireCool = 0.3; ui.toast('弾がない（ガンショップで買える）', 1.5); }
+      if ((CS.guns[P.weapon] || 0) > 0) { P.reloadT = W.reload; arms.reloadSound(); } else { arms.click(); P.fireCool = 0.3; ui.toast(W.secret ? '弾がない' : '弾がない（ガンショップで買える）', 1.5); }
       return;
     }
     if (!GM.cheats.ammo && !GM.cheats.noreload) { P.clip[P.weapon] = clip - 1; CS.guns[P.weapon] = Math.max(0, (CS.guns[P.weapon] || 0) - 1); }
@@ -1848,7 +1854,7 @@ void main(){
     if (r.hit) ui.hitMark(r.killed);
   }
 
-  // ロケットランチャー: 視線の先へ砲弾（police.addShell）を撃つ。人にも当たり、直撃した車は爆発する
+  // ロケットランチャー: 視線の先へ砲弾（police.addShell）を撃つ。人にも当たる
   // homing: 照準の近く（約 28° 以内・1500m）の車・飛行機・ヘリ・ジムを追いかける（戦闘機のミサイルと同じ選び方）
   function fireRocket(muzzle, spread, homing) {
     const cp = camera.position, cd = GM.aimRay.d;
@@ -1860,7 +1866,7 @@ void main(){
     const p0 = muzzle.clone().addScaledVector(d, 0.3);
     const home = homing ? toys.novaTarget({ body: { pos: muzzle }, far: 1500 }, cd) : null; // 戦闘機のミサイルと同じ（1500m・曲がる強さ 7・170m/s）
     if (homing) ui.toast(home ? 'ロックオン' : '目標なし（まっすぐ飛ぶ）', 0.8);
-    police.addShell(p0, d.clone().multiplyScalar(homing ? 170 : 62), { byPlayer: true, rocket: true, g: homing ? 0 : 1.2, r: 7, dmg: 900, pow: 1.1, snd: 'cannon', life: homing ? 8 : 6, scale: 0.3, peds: true, burn: 2.8, home, turn: 7 });
+    police.addShell(p0, d.clone().multiplyScalar(homing ? 170 : 62), { byPlayer: true, rocket: true, g: homing ? 0 : 1.2, r: 7, dmg: 600, pow: 0.73, hand: 2 / 3, snd: 'cannon', life: homing ? 8 : 6, scale: 0.3, peds: true, home, turn: 7 }); // 威力は 2026-12-23 に 2/3 へ（900・1.1 から。直撃で車が必ず爆発するのもなくした＝乗用車は 2 発）
     audio.cannon(p0);
     // うしろの噴射（バックブラスト）と煙
     for (let k = 0; k < 14; k++) effects.smoke.emit(muzzle.x - d.x * 1.2, muzzle.y - d.y * 1.2, muzzle.z - d.z * 1.2, -d.x * (4 + Math.random() * 6) + (Math.random() - 0.5) * 2, (Math.random() - 0.3) * 1.5, -d.z * (4 + Math.random() * 6) + (Math.random() - 0.5) * 2, 1 + Math.random(), 0.4, 2.6, 0.72, 0.7, 0.66, 0.5, 1.4, 0.15);
@@ -2175,6 +2181,7 @@ void main(){
     places.update(dt);
     leisure.update(dt);
     rides.update(dt);
+    secrets.update(dt);
     net.update(dt);
     rail.update(dt, camera.position, GM.night);
     airways.update(dt, camera.position);

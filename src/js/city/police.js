@@ -841,11 +841,11 @@ export class Police {
         if (x.down || segDist2(a, n, x.pos, _sd) > 3.4 * 3.4) continue;
         hit = _h.lerpVectors(a, n, _sd.t); hitPH = x; break;
       }
-      if (hitPH) net.world.hurt({ obj: hitPH, sub: 'heli' }, 900, _v.set(0, 0, 0));
+      if (hitPH) net.world.hurt({ obj: hitPH, sub: 'heli' }, s.hand ? s.dmg : 900, _v.set(0, 0, 0));
       if (hit || s.t > (s.life || 2.8)) {
         if (hit && s.byPlayer && H && !H.down) {
           const dh = hit.distanceTo(H.pos), rr = (s.r || 8.5) * 0.6 + 3;
-          if (hitHeli || dh < rr) this.hurtHeli(hitHeli ? Math.max(s.dmg || 700, 900) : (s.dmg || 700) * 0.5 * (1 - dh / rr), true);
+          if (hitHeli || dh < rr) this.hurtHeli(hitHeli ? Math.max(s.dmg || 700, s.hand ? 0 : 900) : (s.dmg || 700) * 0.5 * (1 - dh / rr), true);
         }
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech });

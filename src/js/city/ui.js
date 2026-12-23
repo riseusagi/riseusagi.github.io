@@ -274,7 +274,7 @@ export class UI {
     // 空港・航路・旅客機（airport.js）
     if (GM.airways) GM.airways.mapDraw(c, s, (x, z, col, r, t) => this.blip(c, x, z, col, r, s, t));
     // 止まっているヘリ（屋上）
-    if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, 'H');
+    if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded && !r.hidden && !r.npc) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, 'H');
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
     // オンラインのほかの人
     if (GM.net && GM.net.on) for (const r of GM.net.remotes.values()) if (r.st) this.blip(c, r.pos.x, r.pos.z, '#5dff8a', 5.5, s);
@@ -580,7 +580,7 @@ export class UI {
       <h4>操作</h4>
       <table class="oc-keys"><tr><td>WASD</td><td>移動（車: アクセル・ブレーキ・ハンドル）</td></tr><tr><td>Shift</td><td>走る</td></tr><tr><td>Space</td><td>ジャンプ（車: サイドブレーキ）</td></tr>
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
-      <tr><td>1〜8 / ホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
+      <tr><td>1〜7 / ホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
       <tr><td>V</td><td>車の視点</td></tr><tr><td>B</td><td>車内ラジオ オン/オフ</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
     body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
@@ -643,12 +643,12 @@ export class UI {
   }
   gunShop() {
     const GM = this.GM, CS = GM.CS, P = GM.P;
-    const rows = WEAPON_ORDER.filter((k) => k !== 'fist').map((k) => {
+    const rows = WEAPON_ORDER.filter((k) => k !== 'fist' && !WEAPONS[k].secret).map((k) => {
       const W = WEAPONS[k], own = k in CS.guns;
-      return `<div class="oc-item row"><b>${W.name}</b><span>${own ? `弾 ${CS.guns[k]}` : `${W.rocket ? (W.homing ? '爆発・車や飛行機を追いかける' : '爆発') : `威力 ${W.dmg}${W.pellets ? '×' + W.pellets : ''}`} · 装弾 ${W.mag}${W.scope ? ' · スコープ' : ''}`}</span>
+      return `<div class="oc-item row"><b>${W.name}</b><span>${own ? `弾 ${CS.guns[k]}` : `${W.rocket ? '爆発' : `威力 ${W.dmg}${W.pellets ? '×' + W.pellets : ''}`} · 装弾 ${W.mag}${W.scope ? ' · スコープ' : ''}`}</span>
         ${own ? `<button type="button" data-ammo="${k}">弾 +${W.ammo[0]}　${yen(W.ammo[1])}</button>` : `<button type="button" data-buy="${k}">買う　${yen(W.price)}</button>`}</div>`;
     }).join('');
-    const e = this.open(`<h3>ガンショップ</h3><p class="oc-note">武器と弾。持っている武器は ${GM.touch ? '「武器」ボタン' : '1〜8 キーかホイール'}で持ちかえ</p><div class="oc-list">${rows}
+    const e = this.open(`<h3>ガンショップ</h3><p class="oc-note">武器と弾。持っている武器は ${GM.touch ? '「武器」ボタン' : '1〜7 キーかホイール'}で持ちかえ</p><div class="oc-list">${rows}
       <div class="oc-item row"><b>防弾ベスト</b><span>アーマー ${Math.round(P.armor)} / 100</span><button type="button" data-armor>着る　${yen(1500)}</button></div></div><p class="oc-wallet">所持金 ${yen(CS.money)}</p>`, 'shop');
     e.querySelectorAll('[data-buy]').forEach((b) => { b.onclick = () => { const k = b.dataset.buy, W = WEAPONS[k]; if (GM.spend(W.price)) { CS.guns[k] = W.mag * 3; P.weapon = k; P.clip[k] = W.mag; GM.save(); GM.toast(`${W.name} を買った`, 1.5); this.gunShop(); } }; });
     e.querySelectorAll('[data-ammo]').forEach((b) => { b.onclick = () => { const k = b.dataset.ammo, W = WEAPONS[k]; if (GM.spend(W.ammo[1])) { CS.guns[k] = Math.min(9999, CS.guns[k] + W.ammo[0]); GM.save(); this.gunShop(); } }; });

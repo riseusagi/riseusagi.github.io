@@ -90,7 +90,7 @@ export class NetWorld {
     for (const c of GM.allCars()) {
       if (c === P.car || c.netProxy || !(CARS[c.type] || RIDES[c.type] || BOATS[c.type])) continue;
       const b = c.body;
-      const nr = this.nearR(b.pos.x, b.pos.z, c._nsT !== undefined && now - c._nsT < 1 ? R_CAR + 40 : R_CAR, L);
+      const nr = this.nearR(b.pos.x, b.pos.z, c._nsT !== undefined && now - c._nsT < 1 ? (c.npc ? 1300 : R_CAR + 40) : c.npc ? 1200 : R_CAR, L); // NPC の飛行船は遠くからも見える
       if (!nr) continue;
       if (nr.d > 150 && odd && c._nsT !== undefined && now - c._nsT < 0.5) continue; // 遠い車は 1 秒に 4 回
       c._nsT = now; this.sentC.set(this.nid(c), now);
