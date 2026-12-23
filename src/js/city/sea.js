@@ -6,41 +6,97 @@ import { FOGU, WILD_FOG } from './materials.js';
 
 const TN = 240, TS = 30, HALF = TN * TS / 2; // 7.2km 四方を 30m のマスで
 
-// 波で法線をゆらす（海と湖で共通）
-const WAVES = (amp) => `{
-  vec2 p = vWatW.xz;
-  float t = uTime;
-  vec2 g = vec2(0.0);
-  g += vec2(0.8, 0.6) * cos(dot(p, vec2(0.8, 0.6)) * 0.21 + t * 1.3) * ${(0.06 * amp).toFixed(3)};
-  g += vec2(-0.4, 0.9) * cos(dot(p, vec2(-0.4, 0.9)) * 0.47 + t * 1.9) * ${(0.04 * amp).toFixed(3)};
-  g += vec2(0.95, -0.3) * cos(dot(p, vec2(0.95, -0.3)) * 1.13 + t * 2.7) * ${(0.025 * amp).toFixed(3)};
-  g += vec2(0.2, 0.98) * cos(dot(p, vec2(0.2, 0.98)) * 2.9 + t * 3.6) * ${(0.014 * amp).toFixed(3)};
-  g += vec2(-0.7, -0.7) * cos(dot(p, vec2(-0.7, -0.7)) * 6.1 + t * 4.4) * ${(0.008 * amp).toFixed(3)};
-  vec3 nW = normalize(vec3(-g.x, 1.0, -g.y));
-  normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
-}`;
+// さざ波の模様（くり返しの継ぎ目なし）: rg = 傾き、b = 高さ。風の向きにそろった波をたくさん重ねて作る
+let ripTex = null;
+function rippleTex() {
+  if (ripTex) return ripTex;
+  const N = 256, W = 56, hx = new Float32Array(N * N), sx = new Float32Array(N * N), sy = new Float32Array(N * N);
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const cx = new Float32Array(N), sn = new Float32Array(N), cy = new Float32Array(N), sm = new Float32Array(N);
+  for (let w = 0; w < W; w++) {
+    const k = 2 + 26 * (w / W) ** 1.6, a = 0.5 + (rnd() + rnd() + rnd() - 1.5) * 1.5;
+    const kx = Math.round(Math.cos(a) * k), ky = Math.round(Math.sin(a) * k), kl = Math.hypot(kx, ky); if (!kl) continue;
+    const amp = kl ** -1.35, ph = rnd() * 6.2832, q = Math.PI * 2 / N;
+    for (let i = 0; i < N; i++) { cx[i] = Math.cos(kx * i * q + ph); sn[i] = Math.sin(kx * i * q + ph); cy[i] = Math.cos(ky * i * q); sm[i] = Math.sin(ky * i * q); }
+    for (let y = 0, o = 0; y < N; y++) for (let x = 0; x < N; x++, o++) {
+      const c = cx[x] * cy[y] - sn[x] * sm[y], s = sn[x] * cy[y] + cx[x] * sm[y];
+      hx[o] += amp * c; sx[o] -= amp * kx * s; sy[o] -= amp * ky * s;
+    }
+  }
+  let ms = 0, mh = 0;
+  for (let o = 0; o < N * N; o++) { ms = Math.max(ms, Math.abs(sx[o]), Math.abs(sy[o])); mh = Math.max(mh, Math.abs(hx[o])); }
+  const d = new Uint8Array(N * N * 4);
+  for (let o = 0; o < N * N; o++) { d[o * 4] = 127.5 + 127.5 * sx[o] / ms; d[o * 4 + 1] = 127.5 + 127.5 * sy[o] / ms; d[o * 4 + 2] = 127.5 + 127.5 * hx[o] / mh; d[o * 4 + 3] = 255; }
+  const t = ripTex = new THREE.DataTexture(d, N, N);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+  return t;
+}
 
-// 湖・川・池: 頂点ごとの深さ wd（浅いほど透明）と流れ wf（川は下流へ模様が流れる）
+// 海と湖で共通の水。sea: うねりがある。depthCode は wDep（水の深さ m）・wFoam（泡 0〜1）・wDeep / wShal（深い所・浅い所の色）を決める
+// 光り方: 水面の反射（フレネル、反射率 2%）はそのままの明るさで、水の中の色だけ深さ×見る角度で濃くなる（浅い所・真下は底が透ける）
+function waterShader(sh, uTime, sea, depthCode) {
+  sh.uniforms.uTime = uTime; sh.uniforms.uFarCap = FOGU.uFarCap; sh.uniforms.uRip = { value: rippleTex() };
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vWatW; uniform float uTime; uniform float uFarCap; uniform sampler2D uRip;
+float wDep, wFoam, wA, wDist, wHt; vec3 wV; vec2 wG;`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 p = vWatW.xz; float t = uTime;
+  wV = cameraPosition - vWatW; wDist = length(wV); wV /= wDist;
+  // 向きと大きさのちがうさざ波を重ねる（回して重ねるので、くり返しが見えない）
+  vec3 a = texture2D(uRip, p / 31.0 + t * vec2(0.031, 0.022)).xyz * 2.0 - 1.0;
+  vec3 b = texture2D(uRip, mat2(0.8, 0.6, -0.6, 0.8) * p / 11.3 - t * vec2(-0.052, 0.061)).xyz * 2.0 - 1.0;
+  vec3 c = texture2D(uRip, mat2(0.28, -0.96, 0.96, 0.28) * p / 3.1 + t * vec2(0.11, 0.085)).xyz * 2.0 - 1.0;
+  float gust = 0.55 + 0.9 * texture2D(uRip, p / 410.0 + t * 0.0021).b; // 風のむら（さざ波の強い所・なめらかな所）
+  wG = (a.xy * ${sea ? '0.24' : '0.075'} + mat2(0.8, -0.6, 0.6, 0.8) * b.xy * ${sea ? '0.20' : '0.075'} + mat2(0.28, 0.96, -0.96, 0.28) * c.xy * ${sea ? '0.15' : '0.07'}) * gust;
+  wHt = a.z * 0.6 + b.z * 0.4;
+${sea ? `  wG += vec2(0.8, 0.6) * cos(dot(p, vec2(0.8, 0.6)) * 0.16 + t * 1.15 + a.z * 0.7) * 0.075;
+  wG += vec2(0.35, 0.94) * cos(dot(p, vec2(0.35, 0.94)) * 0.33 + t * 1.7 + b.z * 0.6) * 0.05;` : ''}
+  vec3 wDeep, wShal; wFoam = 0.0;
+  ${depthCode}
+  wA = 1.0 - exp(-max(wDep, 0.0) * 0.6 / max(wV.y, 0.25));
+  diffuseColor.rgb = mix(wShal, wDeep, 1.0 - exp(-max(wDep, 0.0) * 0.32));
+  diffuseColor.rgb += wShal * 0.22 * smoothstep(0.1, 0.9, wHt) * (1.0 - wV.y); // 波の山は光が抜けて明るい
+  wFoam = clamp(wFoam, 0.0, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.9), wFoam);
+  wA = max(wA, wFoam * 0.9);
+}`)
+    // 遠くの細かい波は 1 画素に何本も入る → 平らにして、そのぶん粗く（太陽の光が帯のように広がる）
+    .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(${sea ? '0.06, 0.24' : '0.035, 0.12'}, smoothstep(20.0, 900.0, wDist)); roughnessFactor = mix(roughnessFactor, 0.8, wFoam);`)
+    .replace('#include <normal_fragment_maps>', `{
+  vec2 g = wG * mix(0.25, 1.0, smoothstep(0.0, 0.3, wV.y)) / (1.0 + wDist * 0.0016);
+  vec3 nW = normalize(vec3(-g.x, 1.0, -g.y)), r = reflect(-wV, nW);
+  if (r.y < 0.03) { r.y = 0.03 + (0.03 - r.y) * 0.3; nW = normalize(normalize(r) + wV); } // 水の中へ向かう反射は、次の波に当たって上へ返る
+  normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+}`)
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = vec3(0.02);')
+    .replace('#include <opaque_fragment>', `{
+  float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 5.0);
+  float edge = smoothstep(0.0, 0.12, wDep + wFoam * 0.1);
+  gl_FragColor = vec4(totalDiffuse * wA + min(totalSpecular, vec3(3.5)), 1.0 - (1.0 - wA) * (1.0 - f)) * edge;
+}`)
+    .replace('#include <fog_fragment>', WILD_FOG.replace('WILDV', '1.0').replace('mix(gl_FragColor.rgb, fogColor, fogF)', 'mix(gl_FragColor.rgb, fogColor * gl_FragColor.a, fogF)'));
+}
+const waterMat = () => {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0, transparent: true, depthWrite: false });
+  m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; // 反射を透明度で弱めない（色は掛け算ずみ）
+  m.defines.SSR_KIND = 0;
+  return m;
+};
+
+// 湖・川・池: 頂点ごとの深さ wd
 export function makeWaterMaterial(uTime) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x235a5e, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.88, depthWrite: false });
+  const mat = waterMat();
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = uTime;
-    sh.uniforms.uFarCap = FOGU.uFarCap;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float wd;\nvarying float vWd;\nvarying vec3 vWatW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWd = wd;\nvWatW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vWd; varying vec3 vWatW; uniform float uTime; uniform float uFarCap;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WAVES(0.55))
-      .replace('#include <fog_fragment>', WILD_FOG.replace('WILDV', '1.0'))
-      .replace('#include <color_fragment>', `#include <color_fragment>
-{
-  float sh = smoothstep(0.0, 1.6, vWd);
-  diffuseColor.rgb = mix(vec3(0.24, 0.4, 0.36), diffuseColor.rgb, sh);
-  diffuseColor.a = mix(0.4, 0.9, sh);
-}`);
+    waterShader(sh, uTime, false, `wDep = vWd; wDeep = vec3(0.010, 0.045, 0.040); wShal = vec3(0.07, 0.17, 0.12);
+  wFoam = smoothstep(0.22, 0.04, vWd + wHt * 0.05) * 0.12;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWd;');
   };
-  mat.customProgramCacheKey = () => 'water1';
+  mat.customProgramCacheKey = () => 'water2';
   return mat;
 }
 
@@ -56,35 +112,31 @@ export class Sea {
     });
     this.uCoast = { value: this.texs[0].t };
     this.uCoastO = { value: new THREE.Vector2() };
-    const mat = new THREE.MeshStandardMaterial({ color: 0x1b5670, roughness: 0.07, metalness: 0.15, transparent: true, opacity: 0.9, depthWrite: true });
+    const mat = waterMat();
+    mat.depthWrite = true;
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = this.uTime;
-      sh.uniforms.uFarCap = FOGU.uFarCap;
       sh.uniforms.uCoast = this.uCoast;
       sh.uniforms.uCoastO = this.uCoastO;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWatW;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWatW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      // off: 海岸線から沖への距離(m)。波打ちぎわは off 20〜30 のあたり。泡は岸へ寄せる線（模様でちぎれる）と、沖の小さな白波
+      waterShader(sh, this.uTime, true, `wDep = 0.25 + max(0.0, off - 16.0) * 0.055;
+  wDeep = vec3(0.006, 0.040, 0.066); wShal = vec3(0.045, 0.25, 0.25);
+  float fn = texture2D(uRip, p / 5.3 + t * vec2(0.03, -0.02)).b * 0.6 + c.z * 0.2 + 0.1;
+  float ln = sin(off * 0.33 + t * 0.75 + a.z * 2.2);
+  wFoam = smoothstep(0.55, 1.0, ln) * smoothstep(52.0, 26.0, off) * smoothstep(0.28, 0.62, fn);
+  wFoam += smoothstep(27.0, 19.0, off + a.z * 3.0) * smoothstep(0.2, 0.6, fn) * 0.8;
+  wFoam += smoothstep(0.62, 0.9, wHt * gust) * smoothstep(0.42, 0.7, fn) * 0.55;`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>
-varying vec3 vWatW; uniform float uTime; uniform float uFarCap; uniform sampler2D uCoast; uniform vec2 uCoastO;`)
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uCoast; uniform vec2 uCoastO;')
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 vec2 cuv = (vWatW.xz - uCoastO) / ${(TN * TS).toFixed(1)};
 if (cuv.x < 0.0 || cuv.y < 0.0 || cuv.x > 1.0 || cuv.y > 1.0) discard;
 float off = texture2D(uCoast, cuv).r * 220.0 - 20.0; // 海岸線から沖への距離(m)
-if (off < -12.0) discard;`)
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WAVES(1.0))
-        .replace('#include <fog_fragment>', WILD_FOG.replace('WILDV', '1.0'))
-        .replace('#include <color_fragment>', `#include <color_fragment>
-{
-  float shallow = smoothstep(140.0, 15.0, off);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.55, 0.58), shallow * 0.75);
-  float foam = smoothstep(46.0, 22.0, off) * (0.55 + 0.45 * sin(off * 0.55 - uTime * 1.7));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.95, 0.97), clamp(foam, 0.0, 1.0) * 0.75);
-  diffuseColor.a = mix(diffuseColor.a, 0.42, smoothstep(60.0, 18.0, off));
-}`);
+if (off < -12.0) discard;`);
     };
-    mat.customProgramCacheKey = () => 'sea2';
+    mat.customProgramCacheKey = () => 'sea3';
     const g = new THREE.PlaneGeometry(TN * TS, TN * TS, 1, 1);
     g.rotateX(-Math.PI / 2);
     this.mesh = new THREE.Mesh(g, mat);

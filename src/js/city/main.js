@@ -10,6 +10,7 @@ import { createMaterials, FOGU, MSFOG } from './materials.js';
 import { FarLand } from './farland.js';
 import { FarCity } from './farcity.js';
 import { ATMO_GLSL, SUN_I, atmoJS } from './atmo.js';
+import { installSSR, SSRPass } from './ssr.js';
 import { CLOUD_GLSL, cloudTextures, cloudDefines, cloudShadeAt } from './clouds.js';
 import { Sea, makeWaterMaterial } from './sea.js';
 import { CarLOD } from './carlod.js';
@@ -119,6 +120,8 @@ async function boot() {
     mid: { farCity: 1600, pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150, clouds: 1 },
     high: { farCity: 2200, pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170, clouds: 2 },
   };
+  // 画面の反射（SSR）: どのプリセットでも最初はなし。細かい設定で使う物ごとに選べる
+  for (const k in QUALITY) Object.assign(QUALITY[k], { ssr: 0, ssrWater: true, ssrRoad: true, ssrCar: true, ssrBldg: true });
   // 細かい設定（プリセットの上に上書きする項目。スマホと PC で別々）
   const QCK = touch ? 'qcT' : 'qc';
   const curQ = () => { const base = QUALITY[CS.opt[QK]] || QUALITY.mid, c = CS.opt[QCK]; return c && Object.keys(c).length ? Object.assign({}, base, c) : base; };
@@ -143,6 +146,7 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
 }
 `;
   }
+  installSSR();
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -153,6 +157,7 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
   const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: Q.msaa });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
+  const ssr = new SSRPass(composer, camera); composer.addPass(ssr);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.92);
   // ブルームの明るいところを取り出すときに、壊れた画素（NaN・無限大。強い反射が半精度の上限を超えたときなど）を消す。
   // そのままだとぼかしで画面の半分ほどが黒い四角になる（別の処理を足すと MSAA の画面をもう 1 枚使うので、ここに入れる）
@@ -1947,6 +1952,7 @@ void main(){
     Q = curQ(); GM.Q = Q;
     rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
     bloom.enabled = Q.bloom;
+    ssr.set(Q.ssr || 0, [Q.ssrWater, Q.ssrRoad, Q.ssrCar, Q.ssrBldg]);
     { const cd = cloudDefines(Q.clouds ?? 1); if (skyMat.defines.CLOUD_Q !== cd.CLOUD_Q) { skyMat.defines = cd; skyMat.needsUpdate = true; } }
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
     peds.maxCiv = Math.round(Q.peds * O.density);
@@ -2304,7 +2310,8 @@ void main(){
     if (dbgView) { camera.position.set(dbgView[0], dbgView[1], dbgView[2]); camera.lookAt(dbgView[3], dbgView[4], dbgView[5]); camera.updateMatrixWorld(); sky.position.copy(camera.position); }
     // 建物の中: 遠くは壁で見えないので、描く距離を短くして軽く
     { const f = GM.inside ? 90 : camFar0; if (camera.far !== f) { camera.far = f; camera.updateProjectionMatrix(); } }
-    if (Q.bloom || Q.msaa) composer.render(); else renderer.render(scene, camera);
+    ssr.begin();
+    if (Q.bloom || Q.msaa || Q.ssr) composer.render(); else renderer.render(scene, camera);
   }
   function titleCam(dt) {
     // タイトル: 街の上をゆっくり回る
@@ -2368,7 +2375,7 @@ void main(){
     ui.toast(CS.jobs === 0 ? `まずは ${ph} のスマホから「仕事」へ。お金で武器や車が買える` : `おかえり。${ph} でスマホ`, 5);
   });
   // ほかの人に向けたデバッグ用
-  window.__city = { renderer, GM, P, rail, police, amb, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
+  window.__city = { renderer, composer, ssr, GM, P, rail, police, amb, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
     testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, enter: (c) => { if (P.car) exitCar(false); enterCar(c); }, tp: (x, z) => placePlayer(x, z), weather: (k) => setWeather(k) };
   last = performance.now();
   requestAnimationFrame(frame);

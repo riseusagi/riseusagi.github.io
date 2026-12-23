@@ -140,6 +140,7 @@ function roadWet(m, wetU) {
   normal = normalize(tbn * mapN);
 #endif`);
   };
+  m.defines.SSR_KIND = 1; // ssr.js: 道（ぬれているときだけ映る）
   m.customProgramCacheKey = () => 'roadwet1' + (m.normalMap ? 'n' : '');
   return m;
 }
