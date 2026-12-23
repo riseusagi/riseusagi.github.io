@@ -290,6 +290,15 @@ export class GameAudio {
     if (metal) this.metal(d, t + 0.005, 0.35 * vol, 0.8 + Math.random() * 0.5, 0.5 + vol * 0.4);
     if (vol > 0.55) for (let k = 0; k < 6; k++) this.noiseBurst(d, t + 0.03 + Math.random() * 0.35, 0.06, 'highpass', 5000, 7000, 1, 0.15 * vol);
   }
+  // 素手で車をへこませた音（鉄板のベコッ）
+  dent(pos) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos), k = 0.9 + Math.random() * 0.25;
+    this.tone(d, t, 0.16, 'triangle', 210 * k, 75 * k, 0.8);
+    this.tone(d, t + 0.05, 0.12, 'sine', 130 * k, 190 * k, 0.4); // 鉄板が戻るうなり
+    this.noiseBurst(d, t, 0.09, 'lowpass', 1800, 300, 0.9, 0.7);
+    this.metal(d, t, 0.1, 0.7 * k, 0.28);
+  }
   breakProp(kind, pos, vol) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime, d = this.out(pos);

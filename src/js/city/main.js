@@ -550,11 +550,14 @@ void main(){
     const p = c.body.pos.clone();
     effects.explode(p, c.body.v); audio.explosion(p);
     c.body.v.y += 5.5; c.body.w.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3);
+    if (!c.dented) c.dentBlast(p.clone().addScaledVector(c.body.ax[2], c.spec.geo.L), 1); // 自分から爆発: 前（エンジン）がへこむ
     const pm = c.model.paint; pm.color.setHex(0x1b1917); pm.roughness = 0.95; pm.metalness = 0.15; pm.clearcoat = 0; pm.emissiveIntensity = 0;
     for (const o of world.bodies) {
-      if (o === c.body || o.kinematic) continue;
+      if (o === c.body) continue;
       const d = o.pos.distanceTo(p);
       if (d > 13) continue;
+      if (o.userData instanceof Vehicle) o.userData.dentBlast(p, (1 - d / 13) * 0.9);
+      if (o.kinematic) continue;
       const f = 1 - d / 13;
       const dir = o.pos.clone().sub(p); dir.y = 0; dir.normalize(); dir.y = 0.6;
       o.v.addScaledVector(dir, f * 10 * Math.min(1, 1800 / o.mass));
@@ -597,8 +600,9 @@ void main(){
     if (!opt.noFx) { effects.explode(p, _zv); audio.explosion(p); }
     const burn = opt.burn || (opt.shell && opt.shell.burn) || 0;
     for (const o of world.bodies) {
-      if (o.kinematic) continue; // ほかの人の車（影）は持ち主の画面で動く
       const d = o.pos.distanceTo(p);
+      if (o.userData instanceof Vehicle && !(opt.noFx && o.userData.exploded)) o.userData.dentBlast(p, burn && d < burn + 1.6 ? 1 : 1 - d / (r * 1.3)); // へこみは影の車にも
+      if (o.kinematic) continue; // ほかの人の車（影）は持ち主の画面で動く
       if (burn && d < burn + 1.6 && o.userData instanceof Vehicle && !o.userData.exploded && !o.userData.boat) { explodeCar(o.userData, byPlayer); continue; } // ロケットの直撃
       if (d > r * 1.3) continue;
       const f = 1 - d / (r * 1.3);
@@ -1790,6 +1794,34 @@ void main(){
     if (c >= 1) { P.climb = null; ps.climb = 0; P.onGround = true; P.pos.y = C.top; }
     return true;
   }
+  // 車を殴る: こぶしの前の車の面をへこませる
+  const _pq = new THREE.Quaternion();
+  function punchCar(fx, fz) {
+    if (P.car || P.mech || P.dead) return false;
+    for (const c of net.on ? [...GM.allCars(), ...net.cars()] : GM.allCars()) {
+      const M = c.model, S = M.shape, g = c.spec.geo;
+      if (!M.deform.length || c._pooled || c.body.pos.distanceToSquared(P.pos) > (g.L / 2 + 2.5) ** 2) continue;
+      _pq.copy(M.group.quaternion).invert();
+      for (let t = 0.2; t <= 1.2; t += 0.08) {
+        const p = new V(P.pos.x + fx * t, P.pos.y + 1.15, P.pos.z + fz * t).sub(M.group.position).applyQuaternion(_pq);
+        if (p.z < S.zR - 0.05 || p.z > S.zF + 0.05 || Math.abs(p.x) > (S.hw ? S.hw(p.z) : g.W / 2) + 0.04) continue;
+        const top = g.truck && p.z < g.boxZ ? g.boxH : p.z < g.zA && p.z > g.zD && S.roof ? S.roof(p.z) : S.yt ? S.yt(p.z) : g.yBelt;
+        if (p.y > top + 0.75 || p.y < g.clear - 0.3) continue; // ボンネットは上から殴れる
+        const box = g.truck && p.z < g.boxZ;
+        p.y = clamp(p.y, g.clear + 0.1, Math.min(top - 0.04, box ? 9 : g.yBelt - 0.2)); // 窓ではなく、その下の鉄板
+        const dir = new V(fx, 0, fz).applyQuaternion(_pq); if (P.pos.y + 1.15 - M.group.position.y > top) dir.y -= 0.9;
+        dir.normalize();
+        const w = p.clone().applyQuaternion(M.group.quaternion).add(M.group.position), amt = GM.cheats.punch ? 0.3 : 0.05;
+        if (!c.dent(p, dir, amt, GM.cheats.punch ? 0.5 : 0.24)) continue;
+        audio.dent(w);
+        if (net.on) net.sync.dentOut(c, p, dir, amt);
+        if (!c.body.kinematic) GM.hurtCar(c, 6, true);
+        if (c.cop) GM.crime(0.8, w, 'copcar');
+        return true;
+      }
+    }
+    return false;
+  }
   // 攻撃
   function updateCombat(dt) {
     const W = WEAPONS[P.weapon];
@@ -1834,8 +1866,9 @@ void main(){
           const dx = r.pos.x - P.pos.x, dz = r.pos.z - P.pos.z, d = Math.hypot(dx, dz);
           if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4 || Math.abs(r.pos.y - P.pos.y) > 1.3) continue;
           net.hit(r, W.dmg + Math.random() * 6, { melee: true }); GM.thud(r.pos, 6);
-          break;
+          return;
         }
+        punchCar(fx, fz);
       }, 140);
       return;
     }

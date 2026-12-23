@@ -101,7 +101,7 @@ export class Vehicle {
 
   // 見た目を使い回しに出す（この車はもう使わない）。出せないときは false
   release() {
-    if (this.exploded || this.lastDent > 0 || this.dentDirty || this.health < 1000 || this.cop || this.spec.buildModel || this._pooled || this.mods) return false;
+    if (this.exploded || this.lastDent > 0 || this.dented || this.dentDirty || this.health < 1000 || this.cop || this.spec.buildModel || this._pooled || this.mods) return false;
     this.setLod(false);
     this.scene.remove(this.model.group); this._imp = false;
     this._pooled = true;
@@ -418,10 +418,27 @@ export class Vehicle {
     const p = _tmp.copy(b.impactP).sub(b.pos).applyQuaternion(q);
     p.y += this.cgH; p.z += this.comZ;
     const dir = b.impactN.clone().applyQuaternion(q);
-    if (dentModel(this.model, p, dir, Math.min(0.22, (dv - 2.2) * 0.03), 0.55 + Math.min(0.5, dv * 0.03))) this.dentDirty = true;
+    const reach = 0.55 + Math.min(0.5, dv * 0.03);
+    this.dent(p, dir, Math.min(0.22, (dv - 2.2) * 0.03), reach / 2, reach);
     return dv;
   }
-  repair() { repairModel(this.model); this.health = 1000; this.engineDead = false; }
+  // へこませる（モデル座標）。攻撃からも呼ぶ
+  dent(p, dir, amount, radius, reach = 0) {
+    if (this._pooled || !this.model.deform.length || !dentModel(this.model, p, dir, amount, radius, reach)) return false;
+    this.dentDirty = this.dented = true;
+    return true;
+  }
+  // 爆発でへこむ: p（世界）にいちばん近い面が、車の中心の方へ。k: 強さ 0〜1
+  dentBlast(p, k) {
+    if (!(k > 0.08) || !this.model.deform.length) return;
+    const g = this.spec.geo, S = this.model.shape, grp = this.model.group;
+    const q = p.clone().sub(grp.position).applyQuaternion(grp.quaternion.clone().invert());
+    q.set(clamp(q.x, -g.W / 2, g.W / 2), clamp(q.y, g.clear, g.truck ? g.boxH : g.roofH), clamp(q.z, S.zR, S.zF));
+    const dir = new V(-q.x, g.yBelt * 0.6 - q.y, -q.z * 0.5);
+    if (dir.lengthSq() < 0.01) dir.set(0, 1, 0);
+    this.dent(q, dir.normalize(), 0.32 * Math.min(1, k), 0.35 + 0.3 * Math.min(1, k));
+  }
+  repair() { repairModel(this.model); this.dented = false; this.health = 1000; this.engineDead = false; }
   reset() {
     const b = this.body;
     const f = b.ax[2];

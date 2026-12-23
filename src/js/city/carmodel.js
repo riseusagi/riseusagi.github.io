@@ -312,7 +312,7 @@ export function buildCarModel(spec, color, opts = {}) {
   if (g.truck) {
     const z0 = g.boxZ, len = z0 - zR;
     keep = true;
-    const bx = add(new THREE.BoxGeometry(g.W + 0.05, g.boxH - g.yBelt + 0.35, len), m.boxWhite, 0, (g.boxH + g.yBelt - 0.35) / 2, z0 - len / 2, 0, 0, 0, true);
+    const bx = add(new THREE.BoxGeometry(g.W + 0.05, g.boxH - g.yBelt + 0.35, len, 8, 10, 16), m.boxWhite, 0, (g.boxH + g.yBelt - 0.35) / 2, z0 - len / 2, 0, 0, 0, true);
     bx.receiveShadow = true;
     deform.push(bx);
     keep = false;
@@ -367,19 +367,33 @@ export function buildCarModel(spec, color, opts = {}) {
   return { group, wheels, paint, headMat, tailMat, revMat, deform, detail, shape: S };
 }
 
-// 凹み: モデル座標の点 p、凹む方向 dir（モデル座標・単位）、量 amount(m)
-const _v = new THREE.Vector3();
-export function dentModel(model, p, dir, amount, radius = 0.7) {
+// 凹み: モデル座標の点 p、凹む方向 dir（モデル座標・単位）、量 amount(m)、半径 radius(m)
+// へこみの中心は p にいちばん近い頂点（半径が小さくても必ずどこかがへこむ）。
+// reach: ぶつかったときの届く距離。近い頂点まで離れているほど浅くする（0 なら amount のまま）
+export function dentModel(model, p, dir, amount, radius = 0.35, reach = 0) {
+  let best = 1e9, cx = 0, cy = 0, cz = 0;
+  for (const mesh of model.deform) {
+    const a = mesh.geometry.attributes.position.array, o = mesh.position;
+    for (let i = 0; i < a.length; i += 3) {
+      const x = a[i] + o.x, y = a[i + 1] + o.y, z = a[i + 2] + o.z, d2 = (x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2;
+      if (d2 < best) { best = d2; cx = x; cy = y; cz = z; }
+    }
+  }
+  if (best > 1) return false; // 面から遠すぎる
+  if (reach) {
+    const d0 = Math.sqrt(best); if (d0 >= reach) return false;
+    amount *= (1 - d0 / reach) ** 2;
+  }
   let changed = false;
   for (const mesh of model.deform) {
     const pos = mesh.geometry.attributes.position, orig = mesh.userData.orig;
     // メッシュのローカル座標へ（ボディは原点、箱はずれている）
     const ox = mesh.position.x, oy = mesh.position.y, oz = mesh.position.z;
+    let hit = false;
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i) + ox, y = pos.getY(i) + oy, z = pos.getZ(i) + oz;
-      const dx = x - p.x, dy = y - p.y, dz = z - p.z;
+      const dx = pos.getX(i) + ox - cx, dy = pos.getY(i) + oy - cy, dz = pos.getZ(i) + oz - cz;
       const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 > radius * radius) continue;
+      if (d2 >= radius * radius) continue;
       const f = 1 - Math.sqrt(d2) / radius;
       const k = amount * f * f;
       let nx = pos.getX(i) + dir.x * k, ny = pos.getY(i) + dir.y * k, nz = pos.getZ(i) + dir.z * k;
@@ -388,9 +402,9 @@ export function dentModel(model, p, dir, amount, radius = 0.7) {
       const el = Math.sqrt(ex * ex + ey * ey + ez * ez);
       if (el > 0.32) { const s = 0.32 / el; nx = orig[i * 3] + ex * s; ny = orig[i * 3 + 1] + ey * s; nz = orig[i * 3 + 2] + ez * s; }
       pos.setXYZ(i, nx, ny, nz);
-      changed = true;
+      hit = true;
     }
-    if (changed) { pos.needsUpdate = true; mesh.userData.dirty = true; }
+    if (hit) { pos.needsUpdate = true; mesh.userData.dirty = true; changed = true; }
   }
   return changed;
 }
