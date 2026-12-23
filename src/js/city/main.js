@@ -1890,7 +1890,14 @@ void main(){
     else if (!P.freeze) {
       if (touch) { up = tb.gas && tb.gas.on ? 1 : 0; down = tb.brake && tb.brake.on ? 1 : 0; tgt = (tb.dr && tb.dr.on ? 1 : 0) - (tb.dl && tb.dl.on ? 1 : 0); hand = tb.hand && tb.hand.on ? 1 : 0; input.horn = !!(tb.horn && tb.horn.on); }
       else { up = k('KeyW', 'ArrowUp') ? 1 : 0; down = k('KeyS', 'ArrowDown') ? 1 : 0; tgt = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); hand = k('Space') ? 1 : 0; input.horn = k('KeyH'); }
-    } else if (GM.paused && !freeCam) { down = car.air ? 0 : 0.3; input.horn = false; } // オンラインで一時停止中: 車は軽くブレーキ・ヘリはその場
+    } else if (GM.paused && !freeCam) {
+      // オンラインでメニューを開いている間: 車は進む向きの反対へ軽くブレーキ、ほぼ止まったらサイドブレーキ（止まってもブレーキを踏み続けるとバックに入る）。ヘリはその場
+      input.horn = false; input.up = input.down = 0;
+      if (!car.air && !car.flying) {
+        const v = car.vf || 0, rev = car.gear < 0;
+        if (!rev && v > 1.5) input.down = down = 0.3; else if (rev && v < -1.5) input.up = up = 0.3; else hand = 1;
+      }
+    }
     else { hand = 1; input.horn = false; }
     const spd = car.speed;
     {
@@ -1903,8 +1910,9 @@ void main(){
     const I = car.input;
     I.up = input.up > 0.02 ? input.up : 0; I.down = input.down > 0.02 ? input.down : 0; I.steer = input.steer; I.hand = hand;
     // ギャラクシーロケット: 速いときの Space（スマホは「サイド」）は上昇（翼で飛ぶ）
-    if (car.spec.rocket === 3) { car.lift = hand && (spd > 18 || !(car.wheels || []).some((w) => w.contact)) ? 1 : 0; if (car.lift) I.hand = 0; }
-    else if (car.spec.rocket >= 4) { car.lift = hand; if (hand) I.hand = 0; } // ノヴァ・インフィニティ: いつでも Space で真上に上がる
+    const canLift = !P.freeze || !!dbgDrive; // サイドブレーキ代わりの hand で浮かない
+    if (car.spec.rocket === 3) { car.lift = canLift && hand && (spd > 18 || !(car.wheels || []).some((w) => w.contact)) ? 1 : 0; if (car.lift) I.hand = 0; }
+    else if (car.spec.rocket >= 4) { car.lift = canLift ? hand : 0; if (car.lift) I.hand = 0; } // ノヴァ・インフィニティ: いつでも Space で真上に上がる
     if (car.special) {
       const fr = !P.freeze && !dbgDrive;
       I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : (dbgDrive && dbgDrive.lift) || 0; // dbgDrive.lift: テスト用
