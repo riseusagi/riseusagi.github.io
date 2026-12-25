@@ -340,7 +340,7 @@ export class Raf {
     else if (h.kind === 'npc') net.world.hurt(h, h.sub === 'ped' ? 900 : 1800, dir, { knock: 4 });
     else if (h.kind !== 'world' && h.kind !== 'ground') GM.arms.impact(h, p, dir, 900, true);
     // 飛び散る火花と粉じん。まわりの街灯・車・人も巻きこむ
-    if (this.boomT <= 0) { this.boomT = 0.13; GM.boom(p.clone(), 5, true, 1.65, { noFx: true, burn: 2.4 }); GM.camShake(clamp(0.7 - p.distanceTo(GM.camera.position) / 160, 0, 0.6)); }
+    if (this.boomT <= 0) { this.boomT = 0.13; GM.boom(p.clone(), 5, true, 1.65, { noFx: true, burn: 2.4, car: h.kind === 'car' ? o : (h.kind === 'remote' && h.car) || h.sub === 'car' ? o.car : null }); GM.camShake(clamp(0.7 - p.distanceTo(GM.camera.position) / 160, 0, 0.6)); }
     GM.thud(p, 15);
     for (let k = 0; k < 12; k++) E.glow.emit(p.x, p.y, p.z, -dir.x * 8 + (Math.random() - 0.5) * 16, Math.random() * 10, -dir.z * 8 + (Math.random() - 0.5) * 16, 0.35, 0.22, 0.05, 6, 3.6, 1.4, 1, 1.4, -14);
     for (let k = 0; k < 7; k++) E.smoke.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 7, 1 + Math.random() * 3, (Math.random() - 0.5) * 7, 1.2 + Math.random(), 1, 5, 0.6, 0.57, 0.53, 0.55, 0.9, 0);

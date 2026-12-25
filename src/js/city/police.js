@@ -791,7 +791,7 @@ export class Police {
         }
       }
       const a = s.pos, n = _n.copy(a).addScaledVector(s.vel, dt);
-      let hit = null, hitMech = false;
+      let hit = null, hitMech = false, hitCar = null;
       const f = GM.segHit(a.x, a.y, a.z, n.x, n.y, n.z);
       if (f < 0.999) hit = _h.lerpVectors(a, n, Math.max(0, f - 0.02));
       if (!hit) {
@@ -827,7 +827,14 @@ export class Police {
       }
       if (!hit) for (const c of cars) {
         if (c === s.from || c.exploded) continue;
-        if (segDist2(a, n, c.body.pos, _sd) < (c.spec.tank ? 2.6 : c.air ? (c.type === 'liner' ? 9 : 4.5) : 1.9) ** 2) { hit = _h.lerpVectors(a, n, _sd.t); break; } // 飛行機は翼があるので広め
+        const d2 = segDist2(a, n, c.body.pos, _sd);
+        if (c.air) { // 飛行機: 胴体・翼の形で、弾の通り道を 1m きざみに調べる
+          if (d2 > ((c.cullR || 5) + 6) ** 2) continue;
+          const steps = Math.max(1, Math.ceil(a.distanceTo(n)));
+          for (let k = 0; k <= steps && !hit; k++) if (GM.hullDist(c.body, _v.lerpVectors(a, n, k / steps)) < 1.6) hit = _h.copy(_v);
+          if (!hit && c.type !== 'liner' && d2 < 4.5 * 4.5) hit = _h.lerpVectors(a, n, _sd.t);
+        } else if (d2 < (c.spec.tank ? 2.6 : 1.9) ** 2) hit = _h.lerpVectors(a, n, _sd.t);
+        if (hit) { hitCar = c; break; }
       }
       // 人が撃つロケット: 歩いている人に当たる
       if (!hit && s.peds) for (const p of GM.peds.list) {
@@ -879,7 +886,7 @@ export class Police {
           if (hitHeli || dh < rr) this.hurtHeli(hitHeli ? Math.max(s.dmg || 700, s.hand ? 0 : 900) : (s.dmg || 700) * 0.5 * (1 - dh / rr), true);
         }
         if (hit) {
-          GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech });
+          GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech, car: hitCar });
           for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && m.isRaf) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);

@@ -97,9 +97,10 @@ export class Arms {
       const b = c.body;
       const qx = b.pos.x - o.x, qy = b.pos.y - o.y, qz = b.pos.z - o.z;
       const along = qx * d.x + qy * d.y + qz * d.z;
-      if (along < -5 || along > best + 5) continue;
+      const R = Math.max(4, c.cullR || 0); // 大きな飛行機は中心から遠い所にも当たる
+      if (along < -R - 1 || along > best + R + 1) continue;
       const perp2 = qx * qx + qy * qy + qz * qz - along * along;
-      if (perp2 > 16) continue;
+      if (perp2 > R * R) continue;
       for (const sh of b.shapes) {
         let t0 = -Infinity, t1 = Infinity;
         const ox = o.x - sh.wc.x, oy = o.y - sh.wc.y, oz = o.z - sh.wc.z;

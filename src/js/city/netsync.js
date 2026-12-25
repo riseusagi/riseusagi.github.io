@@ -245,6 +245,10 @@ export class NetSync {
   boomOut(p, r, pow, opt = {}) {
     const s = opt.shell, mk = opt.mech;
     const m = { t: 'bo', p: [r2(p.x), r2(p.y), r2(p.z)], r: r2(r), pw: r2(pow || 1), fx: opt.noFx ? 0 : 1 };
+    // 直撃した乗り物（ほかの人の物の影）: 速い飛行機は持ち主の画面ではもう先にいるので、誰に当たったかと距離も知らせる
+    const hc = opt.car, id = hc && (hc.netProxy ? [hc.netProxy.owner, hc.netProxy.n] : hc.netOwner ? [hc.netOwner.id, 0] : null);
+    if (id) { m.hc = id; m.hd = r2(hc.air ? this.GM.hullDist(hc.body, p) : hc.body.pos.distanceTo(p)); }
+    if (opt.burn) m.bn = r2(opt.burn);
     if (s) {
       m.sk = s.key || ''; m.dm = Math.round(s.dmg || 700);
       if (s.hand) m.pk = r2(s.hand); // 人が撃つロケット: 市民へのダメージの倍率
@@ -264,8 +268,10 @@ export class NetSync {
     const p = new V(m.p[0], m.p[1], m.p[2]);
     if (p.distanceTo(GM.focusPos()) > 1500) return;
     const r = clamp(m.r, 0, 20), pw = clamp(num(m.pw) ? m.pw : 1, 0, 4);
+    let hitCar = null;
+    if (Array.isArray(m.hc) && m.hc[0] === this.me) { hitCar = (m.hc[1] === 0 ? GM.P.car : GM.allCars().find((q) => q.nid === m.hc[1])) || null; if (hitCar && hitCar.netProxy) hitCar = null; }
     this.mute = true;
-    try { GM.boom(p, r, false, pw, { remote: true, noFx: m.fx === 0, pk: num(m.pk) ? clamp(m.pk, 0, 1) : 1, burn: clamp(Number(m.bn) || 0, 0, 4) }); } finally { this.mute = false; }
+    try { GM.boom(p, r, false, pw, { remote: true, hitCar, hd: clamp(Number(m.hd) || 0, 0, 20), noFx: m.fx === 0, pk: num(m.pk) ? clamp(m.pk, 0, 1) : 1, burn: clamp(Number(m.bn) || 0, 0, 4) }); } finally { this.mute = false; }
     // ジム・ドム（自分の画面のもの）
     const dm = clamp(Number(m.dm) || 0, 0, 3000);
     if (!dm) return;

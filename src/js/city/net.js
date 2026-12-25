@@ -285,7 +285,8 @@ export class Net {
     const dmg = one ? 99999 : clamp(Number(m.dmg) || 0, 0, 200);
     this.lastHit = { id: m.from, t: GM.time };
     if (one && P.car) { if (P.car.boat || P.car.bicycle) GM.damagePlayer(dmg, { from: r.pos.clone() }); else GM.explodeCar(P.car, false); }
-    else if (m.car && P.car) GM.hurtCar(P.car, dmg * 1.6, false);
+    else if (P.car && (m.car || !P.car.bike)) GM.hurtCar(P.car, dmg * 1.6, false);
+    else if (P.car) GM.damagePlayer(dmg, { from: r.pos.clone() }); // バイク・自転車は乗り手に当たる
     else if (!P.car) {
       GM.damagePlayer(dmg, { from: r.pos.clone() });
       if (m.melee && P.ragT <= 0) GM.knockPlayer(new V(P.pos.x - r.pos.x, 0, P.pos.z - r.pos.z).normalize(), 2.5, 1);
@@ -525,6 +526,23 @@ export class Net {
       const s = r.st;
       if (!s || s.mech || s.pass || this.cfg.pvp === false || this.GM.time - r.seen > 3) continue; // ジムに乗っている人はジム（netsync.js）で、助手席の人は運転している人の車で当たる
       if (s.car) {
+        if (r.car && r.car.air) { // 飛行機: 胴体・翼の形で調べる
+          const b = r.car.body;
+          for (const sh of b.shapes) {
+            let t0 = -Infinity, t1 = Infinity, ok = true;
+            const ox = o.x - sh.wc.x, oy = o.y - sh.wc.y, oz = o.z - sh.wc.z;
+            for (let k = 0; k < 3; k++) {
+              const A = b.ax[k], oo = ox * A.x + oy * A.y + oz * A.z, dd = d.x * A.x + d.y * A.y + d.z * A.z, h = sh.h[k];
+              if (Math.abs(dd) < 1e-9) { if (oo < -h || oo > h) { ok = false; break; } continue; }
+              let ta = (-h - oo) / dd, tb = (h - oo) / dd;
+              if (ta > tb) { const tt = ta; ta = tb; tb = tt; }
+              if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
+              if (t0 > t1) { ok = false; break; }
+            }
+            if (ok && t0 > tmin && t0 < best) { best = t0; hit = { kind: 'remote', t: t0, obj: r, car: true }; }
+          }
+          continue;
+        }
         const rad = s.car === 'heli' ? 2.6 : RIDES[s.car] ? 1 : 2.1;
         const qx = r.pos.x - o.x, qy = r.pos.y - o.y, qz = r.pos.z - o.z, along = qx * d.x + qy * d.y + qz * d.z;
         if (along < tmin || along > best) continue;

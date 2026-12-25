@@ -643,6 +643,43 @@ void main(){
   };
   // 砲弾などの爆発（車は燃えない）。近くの車・人・壊れる物に効く
   const _zv = new V();
+  // 点から機体の箱（胴体・翼）までの距離。飛行機は大きいので、中心からの距離では翼や機首に当たっても効かない
+  GM.hullDist = (b, p) => {
+    let best = Infinity;
+    for (const s of b.shapes) {
+      const x = p.x - s.wc.x, y = p.y - s.wc.y, z = p.z - s.wc.z; let q = 0;
+      for (let k = 0; k < 3; k++) { const A = b.ax[k], e = Math.abs(x * A.x + y * A.y + z * A.z) - s.h[k]; if (e > 0) q += e * e; }
+      if (q < best) best = q;
+    }
+    return Math.sqrt(best);
+  };
+  // 飛んでいる機体がモビルスーツ・ラフレシアの体にぶつかった（自分の画面の機体だけ。影は持ち主が決める）
+  function craftVsMech(dt) {
+    const L = net.on ? police.mechs.concat(net.sync.mechList()) : police.mechs;
+    if (!L.length) return;
+    for (const c of GM.allCars()) {
+      if (!c.air || c.exploded || c.netProxy) continue;
+      c.mechT = (c.mechT || 0) - dt; if (c.mechT > 0) continue;
+      const b = c.body, pad = c.type === 'liner' ? 6 : c.jet ? 3 : 2;
+      for (const m of L) {
+        if (!m.ready || m.dead || m.gone) continue;
+        const mv = m.vel || (m.netProxy && m.netProxy.vel) || _zv.set(0, 0, 0);
+        const rx = b.v.x - mv.x, ry = b.v.y - mv.y, rz = b.v.z - mv.z, rel = Math.hypot(rx, ry, rz);
+        if (rel < 6) continue;
+        let hit = false;
+        for (let k = 0; k < 3 && !hit; k++) hit = m.near(_hp.set(b.pos.x - rx * dt * k / 3, b.pos.y - ry * dt * k / 3, b.pos.z - rz * dt * k / 3), pad);
+        if (!hit) continue;
+        c.mechT = 0.3;
+        if (rel > 16) { c.boomP = null; explodeCar(c, false); } // 建物にぶつかったときと同じ速さで爆発
+        else {
+          GM.hurtCar(c, (rel - 5) * 55, false); GM.thud(b.pos, rel);
+          const x = b.pos.x - m.pos.x, z = b.pos.z - m.pos.z, l = Math.hypot(x, z) || 1; b.v.set(mv.x + x / l * 6, b.v.y, mv.z + z / l * 6);
+        }
+        break;
+      }
+    }
+  }
+  const _hp = new V();
   // pow: 威力の倍率（ドムのバズーカは 3）
   // opt: { shell, mech }（砲弾の爆発）・{ remote }（ほかの人の画面の爆発。効かせるのは自分のものだけ）・{ noFx }
   GM.boom = (p, r, byPlayer, pow = 1, opt = {}) => {
@@ -655,7 +692,9 @@ void main(){
     } // 建物が壊れる（ほかの人の分は 'bw' で届く）
     const burn = opt.burn || (opt.shell && opt.shell.burn) || 0;
     for (const o of world.bodies) {
-      const d = o.pos.distanceTo(p);
+      let d = o.pos.distanceTo(p);
+      if (o.userData && o.userData.air && d < r * 1.3 + 40) d = Math.min(d, GM.hullDist(o, p));
+      if (opt.hitCar && o.userData === opt.hitCar) d = Math.min(d, opt.hd || 0); // ほかの人の画面で直撃した: 通信の遅れで離れていても効かせる
       if (o.userData instanceof Vehicle && !(opt.noFx && o.userData.exploded)) o.userData.dentBlast(p, burn && d < burn + 1.6 ? 1 : 1 - d / (r * 1.3)); // へこみは影の車にも
       if (o.kinematic) continue; // ほかの人の車（影）は持ち主の画面で動く
       if (burn && d < burn + 1.6 && o.userData instanceof Vehicle && !o.userData.exploded && !o.userData.boat) { explodeCar(o.userData, byPlayer); continue; } // ロケットの直撃
@@ -2335,6 +2374,7 @@ void main(){
       GM.damagePlayer(Math.max(0, (sp - 5) * (c.bicycle ? 3 : 2.6)));
       ui.toast(`${c.spec.name}から投げ出された！`, 1.8);
     }
+    craftVsMech(dt);
     for (const c of rides.list) if (c.boom && !c.exploded) explodeCar(c, false);
     // 水没: 本当に水の中（水面より下・そこの地面が水面より低い）のときだけ。エンジンが止まり水の抵抗で止まる
     for (const c of all) {

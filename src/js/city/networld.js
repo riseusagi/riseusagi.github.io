@@ -420,7 +420,8 @@ export class NetWorld {
       if (!c) continue;
       const b = c.body;
       const qx = b.pos.x - o.x, qy = b.pos.y - o.y, qz = b.pos.z - o.z, along = qx * d.x + qy * d.y + qz * d.z;
-      if (along < -5 || along > best + 5 || qx * qx + qy * qy + qz * qz - along * along > 16) continue;
+      const R = Math.max(4, c.cullR || 0);
+      if (along < -R - 1 || along > best + R + 1 || qx * qx + qy * qy + qz * qz - along * along > R * R) continue;
       for (const sh of b.shapes) {
         let t0 = -Infinity, t1 = Infinity, ok = true;
         const ox = o.x - sh.wc.x, oy = o.y - sh.wc.y, oz = o.z - sh.wc.z;
