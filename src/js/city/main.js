@@ -803,7 +803,7 @@ void main(){
       police.mechs.push(m); ui.big('ラフレシア', '尾の先の下へ行って乗りこめ', '', 3.5);
       return 'ラフレシアが現れた';
     },
-    F91: () => { // F91（f91.js）。1 機だけ: もう一度入れると、だれも乗っていないのを呼び直す
+    FORMULA91NANTOO: () => { // F91（f91.js）。1 機だけ: もう一度入れると、だれも乗っていないのを呼び直す
       if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
       for (const m of police.mechs) if (m.isF91 && !m.pilot) m.gone = true;
       const s = beside(16), m = new F91(GM, s.x, s.z); m.yaw = s.yaw + Math.PI;
@@ -1121,7 +1121,9 @@ void main(){
     const x = m.pos.x + Math.cos(m.yaw) * 4.5, z = m.pos.z - Math.sin(m.yaw) * 4.5;
     P.pos.set(x, Math.max(heightAt(x, z), m.pos.y) + 0.1, z); P.vel.set(0, 0, 0);
     P.yaw = m.yaw; camS.yaw = m.yaw; camS.pitch = 0.18; camS.init = false;
-    if (destroyed && !P.dead) { knockPlayer(new V(Math.cos(m.yaw), 0, -Math.sin(m.yaw)), 4, 1.6); GM.damagePlayer(25); }
+    if (destroyed && m.isRaf && !P.dead && !GM.cheats.god) { // ラフレシアは逃げられない: 爆発でパイロットも死ぬ（体は操縦席の高さから落ちる）
+      P.pos.set(m.pos.x + Math.cos(m.yaw) * 19, m.pos.y + 32, m.pos.z - Math.sin(m.yaw) * 19); if (m.vel) P.vel.copy(m.vel).multiplyScalar(0.3).clampLength(0, 14); wasted();
+    } else if (destroyed && !P.dead) { knockPlayer(new V(Math.cos(m.yaw), 0, -Math.sin(m.yaw)), 4, 1.6); GM.damagePlayer(25); }
     void force;
     doorSound();
   }

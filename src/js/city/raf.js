@@ -126,6 +126,9 @@ export class Raf {
     if (at) for (let k = 0; k < 10; k++) E.glow.emit(at.x, at.y, at.z, (Math.random() - 0.5) * 10, Math.random() * 6, (Math.random() - 0.5) * 10, 0.3 + Math.random() * 0.3, 0.12, 0.04, 6, 3.6, 1.4, 1, 1.5, -9.8);
     if (this.hp <= 0) {
       this.dead = true; this.state = 'fall'; this.fallT = 0; this.vel.y = Math.min(this.vel.y, 2);
+      // 操縦席のまわりが爆発する
+      for (let k = 0; k < 4; k++) { _a.set(this.pos.x + (Math.random() - 0.5) * 10, this.pos.y + 25 + k * 3, this.pos.z + (Math.random() - 0.5) * 10); E.explode(_a, _b.set(0, 0, 0)); }
+      GM.audio.explosion(_a);
       if (this.pilot) GM.mechEject(true);
       GM.toast('ラフレシアが落ちた！', 3);
     }
