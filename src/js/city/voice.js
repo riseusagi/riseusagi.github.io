@@ -2,6 +2,7 @@
 // 参加者 → ホスト: 0 番に自分のマイク。ホスト → 参加者: 0 番にホストのマイク、1〜7 番にほかの参加者の声をそのまま中継する。
 // どの番がだれの声かは、ホストが 'vm' で教える。聞こえる大きさは近い人ほど大きく（設定で同じにもできる）。
 import { clamp } from './noise.js';
+import { buildVoiceFx, hasVfx } from './voicefx.js';
 
 export const VSLOTS = 8;
 // 参加者: offer を作る前に通り道を作る
@@ -51,8 +52,51 @@ export class Voice {
   get talking() { return this.on && !this.muted; }
   ctx() { const A = this.GM.audio; if (!A.ctx) { try { A.init(); } catch { /* まだ */ } } return A.ctx; }
 
+  // ---- 声のエフェクト（voicefx.js）。マイク → 加工 → 送る音。ゲームの音とは別の AudioContext で
+  fxContext() {
+    if (!this.fxCtx) { const A = window.AudioContext || window.webkitAudioContext; try { this.fxCtx = A ? new A({ latencyHint: 'interactive' }) : null; } catch { this.fxCtx = null; } }
+    if (this.fxCtx && this.fxCtx.state !== 'running') this.fxCtx.resume().catch(() => {});
+    return this.fxCtx;
+  }
+  makeFx(stream) {
+    const ctx = this.fxContext(); if (!ctx) return null;
+    const src = ctx.createMediaStreamSource(stream), f = buildVoiceFx(ctx, src, this.GM.CS.vfx), dst = ctx.createMediaStreamDestination(); f.out.connect(dst);
+    return { stream: dst.stream, track: dst.stream.getAudioTracks()[0], stop() { f.stop(); try { src.disconnect(); } catch { /* 外れている */ } dst.stream.getTracks().forEach((t) => t.stop()); } };
+  }
+  // 服屋で変えたとき・マイクを入れたときに作り直す
+  setFx() {
+    const old = this.fx; this.fx = null;
+    if (this.stream && hasVfx(this.GM.CS.vfx)) { try { this.fx = this.makeFx(this.stream); } catch (e) { console.warn(e); } }
+    this.sendMine(); if (old) old.stop();
+  }
+  outTrack() { // 加工の準備ができていないうちは、素の声が流れないように待つ（作れない端末だけ素の声）
+    return this.fx ? this.fx.track : this.track;
+  }
+  // 試し聞き: 3 秒録って、加工した声を聞かせる。say(文) で進み具合を伝える
+  async tryFx(say) {
+    if (this.trying) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') { say('このブラウザでは試し聞きができません'); return; }
+    if (this.on && this.muted) { say('ミュートを解除してから試してください'); return; }
+    this.trying = true; let own = null, fx = null; const ctx = this.fxContext();
+    try {
+      let s = this.stream;
+      if (!s) { say('マイクを準備しています…'); s = own = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+      if (ctx && ctx.state !== 'running') await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 800))]);
+      fx = this.makeFx(s); if (!fx) throw new Error('fx');
+      const rec = new MediaRecorder(fx.stream), parts = []; rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+      const done = new Promise((r) => { rec.onstop = r; }); rec.start();
+      for (let i = 3; i > 0; i--) { say(`録音中… 何か話してください（あと ${i} 秒）`); await new Promise((r) => setTimeout(r, 1000)); }
+      rec.stop(); await done;
+      if (own) { own.getTracks().forEach((t) => t.stop()); own = null; }
+      const buf = await ctx.decodeAudioData(await new Blob(parts, { type: rec.mimeType }).arrayBuffer()), p = ctx.createBufferSource(); p.buffer = buf; p.connect(ctx.destination);
+      say('再生中…'); const end = new Promise((r) => { p.onended = r; setTimeout(r, buf.duration * 1000 + 800); }); p.start(); await end; say('');
+    } catch (e) { say(e && e.name === 'NotAllowedError' ? 'マイクが許可されていません' : e && e.name === 'NotFoundError' ? 'マイクが見つかりません' : '試し聞きができませんでした'); }
+    finally { if (own) own.getTracks().forEach((t) => t.stop()); if (fx) fx.stop(); this.trying = false; }
+  }
+
   async start() {
     if (this.track) return;
+    if (hasVfx(this.GM.CS.vfx)) this.fxContext(); // タップの中で用意しておく
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('このブラウザではマイクを使えない');
     let s;
     try { s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
@@ -62,11 +106,12 @@ export class Voice {
     this.track.addEventListener('ended', () => this.stop());
     const ctx = this.ctx();
     if (ctx) { this.micSrc = ctx.createMediaStreamSource(s); this.micAn = ctx.createAnalyser(); this.micAn.fftSize = 512; this.micSrc.connect(this.micAn); }
-    this.sendMine();
+    this.setFx();
   }
   stop() {
     if (this.stream) for (const t of this.stream.getTracks()) t.stop();
     this.stream = null; this.track = null; this.level = 0;
+    if (this.fx) { this.fx.stop(); this.fx = null; }
     if (this.micSrc) { try { this.micSrc.disconnect(); } catch { /* 外れている */ } this.micSrc = null; this.micAn = null; }
     this.sendMine();
   }
@@ -87,7 +132,8 @@ export class Voice {
 
   // 自分のマイクを 0 番に（ホストなら参加者みんなへ、参加者ならホストへ）
   sendMine() {
-    const tr = this.track || null;
+    if (this.fx) this.fxContext(); // 止められていたら起こす
+    const tr = this.outTrack() || null;
     for (const p of this.net.peers.values()) {
       const tx = audioTx(p.pc)[0];
       if (tx && tx.sender.track !== tr) tx.sender.replaceTrack(tr).catch(() => {});

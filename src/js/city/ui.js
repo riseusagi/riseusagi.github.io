@@ -1,5 +1,6 @@
 // 画面: HUD（お金・体力・手配度・時計・ミニマップ・武器・速度・仕事）、スマホ（地図・仕事・車・設定）、店の画面
 import { COSTUMES, EFFECTS } from './costumes.js';
+import { VOICE_FX, safeVfx } from './voicefx.js';
 import { FISH_KINDS } from './leisure.js';
 import { frame as railFrame } from './rail.js';
 import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS } from './world.js';
@@ -406,7 +407,7 @@ export class UI {
           <div class="oc-row"><button type="button" data-vc>${VC.on ? 'ボイスチャットをやめる' : '🎤 ボイスチャットを始める'}</button>${VC.on ? `<button type="button" data-vm>${VC.muted ? 'ミュートを解除' : 'ミュート'}</button>` : ''}</div>
           <label class="oc-vrow"><input type="checkbox" data-vn ${CS.voiceNear !== false ? 'checked' : ''}> 近くの人ほど大きく聞こえる</label>
           <label class="oc-vrow">声の音量 <input type="range" min="0" max="2" step="0.1" value="${Number(CS.voiceVol ?? 1)}" data-vv data-keep="1"></label>
-          <p class="oc-note" data-vmsg>${VC.on ? `マイクが入っています${touch ? '' : '（T でミュート）'}。ヘッドホンだと声が響きにくい` : '話すにはマイクを使う。聞くだけならそのままで聞こえる'}</p>
+          <p class="oc-note" data-vmsg>${VC.on ? `マイクが入っています${touch ? '' : '（T でミュート）'}。ヘッドホンだと声が響きにくい。声のエフェクトは服屋か自宅のクローゼットの「ボイス」で変えられます` : '話すにはマイクを使う。聞くだけならそのままで聞こえる'}</p>
         </div>
         <div class="oc-netlog">${N.log.slice(-12).map((t) => `<div>${esc(t)}</div>`).join('')}</div>
         <form class="oc-netchat" data-chat><input type="text" maxlength="80" placeholder="チャット" data-keep="1"><button type="submit">送る</button></form>`
@@ -666,7 +667,7 @@ export class UI {
     const hex = (c) => '#' + ((c >>> 0) & 0xffffff).toString(16).padStart(6, '0');
     const pal = (key, list) => `<div class="oc-pal" data-k="${key}">${list.map((c) => `<button type="button" data-c="${c}" style="background:${hex(c)}" class="${L[key] === c ? 'on' : ''}"></button>`).join('')}<input type="color" data-k="${key}" value="${hex(L[key] ?? 0x333333)}" title="好きな色"></div>`;
     const seg = (key, opts) => `<div class="oc-seg" data-sk="${key}">${opts.map(([v, t]) => `<button type="button" data-v="${v}" class="${(L[key] | 0) === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
-    const tabs = `<div class="oc-tabs oc-gtabs">${[['color', '服の色'], ['hair', '髪・体'], ['acc', '小物'], ['cos', 'コスチューム'], ['fx', 'エフェクト']].map(([k, t]) => `<button type="button" data-ct="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+    const tabs = `<div class="oc-tabs oc-gtabs"${this.box.clientHeight < 560 ? '' : ' style="flex-wrap:wrap;overflow:visible"'}>${[['color', '服の色'], ['hair', '髪・体'], ['acc', '小物'], ['cos', 'コスチューム'], ['fx', 'エフェクト'], ['voice', 'ボイス']].map(([k, t]) => `<button type="button" data-ct="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     const ACC = [0x1e1e22, 0xe8e8e8, 0x8a1e22, 0x2a3d66, 0x3d6b4a, 0xc9a66b, 0xe2c84a, 0xff7ad0];
     let body = '';
     if (tab === 'color') body = `<h4>シャツ</h4>${pal('shirt', SHIRTS)}<h4>ズボン</h4>${pal('pants', PANTS)}<h4>くつ</h4>${pal('shoes', SHOES)}
@@ -678,7 +679,14 @@ export class UI {
       <h4>体のはば</h4><input type="range" data-r="w" min="0.85" max="1.2" step="0.01" value="${L.w}">`;
     else if (tab === 'cos') body = `<h4>面白コスチューム${free ? '' : `<small>1 着 ${yen(1000)}</small>`}</h4>${seg('cos', COSTUMES.map((c, i) => [i, c ? c.name : '着ない']))}<p class="oc-note">着ているあいだ、髪や小物は隠れます。「着ない」でいつもの服に戻ります</p>`;
     else if (tab === 'fx') body = `<h4>エフェクト${free ? '' : `<small>${yen(1000)}</small>`}</h4>${seg('fx', EFFECTS.map((t, i) => [i, t]))}<p class="oc-note">残像は、動いているあいだ 0.2 秒ごとに止まった姿が残ります。炎の足跡も動いているときだけ出ます</p>`;
-    else body = `<h4>メガネ</h4>${seg('glass', [[0, 'なし'], [1, 'メガネ'], [2, 'サングラス']])}
+    else if (tab === 'voice') {
+      const V = safeVfx(GM.CS.vfx), b = (k, t) => `<button type="button" data-vk="${k}" class="${V.k === k ? 'on' : ''}">${t}</button>`;
+      body = `<p class="oc-note">ボイスチャットで相手に届く声が変わります。お金はかかりません</p>
+      <div class="oc-row"><button type="button" data-vtry>🎤 試し聞き（3 秒録音）</button></div><p class="oc-note" data-vsay></p>
+      <h4>声の高さ<small data-vpo>${V.p > 0 ? '+' : ''}${V.p}</small></h4><input type="range" data-vp min="-12" max="12" step="1" value="${V.p}">
+      <h4>エフェクトの強さ<small data-vwo>${V.w}%</small></h4><input type="range" data-vw min="10" max="100" step="5" value="${V.w}" ${V.k ? '' : 'disabled'}>
+      <h4>エフェクト</h4><div class="oc-seg">${b('', 'なし')}</div>${VOICE_FX.map(([t, F]) => `<h4>${t}</h4><div class="oc-seg">${F.map(([k, n]) => b(k, n)).join('')}</div>`).join('')}`;
+    } else body = `<h4>メガネ</h4>${seg('glass', [[0, 'なし'], [1, 'メガネ'], [2, 'サングラス']])}
       <h4>帽子</h4>${seg('hat', [[0, 'なし'], [1, 'ニット帽'], [2, 'ハット'], [3, 'ヘルメット']])}${L.hat ? pal('hatC', ACC) : ''}
       <h4>上着</h4>${seg('jk', [[0, 'なし'], [1, 'ジャケット']])}${L.jk ? pal('jkC', ACC) : ''}
       <h4>リュック</h4>${seg('pack', [[0, 'なし'], [1, 'あり']])}${L.pack ? pal('packC', ACC) : ''}`;
@@ -686,6 +694,7 @@ export class UI {
     const e = this.open(`<h3>${free ? 'クローゼット' : '服屋'}</h3><p class="oc-note">${free ? '自分の家なので着がえはただ' : `着がえは 1 回 ${yen(price)}。右の四角で好きな色も選べます`}</p>${tabs}<div class="oc-gbody">${body}</div>
       ${free ? '' : `<p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`}`, 'shop garage' + (this.box.clientHeight > this.box.clientWidth * 0.9 ? ' port' : '') + (this.box.clientHeight < 560 ? ' low' : ''));
     e.querySelector('.oc-gbody').scrollTop = keepY; e.querySelector('.oc-gtabs').scrollLeft = tabX;
+    { const g = e.querySelector('.oc-gtabs'), o = g.querySelector('.on'); if (o && (o.offsetLeft + o.offsetWidth > g.scrollLeft + g.clientWidth + g.offsetLeft || o.offsetLeft - g.offsetLeft < g.scrollLeft)) g.scrollLeft = o.offsetLeft - g.offsetLeft - 20; } // 選んだタブが見えるように
     // 着た姿を見ながら選ぶ: 外側をドラッグで回す、ホイール・2 本指で寄る
     const me = GM.shopMe = this._me || { yaw: 0.35, pitch: 0.08, dist: 3.1 }; this._me = me;
     this._revert = () => { GM.shopMe = null; };
@@ -701,6 +710,14 @@ export class UI {
     e.onpointerup = e.onpointercancel = (ev) => { pts.delete(ev.pointerId); pd = 0; };
     e.onwheel = (ev) => { if (ev.target === e) { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.1 : 1 / 1.1); } };
     const change = (fn, cost = price) => { if (!cost || GM.spend(cost)) { fn(); GM.applyLook(); GM.save(); this.clothShop(free); } };
+    if (tab === 'voice') { // 声のエフェクト（voicefx.js）
+      const VC = GM.net.voice, set = (o) => { GM.CS.vfx = safeVfx({ ...safeVfx(GM.CS.vfx), ...o }); GM.save(); VC.setFx(); }, say = (t) => { const m = this.el.panel.querySelector('[data-vsay]'); if (m) m.textContent = t; };
+      e.querySelectorAll('[data-vk]').forEach((b) => { b.onclick = () => { set({ k: b.dataset.vk }); this.clothShop(free, 'voice'); }; });
+      const vp = e.querySelector('[data-vp]'), vw = e.querySelector('[data-vw]');
+      vp.oninput = () => { e.querySelector('[data-vpo]').textContent = (vp.value > 0 ? '+' : '') + vp.value; }; vp.onchange = () => set({ p: Number(vp.value) });
+      vw.oninput = () => { e.querySelector('[data-vwo]').textContent = vw.value + '%'; }; vw.onchange = () => set({ w: Number(vw.value) });
+      e.querySelector('[data-vtry]').onclick = () => VC.tryFx(say);
+    }
     e.querySelectorAll('[data-ct]').forEach((b) => { b.onclick = () => this.clothShop(free, b.dataset.ct); });
     e.querySelectorAll('.oc-pal').forEach((pl) => pl.querySelectorAll('button').forEach((b) => { b.onclick = () => change(() => { L[pl.dataset.k] = Number(b.dataset.c); }); }));
     e.querySelectorAll('.oc-pal input[type="color"]').forEach((ip) => { ip.onchange = () => change(() => { L[ip.dataset.k] = parseInt(ip.value.slice(1), 16); }); });

@@ -168,10 +168,10 @@ function helmGeo() {
 // 額の V 字の飾りと 2 本の角（外側と内側の線のあいだに板を張る）
 function hornGeo() {
   const mk = (T) => new THREE.CatmullRomCurve3(T.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal'), O = mk([[0, 107], [15, 92.5], [30, 76], [31.5, 66], [26.5, 48], [14.5, 27.5]]), I = mk([[0, 87], [7, 78], [22.5, 69], [22.5, 60], [19.5, 46], [14, 27.5]]);
-  const pos = [], idx = [], n = 36, zs = (x, y) => { const Y = Math.max(y, 72), X = Math.min(x, 28); return hzF(Y) * Math.sqrt(Math.max(0.05, 1 - (X / hrX(Y)) ** 2)); };
+  const pos = [], idx = [], n = 36, zs = (x, y) => { const Y = Math.max(y, 74), x0 = Math.min(x, 28), X = x0 + (28 - x0) * (1 - sst(70, 88, y)); return hzF(Y) * Math.sqrt(Math.max(0.05, 1 - (X / hrX(Y)) ** 2)) - Math.max(0, 74 - y) * 0.53; }; // 角は額からまっすぐ、斜め後ろ上へ
   for (const m of [1, -1]) {
     const b0 = pos.length / 3;
-    for (let i = 0; i <= n; i++) { const o = O.getPoint(i / n), q = I.getPoint(i / n), mx = (o.x + q.x) / 2, my = (o.y + q.y) / 2, h = Math.max(0, 72 - my) * 0.12; for (const [p, d] of [[o, 1.5], [{ x: mx, y: my }, 6.5], [q, 1.5], [{ x: mx, y: my }, -5]]) pos.push(m * p.x * CK, cYh(p.y), (zs(p.x, p.y) + d * (1 - 0.6 * (i / n) ** 3) + h) * CK); }
+    for (let i = 0; i <= n; i++) { const o = O.getPoint(i / n), q = I.getPoint(i / n), mx = (o.x + q.x) / 2, my = (o.y + q.y) / 2; for (const [p, d] of [[o, 1.5], [{ x: mx, y: my }, 6.5], [q, 1.5], [{ x: mx, y: my }, -5]]) pos.push(m * p.x * CK, cYh(p.y), (zs(p.x, p.y) + d * (1 - 0.6 * (i / n) ** 3)) * CK); }
     for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const a = b0 + i * 4 + k, b = b0 + i * 4 + (k + 1) % 4; if (m > 0) idx.push(a, b, a + 4, b, b + 4, a + 4); else idx.push(a, a + 4, b, b, a + 4, b + 4); }
   }
   let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g = g.toNonIndexed(); g.computeVertexNormals(); return g;
