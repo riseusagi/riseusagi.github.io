@@ -248,18 +248,18 @@ export class Raf {
     if (!h.kind) return false;
     const p = T.prev.clone().addScaledVector(dir, h.t), E = GM.effects, o = h.obj, net = GM.net;
     T.tip.copy(p);
-    if (h.kind === 'mech') o.hurt(520, true, p);
+    if (h.kind === 'mech') o.hurt(1560, true, p);
     else if (h.kind === 'car') {
-      GM.hurtCar(o, 1200, true); if (o.health <= 0 && !o.boat && !o.exploded) GM.explodeCar(o, true);
+      GM.hurtCar(o, 3600, true); if (o.health <= 0 && !o.boat && !o.exploded) GM.explodeCar(o, true);
       if (o.dentBlast) o.dentBlast(p, 0.9);
       const b = o.body, k = Math.min(1, 2200 / (b.mass || 1500)); if (!b.kinematic) { b.v.addScaledVector(dir, 15 * k); b.v.y += 6 * k; b.w.x += (Math.random() - 0.5) * 3 * k; b.w.z += (Math.random() - 0.5) * 3 * k; if (b.sleeping) b.wake(); }
-    } else if (h.kind === 'heli') GM.police.hurtHeli(400, true);
-    else if (h.kind === 'ped') GM.peds.hurt(o, 300, { byPlayer: true, dir: _c.set(dir.x, 0, dir.z).normalize().clone(), knock: 7 });
-    else if (h.kind === 'remote') net.hit(o, 120, { car: h.car, melee: !h.car });
-    else if (h.kind === 'npc') net.world.hurt(h, h.sub === 'ped' ? 300 : 600, dir, { knock: 4 });
-    else if (h.kind !== 'world' && h.kind !== 'ground') GM.arms.impact(h, p, dir, 300, true);
+    } else if (h.kind === 'heli') GM.police.hurtHeli(1200, true);
+    else if (h.kind === 'ped') GM.peds.hurt(o, 900, { byPlayer: true, dir: _c.set(dir.x, 0, dir.z).normalize().clone(), knock: 7 });
+    else if (h.kind === 'remote') net.hit(o, 360, { car: h.car, melee: !h.car });
+    else if (h.kind === 'npc') net.world.hurt(h, h.sub === 'ped' ? 900 : 1800, dir, { knock: 4 });
+    else if (h.kind !== 'world' && h.kind !== 'ground') GM.arms.impact(h, p, dir, 900, true);
     // 飛び散る火花と粉じん。まわりの街灯・車・人も巻きこむ
-    if (this.boomT <= 0) { this.boomT = 0.13; GM.boom(p.clone(), 5, true, 0.55, { noFx: true, burn: 2.4 }); GM.camShake(clamp(0.7 - p.distanceTo(GM.camera.position) / 160, 0, 0.6)); }
+    if (this.boomT <= 0) { this.boomT = 0.13; GM.boom(p.clone(), 5, true, 1.65, { noFx: true, burn: 2.4 }); GM.camShake(clamp(0.7 - p.distanceTo(GM.camera.position) / 160, 0, 0.6)); }
     GM.thud(p, 15);
     for (let k = 0; k < 12; k++) E.glow.emit(p.x, p.y, p.z, -dir.x * 8 + (Math.random() - 0.5) * 16, Math.random() * 10, -dir.z * 8 + (Math.random() - 0.5) * 16, 0.35, 0.22, 0.05, 6, 3.6, 1.4, 1, 1.4, -14);
     for (let k = 0; k < 7; k++) E.smoke.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 7, 1 + Math.random() * 3, (Math.random() - 0.5) * 7, 1.2 + Math.random(), 1, 5, 0.6, 0.57, 0.53, 0.55, 0.9, 0);
@@ -271,7 +271,7 @@ export class Raf {
       const T = L[(this.beamI = (this.beamI + 7) % N)];
       if (T.st || T.dir.dot(look) < 0.6) continue;
       const p = T.tip.clone().addScaledVector(T.dir, 3.8), d = _c.subVectors(this.aim, p).normalize().clone();
-      GM.police.addShell(p, d.clone().multiplyScalar(230), { from: this, beam: true, g: 0, r: 5, pow: 0.8, burn: 2.4, byPlayer: true, dmg: 420, snd: n % 2 ? '' : 'beam', scale: 0.55, peds: true, life: 5 });
+      GM.police.addShell(p, d.clone().multiplyScalar(230), { from: this, beam: true, g: 0, r: 5, pow: 2.4, burn: 2.4, byPlayer: true, dmg: 1260, snd: n % 2 ? '' : 'beam', scale: 0.55, peds: true, life: 5 });
       for (let k = 0; k < 8; k++) GM.effects.glow.emit(p.x, p.y, p.z, d.x * 12 + (Math.random() - 0.5) * 5, d.y * 12 + (Math.random() - 0.5) * 5, d.z * 12 + (Math.random() - 0.5) * 5, 0.14, 1.5, 0.3, 4.5, 1.2, 3.6, 1, 1.5, 0);
       if ((this.beamN = (this.beamN || 0) + 1) % 2) GM.audio.beam(p);
       T.vel.addScaledVector(d, -28); // 反動

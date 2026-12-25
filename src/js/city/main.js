@@ -692,7 +692,7 @@ void main(){
   const toggle = (k, on, off) => { GM.cheats[k] = !GM.cheats[k]; return GM.cheats[k] ? on : off; };
   const CHEATS = {
     HESOKURI: () => { CS.money += 250000; save(); return 'お金 +¥250,000'; },
-    GENKI: () => { P.hp = P.maxHp; P.armor = 100; if (P.car && !P.car.exploded) P.car.repair(); return '体力と防弾ベストが満タン・車も修理'; },
+    GENKI: () => { P.hp = P.maxHp; P.armor = 100; if (P.car && !P.car.exploded) P.car.repair(); if (P.mech && !P.mech.dead) { P.mech.hp = P.mech.maxHp || 4200; return `体力と防弾ベストが満タン・${P.mech.name || 'ジム'}の耐久も満タン`; } return '体力と防弾ベストが満タン・車も修理'; },
     MUTEKI: () => toggle('god', '無敵 ON', '無敵 OFF'),
     FURIIKAMERA: () => {
       if (freeCam) { freeCam = null; return 'フリーカメラ OFF'; }
