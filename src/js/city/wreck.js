@@ -8,6 +8,7 @@ import { rng, hashi, clamp } from './noise.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { TILE } from './textures.js';
 import { makeStatic } from './chunks.js';
+import { BlockWorld, blockBody, msBody } from './blocks.js';
 
 const V = THREE.Vector3;
 const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -53,6 +54,12 @@ export class Wreck {
     this.dirty = new Set(); this.wait = new Set(); this.falls = []; this.fires = [];
     this.bits = []; this.im = null; this.q = 1;
     chunks.onLoaded = (ch) => this.replay(ch);
+    // 倒れるビルの物理（blocks.js）。chunks.movers: 弾・カメラ・人が当たる動く塊
+    const bw = this.bw = new BlockWorld(chunks); this.ms = new Map(); this.acc = 0; this.sendT = 0; chunks.movers = [];
+    chunks.onHuman = (h, dt, floor) => this.human(h, dt, floor);
+    bw.onStatic = (F, p, sp) => this.hitBuilding(F, p, sp);
+    bw.onGround = (F, p, sp) => this.hitGround(F, p, sp);
+    bw.onCrash = (A, B, p, sp) => this.crash(A, B, p, sp);
   }
 
   // ------------------------------------------------------------ 当たった
@@ -482,6 +489,7 @@ export class Wreck {
       const { B } = this.shape(W, (id) => top[id] === 1, px, pz);
       F.grp = this.group(B, y0); F.grp.position.set(px, y0, pz); F.py = y0;
       this.scene.add(F.grp);
+      F.top = top; F.H = y1 - y0;
     } else F.g = W.y0;
     if (m.all) {
       const { B, lays } = this.shape(W, (id) => !top[id], 0, 0, { lay: true });
@@ -490,6 +498,7 @@ export class Wreck {
     }
     this.drop(W, m); W.falling++;
     this.rebuild(W);
+    if (F.vol > 60) this.embody(F, W, top, m.all && F.mode !== 'topple');
     this.falls.push(F);
     this.GM.audio.collapse && this.GM.audio.collapse(new V(F.cx, F.y0, F.cz), clamp(F.vol / 9000, 0.25, 1), 2 + Math.sqrt((F.y1 - F.g) / 4));
   }
@@ -498,7 +507,38 @@ export class Wreck {
     [[B[0], M.building, true], [B[1], M.neon, false], [B[2], M.walk, true]].forEach(([b, mt, c]) => { if (b.empty) return; const m = new THREE.Mesh(b.build(), mt); m.castShadow = c; m.receiveShadow = true; m.position.y = -y; g.add(m); });
     return g;
   }
+  // 落ちる塊に剛体を付ける。script: 真下へつぶれる動き（位置は step が決め、ほかの物を押すだけ）
+  embody(F, W, top, script) {
+    const L = [];
+    for (const Q of W.G) {
+      const [nx, ny, nz] = Q.n, cnt = new Array(ny).fill(0), lo = [1e9, 0, 1e9], hi = [-1, 0, -1]; let mx = 0;
+      this.each(Q, (i, j, k, id) => { if (top[id] !== 1) return; mx = Math.max(mx, ++cnt[j]); lo[0] = Math.min(lo[0], i); hi[0] = Math.max(hi[0], i); lo[2] = Math.min(lo[2], k); hi[2] = Math.max(hi[2], k); });
+      if (!mx) continue;
+      let a = 0, b = ny - 1; while (cnt[a] < mx * 0.5) a++; while (cnt[b] < mx * 0.5) b--;
+      const c = this.world(Q, (lo[0] + hi[0] + 1) / 2, (a + b + 1) / 2, (lo[2] + hi[2] + 1) / 2), h = [(hi[0] - lo[0] + 1) * Q.cs[0] / 2 - 0.08, (b - a + 1) * Q.cs[1] / 2 - 0.08, (hi[2] - lo[2] + 1) * Q.cs[2] / 2 - 0.08];
+      L.push({ c: new V(...c), h, yaw: Math.atan2(Q.s.ax[2].x, Q.s.ax[2].z), v: h[0] * h[1] * h[2] });
+    }
+    if (!L.length) return;
+    L.sort((a, b) => b.v - a.v); if (L.length > 6) L.length = 6;
+    const { body, ghost, q0i, com } = blockBody(L, L[0].yaw);
+    body.F = F; ghost.F = F; ghost.setKinematic(); F.body = body; F.ghost = ghost; F.q0i = q0i; F.off = com.clone().sub(F.grp.position); F.rest = 0; F.hits = 0; F.hT = 0; F.held = -9;
+    F.script = script || (F.mode !== 'topple' && !F.high) || !!F.low && F.mode !== 'topple';
+    if (F.script) body.setKinematic();
+    else {
+      // 下に残りがあれば、折れ目のふちを軸に倒れはじめる。なければそのまま落ちる
+      F.hp = new V(F.cx + F.dx * F.wd / 2, F.y0, F.cz + F.dz * F.wd / 2);
+      let sup = !F.high; if (!sup) this.chunks.queryStatics(F.cx - F.wd * 0.4, F.y0 - 1.5, F.cz - F.wd * 0.4, F.cx + F.wd * 0.4, F.y0 + 0.3, F.cz + F.wd * 0.4, (q) => { if (q.building) sup = true; });
+      F.hinge = sup; F.hl = F.hp.clone().sub(com).applyQuaternion(q0i); F.mode = 'free';
+    }
+    this.bw.add(body); this.GM.world.add(ghost); this.chunks.movers.push(ghost);
+  }
+  unbody(F) {
+    if (!F.body) return;
+    this.bw.remove(F.body); this.GM.world.remove(F.ghost); const L = this.chunks.movers, i = L.indexOf(F.ghost); if (i >= 0) L.splice(i, 1);
+    F.body = F.ghost = null;
+  }
   finish(F) {
+    this.unbody(F);
     for (const g of [F.grp, F.low]) if (g) { this.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
     F.grp = F.low = null;
     F.W.falling = Math.max(0, F.W.falling - 1);
@@ -556,52 +596,19 @@ export class Wreck {
     const E = this.GM, H = F.y1 - F.y0, G = F.grp;
     F.t += dt; F.dT -= dt;
     const near = Math.hypot(F.cx - E.camera.position.x, F.cz - E.camera.position.z) < 900;
-    if (F.mode === 'topple') {
-      F.w += 1.5 * 9.8 / H * Math.sin(F.a + 0.07) * dt; F.a += F.w * dt;
-      G.quaternion.setFromAxisAngle(F.ax, F.a);
-      // となりの建物にぶつかったら、そこを壊して下へ落ちる
-      if (F.a > 0.12) for (const u of [0.5, 0.75, 1]) {
-        const s = Math.sin(F.a) * H * u, x = G.position.x + F.dx * s, z = G.position.z + F.dz * s, y = G.position.y + Math.cos(F.a) * H * u;
-        let hit = false; this.chunks.queryStatics(x - 0.5, y - 0.5, z - 0.5, x + 0.5, y + 0.5, z + 0.5, (q) => { if (q.building && !F.W.sts.includes(q)) hit = true; });
-        if (hit) { if (F.mine) this.raze(new V(x, y, z), clamp(F.wd * 0.5, 3, 8), { byPlayer: F.by }); F.w *= 0.55; F.hits = (F.hits || 0) + 1; if (F.hits > 4) { F.mode = 'drop'; F.y = F.y0 - G.position.y; F.v = Math.max(4, F.v); F.lean = 0; } break; }
-      }
-      if (near && F.dT <= 0) { F.dT = 0.09; this.dust(G.position.x, F.g + 1, G.position.z, 4, F.wd, F.dx * 3, 1, F.dz * 3, 3, 12, 5); const u = Math.random() * H; this.bit(G.position.x + F.dx * Math.sin(F.a) * u, G.position.y + Math.cos(F.a) * u, G.position.z + F.dz * Math.sin(F.a) * u, F.dx * 4, 0, F.dz * 4, 0.3 + Math.random() * 0.6); }
-      let land = F.a >= 1.5;
-      if (F.high) {
-        // 途中で折れた: かたむきが大きくなったら折れ目から離れ、回りながら落ちる
-        if (F.a > 0.75 && !F.off) { F.off = true; F.v = 0; F.vx = Math.min(9, F.w * H * 0.35 + 2.5); F.w = Math.min(F.w, 0.8); }
-        if (F.off) {
-          F.w -= 1.5 * 9.8 / H * Math.sin(F.a + 0.07) * dt; // 空中では回る速さは変わらない
-          F.v += 9.8 * dt; G.position.y -= F.v * dt; G.position.x += F.dx * F.vx * dt; G.position.z += F.dz * F.vx * dt;
-        }
-        const low = Math.min(G.position.y, G.position.y + Math.cos(F.a) * H) - Math.abs(Math.sin(F.a)) * F.wd * 0.4;
-        land = F.off && low <= heightAt(G.position.x + F.dx * Math.sin(F.a) * H / 2, G.position.z + F.dz * Math.sin(F.a) * H / 2);
-      }
-      if (land) {
-        // 地面に倒れた: 長さに沿って粉じんと衝撃
-        const n = clamp(Math.ceil(H / 9), 2, 8);
-        for (let i = 1; i <= n; i++) {
-          const s = H * (i - 0.4) / n, x = G.position.x + F.dx * s, z = G.position.z + F.dz * s, y = heightAt(x, z) + 1;
-          if (near) { this.dust(x, y, z, 22, F.wd, 0, 2, 0, 5, 20, 7); for (let k = 0; k < 8; k++) this.bit(x, y + 2, z, (Math.random() - 0.5) * 18, 3 + Math.random() * 7, (Math.random() - 0.5) * 18, 0.3 + Math.random() * 0.9); }
-          if (F.mine) { const p = new V(x, y, z); E.boom(p, clamp(F.wd * 0.7, 6, 16), F.by, 0.9, { noFx: true, nobld: true }); this.raze(p, clamp(F.wd * 0.4, 3, 7), { byPlayer: F.by }); }
-        }
-        if (E.audio.explosion) E.audio.explosion(new V(F.cx, F.g, F.cz));
-        E.camShake(clamp(1.5 - Math.hypot(F.cx - E.camera.position.x, F.cz - E.camera.position.z) / 160, 0, 1.4));
-        F.mode = 'sink'; F.t = 0;
-      }
-      return false;
-    }
+    if (F.mode === 'free') return this.stepFree(F, dt, near);
     if (F.mode === 'sink') { // 倒れたあと、くだけて沈む
-      if (!F.high) F.a = Math.min(1.571, F.a + dt); G.quaternion.setFromAxisAngle(F.ax, F.a); G.position.y -= dt * F.wd * 0.4;
-      if (near && F.dT <= 0) { F.dT = 0.12; const s = Math.random() * H; this.dust(G.position.x + F.dx * s, F.g + 1, G.position.z + F.dz * s, 6, F.wd, 0, 1, 0, 4, 15, 5); }
-      return F.t > 2.8;
+      F.v = Math.min(9, F.v + 5 * dt); G.position.y -= dt * F.v;
+      if (near && F.dT <= 0) { F.dT = 0.12; const x = F.box[0] + Math.random() * F.box[1], z = F.box[2] + Math.random() * F.box[3]; this.dust(x, heightAt(x, z) + 1, z, 6, F.wd, 0, 1, 0, 4, 15, 5); }
+      return F.t > F.sinkT;
     }
-    // 落ちる（下の階をつぶすあいだは、少しゆっくり）
-    F.v = Math.min(46, F.v + 9.8 * (F.low ? 0.62 : 0.9) * dt); F.y += F.v * dt;
+    // 落ちる（下の階をつぶすあいだは、少しゆっくり）。モビルスーツが下で支えていれば、その力の分だけ遅くなる
+    F.v = clamp(F.v + 9.8 * ((F.low ? 0.62 : 0.9) - (F.body ? this.prop(F) / F.vol : 0)) * dt, 0, 46); F.y += F.v * dt;
     const bot = F.y0 - F.y;
     F.a = Math.max(F.a, Math.min(0.24 * F.lean, F.a + 0.05 * F.lean * dt * Math.min(F.t, 2)));
     G.position.y = F.py - F.y; G.quaternion.setFromAxisAngle(F.ax, F.a);
     G.position.x += (Math.random() - 0.5) * 0.04; G.position.z += (Math.random() - 0.5) * 0.04;
+    if (F.body) { const b = F.body; b.pos.set(F.off.x, F.off.y, F.off.z).applyQuaternion(G.quaternion).add(G.position); b.q.copy(F.q0i).invert().premultiply(G.quaternion); b.v.set(0, -F.v, 0); b.w.set(0, 0, 0); b.updateDerived(); this.shadow(F); }
     if (F.low) {
       let end = -1;
       while (F.li >= 0 && F.lays[F.li].y > bot) {
@@ -615,9 +622,9 @@ export class Wreck {
       if (end >= 0) { const m = F.low.children[0]; if (m) m.geometry.setDrawRange(0, end); }
     } else if (near && F.dT <= 0) { F.dT = 0.07; this.dust(F.cx, bot, F.cz, 3, F.wd, 0, -F.v * 0.3, 0, 3, 11, 4); this.bit(F.cx + (Math.random() - 0.5) * F.wd, bot, F.cz + (Math.random() - 0.5) * F.wd, (Math.random() - 0.5) * 8, -F.v * 0.5, (Math.random() - 0.5) * 8, 0.25 + Math.random() * 0.6); }
     // 下に残った階の上に落ちた
-    if (!F.lays && !F.land && F.t > 0.15 && F.vol > 60) {
+    if (!F.lays && !F.landed && F.t > 0.15 && F.vol > 60) {
       let h = -Infinity; this.chunks.queryStatics(F.cx - 1, F.g, F.cz - 1, F.cx + 1, F.y0, F.cz + 1, (q) => { if (q.building && q.maxY > h && q.maxY <= F.y0 + 0.5) h = q.maxY; });
-      if (bot < h) { F.land = true; this.crush(F, h); F.v *= 0.5; if (near) this.dust(F.cx, h, F.cz, 14, F.wd, 0, 2, 0, 4, 13, 5); }
+      if (bot < h) { F.landed = true; this.crush(F, h); F.v *= 0.5; if (near) this.dust(F.cx, h, F.cz, 14, F.wd, 0, 2, 0, 4, 13, 5); }
     }
     if (bot <= F.g) {
       if (!F.down) { F.down = true; F.sT = 0; this.crush(F, F.g + 1); E.camShake(clamp(1.3 * Math.min(1, F.vol / 3000) + 0.2 - Math.hypot(F.cx - E.camera.position.x, F.cz - E.camera.position.z) / 220, 0, 1.4)); if (E.audio.explosion) E.audio.explosion(new V(F.cx, F.g, F.cz)); }
@@ -633,12 +640,200 @@ export class Wreck {
     return false;
   }
 
+  // ------------------------------------------------------------ 倒れるビルの物理
+  // 本編の物理・弾・人が当たる影を、塊の今の位置に合わせる
+  shadow(F) { const g = F.ghost, b = F.body; g.pos.copy(b.pos); g.q.copy(b.q); g.v.copy(b.v); g.w.copy(b.w); g.updateDerived(); F.cx = b.pos.x; F.cz = b.pos.z; }
+  stepFree(F, dt, near) {
+    const GM = this.GM, G = F.grp, b = F.body;
+    F.hT -= dt;
+    G.quaternion.copy(b.q).multiply(F.q0i); G.position.copy(F.off).applyQuaternion(G.quaternion).negate().add(b.pos);
+    F.a = Math.acos(clamp(b.ax[1].y, -1, 1)); this.shadow(F);
+    const sp = b.v.length() + b.w.length() * F.H * 0.3, held = this.bw.time - F.held < 0.4;
+    if (near && F.dT <= 0 && sp > 0.8) {
+      F.dT = 0.09; const s = b.shapes[0], u = (Math.random() - 0.5) * 2, w = (Math.random() - 0.5) * 2, A = b.ax, x = s.wc.x + A[0].x * s.h[0] * u + A[2].x * s.h[2] * w - A[1].x * s.h[1], y = s.wc.y + A[0].y * s.h[0] * u + A[2].y * s.h[2] * w - A[1].y * s.h[1], z = s.wc.z + A[0].z * s.h[0] * u + A[2].z * s.h[2] * w - A[1].z * s.h[1];
+      this.dust(x, y, z, 3, F.wd * 0.5, b.v.x * 0.3, 0, b.v.z * 0.3, 3, 11, 4.5); this.bit(x, y, z, b.v.x + (Math.random() - 0.5) * 5, b.v.y * 0.6, b.v.z + (Math.random() - 0.5) * 5, 0.25 + Math.random() * 0.6);
+    }
+    // 近くの車: 起こす。下じきになった車はつぶれる
+    for (const c of GM.allCars()) {
+      const q = c.body; if (!q || c.netProxy || c.exploded || q.max.x < b.min.x - 1 || q.min.x > b.max.x + 1 || q.max.z < b.min.z - 1 || q.min.z > b.max.z + 1 || q.max.y < b.min.y - 2 || q.min.y > b.max.y) continue;
+      if (c.ghost && GM.traffic.unghost) GM.traffic.unghost(c); if (q.sleeping) q.wake();
+      for (const s of b.shapes) { _p.subVectors(q.pos, s.wc); if (Math.abs(_p.dot(b.ax[0])) < s.h[0] - 0.2 && Math.abs(_p.dot(b.ax[1])) < s.h[1] - 0.2 && Math.abs(_p.dot(b.ax[2])) < s.h[2] - 0.2) { GM.hurtCar(c, 1e5, F.by); if (c.health <= 0 && !c.boat) GM.explodeCar(c, F.by); break; } }
+    }
+    if (held) { F.rest = 0; F.age = Math.min(F.age || 0, 20); return false; }
+    F.age = (F.age || 0) + dt; F.rest = (!F.hinge || F.a > 0.1) && sp < 0.9 ? F.rest + dt : 0;
+    if (F.rest > (F.landed ? 5 : 3.5) || F.age > 45 || b.pos.y < F.g - 40) { // 止まった: くだけて沈む
+      F.box = [b.min.x, b.max.x - b.min.x, b.min.z, b.max.z - b.min.z]; const h = b.max.y - Math.min(heightAt(b.pos.x, b.pos.z), b.pos.y);
+      F.sinkT = Math.min(8, Math.sqrt(h * 0.4) + h / 14 + 0.6); F.mode = 'sink'; F.t = 0; F.v = 0; this.unbody(F);
+      GM.audio.collapse && GM.audio.collapse(new V(F.cx, F.g, F.cz), clamp(F.vol / 14000, 0.2, 0.8), 3);
+    }
+    return false;
+  }
+  // 残っている建物にぶつかった: 当たった所が壊れる
+  hitBuilding(F, p, sp) {
+    if (F.hT > 0) return; F.hT = 0.22;
+    const R = clamp(1.2 + sp * 0.2 + F.wd * 0.1, 2.5, 8);
+    if (F.mine && F.hits++ < 16) this.raze(p.clone(), R, { byPlayer: F.by }); else this.burst(p, 3);
+    this.thump(p, sp, F);
+  }
+  thump(p, sp, F) {
+    const E = this.GM, k = clamp(F.vol / 6000, 0.2, 1) * clamp(sp / 14, 0.25, 1), d = p.distanceTo(E.camera.position);
+    if (d < 700) this.dust(p.x, p.y, p.z, 10 + k * 14, F.wd * 0.6, 0, 2, 0, 4, 16, 6);
+    E.camShake(clamp(1.3 * k - d / 190, 0, 1.2)); if (E.audio.collapse && sp > 5) E.audio.collapse(p.clone(), k * 0.8, 1.6);
+  }
+  // 倒れるビルどうし
+  crash(A, B, p, sp) {
+    if (!A || !B || (A.hT > 0 && B.hT > 0)) return; A.hT = B.hT = 0.3;
+    this.thump(p, sp, A.vol > B.vol ? A : B);
+    for (let k = 0; k < 14 * this.q; k++) this.bit(p.x, p.y, p.z, (Math.random() - 0.5) * 22, Math.random() * 10, (Math.random() - 0.5) * 22, 0.3 + Math.random() * 0.9);
+  }
+  hitGround(F, p, sp) {
+    if (F.gT > this.bw.time) return; F.gT = this.bw.time + 0.4;
+    this.thump(p, sp, F);
+    if (sp < 7 || F.landed) return;
+    F.landed = true;
+    // はじめて強く地面に当たった: 地面に近い所に沿って衝撃
+    const b = F.body, s = b.shapes[0], a = s.h[1] > Math.max(s.h[0], s.h[2]) ? 1 : s.h[0] > s.h[2] ? 0 : 2, n = clamp(Math.ceil(s.h[a] * 2 / 10), 2, 8), E = this.GM;
+    for (let i = 0; i < n; i++) {
+      const u = ((i + 0.5) / n * 2 - 1) * s.h[a], x = s.wc.x + b.ax[a].x * u, y = s.wc.y + b.ax[a].y * u, z = s.wc.z + b.ax[a].z * u, g = heightAt(x, z);
+      if (y - g > F.wd * 0.9 + 3) continue;
+      const q = new V(x, g + 1, z); this.dust(x, g + 1, z, 20, F.wd, 0, 2, 0, 5, 20, 7); for (let k = 0; k < 6; k++) this.bit(x, g + 3, z, (Math.random() - 0.5) * 18, 3 + Math.random() * 7, (Math.random() - 0.5) * 18, 0.3 + Math.random() * 0.9);
+      if (F.mine) { E.boom(q, clamp(F.wd * 0.6, 6, 14), F.by, 0.7, { noFx: true, nobld: true }); this.raze(q, clamp(F.wd * 0.4, 3, 7), { byPlayer: F.by }); }
+    }
+    if (E.audio.explosion) E.audio.explosion(new V(F.cx, F.g, F.cz));
+  }
+  // 人が倒れるビルに当たる・上に乗る（actors.js の moveHuman から）。戻り値: 床の高さ
+  human(h, dt, floor) {
+    const p = h.pos, v = h.vel, r = h.r || 0.3, GM = this.GM, me = h === GM.P; let on = null;
+    h.mvT = (h.mvT || 0) - dt;
+    for (const b of this.chunks.movers) {
+      if (p.x < b.min.x - 1 || p.x > b.max.x + 1 || p.z < b.min.z - 1 || p.z > b.max.z + 1 || p.y > b.max.y + 1 || p.y + 1.8 < b.min.y) continue;
+      const A = b.ax;
+      for (const s of b.shapes) for (const e of [r, 1.35]) {
+        _p.set(p.x, p.y + e, p.z).sub(s.wc);
+        const l = [_p.dot(A[0]), _p.dot(A[1]), _p.dot(A[2])], c = l.map((x, k) => clamp(x, -s.h[k], s.h[k])), d = l.map((x, k) => x - c[k]), D = Math.hypot(...d);
+        const feet = e === r, tol = feet && h.onMover === b ? 0.35 : 0; // 乗っている間は少し浮いても離れない
+        if (D >= r + tol) continue;
+        let n = _n, push;
+        if (D > 1e-5) { n.set(0, 0, 0); for (let k = 0; k < 3; k++) n.addScaledVector(A[k], d[k] / D); push = r - D; }
+        else { let a = 0, m = 1e9; for (let k = 0; k < 3; k++) { const q = s.h[k] - Math.abs(l[k]); if (q < m) { m = q; a = k; } } n.copy(A[a]).multiplyScalar(Math.sign(l[a]) || 1); push = m + r; }
+        b.velAt(p.x, p.y, p.z, _s);
+        const cl = (_s.x - v.x) * n.x + (_s.y - v.y) * n.y + (_s.z - v.z) * n.z;
+        if (feet && n.y > 0.55) { // 上に立つ
+          const y = p.y + push / n.y; if (y > floor) { floor = y; on = b; if (h.onMover !== b) h.mvy = _s.y; }
+          if (n.y < 0.82) { p.x += n.x * 3 * dt; p.z += n.z * 3 * dt; } // かたむくとすべる
+          continue;
+        }
+        if (push <= 0) continue;
+        p.addScaledVector(n, push); if (n.y < 0 && p.y < floor) p.y = floor;
+        if (cl > 0) { v.x += n.x * cl; v.z += n.z * cl; if (n.y > 0) v.y += n.y * cl; }
+        const pin = n.y < -0.4 && p.y - floor < 0.4 && _s.y < -0.6; // 地面との間にはさまれた
+        if ((cl > 5 || pin) && h.mvT <= 0) this.bump(h, me, pin ? 40 : cl, n, b.F);
+      }
+    }
+    if (h.onMover && on === h.onMover) { // いっしょに動く。ビルが急に止まったら、その衝撃でけが
+      on.velAt(p.x, p.y, p.z, _s); p.x += _s.x * dt; p.z += _s.z * dt; if (_s.y > 0) floor += _s.y * dt; else { floor += _s.y * dt; p.y = Math.min(p.y, floor + 0.02); }
+      const dv = _s.y - (h.mvy ?? _s.y); if (dv > 7 && h.mvT <= 0) this.bump(h, me, dv, _n.set(0, 1, 0), on.F); h.mvy = _s.y;
+    }
+    h.onMover = on;
+    return floor;
+  }
+  bump(h, me, sp, n, F) {
+    const GM = this.GM; h.mvT = 0.7;
+    if (me) { if (h.dead || h.inv > 0) return; GM.damagePlayer((sp - 4) * 5.5); if (!h.dead) GM.knockPlayer(new V(n.x, 0, n.z), Math.min(9, sp * 0.45), 1.6); GM.thud(h.pos, Math.min(30, sp)); return; }
+    if (h.role !== undefined || h.state !== undefined) GM.peds.hurt(h, (sp - 3) * 9, { byPlayer: F && F.by, dir: new V(n.x, 0, n.z), knock: Math.min(8, sp * 0.4) });
+  }
+  // ---- モビルスーツ
+  // 塊の下に入って支える力（真下へつぶれる動きのとき）
+  prop(F) {
+    let sum = 0; const b = F.body;
+    for (const [m, B] of this.ms) {
+      const s = B.shapes[0], top = B.pos.y + s.h[1];
+      if (B.skipT > 0 || top < b.min.y || B.pos.y > b.max.y || B.pos.x < b.min.x || B.pos.x > b.max.x || B.pos.z < b.min.z || B.pos.z > b.max.z) continue;
+      sum += B.cap; B.load += B.cap; B.pen = Math.max(B.pen, Math.min(4, top - b.min.y)); B.pn.set(0, -1, 0); B.pp.set(B.pos.x, top, B.pos.z); B.F = F; F.held = this.bw.time;
+    }
+    return sum;
+  }
+  mechs(dt) {
+    const GM = this.GM, P = GM.police, seen = new Set();
+    const L = this.chunks.movers.length ? P.mechs.concat(GM.net && GM.net.on ? GM.net.sync.mechList() : []) : [];
+    for (const m of L) {
+      if (!m.ready || m.dead || m.gone || m.state === 'fall') continue;
+      let near = false; for (const b of this.chunks.movers) if (m.pos.x > b.min.x - 60 && m.pos.x < b.max.x + 60 && m.pos.z > b.min.z - 60 && m.pos.z < b.max.z + 60) near = true;
+      if (!near) continue; seen.add(m);
+      let B = this.ms.get(m); if (!B) { B = msBody(); B.last = m.pos.clone(); this.ms.set(m, B); this.bw.add(B); }
+      const H = m.isRaf ? 35 : m.isF91 ? 15.6 : 18, w = m.isRaf ? 8 : 2.6, C = m.ctl || {}, up = m.netProxy ? m.pilot : C.up || C.boost;
+      // 支えられる重さ（建物の体積 m³）: 上昇・ブースト中は力が増す
+      B.cap = (m.isRaf ? 90000 : m.isF91 ? 34000 : 24000) * (up ? 1.5 : 1) * (m.maxOn ? 1.4 : 1) * (!m.isRaf && m.pos.y < GM.mechFloor(m.pos.x, m.pos.z) + 0.8 ? 1.8 : 1); // 地面に足がついていれば踏んばれる
+      const h = (H - B.squat + (B.k > 0.3 && !m.isRaf ? 2.5 : 0)) / 2, s = B.shapes[0]; s.h[0] = s.h[2] = w; s.h[1] = h; B.H = H; // 支えている間は腕を上げている分だけ高い
+      B.v.subVectors(m.pos, B.last).multiplyScalar(1 / dt); if (B.v.length() > 45) B.v.setLength(45); B.last.copy(m.pos);
+      B.pos.set(m.pos.x, m.pos.y + h, m.pos.z); B.updateDerived(); B.pen = 0; B.load = 0; B.F = null; B.skipT -= dt;
+    }
+    for (const [m, B] of this.ms) if (!seen.has(m)) { this.bw.remove(B); this.ms.delete(m); m.holdK = 0; m.squatK = 0; }
+  }
+  // 力の結果: 押し負けた分だけ下がる・ひざを曲げる。つぶれたら支えられない
+  yield(dt, n) {
+    const GM = this.GM;
+    for (const [m, B] of this.ms) {
+      const on = !!B.F; B.k += ((on ? 1 : 0) - B.k) * (1 - Math.exp(-(on ? 12 : 4) * dt)); m.holdK = B.k < 0.02 ? 0 : B.k;
+      if (on) B.up = clamp((B.pp.y - m.pos.y - B.H * 0.55) / (B.H * 0.3), 0, 1); m.holdUp = B.up || 0;
+      const fl = m.isRaf ? heightAt(m.pos.x, m.pos.z) : GM.mechFloor(m.pos.x, m.pos.z), ground = m.pos.y < fl + 0.8;
+      B.sl = (B.sl || 0) + ((on ? B.load / n / B.cap : 0) - (B.sl || 0)) * (1 - Math.exp(-6 * dt));
+      const weak = B.pen > 4 ? 1 : clamp((B.sl - 0.75) / 0.2, 0, 1); // 力が足りないときだけ押し負ける
+      if (on && B.pen > 0.1 && weak > 0) {
+        const d = Math.min(B.pen - 0.08, 6) * Math.min(1, 9 * dt) * weak;
+        if (!m.netProxy) {
+          const x = m.pos.x + B.pn.x * d, z = m.pos.z + B.pn.z * d; if (GM.mechFloor(x, z) < m.pos.y + 7) { m.pos.x = x; m.pos.z = z; }
+          if (B.pn.y > 0 || !ground) m.pos.y += B.pn.y * d;
+        }
+        if (B.pn.y < -0.3 && ground) B.squat += -B.pn.y * d;
+      } else B.squat = Math.max(0, B.squat - dt * 2.2);
+      B.last.copy(m.pos); // 押された分は、自分で動いた速さに数えない
+      m.squatK = clamp(B.squat / (B.H * 0.4), 0, 1);
+      if (!on) continue;
+      const load = B.sl, me = m === GM.P.mech;
+      if (!m.netProxy && m.pilot && !ground && m.vel && !(m.ctl && m.ctl.down)) m.vel.y = clamp(m.vel.y, 0, 3); // 空中で支えている間は、その場にとどまる
+      B.fx = (B.fx || 0) - dt;
+      if (B.fx <= 0) { B.fx = 0.12; const y = m.pos.y + (ground ? 0.5 : 2); this.dust(m.pos.x, y, m.pos.z, 2, 5, 0, ground ? 1 : -9, 0, 1.5, 6, 1.6, 0.6); this.dust(B.pp.x, B.pp.y, B.pp.z, 1, 2, 0, -2, 0, 1, 4, 1.8); if (Math.random() < load) for (let k = 0; k < 5; k++) GM.effects.glow.emit(B.pp.x, B.pp.y, B.pp.z, (Math.random() - 0.5) * 14, Math.random() * 6, (Math.random() - 0.5) * 14, 0.4, 0.2, 0.05, 6, 3.4, 1.2, 1, 1, -14); }
+      if (me) {
+        GM.camShake(0.12 + 0.3 * clamp(load, 0, 1)); B.say = (B.say || 0) - dt;
+        if (B.say <= 0) { B.say = 1.2; GM.toast(load > 0.97 ? '重すぎる！ 押されている' : `ビルを支えている（力 ${Math.round(clamp(load, 0, 1) * 100)}%）`, 1.3); if (GM.audio.servo) GM.audio.servo(m.pos, 1.2); }
+      }
+      if (B.squat > B.H * 0.42) { // 支えきれない
+        B.skip = B.F; B.skipT = 5; B.squat = 0; B.k = 0;
+        if (!m.netProxy) m.hurt(m.isRaf ? 1500 : 2400, false, B.pp.clone()); if (me) GM.toast('支えきれなかった！', 2);
+      }
+    }
+  }
+  physics(dt) {
+    if (!this.bw.bodies.length && !this.ms.size) return;
+    this.mechs(dt);
+    if (this.falls.some((F) => F.mode === 'free')) {
+      const n = clamp(Math.ceil(dt * 90), 1, 6), h = Math.min(dt, 0.066) / n;
+      for (let i = 0; i < n; i++) this.bw.step(h);
+      this.nn = n;
+    } else { this.nn = 1; this.bw.time += dt; }
+    // オンライン: 壊した人の画面の動きに合わせる
+    const N = this.GM.net; this.sendT -= dt;
+    if (N && N.on && this.sendT <= 0) {
+      this.sendT = 0.12; const f = (v) => Math.round(v * 1000) / 1000;
+      for (const F of this.falls) if (F.mine && F.mode === 'free' && F.vol > 300) { const b = F.body, W = F.W; N.out({ t: 'bf', k: [W.ch.cx, W.ch.cz, W.id], n: Math.round(F.vol), p: b.pos.toArray().map(f), q: b.q.toArray().map(f), v: b.v.toArray().map(f), w: b.w.toArray().map(f), h: this.bw.time - F.held < 0.3 ? 1 : 0 }, false); }
+    }
+  }
+  poseIn(m) {
+    const F = this.falls.find((F) => !F.mine && F.mode === 'free' && F.W.ch.cx === m.k[0] && F.W.ch.cz === m.k[1] && F.W.id === m.k[2] && Math.abs(F.vol - m.n) < m.n * 0.3); if (!F) return;
+    const b = F.body, p = _p.fromArray(m.p), d = p.distanceTo(b.pos); if (d > 80) return;
+    b.pos.lerp(p, d > 8 ? 0.7 : 0.3); b.q.slerp(_q.fromArray(m.q).normalize(), 0.3); b.v.fromArray(m.v).clampLength(0, 60); b.w.fromArray(m.w).clampLength(0, 5); b.updateDerived();
+    if (m.h) F.held = this.bw.time;
+  }
+
   update(dt) {
     if (dt <= 0) return;
     const GM = this.GM;
+    this.physics(dt);
     for (const W of this.wait) if (GM.time >= W.fallAt) { this.collapse(W); break; }
     for (const W of this.dirty) { this.rebuild(W); break; } // 1 フレームに 1 つまで
     for (let i = this.falls.length - 1; i >= 0; i--) { const F = this.falls[i]; if (this.step(F, dt)) { this.falls.splice(this.falls.indexOf(F), 1); this.finish(F); } }
+    if (this.ms.size) this.yield(dt, this.nn || 1);
     // 穴から出る火と煙
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const f = this.fires[i]; f.t -= dt; f.e -= dt; if (f.t <= 0) { this.fires.splice(i, 1); continue; }
@@ -667,9 +862,10 @@ export class Wreck {
   // 全部元どおり（ワールドリセット・オンラインに入ったとき）
   reset() {
     this.store.clear(); this.dirty.clear(); this.wait.clear(); this.fires.length = 0; this.bits.length = 0;
+    for (const F of this.falls) this.unbody(F);
     for (const F of this.falls) for (const g of [F.grp, F.low]) if (g) { this.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
     this.falls.length = 0;
     for (const ch of [...this.chunks.chunks.values()]) if (ch.wr && ch.wr.W.size) this.chunks.unload(ch); // 読みなおすと元の形になる
   }
 }
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new V(), _s = new V();
+const _n = new V(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new V(), _s = new V();

@@ -240,7 +240,8 @@ export class F91 extends Mech {
       const vm = (boost ? 80 : air ? 30 : 13) * (1 + 0.6 * X), k = 1 - Math.exp(-(boost ? 4.2 : air ? 3.2 : 7) * (1 + 0.4 * X) * dt);
       const tx = mag > 0.1 ? C.mx / mag * vm * mag : 0, tz = mag > 0.1 ? C.mz / mag * vm * mag : 0;
       this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k;
-      if (fly) this.vel.y += (42 * (1 + 0.5 * X) - this.vel.y) * (1 - Math.exp(-4 * dt)); else if (boost && air) this.vel.y *= Math.exp(-5 * dt); else this.vel.y = Math.max(-45, this.vel.y - 22 * dt);
+      if (fly) this.vel.y += (42 * (1 + 0.5 * X) - this.vel.y) * (1 - Math.exp(-4 * dt)); else if (boost && air) this.vel.y *= Math.exp(-5 * dt); else if (!C.down) this.vel.y = Math.max(-45, this.vel.y - 22 * dt);
+      if (C.down && !fly) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt)); // 下降: 上から一気に降り、地面の近くでゆるめる
       if (this.pos.y > fl + 900 && this.vel.y > 0) this.vel.y *= Math.exp(-5 * dt);
       if (fly && !X) this.boostE = Math.max(0, this.boostE - dt * 0.05); else if (!fly) this.boostE = Math.min(1, this.boostE + dt * (air ? 0.12 : 0.5));
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => !GM.mechFloor || GM.mechFloor(x, z) < this.pos.y + 6;
@@ -255,7 +256,7 @@ export class F91 extends Mech {
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw), vF = this.vel.x * s + this.vel.z * c, vL = this.vel.x * c - this.vel.z * s;
       this.speed = Math.hypot(this.vel.x, this.vel.z); this.walkV = air || boost ? 0 : Math.abs(vF) >= Math.abs(vL) * 0.7 ? Math.sign(vF || 1) * this.speed : this.speed;
       lean = -clamp(vF / 60, -0.8, 1) * (boost || air ? 0.42 : 0.08); roll = -clamp(vL / 60, -1, 1) * (boost || air ? 0.4 : 0.05);
-      thrust = this.empty ? 0 : fly ? 1.6 : boost ? 1.5 : air ? 0.4 : 0; crouch = this.empty ? 0.3 : boost ? 0.32 : air ? 0.25 : 0;
+      thrust = this.empty ? 0 : this.holdK > 0.3 ? 1.6 : fly ? 1.6 : boost ? 1.5 : air ? 0.4 : 0; crouch = this.empty ? 0.3 : boost ? 0.32 : air ? 0.25 : 0; if (this.holdK) crouch = Math.max(crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
       if (boost) { this.bsT = (this.bsT || 0) - dt; if (this.bsT <= 0) { this.bsT = 0.9; GM.audio.boost(this.pos, 1); } if (!air && Math.random() < 0.5) this.dust(this.pos.x - s * 4, this.pos.z - c * 4, 2, 5); }
       else { this.bsT = 0; if (fly && Math.random() < dt * 2) GM.audio.boost(this.pos, 0.7); }
       // ---- 攻撃
@@ -344,6 +345,11 @@ export class F91 extends Mech {
     // 左腕: 防ぐときは前へ。シールドは自動で前を向く
     const gd = this.guardT > 0 && !limp ? 1 : 0;
     put('armL1', gd ? 0.75 - back : (0.12 - 0.35 * s * w + a * 0.25) * (1 - vk) + 0.1, 0, gd ? 0.12 : -0.12 - 0.38 * vk, 22); put('elbowL', gd ? 1.2 : 0.4 + a * 0.5 - vk * 0.2, 0, 0, 22);
+    const hk = this.holdK || 0;
+    if (hk > 0.05 && !limp) { // 倒れるビルを両手で支える
+      const ha = (1.35 + 1.4 * (this.holdUp || 0)) * hk - back, he = 0.25 + (this.squatK || 0) * 0.8;
+      put('armR1', ha, 0, 0.12, 20); put('elbowR', he, 0, 0, 20); put('armL1', ha, 0, -0.12, 20); put('elbowL', he, 0, 0, 20); put('head', 0.45 * (this.holdUp || 0) * hk, 0, 0);
+    }
     const sh = B.shield; sh.visible = !!gd; sh.rotation.set(-(back + R.armL1[0] + R.elbowL[0]), 0, 0, 'ZYX');
     // ヴェスバー・肩のフィン・横のスカート
     const vx = vk * (1.94 + pitch - back);

@@ -897,7 +897,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb.driving.nitro [data-m="nos"] { display: block; }
 .oc-tb [data-m="radio"] { display: none; }
 .oc-tb [data-m="cam"], .oc-tb [data-m="f91"] { display: none; }
-.oc-tb.f91 [data-m="f91"] { display: block; }
+.oc-tb.f91 [data-m="f91"], .oc-tb.f91 [data-b="down"] { display: block; }
 .oc-tb.driving [data-m="cam"], .oc-tb.ride [data-m="cam"], .oc-tb.raf [data-m="cam"] { display: block; } /* 視点: 車・電車・旅客機 */
 .oc-tb.driving [data-m="radio"], .oc-tb.pass [data-m="radio"] { display: block; }
 .oc-tb.driving.air [data-b="hand"], .oc-tb.driving.air [data-b="horn"] { display: none; }

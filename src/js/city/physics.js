@@ -101,7 +101,7 @@ export function boxInertia(m, hx, hy, hz, k = 1) {
 }
 
 // ---------------------------------------------------------------- 箱 vs 箱（SAT ＋ クリッピング）
-const BB = { nx: 0, ny: 0, nz: 0, count: 0, pts: Array.from({ length: 8 }, () => new V()), depth: new Float64Array(8) };
+export const BB = { nx: 0, ny: 0, nz: 0, count: 0, pts: Array.from({ length: 8 }, () => new V()), depth: new Float64Array(8) };
 const _R = new Float64Array(9), _AR = new Float64Array(9), _t = new Float64Array(3);
 const polyA = Array.from({ length: 10 }, () => new V()), polyB = Array.from({ length: 10 }, () => new V());
 const _a = new V(), _b = new V(), _c = new V(), _d = new V();
@@ -220,7 +220,7 @@ class Contact {
     this.a = null; this.b = null; this.p = new V(); this.n = new V(); this.depth = 0;
     this.ra = new V(); this.rb = new V(); this.t1 = new V(); this.t2 = new V();
     this.kn = 0; this.kt1 = 0; this.kt2 = 0; this.jn = 0; this.jt1 = 0; this.jt2 = 0; this.jp = 0;
-    this.bounce = 0; this.mu = 0.5; this.isStatic = false;
+    this.bounce = 0; this.mu = 0.5; this.isStatic = false; this.max = Infinity; // max: 受け止められる力の上限
   }
 }
 const _tmp = new V(), _tmp2 = new V(), _va = new V(), _vb = new V();
@@ -250,7 +250,7 @@ export class World {
   contact() {
     if (this.nc >= this.pool.length) this.pool.push(new Contact());
     const c = this.pool[this.nc++];
-    c.jn = c.jt1 = c.jt2 = c.jp = 0; c.b = null; c.isStatic = false;
+    c.jn = c.jt1 = c.jt2 = c.jp = 0; c.b = null; c.isStatic = false; c.max = Infinity;
     return c;
   }
 
@@ -314,7 +314,7 @@ export class World {
         this.relVel(c, _va);
         const vn = _va.dot(c.n);
         let dj = (c.bounce - vn) * c.kn;
-        const old = c.jn; c.jn = Math.max(0, old + dj); dj = c.jn - old;
+        const old = c.jn; c.jn = Math.min(c.max, Math.max(0, old + dj)); dj = c.jn - old;
         if (dj !== 0) this.apply(c, c.n, dj);
         const lim = c.mu * c.jn;
         this.relVel(c, _va);

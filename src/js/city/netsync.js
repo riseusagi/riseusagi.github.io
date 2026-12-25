@@ -26,7 +26,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000, _w = new V();
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -530,6 +530,7 @@ export class NetSync {
       case 'bkl': if (Array.isArray(m.L)) for (const p of m.L) this.breakIn(p, false); break;
       case 'bwl': if (Array.isArray(m.L)) for (const h of m.L.slice(0, 300)) this.wreckIn(h, false); break;
       case 'bw': this.wreckIn(m.h, true); break;
+      case 'bf': if (Array.isArray(m.k) && m.k.length === 3 && m.k.every(num) && num(m.n) && vec3(m.p) && vec3(m.v) && vec3(m.w) && Array.isArray(m.q) && m.q.length === 4 && m.q.every(num)) this.GM.wreck.poseIn(m); break;
       case 'bk': this.breakIn(m.p, true); break;
       case 'sl': this.shellIn(m); break;
       case 'bo': this.boomIn(m); break;

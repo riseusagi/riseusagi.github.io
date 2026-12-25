@@ -28,6 +28,7 @@ export function makeStatic(cx, cy, cz, hx, hy, hz, yaw, extra) {
   }, extra || null);
 }
 
+const _mv = { building: true, c: null, ax: null, h: null };
 class StaticIndex {
   constructor(x0, z0) { this.x0 = x0 - 12; this.z0 = z0 - 12; this.cs = (G + 24) / 4; this.b = []; for (let i = 0; i < 16; i++) this.b.push([]); }
   ci(v) { const i = Math.floor(v / this.cs); return i < 0 ? 0 : i > 3 ? 3 : i; }
@@ -260,7 +261,7 @@ export class ChunkManager {
     const minX = Math.min(ax, bx), maxX = Math.max(ax, bx), minZ = Math.min(az, bz), maxZ = Math.max(az, bz);
     const minY = Math.min(ay, by), maxY = Math.max(ay, by);
     const dx = bx - ax, dy = by - ay, dz = bz - az;
-    this.queryStatics(minX, minY, minZ, maxX, maxY, maxZ, (s) => {
+    const test = (s) => {
       if (!s.building) return;
       // 箱のローカル座標で slab テスト
       let t0 = 0, t1 = best;
@@ -275,7 +276,13 @@ export class ChunkManager {
         if (t0 > t1) return;
       }
       if (t0 < best) best = t0;
-    });
+    };
+    this.queryStatics(minX, minY, minZ, maxX, maxY, maxZ, test);
+    // 倒れているとちゅうのビル（wreck.js）
+    if (this.movers) for (const b of this.movers) {
+      if (b.max.x < minX || b.min.x > maxX || b.max.y < minY || b.min.y > maxY || b.max.z < minZ || b.min.z > maxZ) continue;
+      for (const s of b.shapes) { _mv.c = s.wc; _mv.ax = b.ax; _mv.h = s.h; test(_mv); }
+    }
     return best;
   }
 

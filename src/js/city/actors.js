@@ -162,6 +162,7 @@ export function moveHuman(chunks, h, dt, cars) {
       const vn = (v.x - b.v.x) * wx + (v.z - b.v.z) * wz; if (vn < 0) { v.x -= vn * wx; v.z -= vn * wz; }
     }
   }
+  if (chunks.movers && chunks.movers.length) floor = chunks.onHuman(h, dt, floor); else h.onMover = null; // 倒れるビル（wreck.js）
   const snap = h.onGround ? 0.42 : 0.03;
   if (v.y <= 0 && p.y <= floor + snap) { p.y = floor; v.y = 0; h.onGround = true; }
   else h.onGround = false;

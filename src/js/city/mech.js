@@ -448,6 +448,7 @@ export class Mech {
     } else this.m.root.rotation.set(this.tilt || 0, this.yaw, Q.roll + Q.walk * 0.035 * Math.sin(this.ph), 'YXZ');
   }
   pose(Q, fp, side) {
+    if (this.holdK) Q.crouch = Math.max(Q.crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
     const B = this.m.bones, R = (b) => b.userData.rest, s = Math.sin(this.ph), c = Math.cos(this.ph);
     const wk = Q.walk, cr = Q.crouch;
     // 足（+x で前へ）。ひざを曲げて衝撃を吸う
@@ -486,6 +487,13 @@ export class Mech {
     const lx = Q.limp ? 0.05 : -0.25 * s * wk + 0.35 + a * 0.35;
     B.armL1.rotation.set(lx, 0, -0.14 - (Q.limp ? 0.2 : 0), 'ZYX');
     B.elbowL.rotation.x = R(B.elbowL).x + (Q.limp ? 0.1 : 0.7 + a * 0.3);
+    const hk = this.holdK || 0;
+    if (hk > 0 && !Q.limp) { // 倒れるビルを両手で支える
+      const ha = 1.35 + 1.45 * (this.holdUp || 0), mix = (x, y) => x + (y - x) * hk;
+      B.armR1.rotation.set(mix(B.armR1.rotation.x, ha), 0, mix(B.armR1.rotation.z, 0.12), 'ZYX'); B.armL1.rotation.set(mix(B.armL1.rotation.x, ha), 0, mix(B.armL1.rotation.z, -0.12), 'ZYX');
+      B.elbowR.rotation.x = R(B.elbowR).x + mix(el, 0.3 + (this.squatK || 0) * 0.8); B.elbowL.rotation.x = R(B.elbowL).x + mix(0.7, 0.3 + (this.squatK || 0) * 0.8);
+      B.head.rotation.x = R(B.head).x - 0.4 * (this.holdUp || 0) * hk;
+    }
   }
   fire(fp, d) {
     const GM = this.GM, P = GM.P;

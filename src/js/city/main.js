@@ -1114,7 +1114,7 @@ void main(){
       m.board(); P.mech = m;
       P.aim = false; P.touchAim = false; P.reloadT = 0; P.crouch = false; P.swim = false; P.ragT = 0;
       camS.init = false; camS.yaw = m.yaw; camS.pitch = 0.12;
-      ui.toast(touch ? 'スティックで移動（倒しきるとブースト）・上昇・攻撃 ライフル・構えて攻撃 ヴェスバー・サーベル・最大稼働' : 'WASD 移動・Shift ブースト・Space 上昇・左クリック ライフル・右クリックで構えて左クリック ヴェスバー・E サーベル・R 最大稼働・F 降りる', 8);
+      ui.toast(touch ? 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 ヴェスバー・サーベル・最大稼働' : 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック ヴェスバー・E サーベル・R 最大稼働・F 降りる', 8);
       doorSound();
       return;
     }
@@ -1166,6 +1166,7 @@ void main(){
       C.beam = can && (ms.r || !!(tb.aim && tb.aim.on)); C.aiming = C.beam;
       if (can && pressed.has('KeyV')) { m.view = m.view ? 0 : 1; camS.init = false; ui.toast(m.view ? '視点: コックピット' : '視点: 外から', 1.2); }
     }
+    if (m.isF91) C.down = can && (k('KeyQ', 'KeyC') || !!(tb.down && tb.down.on));
     // 照準: 画面のまん中の先。建物・地面だけでなく、ジム・ドム・車・人・ヘリにも当てて、その点をねらう
     // （建物だけだと、敵を狙っても奥の 450m 先をねらってしまい、手のライフルから撃つビームが敵の横を抜けていた）
     const o = GM.aimRay.o, d = GM.aimRay.d;
