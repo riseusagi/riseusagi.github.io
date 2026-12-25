@@ -30,9 +30,9 @@ function tireCurveLat(s) {
   return 1 - 0.13 * (1 - Math.exp(-(s - 1) * 1.2));
 }
 
-// チートの NITRO（K = 3・6・10・100 倍）: ふだんの加速の K-1 倍ぶんを車体に直接足す。1 刻みごとに呼ぶ
+// チートの NITRO（K = 3・6・10・100・1000 倍）: ふだんの加速の K-1 倍ぶんを車体に直接足す。1 刻みごとに呼ぶ
 // エンジンの力を 3 倍にすると、タイヤが空転するか空転防止に消されて速くならないので、タイヤを通さない
-export const NITRO_V = { 3: 240, 6: 340, 10: 450, 100: 800 }; // 速さの上限 m/s（ふつうは 120）
+export const NITRO_V = { 3: 240, 6: 340, 10: 450, 100: 800, 1000: 2600 }; // 速さの上限 m/s（ふつうは 120）
 // 空の乗り物: 戦闘機・プロペラ機・旅客機は機首の向きへ推力ぶん、ヘリ・UFO などは水平に前後へ（上昇は aircraft.js の Heli が nitroK を見る）
 function nitroAir(c, dt, K) {
   const b = c.body, I = c.input, f = b.ax[2];
@@ -74,13 +74,17 @@ export function nitroPush(c, dt, K = 3) {
     if (K > 10 && b.v.y > 4) b.v.y = 4; // 波で高く飛び上がらない
     return;
   }
-  b.v.addScaledVector(b.ax[2], (K - 1) * a * thr * dt);
+  // 倍率が大きいと 1 刻みで行きすぎるので、バイクの最高速・バックの速さで止める
+  let dv = (K - 1) * a * thr * dt;
+  if (c.bike) dv = Math.min(dv, Math.max(0, Math.cbrt(K) * sp.maxV - v));
+  else if (dv < 0) dv = Math.max(dv, Math.min(0, -18 - v));
+  b.v.addScaledVector(b.ax[2], dv);
 }
 // 速すぎて 1 コマで建物や地面を通り抜けないように: 前のコマからの線で建物に当たったら手前で止める。1 コマごとに呼ぶ
 export function nitroSweep(c, GM) {
   const b = c.body, s = b.v.length(), p = c._nsw || (c._nsw = b.pos.clone()), h = c.air ? 0 : 0.6;
   if (s > 60 && c.spec.rocket !== 5) {
-    const d = p.distanceTo(b.pos), f = d < 60 ? GM.segHit(p.x, p.y + h, p.z, b.pos.x, b.pos.y + h, b.pos.z) : 1; // 60m より離れた: 置き直された
+    const d = p.distanceTo(b.pos), f = d < 60 + s * 0.12 ? GM.segHit(p.x, p.y + h, p.z, b.pos.x, b.pos.y + h, b.pos.z) : 1; // 速さの割に離れすぎ: 置き直された
     if (f < 0.999 && f > 0) {
       b.pos.lerpVectors(p, b.pos, Math.max(0, f - 2 / Math.max(d, 2)));
       b.v.multiplyScalar(0.05); b.w.multiplyScalar(0.2); b.updateDerived();

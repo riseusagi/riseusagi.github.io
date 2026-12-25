@@ -741,7 +741,7 @@ void main(){
       c.color = col; c.model.paint.color.setHex(col); syncGlow(c); return 'ペンキで塗り替えた';
     },
     BATANKYU: () => { if (P.dead) return 'もうたおれている'; wasted({}); return 'ばたんきゅー'; }, // 自分をたおす
-    NITRO: () => nitro(3), NITRO6: () => nitro(6), NITRO10: () => nitro(10), NITRO100: () => nitro(100),
+    NITRO: () => nitro(3), NITRO6: () => nitro(6), NITRO10: () => nitro(10), NITRO100: () => nitro(100), NITRO1000: () => nitro(1000),
     HEIWA: () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
     HAYAOKURI: () => toggle('fast', '時間が 10 倍で進む ON', '時間が 10 倍で進む OFF'),
     IPPATSU: () => toggle('punch', 'パンチ一撃 ON', 'パンチ一撃 OFF'),
