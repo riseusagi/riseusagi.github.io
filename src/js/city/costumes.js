@@ -241,7 +241,35 @@ const stoleGeo = () => clothGeo(20, 12, (u, v) => { const x = u * 2 - 1, p = Mat
 const noCol = (g) => { g.deleteAttribute('color'); return g; };
 const mX = lut([[0, 0.085], [0.25, 0.13], [0.55, 0.23], [0.75, 0.285], [1, 0.295]]), mYs = lut([[0, 0.5], [0.25, 0.51], [0.55, 0.512], [0.75, 0.47], [1, 0.375]]), mYf = lut([[0, 0.49], [0.3, 0.45], [1, 0.37]]);
 const mantleGeo = () => noCol(clothGeo(80, 16, (u, v) => { const a = u * Math.PI * 2 - Math.PI, c = Math.cos(a), s = Math.sin(a), f = Math.sin(a * 11) * 0.006 * v, k = c * c; return [s * (mX(v) + f), mYs(v) * (1 - k) + mYf(v) * k, c * (0.09 + (c > 0 ? 0.05 : 0.065) * v + 0.03 * s * s * c * c + f), 0]; }));
-const kiltGeo = () => noCol(clothGeo(72, 8, (u, v) => { const a = u * Math.PI * 2, p = Math.sin(a * 9) * 0.013 * v; return [Math.cos(a) * (0.172 + 0.07 * v + p), 0.1 - 0.4 * v, Math.sin(a) * (0.118 + (Math.sin(a) > 0 ? 0.085 : 0.0) * v + p), 0]; }));
+// 偽偽マフティーのカボチャ。高さ t（0 = てっぺん, 1 = 底）ごとの幅。画像の比率: 目 0.39〜0.54・鼻 0.54〜0.66・口 0.78〜0.97
+const PKW = 0.122, PKH = 0.28, pkR = (t) => Math.sqrt(Math.max(0, 1 - Math.abs(2 * t - 1) ** (t < 0.5 ? 2 : 3.7)));
+const gpumpGeo = () => {
+  const pts = []; for (let i = 0; i <= 40; i++) { const t = 1 - i / 40; pts.push(new THREE.Vector2(PKW * pkR(t), 0.236 - PKH * t)); }
+  const g = new THREE.LatheGeometry(pts, 72, -Math.PI, Math.PI * 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), k = 1 + 0.022 * (Math.abs(Math.cos(Math.atan2(x, z) * 7)) ** 0.6 - 0.8); p.setX(i, x * k); p.setZ(i, z * k * 1.03); }
+  return g;
+};
+const gpumpTex = () => {
+  const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#e79a58'); bg.addColorStop(0.3, '#e8893c'); bg.addColorStop(0.7, '#d9701f'); bg.addColorStop(1, '#a8501a'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 14; i++) { const x = (i + 0.5) / 14 * W, w = W / 60, l = g.createLinearGradient(x - w, 0, x + w, 0); l.addColorStop(0, 'rgba(130,55,10,0)'); l.addColorStop(0.5, 'rgba(130,55,10,.34)'); l.addColorStop(1, 'rgba(130,55,10,0)'); g.fillStyle = l; g.fillRect(x - w, 0, w * 2, H); }
+  // 正面から見た形（X: -1〜1, t）を、円筒に巻いた絵の位置へ
+  const at = (X, t) => [(Math.asin(Math.max(-0.99, Math.min(0.99, X / Math.max(0.05, pkR(t))))) / (Math.PI * 2) + 0.5) * W, t * H];
+  const path = (P) => { g.beginPath(); P.forEach(([X, t], i) => { const [X2, t2] = P[(i + 1) % P.length]; for (let k = 0; k < 10; k++) { const q = at(X + (X2 - X) * k / 10, t + (t2 - t) * k / 10); if (i || k) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); } }); g.closePath(); };
+  g.lineJoin = 'round';
+  const hole = (P) => { path(P); g.lineWidth = 16; g.strokeStyle = '#b4581a'; g.stroke(); g.fillStyle = '#3a1405'; g.fill(); };
+  for (const m of [1, -1]) hole([[m * 0.5, 0.378], [m * 0.17, 0.396], [m * 0.33, 0.535]]); // 目: 下向きの三角
+  hole([[0, 0.555], [0.085, 0.65], [-0.085, 0.65]]); // 鼻
+  const N = 16, up = [], lo = [];
+  for (let i = 0; i <= N; i++) { const X = -0.66 + 1.32 * i / N, k = (X / 0.66) ** 2; up.push([X, 0.842 - 0.052 * k]); lo.push([X, 0.955 - 0.163 * k]); }
+  hole([...up, ...lo.slice().reverse()]);
+  // 下の歯: 淡い色のギザギザ（真ん中は切れこみ）
+  const T = [[-0.63, 0.796], [-0.56, 0.8], [-0.5, 0.832], [-0.42, 0.818], [-0.34, 0.852], [-0.25, 0.842], [-0.15, 0.872], [-0.07, 0.868], [0, 0.93], [0.07, 0.868], [0.15, 0.872], [0.25, 0.842], [0.34, 0.852], [0.42, 0.818], [0.5, 0.832], [0.56, 0.8], [0.63, 0.796]];
+  path([...T, ...lo.slice(1, -1).reverse().map(([X, t]) => [X, t - 0.004])]); g.fillStyle = '#e6dcae'; g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = THREE.RepeatWrapping; return t;
+};
+const coattGeo = () => noCol(clothGeo(48, 14, (u, v) => { const a = u * Math.PI * 2, k = 0.72 + 0.28 * v; return [Math.cos(a) * 0.225 * k, 0.07 - 0.34 * v, Math.sin(a) * 0.17 * k, 0]; })); // シャアの上着のすそ
+const kiltGeo = () => noCol(clothGeo(72, 14, (u, v) => { const a = u * Math.PI * 2, p = Math.sin(a * 9) * 0.013 * v; return [Math.cos(a) * (0.172 + 0.07 * v + p), 0.1 - 0.4 * v, Math.sin(a) * (0.118 + (Math.sin(a) > 0 ? 0.085 : 0.0) * v + p), 0]; }));
 // 肩章: 肩の上から前へ曲がる板
 function epauGeo() {
   const pos = [], uv = [], idx = [], N = 14, M = 6, hw = (v) => 0.033 * (v < 0.72 ? 1 : Math.max(0.12, 1 - ((v - 0.72) / 0.28) ** 1.4 * 0.88));
@@ -283,7 +311,7 @@ const GEO = {
   tor: () => new THREE.TorusGeometry(1, 0.22, 10, 24).rotateX(Math.PI / 2),
   dome: () => new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
   flare: () => new THREE.CylinderGeometry(1, 0.62, 1, 24, 1, true),           // 上に開いた筒（えり）
-  skirt: () => new THREE.CylinderGeometry(0.72, 1, 1, 24, 1, true),           // 下に開いた筒
+  coatt: coattGeo, gpump: gpumpGeo,
   neckg: () => new THREE.CylinderGeometry(0.72, 1, 1, 24, 1, true, Math.PI * 0.32, Math.PI * 1.36), // かぶとのしころ（前は開く）
   tri: () => plate([[-1, -0.7], [1, -0.7], [0, 1]], 0.3),
   star: () => plate(starPts, 0.3),
@@ -300,6 +328,7 @@ const GEO = {
   mane: () => loft([[-0.14, -0.17, 0.02, 0.03], [0.02, -0.15, 0.025, 0.05], [0.2, -0.1, 0.028, 0.055], [0.31, 0.0, 0.03, 0.05], [0.25, 0.12, 0.018, 0.03]]),
 };
 const MAT = {
+  q: () => new THREE.MeshStandardMaterial({ map: gpumpTex(), roughness: 0.62 }),                                               // 偽偽マフティーのカボチャ
   c: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, side: THREE.DoubleSide }),                    // 布
   m: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.62, side: THREE.DoubleSide }),    // 金属
   s: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.16, metalness: 0.05, side: THREE.DoubleSide }),   // つや
@@ -315,6 +344,21 @@ const MAT = {
 const geoC = new Map();
 export const costumeGeo = (k) => { let g = geoC.get(k); if (!g) geoC.set(k, g = GEO[k]()); return g; };
 export const costumeMat = (k) => MAT[k]();
+// 腰から下がる布: 太ももの角度（部品ごとの属性 leg = 左, 右）に合わせて曲げ、脚が突き抜けないようにする。骨盤の座標（m）
+export const LEGGED = new Set(['kilt', 'coatt']);
+export function legCloth(sh) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+attribute vec2 leg;
+float skBack(float t) { return t > 0.0 ? t : t * 0.8 * smoothstep(0.8, 1.4, -t); }
+float skA(vec3 p) {
+  float wl = smoothstep(-0.12, 0.0, p.x), wr = 1.0 - smoothstep(0.0, 0.12, p.x);
+  float f = min(min(leg.x, 0.0) * wl, min(leg.y, 0.0) * wr), bl = skBack(leg.x) * wl, br = skBack(leg.y) * wr;
+  float b = max(max(bl, br), 0.0) + 0.5 * (min(bl, 0.0) + min(br, 0.0));
+  return mix(b, f, smoothstep(-0.05, 0.04, p.z)) * (1.0 - smoothstep(-0.08, 0.07, p.y));
+}`).replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+{ float a = skA(position), c = cos(a), s = sin(a); objectNormal = vec3(objectNormal.x, objectNormal.y * c - objectNormal.z * s, objectNormal.y * s + objectNormal.z * c); }`).replace('#include <begin_vertex>', `#include <begin_vertex>
+{ float a = skA(position), c = cos(a), s = sin(a), y = transformed.y + 0.03, z = transformed.z; transformed.y = y * c - z * s - 0.03; transformed.z = y * s + z * c; }`);
+}
 
 // ---------------------------------------------------------------- 部品の書き方
 const PEL = 1, CH = 2, HD = 3, UA = [4, 6], FA = [5, 7], TH = [8, 10], SH = [9, 11], FT = [12, 13];
@@ -416,10 +460,13 @@ export const COSTUMES = [null,
     ...p1(CH, 'cyl', 'c', 0xe59c74, [0, 0.53, 0.0], [0.05, 0.14, 0.05]), ...p1(CH, 'colr', 'l', 0xffffff, [0, 0.508, 0.002], [0.066, 0.092, 0.07]),
     ...p1(CH, 'mantle', 'c', 0x0b0b0e, [0, -0.026, 0], [1, 1.02, 1]), ...p1(CH, 'chest', 'k', 0xffffff, [0, 0, 0], 1), ...p1(CH, 'cape', 'c', 0x0b0b0e, [0, 0.43, -0.03], [1.5, 0.52, 1.2], null, CAPE), ...p1(CH, 'cape', 'c', 0x3f4f36, [0, 0.4, -0.012], [1.4, 0.46, 1.15], null, CAPE),
     ...lr(CH, 'box', 's', 0xe0a321, [0.15, 0.506, 0], [0.13, 0.016, 0.05], [0, 0, -0.04]), ...lr(CH, 'fring', 's', 0xe0a321, [0.214, 0.504, 0], [1.12, 1.05, 1.15]), ...lr(CH, 'cyl', 's', 0xe0a321, [0.212, 0.506, 0], [0.064, 0.02, 0.07]),
-    ...p1(CH, 'cyl', 'c', RED, [0, 0.03, 0], [0.166, 0.2, 0.106]), ...p1(PEL, 'skirt', 'c', RED, [0, -0.1, 0], [0.225, 0.34, 0.17]), ...p1(PEL, 'cyl', 's', MNT, [0, 0.085, 0], [0.182, 0.07, 0.128]), ...p1(PEL, 'buck', 's', MNT, [0, 0.087, 0.13], 1), ...p1(PEL, 'buck', 's', 0x9fb0a9, [0, 0.082, 0.1385], [0.6, 0.6, 0.6]), ...p1(PEL, 'buck', 's', MNT, [0, 0.082, 0.14], [0.55, 0.55, 0.62]),
+    ...p1(CH, 'cyl', 'c', RED, [0, 0.03, 0], [0.166, 0.2, 0.106]), ...p1(PEL, 'coatt', 'c', RED, [0, 0, 0], 1), ...p1(PEL, 'cyl', 's', MNT, [0, 0.085, 0], [0.182, 0.07, 0.128]), ...p1(PEL, 'buck', 's', MNT, [0, 0.087, 0.13], 1), ...p1(PEL, 'buck', 's', 0x9fb0a9, [0, 0.082, 0.1385], [0.6, 0.6, 0.6]), ...p1(PEL, 'buck', 's', MNT, [0, 0.082, 0.14], [0.55, 0.55, 0.62]),
     ...lr(PEL, 'box', 's', MNT, [0.118, 0.085, 0.092], [0.07, 0.08, 0.05], [0, 0.62, 0]), ...lr(PEL, 'box', 's', 0x9fb0a9, [0.085, 0.085, 0.118], [0.01, 0.074, 0.03], [0, 0.4, 0]),
     ...each(FA, 'flare', 's', MNT, [0, -0.15, 0], [0.071, 0.22, 0.071]), ...each(SH, 'boot', 's', MNT, [0, 0, 0], 1),
     ...p1(PEL, 'box', 's', 0x9296a8, [-0.19, 0.05, 0.045], [0.045, 0.11, 0.05]), ...p1(PEL, 'cyl', 's', 0x9296a8, [-0.205, -0.16, 0.055], [0.017, 0.34, 0.017], [0.0, 0, -0.06]), ...p1(PEL, 'cyl', 's', 0x73778a, [-0.216, -0.36, 0.055], [0.011, 0.09, 0.011], [0, 0, -0.06]), ...p1(PEL, 'cyl', 's', 0x9296a8, [-0.187, 0.14, 0.05], [0.014, 0.09, 0.014])] },
+  { name: '偽偽マフティー', nohead: 1, look: { shirt: 0x141a15, pants: 0x141a15, shoes: 0x0d0f0d, skin: undefined }, parts: [ // 黒い全身タイツにカボチャの頭。手は素手
+    ...p1(HD, 'gpump', 'q', 0xffffff, [0, 0, 0], 1), ...p1(HD, 'cyl', 'c', 0xcfc49a, [0.002, 0.238, 0], [0.016, 0.03, 0.016], [0.1, 0, 0.12]),
+    ...p1(CH, 'flare', 'c', 0x141a15, [0, 0.455, 0], [0.108, 0.12, 0.112])] },
 ];
 for (const C of COSTUMES) if (C) {
   const q = new THREE.Quaternion(), e = new THREE.Euler();

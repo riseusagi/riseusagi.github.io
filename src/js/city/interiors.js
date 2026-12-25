@@ -120,6 +120,7 @@ export class Interiors {
     R.spot = (act, x, z, r, label) => R.spots.push({ act, x, z, r, label });
     R.spot('exit', 0, 1.1, 1.3, '外に出る');
     D.build(b, R);
+    if (R.clerk) b(R.clerk[0], 0, R.clerk[1], 0.6, 1.85, 0.5, 0, 1, 1); // 店員の当たり（カメラが体に入って透けるのも防ぐ）
     // 見た目
     const mk = (list, mat) => {
       if (!list.length) return null;
@@ -192,6 +193,7 @@ export class Interiors {
   act() {
     const GM = this.GM, R = this.cur, sp = this.near; if (!R || !sp) return;
     if (sp.act === 'exit') { this.exit(); return; }
+    if (sp.act === 'counter' && R.s.kind === 'cloth') { const P = GM.P, ps = P.person; this.local(R, 0, P.pos.y, 7.5, P.pos); P.vel.set(0, 0, 0); ps.x = P.pos.x; ps.z = P.pos.z; ps.speed = 0; P.yaw = ps.yaw = R.yaw + Math.PI; } // 着せかえは部屋の側から見る（店員をさえぎらない）
     if (sp.act === 'counter') { GM.ui.openShop(R.s); return; }
     if (sp.act === 'bed') { if (GM.police.level > 0) { GM.toast('追われているときは眠れない', 2); return; } GM.sleep(); return; }
     if (sp.act === 'closet') { GM.ui.clothShop(true); return; }

@@ -270,7 +270,7 @@ void main(){
   const effects = new Effects({ scene, M, props: PROPS, world, audio });
   const traffic = new Traffic({ scene, world, M, audio });
   traffic.density = CS.opt.density;
-  const crowd = new Crowd(scene, 200);
+  const crowd = new Crowd(scene, 320);
 
   // ---------------------------------------------------------------- プレイヤー
   const P = {
@@ -2308,7 +2308,12 @@ void main(){
       stepAnim(ps, dt);
       crowd.add(ps);
     }
+    // 部品の数には上限があるので、ほかのプレイヤー・店員・倒れた体を先に描く（あとだと街の人で埋まって体が欠ける）
+    net.draw(crowd, dt, camera, box);
+    interiors.draw(crowd, dt); // 店員
+    drawCorpses(dt);
     camera.getWorldDirection(_cd);
+    if (!GM.inside) { // 店の中からは街の人・電車や飛行機の客は見えない
     for (const p of peds.list) {
       if (p.far > Q.pedVis) continue;
       const dx = p.pos.x - camera.position.x, dz = p.pos.z - camera.position.z;
@@ -2318,9 +2323,7 @@ void main(){
     }
     rail.drawPassengers(crowd, camera.position, dt);
     airways.draw(crowd, camera.position);
-    net.draw(crowd, dt, camera, box);
-    interiors.draw(crowd, dt); // 店員
-    drawCorpses(dt);
+    }
     crowd.end();
     // 影
     {
@@ -2375,7 +2378,7 @@ void main(){
       const ps = P.person, yaw = me.yaw + ps.yaw, port = h > w * 0.9, d = me.dist * (port ? 1.35 : 1);
       _l.set(ps.x, ps.y + 0.98, ps.z);
       _p.set(_l.x + Math.sin(yaw) * Math.cos(me.pitch) * d, _l.y + Math.sin(me.pitch) * d, _l.z + Math.cos(yaw) * Math.cos(me.pitch) * d);
-      const t = chunks.segmentHit(_l.x, _l.y, _l.z, _p.x, _p.y, _p.z, 0.15); if (t < 1) _p.lerpVectors(_l, _p, Math.max(0.35, t - 0.03));
+      const t = chunks.segmentHit(_l.x, _l.y, _l.z, _p.x, _p.y, _p.z, 0.15); if (t < 1) _p.lerpVectors(_l, _p, Math.max(Math.min(0.35, 0.9 / d), t - 0.03));
       if (!GM.inside) _p.y = Math.max(_p.y, heightAt(_p.x, _p.z) + 0.2);
       camera.position.copy(_p); camera.lookAt(_l); if (camera.fov !== 45) camera.fov = 45;
       camera.setViewOffset(w, h, port ? 0 : w * 0.22, port ? h * 0.27 : 0, w, h); camera.updateMatrixWorld();

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from './noise.js';
 import { initRag, stepRag, ragBones } from './ragdoll.js';
-import { COSTUMES, costumeGeo, costumeMat, dress, jawY, holeK, AKU_TOP, isGhost } from './costumes.js';
+import { COSTUMES, costumeGeo, costumeMat, dress, jawY, holeK, AKU_TOP, isGhost, LEGGED, legCloth } from './costumes.js';
 
 const TAU = Math.PI * 2;
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -193,7 +193,13 @@ export class Crowd {
   cosMesh(g, m) {
     const k = g + m; let im = this.cos.get(k); if (im) return im;
     let mt = this.cmat.get(m); if (!mt) this.cmat.set(m, mt = costumeMat(m));
-    im = new THREE.InstancedMesh(costumeGeo(g), mt, Math.min(16, this.max) * 26); // 同時に着て見えるのは 16 人ぶん
+    const n = Math.min(16, this.max) * 26; let geo = costumeGeo(g), depth = null; // 同時に着て見えるのは 16 人ぶん
+    if (LEGGED.has(g)) { // 脚に合わせて曲がる布
+      geo = geo.clone(); geo.setAttribute('leg', new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage));
+      mt = mt.clone(); mt.side = THREE.DoubleSide; mt.onBeforeCompile = legCloth;
+      depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); depth.onBeforeCompile = legCloth;
+    }
+    im = new THREE.InstancedMesh(geo, mt, n); if (depth) im.customDepthMaterial = depth;
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
     im.castShadow = m !== 'g'; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.position.set(this.ox, this.oy, this.oz);
     this.scene.add(im); this.parts.push(im); this.cos.set(k, im);
@@ -210,8 +216,10 @@ export class Crowd {
         _l.makeRotationX(t + Math.sin(performance.now() * 0.006) * 0.03 * Math.min(1, t * 2)); _l.setPosition(P.p[0], P.p[1], P.p[2]); _w.multiply(_l); _w.scale(_s.set(P.s[0], P.s[1], P.s[2]));
       } else { if (P.f === 3) { const k = holeK(p.mouth); _l.makeScale(1, k, 1); _l.setPosition(0, AKU_TOP * (1 - k), 0); _w.multiply(_l); } else if (P.f === 2) _w.multiply(_l.makeTranslation(0, jawY(p.mouth), 0)); _w.multiply(P.mtx); }
       const e = _w.elements; e[12] -= this.ox; e[13] -= this.oy; e[14] -= this.oz;
+      const lg = im.geometry.attributes.leg; let la = null;
+      if (lg) { const q = M[1].elements, ang = (H) => { const h = H.elements; return Math.atan2(h[4] * q[8] + h[5] * q[9] + h[6] * q[10], h[4] * q[4] + h[5] * q[5] + h[6] * q[6]); }; la = [ang(M[8]), ang(M[10])]; lg.setXY(im.count, la[0], la[1]); lg.needsUpdate = true; }
       im.setMatrixAt(im.count, _w); im.setColorAt(im.count, _c.setHex(col)); im.count++;
-      if (this._rec) this._rec.push(im, _w.clone(), col);
+      if (this._rec) { const m = _w.clone(); m.leg = la; this._rec.push(im, m, col); }
     }
   }
   // ---- 残像: 0.2 秒ごとに今の姿をそのまま写して置く。1.1 秒かけて消える
@@ -234,7 +242,8 @@ export class Crowd {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGa;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vGa;');
       };
     }
-    let gm = this.gmat; if (im.material.map || im.material.vertexColors) { gm = this.gmat.clone(); gm.onBeforeCompile = this.gmat.onBeforeCompile; gm.map = im.material.map; gm.vertexColors = im.material.vertexColors; } // 絵や色の付いた部品は残像にも同じ絵
+    let gm = this.gmat; if (im.material.map || im.material.vertexColors) { gm = this.gmat.clone(); gm.onBeforeCompile = this.gmat.onBeforeCompile; gm.map = im.material.map; gm.vertexColors = im.material.vertexColors; }
+    if (im.geometry.attributes.leg) { const base = this.gmat.onBeforeCompile; geo.setAttribute('leg', new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage)); gm = this.gmat.clone(); gm.onBeforeCompile = (sh) => { base(sh); legCloth(sh); }; } // 絵や色の付いた部品は残像にも同じ絵
     g = new THREE.InstancedMesh(geo, gm, n); g.setColorAt(0, _c.set(0xffffff)); g.instanceMatrix.setUsage(THREE.DynamicDrawUsage); g.instanceColor.setUsage(THREE.DynamicDrawUsage);
     g.frustumCulled = false; g.castShadow = false; g.receiveShadow = false; g.count = 0; g.renderOrder = 3; this.scene.add(g); this.gim.set(im, g);
     return g;
@@ -250,6 +259,7 @@ export class Crowd {
         const g = this.ghostMesh(gh.it[i]); if (g.count >= g.instanceMatrix.count) continue;
         _w.copy(gh.it[i + 1]); _w.elements[12] += dx; _w.elements[13] += dy; _w.elements[14] += dz;
         g.setMatrixAt(g.count, _w);
+        const la = gh.it[i + 1].leg; if (la) { const at = g.geometry.attributes.leg; at.setXY(g.count, la[0], la[1]); at.needsUpdate = true; }
         _c.setHex(gh.it[i + 2]); if (gh.fx === 2) _c.lerp(_gc.setHSL(gh.h, 1, 0.55), 0.8);
         g.setColorAt(g.count, _c); g.geometry.attributes.ga.setX(g.count, a); g.count++;
       }
