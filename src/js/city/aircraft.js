@@ -456,11 +456,12 @@ export class Heli extends Craft {
     const fw = on ? I.up - I.down : 0, yawIn = on ? I.steer : 0, lift = on ? I.lift || 0 : 0;
     let a;
     if (on) {
-      let vyT = lift > 0 ? lift * 9 : Math.max(lift * 8, -(1.2 + this.alt * 0.45)); // 地面が近いとゆっくり降りる
+      const nk = Math.sqrt(this.nitroK || 1); // チートの NITRO: 上昇・下降も速く
+      let vyT = lift > 0 ? lift * 9 * nk : Math.max(lift * 8 * nk, -(1.2 + this.alt * 0.45)); // 地面が近いとゆっくり降りる
       const top = b.groundH + 650; if (b.pos.y > top) vyT = Math.min(vyT, (top - b.pos.y) * 0.5);
       a = 9.81 + (vyT - b.v.y) * 2.4;
       if (ground && lift <= 0) a = 9.81 * 0.5; // 地面では軽く押しつける
-      a = clamp(a, 0, 26) * eff / Math.max(0.55, up.y);
+      a = clamp(a, 0, 26 * nk) * eff / Math.max(0.55, up.y);
     } else a = 9.81 * 0.92 * R * R * R; // 乗っていない: ローターが止まっていき、落ちる
     b.f.addScaledVector(up, m * a);
     // 姿勢

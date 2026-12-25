@@ -171,7 +171,7 @@ export class Boat extends Vehicle {
       b.w.addScaledVector(fwd, (I.steer * Math.min(1, Math.abs(this.vf) / 12) * 0.5 - rollW) * Math.min(1, dt * 1.2 * inW) * 0.5);
       b.w.multiplyScalar(1 - Math.min(0.5, dt * 0.9 * inW));
       // ひっくり返っても戻る（起き上がり）
-      if (up.y < 0.7) b.w.addScaledVector(_w.set(up.z, 0, -up.x), dt * 4);
+      if (up.y < 0.7) b.w.addScaledVector(_w.set(-up.z, 0, up.x), dt * 4);
     }
     // エンジン音用の回転数
     const load = Math.max(thr, rev * 0.6);

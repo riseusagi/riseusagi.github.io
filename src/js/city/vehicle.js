@@ -30,17 +30,34 @@ function tireCurveLat(s) {
   return 1 - 0.13 * (1 - Math.exp(-(s - 1) * 1.2));
 }
 
-// チートの NITRO: ふだんの加速の 2 倍ぶんを車体に直接足す（合わせて 3 倍）。1 刻みごとに呼ぶ
+// チートの NITRO（K = 3・6・10・100 倍）: ふだんの加速の K-1 倍ぶんを車体に直接足す。1 刻みごとに呼ぶ
 // エンジンの力を 3 倍にすると、タイヤが空転するか空転防止に消されて速くならないので、タイヤを通さない
-export function nitroPush(c, dt) {
+export const NITRO_V = { 3: 240, 6: 340, 10: 450, 100: 800 }; // 速さの上限 m/s（ふつうは 120）
+// 空の乗り物: 戦闘機・プロペラ機・旅客機は機首の向きへ推力ぶん、ヘリ・UFO などは水平に前後へ（上昇は aircraft.js の Heli が nitroK を見る）
+function nitroAir(c, dt, K) {
+  const b = c.body, I = c.input, f = b.ax[2];
+  if (!c.occupied || c.engineDead) return;
+  if (c.jet) {
+    const T = c.thr + c.ab * 0.6;
+    if (T > 0.02 && !(I.down > 0.1)) b.v.addScaledVector(f, (K - 1) * c.jp.thrust * T * dt);
+    return;
+  }
+  const fw = I.up - I.down;
+  if (Math.abs(fw) < 0.05 || c.rotorK < 0.6 || (!c.hover && c.alt < 0.35)) return;
+  const a = c.hover ? 11 : c.blimp ? (c.spec.bp ? c.spec.bp.push : 1.6) : c.ufo ? 26 : 4.4, hl = Math.hypot(f.x, f.z) || 1;
+  const dv = (K - 1) * a * fw * dt / hl;
+  b.v.x += f.x * dv; b.v.z += f.z * dv;
+}
+export function nitroPush(c, dt, K = 3) {
   const b = c.body, sp = c.spec, I = c.input, m = b.mass, v = c.vf;
-  if (c.air || c.exploded || (c.engineDead && !c.bicycle) || c.fallT > 0 || I.hand > 0.1) return;
+  if (c.air && !c.exploded) { nitroAir(c, dt, K); return; }
+  if (c.exploded || (c.engineDead && !c.bicycle) || c.fallT > 0 || I.hand > 0.1) return;
   const back = c.gear < 0 && c.auto && !c.bike && !c.boat;
   const thr = back ? I.down : I.up;
   if (thr < 0.05 || (back ? I.up : I.down) > 0.1) return; // ブレーキ中は押さない
   let a;
   if (c.boat) a = sp.geo.thrust / m * Math.min(1, (c.wet || 0) * 1.6);
-  else if (c.bike) a = c.legs.some((w) => w.contact) ? Math.min(sp.drive, sp.power / Math.max(2, Math.abs(v))) / m * clamp((1.45 - v / sp.maxV) / 0.4, 0, 1) : 0;
+  else if (c.bike) a = c.legs.some((w) => w.contact) ? Math.min(sp.drive, sp.power / Math.max(2, Math.abs(v))) / m * clamp((Math.cbrt(K) - v / sp.maxV) / 0.4, 0, 1) : 0;
   else if (c.gear !== 0 && c.wheels.some((w) => w.contact)) {
     if (!c._pMax) for (const [n, t] of sp.torque) c._pMax = Math.max(c._pMax || 0, n * t / RPM * 0.9);
     a = Math.min(sp.mu * 9.81 * (sp.drive === 2 ? 1 : 0.55), c._pMax * (c.tuneE || 1) / (m * Math.max(3, Math.abs(v))));
@@ -48,7 +65,31 @@ export function nitroPush(c, dt) {
   }
   if (!a) return;
   if (b.sleeping) b.wake();
-  b.v.addScaledVector(b.ax[2], 2 * a * thr * dt);
+  if (c.boat) {
+    // 船: 水平に押す。速いとへさきが刺さって転覆するので、水平に保つ
+    const u = b.ax[1], f = b.ax[2], hl = Math.hypot(f.x, f.z) || 1, dv = (K - 1) * a * thr * dt * clamp((u.y - 0.5) / 0.4, 0, 1) / hl;
+    b.v.x += f.x * dv; b.v.z += f.z * dv;
+    const q = Math.min(1, dt * 6), wy = b.w.y;
+    b.w.x += (-u.z * 5 - b.w.x) * q; b.w.z += (u.x * 5 - b.w.z) * q; b.w.y = wy;
+    if (K > 10 && b.v.y > 4) b.v.y = 4; // 波で高く飛び上がらない
+    return;
+  }
+  b.v.addScaledVector(b.ax[2], (K - 1) * a * thr * dt);
+}
+// 速すぎて 1 コマで建物や地面を通り抜けないように: 前のコマからの線で建物に当たったら手前で止める。1 コマごとに呼ぶ
+export function nitroSweep(c, GM) {
+  const b = c.body, s = b.v.length(), p = c._nsw || (c._nsw = b.pos.clone()), h = c.air ? 0 : 0.6;
+  if (s > 60 && c.spec.rocket !== 5) {
+    const d = p.distanceTo(b.pos), f = d < 60 ? GM.segHit(p.x, p.y + h, p.z, b.pos.x, b.pos.y + h, b.pos.z) : 1; // 60m より離れた: 置き直された
+    if (f < 0.999 && f > 0) {
+      b.pos.lerpVectors(p, b.pos, Math.max(0, f - 2 / Math.max(d, 2)));
+      b.v.multiplyScalar(0.05); b.w.multiplyScalar(0.2); b.updateDerived();
+      GM.camShake(1); GM.hurtCar(c, Math.min(900, s * 2), false);
+    }
+    const g = GM.world.ground ? GM.world.ground(b.pos.x, b.pos.z, b.pos.y + 2).h : -1e9;
+    if (!c.boat && b.pos.y < g + 0.3) { b.pos.y = g + (c.cgH || 0.6); if (b.v.y < 0) b.v.y = 0; b.updateDerived(); }
+  }
+  p.copy(b.pos);
 }
 
 export class Vehicle {

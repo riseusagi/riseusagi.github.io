@@ -18,7 +18,7 @@ import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager } from './chunks.js';
 import { World, boxBox } from './physics.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
-import { Vehicle, nitroPush } from './vehicle.js';
+import { Vehicle, nitroPush, nitroSweep, NITRO_V } from './vehicle.js';
 import { CARS, SPORT_COLORS, CAR_COLORS } from './cars.js';
 import { RIDES } from './aircraft.js';
 import { Ambulance } from './ambulance.js';
@@ -650,7 +650,7 @@ void main(){
     camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
   };
   // ---------------------------------------------------------------- チートコード（一時停止メニューから入力）
-  GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: false, peace: false, fast: false, punch: false, rainbow: false, bakudan: false, boyon: false, fuwa: false, jet: false, teage: false, carjump: false };
+  GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: 0, peace: false, fast: false, punch: false, rainbow: false, bakudan: false, boyon: false, fuwa: false, jet: false, teage: false, carjump: false };
   // チートでしか出せないおもちゃ・乗り物（toys.js・funcars.js）
   const toys = GM.toys = new Toys(GM, {
     makeCar: (type, x, z, yaw) => { try { const c = makeCar(type, CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, yaw, 0); traffic.adopt(c); return c; } catch { return null; } },
@@ -685,6 +685,8 @@ void main(){
     if (net.on) net.out({ t: 'wr' }, true);
     return 'ワールドをリセットした';
   };
+  const nitro = (K) => { const on = GM.cheats.nitro !== K; GM.cheats.nitro = on ? K : 0; return `乗り物の加速 ${K} 倍 ${on ? 'ON' : 'OFF'}`; }; // 別の倍率を入れると切りかわる
+  let nitroCar = null;
   const toggle = (k, on, off) => { GM.cheats[k] = !GM.cheats[k]; return GM.cheats[k] ? on : off; };
   const CHEATS = {
     HESOKURI: () => { CS.money += 250000; save(); return 'お金 +¥250,000'; },
@@ -739,7 +741,7 @@ void main(){
       c.color = col; c.model.paint.color.setHex(col); syncGlow(c); return 'ペンキで塗り替えた';
     },
     BATANKYU: () => { if (P.dead) return 'もうたおれている'; wasted({}); return 'ばたんきゅー'; }, // 自分をたおす
-    NITRO: () => toggle('nitro', '車・バイク・船の加速 3 倍 ON', '車・バイク・船の加速 3 倍 OFF'),
+    NITRO: () => nitro(3), NITRO6: () => nitro(6), NITRO10: () => nitro(10), NITRO100: () => nitro(100),
     HEIWA: () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
     HAYAOKURI: () => toggle('fast', '時間が 10 倍で進む ON', '時間が 10 倍で進む OFF'),
     IPPATSU: () => toggle('punch', 'パンチ一撃 ON', 'パンチ一撃 OFF'),
@@ -2147,9 +2149,13 @@ void main(){
     acc += dt;
     let n = 0;
     hitMap.clear();
+    // ニトロのチート: 乗っている物だけ。降りた・切ったら速さの上限を戻す
+    const nK = GM.cheats.nitro, nC = nK && P.car && !P.car.ghost ? P.car : null;
+    if (nitroCar && nitroCar !== nC) { nitroCar.body.vMax = nitroCar.spec.vMax; nitroCar.nitroK = 0; nitroCar._nsw = null; nitroCar = null; }
+    if (nC) { nitroCar = nC; nC.nitroK = nK; nC.body.vMax = Math.max(nC.spec.vMax || 120, NITRO_V[nK]); }
     while (acc >= FDT && n < 8) {
       for (const c of all) c.step(FDT);
-      if (GM.cheats.nitro && P.car && !P.car.ghost) nitroPush(P.car, FDT);
+      if (nC) nitroPush(nC, FDT, nK);
       world.step(FDT);
       simTime += FDT;
       for (const c of all) {
@@ -2167,6 +2173,7 @@ void main(){
       acc -= FDT; n++;
     }
     if (n === 8) acc = 0;
+    if (nC && n) nitroSweep(nC, GM);
     const alpha = acc / FDT;
     hits.length = 0;
     for (const h of hitMap.values()) {
