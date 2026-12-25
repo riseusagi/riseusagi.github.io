@@ -7,7 +7,7 @@ import { buildRaf, tealMat, ROOTS } from './rafmodel.js';
 
 const V = THREE.Vector3;
 const N = ROOTS.length, SEG = 22, SIDE = 6, REACH = 115;
-const HP = 12000, SPEED = 42, CLIMB = 26;
+const HP = 12000, SPEED = 95, CLIMB = 52;
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _a = new V(), _b = new V(), _c = new V(), _d = new V(), _e = new V(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion();
 const _y = new V(0, 1, 0), _s = new V(1, 1, 1);
@@ -154,7 +154,8 @@ export class Raf {
     this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k; this.vel.y += (ty - this.vel.y) * k;
     const can = (x, z) => Raf.floor(GM, x, z) < this.pos.y + 4; // 自分より高い建物には入れない
     const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
-    if (can(nx, nz)) { this.pos.x = nx; this.pos.z = nz; } else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z = 0; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x = 0; } else { this.vel.x = this.vel.z = 0; }
+    if (can(nx, nz) || !can(this.pos.x, this.pos.z)) { // もう重なっているときは抜け出せるように
+      this.pos.x = nx; this.pos.z = nz; } else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z = 0; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x = 0; } else { this.vel.x = this.vel.z = 0; }
     const lo = Raf.floor(GM, this.pos.x, this.pos.z) + 1;
     this.pos.y = Math.min(900, this.pos.y + this.vel.y * dt);
     if (this.pos.y < lo) { this.pos.y += (lo - this.pos.y) * Math.min(1, dt * 10); if (this.vel.y < 0) this.vel.y = 0; }
@@ -240,7 +241,7 @@ export class Raf {
           .add(_c.set(Math.sin(f * 1.1 + T.ph * 3) * 3.5, Math.sin(f * 0.8 + T.ph * 2) * 5 - 2 + m2 * 5, Math.cos(f * 0.9 + T.ph) * 3.5));
       }
       _d.subVectors(g, T.tip).multiplyScalar(C ? 26 : 9);
-      T.vel.addScaledVector(_d, dt).multiplyScalar(Math.exp(-(C ? 7 : 5) * dt)); T.tip.addScaledVector(T.vel, dt);
+      T.vel.addScaledVector(_d, dt).multiplyScalar(Math.exp(-(C ? 7 : 5) * dt)); T.tip.addScaledVector(T.vel, dt).addScaledVector(this.vel, dt * 0.85); // 速く動いても置いていかれない
       const gy = heightAt(T.tip.x, T.tip.z) + 0.6; if (T.tip.y < gy) T.tip.y = gy;
       _c.copy(C ? _a.subVectors(this.aim, T.tip).normalize() : out.add(_a.set(0, -0.9, 0)).normalize());
       T.dir.lerp(_c, 1 - Math.exp(-(C ? 8 : 3) * dt)).normalize();

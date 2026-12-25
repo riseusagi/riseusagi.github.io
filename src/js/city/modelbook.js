@@ -9,6 +9,7 @@ import { RIDES } from './aircraft.js';
 import { BOATS } from './boat.js';
 import { buildAirliner } from './airport.js';
 import { loadMechAsset, buildMech, Mech } from './mech.js';
+import { loadF91Asset, buildF91 } from './f91model.js';
 import { loadDomAsset, buildDom, Dom } from './dom.js';
 import { Crowd, makePerson, randomLook, copLook } from './human.js';
 import { LINES } from './rail.js';
@@ -206,6 +207,12 @@ export function openModelBook(GM) {
       try { f.aimWeapons(); } catch (e) { /* 向きはそのまま */ }
       return m.root;
     },
+  });
+
+  if (has('f91')) add({ // 図鑑にも、見るまでは出さない
+    id: 'f91', cat: 'ms', name: 'F91', sub: 'モビルスーツ', locked: false,
+    info: '<p class="mbk-sub">モデリング：<a href="https://sketchfab.com/3d-models/f91-gundam-76de079c2d5e4c569884df89e6af63d1" target="_blank" rel="noopener">F91 Gundam</a>（JUSTGAME）／ <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>・関節の追加などの改変あり</p>' + p('白と青の小型モビルスーツ。全高 15.2 m。軽く素早い代わりに打たれ弱い。背中の 2 門のヴェスバーを脇の下から前へ向けて撃つ。最大稼働に入ると肩のフィンが開き、残像を残しながら動く。') + dl([['全高', '15.2 m'], ['動き', '歩行・ブースト飛行']]) + `<h5>武器</h5>${ul(['ビームライフル', 'ヴェスバー 2 門', 'ビームサーベル', 'ビームシールド'])}`,
+    build: async () => buildF91(await loadF91Asset()).root,
   });
 
   const cats = [

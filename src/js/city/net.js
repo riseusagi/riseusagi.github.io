@@ -385,7 +385,7 @@ export class Net {
       m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0; if (ps.climb > 0) { m.cl = Math.round(ps.climb * 100) / 100; m.clh = Math.round((ps.climbH || 1.5) * 10) / 10; } if (P.chute) m.ct = Math.round((P.chuteTurn || 0) * 100) / 100;
       const tag = this.GM.interiors && this.GM.interiors.netTag(); if (tag) m.in = tag; // 建物の中（ほかの人の画面にも部屋を作る）
       const ar = this.GM.airways && this.GM.airways.netTag(); if (ar) m.ar = ar; // 旅客機の中（機体の番号と機内の位置）
-      if (P.mech) m.mech = P.mech.isRaf ? 2 : 1; // ジムに乗っている（人は描かない。ジムは netsync.js が送る）
+      if (P.mech) m.mech = P.mech.isF91 ? 3 : P.mech.isRaf ? 2 : 1; // ジムに乗っている（人は描かない。ジムは netsync.js が送る）
     }
     for (const k of ['x', 'y', 'z']) m[k] = Math.round(m[k] * 100) / 100;
     for (const k of ['vx', 'vy', 'vz']) m[k] = Math.round(m[k] * 10) / 10;
@@ -495,7 +495,7 @@ export class Net {
       if (!r.tag) { r.tag = document.createElement('div'); r.tag.className = 'oc-nettag'; r.tag.textContent = r.name; this.tags.appendChild(r.tag); }
       let vis = false;
       if (show) {
-        _v.set(r.pos.x, r.pos.y + (s.mech ? (s.mech === 2 ? 40 : 19.5) : s.car ? 2.6 : s.pass ? 3.2 : 2.15), r.pos.z);
+        _v.set(r.pos.x, r.pos.y + (s.mech ? (s.mech === 2 ? 40 : s.mech === 3 ? 17.5 : 19.5) : s.car ? 2.6 : s.pass ? 3.2 : 2.15), r.pos.z);
         const d = _v.distanceTo(camera.position);
         _v.project(camera);
         if (_v.z < 1 && d < 220 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1) {

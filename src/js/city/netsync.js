@@ -13,6 +13,8 @@ import { Mech, buildMech, loadMechAsset } from './mech.js';
 import { Dom, buildDom, loadDomAsset } from './dom.js';
 import { Raf, Tentacles, disposeRaf } from './raf.js';
 import { buildRaf } from './rafmodel.js';
+import { F91, Echo, setVsbr, disposeF91 } from './f91.js';
+import { loadF91Asset, buildF91 } from './f91model.js';
 import { clamp } from './noise.js';
 
 const V = THREE.Vector3;
@@ -203,7 +205,7 @@ export class NetSync {
   homeIn(h) {
     const GM = this.GM;
     if (typeof h !== 'string' || !h) return null;
-    if (h === this.me) return { me: true, get pos() { return GM.P.mech ? GM.P.mech.pos : GM.focusPos(); } };
+    if (h === this.me) return { me: true, get pos() { return GM.P.mech ? GM.P.mech.lag || GM.P.mech.pos : GM.focusPos(); } };
     const r = this.net.remotes.get(h); return r ? { get pos() { return r.pos; } } : null;
   }
   shellIn(m) {
@@ -343,14 +345,14 @@ export class NetSync {
         if (!g.visible) hv.push(i);
       });
       const q = M.root.quaternion;
-      const e = { n: net.world.nid(m), k: m.isRaf ? 2 : m.isDom ? 1 : 0, p: [r2(m.pos.x), r2(m.pos.y), r2(m.pos.z)], dy: r2(M.root.position.y - m.pos.y), q: [r3(q.x), r3(q.y), r3(q.z), r3(q.w)], b, hv, d: m.dead ? 1 : 0, pl: m.pilot ? 1 : 0 };
+      const e = { n: net.world.nid(m), k: m.isF91 ? 3 : m.isRaf ? 2 : m.isDom ? 1 : 0, p: [r2(m.pos.x), r2(m.pos.y), r2(m.pos.z)], dy: r2(M.root.position.y - m.pos.y), q: [r3(q.x), r3(q.y), r3(q.z), r3(q.w)], b, hv, d: m.dead ? 1 : 0, pl: m.pilot ? 1 : 0 };
       if (m.isRaf) { // 照準の先と触手の先 20 本（機体からの差、0.1m 単位）
         e.x = [Math.round(m.aim.x - m.pos.x), Math.round(m.aim.y - m.pos.y), Math.round(m.aim.z - m.pos.z)];
         for (const T of m.T.L) e.x.push(Math.round((T.tip.x - m.pos.x) * 10), Math.round((T.tip.y - m.pos.y) * 10), Math.round((T.tip.z - m.pos.z) * 10));
       } else if (m.isDom) {
         const ec = M.eyeMat.color, bc = M.bladeMat.color;
         e.x = [r2(ec.r), r2(ec.g), r2(ec.b), r2(bc.r), r2(bc.g), r2(bc.b), r2(M.haloMat.opacity), r3(M.bones.eye.position.x), M.hold.visible ? 1 : 0];
-      } else e.x = [r2(M.mat.emissiveIntensity)];
+      } else e.x = m.isF91 ? [m.maxOn ? 1 : 0, r2(m.vsK)] : [r2(M.mat.emissiveIntensity)];
       out.push(e);
     }
     if (out.length) net.out({ t: 'm', id: this.me, L: out }, false);
@@ -361,7 +363,7 @@ export class NetSync {
     const now = performance.now() / 1000;
     for (const e of m.L) {
       if (!e || typeof e !== 'object' || !num(e.n) || !vec3(e.p) || !Array.isArray(e.q) || e.q.length !== 4 || !e.q.every(num) || !Array.isArray(e.b)) continue;
-      const key = own + ':' + e.n, kind = e.k === 1 ? 1 : e.k === 2 ? 2 : 0;
+      const key = own + ':' + e.n, kind = e.k === 1 || e.k === 2 || e.k === 3 ? e.k : 0;
       if (this.mtomb && this.mtomb.has(key) && now - this.mtomb.get(key) < 4) continue; // 乗りこんだジム（遅れて届いた古い位置で影を作らない）
       let x = this.mp.get(key);
       if (x && x.kind !== kind) { this.dropMech(x); this.mp.delete(key); x = null; }
@@ -383,8 +385,8 @@ export class NetSync {
     const GM = this.GM, sync = this;
     const x = { key, owner, n, kind, m: null, gone: false, pos: new V(e.p[0], e.p[1], e.p[2]), tgt: new V(e.p[0], e.p[1], e.p[2]), vel: new V(), dy: 0, tq: new THREE.Quaternion(), bt: new Map(), hv: new Set(), ex: null, seen: performance.now() / 1000, age: 0 };
     // 当たり判定だけの体（Mech / Dom の rayHit・near をそのまま使う）
-    const obj = Object.create(kind === 2 ? Raf.prototype : kind ? Dom.prototype : Mech.prototype);
-    Object.assign(obj, { GM, pos: x.pos, yaw: 0, ready: false, dead: false, gone: false, pilot: false, netProxy: x, isMech: kind !== 1, isDom: kind === 1, isRaf: kind === 2 });
+    const obj = Object.create(kind === 3 ? F91.prototype : kind === 2 ? Raf.prototype : kind ? Dom.prototype : Mech.prototype);
+    Object.assign(obj, { GM, pos: x.pos, yaw: 0, ready: false, dead: false, gone: false, pilot: false, netProxy: x, isMech: kind !== 1, isDom: kind === 1, isRaf: kind === 2, isF91: kind === 3, name: ['ジム', 'ドム', 'ラフレシア', 'F91'][kind] });
     obj.hurt = (dmg, byPlayer, at) => {
       if (obj.dead || !byPlayer) return;
       sync.net.out({ t: 'mh', to: owner, from: sync.me, n, dmg: Math.round(clamp(dmg, 0, 3000)), one: dmg >= 99999 ? 1 : 0 }, true); // one: パンチ一撃
@@ -392,9 +394,10 @@ export class NetSync {
     };
     x.obj = obj;
     if (kind === 2) { x.m = buildRaf(); x.m.list = Object.values(x.m.bones); GM.scene.add(x.m.root); x.R = new Tentacles(GM.scene, x.m); obj.ready = true; return x; }
-    (kind ? loadDomAsset() : loadMechAsset()).then((a) => {
+    (kind === 3 ? loadF91Asset() : kind ? loadDomAsset() : loadMechAsset()).then((a) => {
       if (x.gone) return;
-      x.m = kind ? buildDom(a) : buildMech(a);
+      x.m = kind === 3 ? buildF91(a) : kind ? buildDom(a) : buildMech(a);
+      if (kind === 3) obj.echo = new Echo(GM.scene, x.m);
       x.m.list = Object.values(x.m.bones);
       GM.scene.add(x.m.root);
       obj.ready = true;
@@ -430,6 +433,7 @@ export class NetSync {
       x.R.draw(x.pos, dt);
       return;
     }
+    if (x.kind === 3) { if (e && e.length >= 2) { x.vk = (x.vk || 0) + (clamp(e[1], 0, 1) - (x.vk || 0)) * k; setVsbr(M, x.vk); } x.obj.echo.update(dt, !!(e && e[0] === 1) && !x.obj.dead, x.pos); return; }
     if (e) {
       if (x.kind && e.length >= 9) {
         M.eyeMat.color.setRGB(e[0], e[1], e[2]); M.bladeMat.color.setRGB(e[3], e[4], e[5]); M.haloMat.opacity = e[6];
@@ -453,7 +457,7 @@ export class NetSync {
     // 渡せないときも返事をする（返さないと相手は「乗りこんでいます…」のまま待ち続ける）
     const no = !q || q.gone || !q.ready ? 'ジムが見つからなかった' : q.dead || q.state === 'fall' ? 'ジムがこわれている' : q.pilot || q === GM.P.mech ? 'もうだれかが乗っている' : q.state === 'drop' ? 'ジムが降りてくる途中' : '';
     if (no) { net.out({ t: 'mn', to: m.from, from: this.me, n: m.n, r: no }, true); return; }
-    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), e: q.empty ? 1 : 0, k: q.isRaf ? 2 : 0 }, true);
+    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), e: q.empty ? 1 : 0, k: q.isF91 ? 3 : q.isRaf ? 2 : 0 }, true);
     q.gone = true; // police.update が片づける
     if (q.m) q.m.root.visible = false;
   }
@@ -464,8 +468,8 @@ export class NetSync {
     (this.mtomb || (this.mtomb = new Map())).set(key, performance.now() / 1000);
     const x = this.mp.get(key); if (x) { this.dropMech(x); this.mp.delete(key); }
     this.mPend = null;
-    const raf = m.k === 2, q = raf ? new Raf(GM, m.p[0], m.p[2], m.p[1]) : new Mech(GM, m.p[0], m.p[2]);
-    q.pos.y = m.p[1]; q.yaw = num(m.yaw) ? m.yaw : 0; q.hp = clamp(Number(m.hp) || 4200, 1, raf ? 12000 : 4200);
+    const raf = m.k === 2, q = m.k === 3 ? new F91(GM, m.p[0], m.p[2], m.p[1]) : raf ? new Raf(GM, m.p[0], m.p[2], m.p[1]) : new Mech(GM, m.p[0], m.p[2]);
+    q.pos.y = m.p[1]; q.yaw = num(m.yaw) ? m.yaw : 0; q.hp = clamp(Number(m.hp) || 4200, 1, raf ? 12000 : m.k === 3 ? q.maxHp : 4200);
     q.state = 'walk'; q.empty = true; q.leave = false;
     GM.police.mechs.push(q);
     // 形を読みこんだら乗る（近くにいて、ほかの物に乗っていなければ）
@@ -481,6 +485,7 @@ export class NetSync {
     x.gone = true; x.obj.ready = false;
     const M = x.m; if (!M) return;
     if (x.R) { x.R.dispose(); x.R = null; disposeRaf(this.GM.scene, M); x.m = null; return; }
+    if (x.kind === 3) { if (x.obj.echo) { x.obj.echo.dispose(); x.obj.echo = null; } disposeF91(this.GM.scene, M); x.m = null; return; }
     this.GM.scene.remove(M.root);
     M.root.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     for (const k of ['mat', 'eyeMat', 'bladeMat', 'haloMat', 'hiltMat']) if (M[k]) M[k].dispose();

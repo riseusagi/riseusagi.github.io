@@ -62,13 +62,14 @@ export function buildMech([data, map, emit]) {
 }
 
 export class Mech {
-  constructor(GM, x, z) {
+  constructor(GM, x, z, sub) { // sub: 形と動きは派生した機体が持つ（f91.js）
     this.GM = GM; this.ready = false; this.dead = false; this.gone = false; this.isMech = true;
     this.pos = new V(x, groundInfo(x, z, false).h + 110, z); this.yaw = 0;
     this.hp = 4200; this.state = 'drop'; this.t = 0; this.ph = 0; this.speed = 0;
     this.fireT = 4; this.seeT = 0; this.sees = false; this.path = null; this.pathT = 0; this.pi = 0;
     this.aimK = 0; this.fallT = 0; this.leave = false;
     this.beams = [];
+    if (sub) return;
     loadAsset().then((a) => {
       if (this.gone) return;
       this.m = buildMech(a);
@@ -491,8 +492,9 @@ export class Mech {
     const mz = this.m.bones.beamgun.localToWorld(_m.set(0, -14, -18));
     const tv = P.car ? P.car.body.v : P.vel;
     const tof = d / 160;
-    const pm = P.mech, ty = pm ? 9 : 1;
-    const vx = pm ? (pm.vel ? pm.vel.x : 0) : tv.x, vz = pm ? (pm.vel ? pm.vel.z : 0) : tv.z;
+    const pm = P.mech, ty = pm ? 9 : 1, dc = pm && pm.lag && Math.random() < 0.8; // 残像にだまされる
+    if (dc) fp = pm.lag;
+    const vx = dc ? 0 : pm ? (pm.vel ? pm.vel.x : 0) : tv.x, vz = dc ? 0 : pm ? (pm.vel ? pm.vel.z : 0) : tv.z;
     _n.set(fp.x + vx * tof - mz.x, fp.y + ty - mz.y, fp.z + vz * tof - mz.z).normalize();
     GM.police.addShell(mz, _n.clone().multiplyScalar(160), { from: this, beam: true, g: 0, r: 7.5, byPlayer: false, snd: 'beam' });
     for (let k = 0; k < 16; k++) GM.effects.glow.emit(mz.x, mz.y, mz.z, _n.x * 9 + (Math.random() - 0.5) * 5, _n.y * 9 + (Math.random() - 0.5) * 5, _n.z * 9 + (Math.random() - 0.5) * 5, 0.18, 2.4, 0.4, 4.5, 1.2, 3.6, 1, 1.5, 0);

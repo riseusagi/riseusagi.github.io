@@ -767,7 +767,7 @@ export class Police {
       s.vel.y -= (s.g || 0) * dt;
       // 追いかけるミサイル（ノヴァ・インフィニティ）: 目標へ向きを寄せる（速さはそのまま）
       if (s.home) {
-        const tg = s.home.body ? s.home.body.pos : s.home.pos;
+        const tg = s.home.body ? s.home.body.pos : s.home.lag || s.home.pos; // lag: 最大稼働中の F91 は残像を追ってしまう
         if (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down || (s.home.st && (s.home.st.dead || s.home.st.car || GM.time - s.home.seen > 3))) s.home = null; // プレイヤー（オンライン）: 倒れた・乗った・いなくなった
         else {
           const sp = s.vel.length(), dx = tg.x - s.pos.x, dy = tg.y + 1 - s.pos.y, dz = tg.z - s.pos.z, dl = Math.hypot(dx, dy, dz) || 1;
@@ -826,9 +826,9 @@ export class Police {
         const st = r.st; if (!st || st.car || st.pass || st.mech || GM.time - r.seen > 3) continue;
         if (segDist2(a, n, _v.set(r.pos.x, r.pos.y + 1, r.pos.z), _sd) < 1.1 * 1.1) { hit = _h.lerpVectors(a, n, _sd.t); break; }
       }
-      // ジムの弾は味方のジムに当たらない（警察のジムどうし／プレイヤーが乗ったジムは自分の弾）
+      // ジムの弾は味方のジムに当たらない（警察のジムどうし。人が乗った機体どうしは当たる）
       const fromMech = !!(s.from && s.from.isMech);
-      const canHit = (m) => m !== s.from && (!fromMech || s.from.isRaf || !!m.pilot !== !!s.from.pilot);
+      const canHit = (m) => m !== s.from && (!fromMech || s.from.isRaf || !!m.pilot || !!s.from.pilot);
       // ジムは弾の通り道（1.2m きざみ）で調べる（速い弾・重いときにすり抜けない）
       if (!hit) {
         const steps = Math.max(1, Math.ceil(a.distanceTo(n) / 1.2));
