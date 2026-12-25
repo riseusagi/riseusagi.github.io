@@ -1835,6 +1835,37 @@ void main(){
     if (c >= 1) { P.climb = null; ps.climb = 0; P.onGround = true; P.pos.y = C.top; }
     return true;
   }
+  // パンチ一撃（チート）: 正面の乗り物・モビルスーツ・ヘリも 1 発でこわす
+  function onePunch(fx, fz) {
+    const find = (h, a, back, range, ok) => {
+      const c = Math.cos(a), s = Math.sin(a), d = new V(fx * c + fz * s, 0, fz * c - fx * s);
+      const o = new V(P.pos.x - d.x * back, P.pos.y + h, P.pos.z - d.z * back), x = arms.ray(o, d, range, P);
+      return x.kind && ok(x) ? { ...x, at: o.addScaledVector(d, x.t) } : null;
+    };
+    const veh = (x) => x.kind === 'car' || x.kind === 'mech' || x.kind === 'heli' || (x.kind === 'npc' && x.sub !== 'ped');
+    let hit = null;
+    for (const h of [1.1, 0.6, 1.6]) for (const a of [0, 0.35, -0.35]) hit ||= find(h, a, 0, 2.4, veh);
+    for (const a of [0, 0.5, -0.5]) hit ||= find(1.1, a, 2.5, 4.9, (x) => x.kind === 'mech'); // 足もとに入りこんでいるとき
+    // オンライン: ほかの人が乗っている車。銃の当たり（中心からの球）では横から殴ると届かないので、車体の箱までの距離で見る
+    if (!hit && net.on) for (const r of net.remotes.values()) {
+      if (!r.st || !r.st.car || !r.car || r.st.pass || r.car.exploded) continue;
+      const b = r.car.body, g = r.car.spec.geo, dx = P.pos.x + fx * 0.9 - b.pos.x, dz = P.pos.z + fz * 0.9 - b.pos.z;
+      const lx = Math.abs(dx * b.ax[0].x + dz * b.ax[0].z) - g.W / 2, lz = Math.abs(dx * b.ax[2].x + dz * b.ax[2].z) - g.L / 2;
+      if (Math.hypot(Math.max(0, lx), Math.max(0, lz)) > 0.9 || Math.abs(b.pos.y - P.pos.y - 0.6) > 2.5) continue;
+      hit = { kind: 'remote', obj: r, at: new V(P.pos.x + fx, P.pos.y + 1.1, P.pos.z + fz) };
+      break;
+    }
+    if (!hit) return;
+    const o = hit.obj;
+    P.inv = Math.max(P.inv, 1); // 目の前で爆発するので、殴った本人は巻きこまれない
+    if (hit.kind === 'car') { if (o.exploded) return; if (o.boat) GM.hurtCar(o, 1e6, true); else explodeCar(o, true); }
+    else if (hit.kind === 'mech') o.hurt(99999, true, hit.at);
+    else if (hit.kind === 'heli') police.hurtHeli(99999, true);
+    else if (hit.kind === 'remote') net.hit(o, 999, { car: true, melee: true, one: true });
+    else if (hit.sub === 'car') net.out({ t: 'ch', to: o.owner, from: net.id, n: o.n, dmg: 300, ex: 1 }, true);
+    else net.world.hurt(hit, 900, { x: fx, z: fz });
+    GM.thud(hit.at, 15); GM.camShake(0.5); ui.hitMark(true);
+  }
   // 攻撃
   function updateCombat(dt) {
     const W = WEAPONS[P.weapon];
@@ -1860,28 +1891,29 @@ void main(){
       P.fireCool = GM.cheats.rapid ? 0.08 : W.rate; P.person.punch = 1; P.aimT = 0.4;
       setTimeout(() => {
         const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+        const pk = GM.cheats.punch, dmg = pk ? 999 : W.dmg + Math.random() * 6; // パンチ一撃（オンラインの相手にも）
         let hitL = false;
         for (const p of peds.list) {
           if (p.state === 'dead') continue;
           const dx = p.pos.x - P.pos.x, dz = p.pos.z - P.pos.z, d = Math.hypot(dx, dz);
           if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4 || Math.abs(p.pos.y - P.pos.y) > 1.3) continue; // 上下にずれていれば届かない
-          const pk = GM.cheats.punch;
-          peds.hurt(p, pk ? 999 : W.dmg + Math.random() * 6, { byPlayer: true, dir: _cd.set(fx, 0, fz), knock: pk ? 4 : p.hp < 30 ? 1.5 : 0 });
+          peds.hurt(p, dmg, { byPlayer: true, dir: _cd.set(fx, 0, fz), knock: pk ? 4 : p.hp < 30 ? 1.5 : 0 });
           GM.thud(p.pos, 6); hitL = true;
           break;
         }
         if (hitL) return;
         // 電車の乗客
-        { const w = rail.punchPassenger(P.pos, fx, fz, W.dmg + Math.random() * 6); if (w) { GM.thud(w, 6); return; } }
+        { const w = rail.punchPassenger(P.pos, fx, fz, dmg); if (w) { GM.thud(w, 6); return; } }
         // オンラインの相手・ほかの人の画面の人
-        if (net.on && net.world.punch(P.pos, fx, fz, W.dmg + Math.random() * 6)) { GM.thud(P.pos, 6); return; }
+        if (net.on && net.world.punch(P.pos, fx, fz, dmg)) { GM.thud(P.pos, 6); return; }
         if (net.on) for (const r of net.remotes.values()) {
           if (!r.st || r.st.car || r.st.pass) continue;
           const dx = r.pos.x - P.pos.x, dz = r.pos.z - P.pos.z, d = Math.hypot(dx, dz);
           if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4 || Math.abs(r.pos.y - P.pos.y) > 1.3) continue;
-          net.hit(r, W.dmg + Math.random() * 6, { melee: true }); GM.thud(r.pos, 6);
-          break;
+          net.hit(r, dmg, { melee: true, one: pk }); GM.thud(r.pos, 6);
+          return;
         }
+        if (pk) onePunch(fx, fz);
       }, 140);
       return;
     }

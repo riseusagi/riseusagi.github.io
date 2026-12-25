@@ -281,9 +281,11 @@ export class Net {
   gotHit(m) {
     const GM = this.GM, P = GM.P, r = this.remotes.get(m.from);
     if (!r || P.dead || this.cfg.pvp === false) return; // 撃ち合いなし（サーバー設定）
-    const dmg = clamp(Number(m.dmg) || 0, 0, 200);
+    const one = m.one === 1 && this.cfg.cheats !== false; // パンチ一撃（チート）: 乗り物ごと・防弾チョッキの上からでも 1 発
+    const dmg = one ? 99999 : clamp(Number(m.dmg) || 0, 0, 200);
     this.lastHit = { id: m.from, t: GM.time };
-    if (m.car && P.car) GM.hurtCar(P.car, dmg * 1.6, false);
+    if (one && P.car) { if (P.car.boat || P.car.bicycle) GM.damagePlayer(dmg, { from: r.pos.clone() }); else GM.explodeCar(P.car, false); }
+    else if (m.car && P.car) GM.hurtCar(P.car, dmg * 1.6, false);
     else if (!P.car) {
       GM.damagePlayer(dmg, { from: r.pos.clone() });
       if (m.melee && P.ragT <= 0) GM.knockPlayer(new V(P.pos.x - r.pos.x, 0, P.pos.z - r.pos.z).normalize(), 2.5, 1);
@@ -574,6 +576,7 @@ export class Net {
   }
   hit(r, dmg, opt = {}) {
     const m = { t: 'x', to: r.id, from: this.id, dmg: Math.round(dmg * (opt.head ? 2.2 : 1)), car: opt.car ? 1 : 0, melee: opt.melee ? 1 : 0 };
+    if (opt.one) m.one = 1;
     if (this.role === 'host') { for (const p of this.peers.values()) if (p.id === r.id) this.sendTo(p, m, true); }
     else { const h = this.peers.get('host'); if (h) this.sendTo(h, m, true); }
   }

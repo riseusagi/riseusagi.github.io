@@ -460,7 +460,7 @@ export class NetWorld {
       if (x.dead || !x.person) continue;
       const dx = x.pos.x - pos.x, dz = x.pos.z - pos.z, d = Math.hypot(dx, dz);
       if (d > 1.6 || d < 0.01 || (dx * fx + dz * fz) / d < 0.4 || Math.abs(x.pos.y - pos.y) > 1.3) continue;
-      this.hurt({ obj: x, sub: 'ped' }, dmg, { x: fx, z: fz }, { knock: dmg > 25 ? 1.5 : 0 });
+      this.hurt({ obj: x, sub: 'ped' }, dmg, { x: fx, z: fz }, { knock: dmg > 500 ? 4 : dmg > 25 ? 1.5 : 0 });
       return x;
     }
     return null;
@@ -493,7 +493,7 @@ export class NetWorld {
       const p = GM.peds.list.find((q) => q.nid === m.n);
       if (!p || p.state === 'dead') return;
       const l = Math.hypot(Number(m.dx) || 0, Number(m.dz) || 0) || 1;
-      const dead = GM.peds.hurt(p, clamp(Number(m.dmg) || 0, 0, 300), { byPlayer: false, dir: new V((Number(m.dx) || 0) / l, 0, (Number(m.dz) || 0) / l), knock: clamp(Number(m.knock) || 0, 0, 4), head: m.head === 1 });
+      const dead = GM.peds.hurt(p, clamp(Number(m.dmg) || 0, 0, 999), { byPlayer: false, dir: new V((Number(m.dx) || 0) / l, 0, (Number(m.dz) || 0) / l), knock: clamp(Number(m.knock) || 0, 0, 4), head: m.head === 1 });
       if (dead) this.net.out({ t: 'nk', to: m.from, from: me, role: p.role, x: r2(p.pos.x), y: r2(p.pos.y), z: r2(p.pos.z) }, true);
     } else if (m.t === 'nk') {
       if ([m.x, m.y, m.z].every(num) && (m.role === 'cop' || m.role === 'civ' || m.role === 'gang')) GM.onPedKilled({ role: m.role, pos: new V(m.x, m.y, m.z), boss: false });
