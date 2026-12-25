@@ -1,0 +1,35 @@
+// 人が乗る機体のエイムアシスト（ラフレシア・F91）。me: 機体、far: 届く距離、h: 撃つ所の高さ
+import * as THREE from 'three';
+import { clamp } from './noise.js';
+
+const V = THREE.Vector3;
+// エイムアシスト: 照準を合わせている相手、いなければ照準のすぐ近く（約 7°）の相手を選ぶ。撃つ瞬間の向きを合わせるだけで、弾は曲がらない
+export function aimAssist(me, far, h) {
+  const GM = me.GM, o = GM.aimRay.o, d = GM.aimRay.d, net = GM.net && GM.net.on ? GM.net : null, L = [];
+  const look = (pos, up, vel, size, w) => {
+    const x = pos.x - o.x, y = pos.y + up - o.y, z = pos.z - o.z, l = Math.hypot(x, y, z), al = (x * d.x + y * d.y + z * d.z);
+    if (al < 8 || Math.hypot(pos.x - me.pos.x, pos.y + up - me.pos.y - h, pos.z - me.pos.z) > far) return;
+    const off = Math.acos(clamp(al / l, -1, 1)) - Math.atan(size / l); // 相手の大きさのぶんは「合っている」とみなす
+    if (off < 0.12) L.push({ s: (Math.max(0, off) + 0.004) * w * (1 + l / 1500), pos, up, vel });
+  };
+  for (const m of net ? GM.police.mechs.concat(net.sync.mechList()) : GM.police.mechs) if (m !== me && m.ready && !m.dead && !m.gone) { const n = L.length; look(m.pos, m.isRaf ? 26 : 10, m.vel || (m.netProxy && m.netProxy.vel), m.isRaf ? 9 : 5, 0.6); const g = L.length > n && m.isF91 && !(Math.floor(me.t * 4) % 2 === 0 && m.pos.distanceToSquared(me.pos) < 90 * 90) ? m.decoy(me.t * 4) : null; if (g) { L[n].pos = g.clone(); L[n].vel = null; } } // 最大稼働の F91: 残像をねらってしまう（すぐ近くでは、半分は本体も見つける）
+  const H = GM.police.heli; if (H && !H.down) look(H.pos, 0, H.vel, 3, 0.7);
+  for (const c of net ? GM.allCars().concat(net.cars()) : GM.allCars()) if (!c.exploded) look(c.body.pos, 0.3, c.body.v, c.air ? 4 : 2, c.air ? 0.7 : c.body.v.lengthSq() > 4 ? 1 : 1.7);
+  for (const p of GM.peds.list) if (p.state !== 'dead') look(p.pos, 1, p.vel, 0.7, 1.5);
+  if (net) {
+    for (const r of net.remotes.values()) { const st = r.st; if (st && !st.car && !st.pass && !st.mech && !st.dead && GM.time - r.seen < 3) look(r.pos, 1, null, 0.7, 0.8); }
+    if (net.world) for (const x of net.world.ph.values()) if (!x.down) look(x.pos, 0, null, 3, 0.7);
+  }
+  L.sort((a, b) => a.s - b.s);
+  for (const t of L.slice(0, 6)) { // 建物のかげの相手は選ばない
+    const p = new V(t.pos.x, t.pos.y + t.up, t.pos.z);
+    if (GM.lineClear(me.pos.x, me.pos.y + h + 5, me.pos.z, p.x, p.y + 0.5, p.z) || GM.lineClear(o.x, o.y, o.z, p.x, p.y + 0.5, p.z)) { t.p = p; return t; }
+  }
+  return null;
+}
+// 着くまでの時間ぶん、相手の動く先をねらう（t: aimAssist の結果、speed: 弾の速さ、wait: 撃つまでの時間）
+export function leadAim(t, from, out, speed, wait = 0) {
+  out.copy(t.p);
+  if (t.vel) for (let k = 0; k < 2; k++) out.copy(t.p).addScaledVector(t.vel, wait + from.distanceTo(out) / speed);
+  return out;
+}

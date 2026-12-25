@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { heightAt, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { buildRaf, tealMat, ROOTS } from './rafmodel.js';
+import { aimAssist, leadAim } from './aimassist.js';
 
 const V = THREE.Vector3;
 const N = ROOTS.length, SEG = 22, SIDE = 6, REACH = 115;
@@ -301,38 +302,8 @@ export class Raf {
     for (let k = 0; k < 10; k++) E.glow.emit(p.x, p.y, p.z, -d.x * 8 + (Math.random() - 0.5) * 22, (Math.random() - 0.5) * 22, -d.z * 8 + (Math.random() - 0.5) * 22, 0.35, 0.5, 0.1, 4.5, 1.6, 4.2, 1, 1.4, 0);
     const now = performance.now(); if (now - (this.ifSnd || 0) > 90) { this.ifSnd = now; this.GM.audio.saber(p); }
   }
-  // エイムアシスト: 照準を合わせている相手、いなければ照準のすぐ近く（約 7°）の相手を選ぶ。撃つ瞬間の向きを合わせるだけで、弾は曲がらない
-  assist() {
-    const GM = this.GM, C = this.ctl, o = GM.aimRay.o, d = GM.aimRay.d, net = GM.net && GM.net.on ? GM.net : null, L = [];
-    const far = C.beam ? 900 : REACH + 25;
-    const look = (pos, up, vel, size, w) => {
-      const x = pos.x - o.x, y = pos.y + up - o.y, z = pos.z - o.z, l = Math.hypot(x, y, z), al = (x * d.x + y * d.y + z * d.z);
-      if (al < 8 || Math.hypot(pos.x - this.pos.x, pos.y + up - this.pos.y - 26, pos.z - this.pos.z) > far) return;
-      const off = Math.acos(clamp(al / l, -1, 1)) - Math.atan(size / l); // 相手の大きさのぶんは「合っている」とみなす
-      if (off < 0.12) L.push({ s: (Math.max(0, off) + 0.004) * w * (1 + l / 1500), pos, up, vel });
-    };
-    for (const m of net ? GM.police.mechs.concat(net.sync.mechList()) : GM.police.mechs) if (m !== this && m.ready && !m.dead && !m.gone) { const n = L.length; look(m.pos, m.isRaf ? 26 : 10, m.vel || (m.netProxy && m.netProxy.vel), m.isRaf ? 9 : 5, 0.6); const g = L.length > n && m.isF91 && !(Math.floor(this.t * 4) % 2 === 0 && m.pos.distanceToSquared(this.pos) < 90 * 90) ? m.decoy(this.t * 4) : null; if (g) { L[n].pos = g.clone(); L[n].vel = null; } } // 最大稼働の F91: 残像をねらってしまう（すぐ近くでは、半分は本体も見つける）
-    const H = GM.police.heli; if (H && !H.down) look(H.pos, 0, H.vel, 3, 0.7);
-    for (const c of net ? GM.allCars().concat(net.cars()) : GM.allCars()) if (!c.exploded) look(c.body.pos, 0.3, c.body.v, c.air ? 4 : 2, c.air ? 0.7 : c.body.v.lengthSq() > 4 ? 1 : 1.7);
-    for (const p of GM.peds.list) if (p.state !== 'dead') look(p.pos, 1, p.vel, 0.7, 1.5);
-    if (net) {
-      for (const r of net.remotes.values()) { const st = r.st; if (st && !st.car && !st.pass && !st.mech && !st.dead && GM.time - r.seen < 3) look(r.pos, 1, null, 0.7, 0.8); }
-      if (net.world) for (const x of net.world.ph.values()) if (!x.down) look(x.pos, 0, null, 3, 0.7);
-    }
-    L.sort((a, b) => a.s - b.s);
-    for (const t of L.slice(0, 6)) { // 建物のかげの相手は選ばない
-      const p = new V(t.pos.x, t.pos.y + t.up, t.pos.z);
-      if (GM.lineClear(this.pos.x, this.pos.y + 38, this.pos.z, p.x, p.y + 0.5, p.z) || GM.lineClear(o.x, o.y, o.z, p.x, p.y + 0.5, p.z)) { t.p = p; return t; }
-    }
-    return null;
-  }
-  // 着くまでの時間ぶん、相手の動く先をねらう
-  lead(from, out, speed, wait) {
-    const t = this.lock; if (!t) return out.copy(this.aim);
-    out.copy(t.p);
-    if (t.vel) for (let k = 0; k < 2; k++) out.copy(t.p).addScaledVector(t.vel, wait + from.distanceTo(out) / speed);
-    return out;
-  }
+  assist() { return aimAssist(this, this.ctl.beam ? 900 : REACH + 25, 26); }
+  lead(from, out, speed, wait) { return this.lock ? leadAim(this.lock, from, out, speed, wait) : out.copy(this.aim); }
   // 弾を空中で落とす（爆発は見た目だけ）
   swat(s) {
     const GM = this.GM, po = GM.police, p = s.pos.clone(), i = po.shells.indexOf(s);
