@@ -1497,6 +1497,12 @@ void main(){
         else if (k === 'radio') radio.toggle();
       });
     }
+    // 操作の部品に触れた = 画面は見えていて、上に何も重なっていない。それでも「止まっている」扱いなら解く
+    T.addEventListener('pointerdown', () => {
+      if (!started || document.hidden) return;
+      visible = true; for (const w of [...pauseWhy]) if (!(w === 'panel' && ui.isOpen) && !(w === 'book' && GM._book)) GM.setPaused(false, w);
+      if (P.freeze && !(places.job && places.job.stage === -1)) P.freeze = 0;
+    }, true);
     tb.btns = T.querySelector('.oc-tb'); tb.root = T;
   }
   $('#fs', box).addEventListener('click', () => {
@@ -2128,7 +2134,7 @@ void main(){
   let placeT = 0, placeKey = '', sigT = 0, saveT = 10, hudT = 0;
   const hitMap = new Map(), hits = [];
   const obstacles = [];
-  let frameNo = 0;
+  let frameNo = 0, fzHold = null;
   function frame(now) {
     requestAnimationFrame(frame);
     let dt = (now - last) / 1000; last = now;
@@ -2154,8 +2160,9 @@ void main(){
     const cars = GM.allCars();
 
     // 入力と人（フリーカメラ・オンラインで一時停止中は自分は動かない）
-    const fz0 = P.freeze, noIn = !!freeCam || GM.paused;
-    if (noIn) { P.freeze = 1; for (const c of ['KeyE', 'KeyF', 'KeyC', 'Space']) pressed.delete(c); }
+    if (fzHold !== null) { P.freeze = fzHold; fzHold = null; } // 前のフレームが途中でエラーになっても、操作できないままにしない
+    const noIn = !!freeCam || GM.paused;
+    if (noIn) { fzHold = P.freeze; P.freeze = 1; for (const c of ['KeyE', 'KeyF', 'KeyC', 'Space']) pressed.delete(c); }
     if (P.pass) updatePass(dt);
     else if (P.car) {
       readCar(dt); P.car.lights = !P.car.exploded && night;
@@ -2171,7 +2178,7 @@ void main(){
     // オンライン: ホストから来る影の車・ほかの人の車にも押される（入れないと参加者は街の車をすり抜けていた）
     else if (!P.car) { updateFoot(dt, net.on ? cars.concat(net.cars()) : cars); updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
-    if (noIn) P.freeze = fz0;
+    if (noIn) { P.freeze = fzHold; fzHold = null; }
     // 店
     const inRail = !P.car && !P.mech && !P.pass && (!!rail.ride || !!rail.under || !!airways.ride);
     const rp = !P.car && !P.mech && !P.pass && !P.dead ? rail.prompt || airways.prompt : null;

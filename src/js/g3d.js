@@ -4,7 +4,7 @@
   "use strict";
   let threeP = null;
   // ペンやマウスの設定で coarse にならない Android もあるので、機種の名前でも見る
-  const touch = matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 0 && /Android|iPhone|iPad/.test(navigator.userAgent));
+  const touch = matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|Linux/.test(navigator.userAgent)); // Linux: Android の「PC 版サイト」
 
   const G = {
     touch,
@@ -56,10 +56,10 @@
       let ox = 0, oy = 0;
       const R = 52;
       zone.addEventListener("pointerdown", (e) => {
-        if (st.id !== null) return;
         e.preventDefault();
-        st.id = e.pointerId;
-        try { zone.setPointerCapture(e.pointerId); } catch { st.id = null; return; }
+        // 指を離した知らせが届かないことがあるので、新しく触れた指をいつも優先する（前の指が残って動かなくなるのを防ぐ）
+        st.id = e.pointerId; st.x = st.y = 0;
+        try { zone.setPointerCapture(e.pointerId); } catch { /* 重くて、もう指が離れている */ }
         const r = box.getBoundingClientRect();
         ox = e.clientX; oy = e.clientY;
         base.style.left = ox - r.left + "px";
@@ -83,6 +83,10 @@
       };
       zone.addEventListener("pointerup", end);
       zone.addEventListener("pointercancel", end);
+      zone.addEventListener("lostpointercapture", end);
+      zone.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false }); // ブラウザのスクロールに取られない
+      const allUp = (e) => { if (!e.touches.length && st.id !== null) end({ pointerId: st.id }); }; // どの指も触れていない
+      addEventListener("touchend", allUp); addEventListener("touchcancel", allUp);
       return st;
     },
     // 押している間 true になるボタン
@@ -98,13 +102,15 @@
       const up = () => { st.on = false; btn.classList.remove("on"); };
       btn.addEventListener("pointerup", up);
       btn.addEventListener("pointercancel", up);
+      btn.addEventListener("lostpointercapture", up);
       btn.addEventListener("contextmenu", (e) => e.preventDefault());
       return st;
     },
     // 画面に見えていないときやタブが裏のときは止める
     watchVisible(el, cb) {
       let vis = true;
-      new IntersectionObserver((ents) => { vis = ents[0].isIntersecting; cb(vis && !document.hidden); }).observe(el);
+      // 全画面への切り替え中は知らせが何件もまとめて届く。最初の 1 件は古いので、最後の 1 件を見る
+      new IntersectionObserver((ents) => { vis = ents[ents.length - 1].isIntersecting; cb(vis && !document.hidden); }).observe(el);
       document.addEventListener("visibilitychange", () => cb(vis && !document.hidden));
     },
     fmt: (n) => Math.floor(n).toLocaleString("ja-JP"),
