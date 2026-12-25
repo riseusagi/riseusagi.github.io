@@ -308,7 +308,7 @@ export class Raf {
       const off = Math.acos(clamp(al / l, -1, 1)) - Math.atan(size / l); // 相手の大きさのぶんは「合っている」とみなす
       if (off < 0.12) L.push({ s: (Math.max(0, off) + 0.004) * w * (1 + l / 1500), pos, up, vel });
     };
-    for (const m of net ? GM.police.mechs.concat(net.sync.mechList()) : GM.police.mechs) if (m !== this && m.ready && !m.dead && !m.gone) look(m.pos, m.isRaf ? 26 : 10, m.vel || (m.netProxy && m.netProxy.vel), m.isRaf ? 9 : 5, 0.6);
+    for (const m of net ? GM.police.mechs.concat(net.sync.mechList()) : GM.police.mechs) if (m !== this && m.ready && !m.dead && !m.gone) { const n = L.length; look(m.pos, m.isRaf ? 26 : 10, m.vel || (m.netProxy && m.netProxy.vel), m.isRaf ? 9 : 5, 0.6); const g = L.length > n && m.isF91 && !(Math.floor(this.t * 4) % 2 === 0 && m.pos.distanceToSquared(this.pos) < 90 * 90) ? m.decoy(this.t * 4) : null; if (g) { L[n].pos = g.clone(); L[n].vel = null; } } // 最大稼働の F91: 残像をねらってしまう（すぐ近くでは、半分は本体も見つける）
     const H = GM.police.heli; if (H && !H.down) look(H.pos, 0, H.vel, 3, 0.7);
     for (const c of net ? GM.allCars().concat(net.cars()) : GM.allCars()) if (!c.exploded) look(c.body.pos, 0.3, c.body.v, c.air ? 4 : 2, c.air ? 0.7 : c.body.v.lengthSq() > 4 ? 1 : 1.7);
     for (const p of GM.peds.list) if (p.state !== 'dead') look(p.pos, 1, p.vel, 0.7, 1.5);

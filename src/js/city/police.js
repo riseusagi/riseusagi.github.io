@@ -767,7 +767,20 @@ export class Police {
       s.vel.y -= (s.g || 0) * dt;
       // 追いかけるミサイル（ノヴァ・インフィニティ）: 目標へ向きを寄せる（速さはそのまま）
       if (s.home) {
-        const tg = s.home.body ? s.home.body.pos : s.home.lag || s.home.pos; // lag: 最大稼働中の F91 は残像を追ってしまう
+        // 最大稼働中の F91: 残像の 1 つを本体と思いこみ、そこへ飛んでいって破裂する（もう本体は追わない）
+        const H = s.home, dc = H.decoy ? H.decoy(i + s.t * 9) : H.id && net ? net.sync.decoyOf(H.id, i + s.t * 9) : null;
+        if (dc) { s.fake = dc.clone(); s.fake.y += 7; s.fakeD = Infinity; s.home = null; }
+      }
+      if (s.fake) {
+        const D = _v.subVectors(s.fake, s.pos), l = D.length() || 1, sp = s.vel.length();
+        if (l < Math.max(3, sp * dt * 1.2) || (l < 30 && l > s.fakeD + 1)) { // 残像の所で破裂
+          GM.scene.remove(s.mesh); this.shells.splice(i, 1);
+          if (!s.ghost) GM.boom(s.pos.clone(), s.r || 7, !!s.byPlayer, s.pow || 1, { shell: s }); continue;
+        }
+        s.fakeD = l; s.vel.lerp(D.multiplyScalar(sp / l), Math.min(1, 9 * dt)).setLength(sp);
+      }
+      if (s.home) {
+        const tg = s.home.body ? s.home.body.pos : s.home.pos;
         if (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down || (s.home.st && (s.home.st.dead || s.home.st.car || GM.time - s.home.seen > 3))) s.home = null; // プレイヤー（オンライン）: 倒れた・乗った・いなくなった
         else {
           const sp = s.vel.length(), dx = tg.x - s.pos.x, dy = tg.y + 1 - s.pos.y, dz = tg.z - s.pos.z, dl = Math.hypot(dx, dy, dz) || 1;

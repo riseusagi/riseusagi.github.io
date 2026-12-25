@@ -602,8 +602,9 @@ export class DomSquad {
     this.doms = this.doms.filter((d) => !d.gone);
     if (!this.doms.length) { this.over = true; this.stopAudio(); return; }
     const L = this.live, fp = GM.focusPos();
-    const tv = P.car ? P.car.body.v : P.mech ? (P.mech.vel || _o.set(0, 0, 0)) : P.vel;
-    const tgt = _tg.set(fp.x, fp.y + (P.mech ? 9 : 1.2), fp.z);
+    const dc = P.mech && P.mech.isF91 ? P.mech.decoy(GM.time * 3) : null; // 残像にだまされる
+    const tv = dc ? _o.set(0, 0, 0) : P.car ? P.car.body.v : P.mech ? (P.mech.vel || _o.set(0, 0, 0)) : P.vel;
+    const tgt = _tg.set((dc || fp).x, (dc || fp).y + (P.mech ? 9 : 1.2), (dc || fp).z);
     this.gap -= dt; this.pt += dt;
     this.updateAudio(dt, L);
     if (!L.length) return;

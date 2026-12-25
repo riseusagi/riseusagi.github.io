@@ -492,8 +492,8 @@ export class Mech {
     const mz = this.m.bones.beamgun.localToWorld(_m.set(0, -14, -18));
     const tv = P.car ? P.car.body.v : P.vel;
     const tof = d / 160;
-    const pm = P.mech, ty = pm ? 9 : 1, dc = pm && pm.lag && Math.random() < 0.8; // 残像にだまされる
-    if (dc) fp = pm.lag;
+    const pm = P.mech, ty = pm ? 9 : 1, dc = pm && pm.isF91 ? pm.decoy(Math.random() * 99) : null; // 残像にだまされる
+    if (dc) fp = dc;
     const vx = dc ? 0 : pm ? (pm.vel ? pm.vel.x : 0) : tv.x, vz = dc ? 0 : pm ? (pm.vel ? pm.vel.z : 0) : tv.z;
     _n.set(fp.x + vx * tof - mz.x, fp.y + ty - mz.y, fp.z + vz * tof - mz.z).normalize();
     GM.police.addShell(mz, _n.clone().multiplyScalar(160), { from: this, beam: true, g: 0, r: 7.5, byPlayer: false, snd: 'beam' });
