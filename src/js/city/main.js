@@ -155,6 +155,12 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
+  // 隠れている物（遠くの電車 660 両など）の位置は計算しない。見えるようになったフレームで計算される
+  scene.updateMatrixWorld = function (force) {
+    if (this.matrixAutoUpdate) this.updateMatrix();
+    this.matrixWorld.copy(this.matrix); this.matrixWorldNeedsUpdate = false;
+    for (const c of this.children) if (c.visible || force) c.updateMatrixWorld(true);
+  };
   scene.fog = new THREE.Fog(0xa0b4c8, 150, 600);
   const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 3400);
   const camFar0 = camera.far; // 建物の中では短くする（描く直前に決める）
@@ -2375,7 +2381,7 @@ void main(){
     arms.update(dt);
 
     // 見た目（描かない遠くの車は動かさない: オンラインのホストが、ほかの人のまわりで動かしている車）
-    { const hr2 = (chunks.radius + 120) ** 2, cp = camera.position; for (const c of all) if (c === P.car || c.air || c.body.pos.distanceToSquared(cp) <= hr2) c.syncVisual(alpha); }
+    { const hr2 = (chunks.radius + 120) ** 2, cp = camera.position; for (const c of all) if (c === P.car || c.air || c.body.pos.distanceToSquared(cp) <= hr2) c.syncVisual(alpha, true); }
     updateCamera(dt);
     camera.updateMatrixWorld(); _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     // 隠れて見えない物を描かない: 建物と地面で地平線を作り、チャンク・車・人を調べる（影を落とすかもしれない物は残す）
@@ -2405,12 +2411,12 @@ void main(){
       // impD: まとめて描きはじめる距離（画質ごと）。その手前 15m から細かい部品を外す
       const iD = Q.impD, imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.special && !c.spec.tank && d2 > (c._imp ? (iD - 10) * (iD - 10) : iD * iD) && carLod.add(c);
       c.setImpostor(!!imp);
-      if (!imp) c.setLod(d2 > (iD - 15) * (iD - 15));
+      if (!imp) { c.setLod(d2 > (iD - 15) * (iD - 15)); c.setTireShadow(d2 < 28 * 28); }
     }
     carLod.end();
     updateSky(dt, realT);
     updateRain(dt);
-    crowd.begin(camera.position);
+    crowd.begin(camera.position, Math.tan(31 * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360));
     if (!P.car && !P.mech && !P.pass) {
       if (!GM.scoped) crowd.add(P.person);
       // 死んでいる: カメラは崩れた体（骨盤）を追う

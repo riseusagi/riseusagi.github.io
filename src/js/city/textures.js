@@ -127,7 +127,8 @@ export function makeRoadAtlas() {
   // 補修跡・ひび
   for (let k = 0; k < 60; k++) {
     const x = r() * W, y = r() * (H - 200), w = 20 + r() * 120, h = 30 + r() * 160;
-    ctx.fillStyle = `rgba(${r() < 0.5 ? 30 : 75},${r() < 0.5 ? 30 : 75},${r() < 0.5 ? 34 : 78},0.25)`;
+    const pv = r() < 0.5 ? 30 : 75; // 明るさは 1 回で決める（色ごとに決めると赤や紫の四角になる）
+    ctx.fillStyle = `rgba(${pv},${pv},${pv + 3},0.25)`;
     ctx.fillRect(x, y, w, h);
   }
   ctx.strokeStyle = 'rgba(20,20,22,0.5)'; ctx.lineWidth = 1.2;

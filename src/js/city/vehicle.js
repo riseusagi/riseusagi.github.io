@@ -254,7 +254,13 @@ export class Vehicle {
   setImpostor(on) {
     if (!!this._imp === on || this._pooled) return;
     this._imp = on;
-    if (on) this.scene.remove(this.model.group); else this.scene.add(this.model.group);
+    if (on) this.scene.remove(this.model.group); else { this.scene.add(this.model.group); if (this._late) this.syncVisual(this._al); }
+  }
+  // 少し離れた車のタイヤの影は車体の影に隠れるので描かない
+  setTireShadow(on) {
+    if (this._tsh === on) return;
+    this._tsh = on;
+    for (const w of this.model.wheels) { const t = w.spin && w.spin.children[0]; if (t && t.isMesh) t.castShadow = on; }
   }
   // 遠くでは細かい部品を描かない
   setLod(far) {
@@ -514,13 +520,15 @@ export class Vehicle {
     this.spawn(b.pos.x, gi.h + 0.6, b.pos.z, yaw, 0);
   }
 
-  syncVisual(alpha) {
+  // lite: まとめて描いている・隠れている車は、位置と向きだけ（車輪やライトは見えるようになったときに合わせる）
+  syncVisual(alpha, lite = false) {
     if (this._pooled) return;
     const b = this.body, grp = this.model.group;
     const p = _tmp.lerpVectors(b.prevPos, b.pos, alpha);
     grp.quaternion.slerpQuaternions(b.prevQ, b.q, alpha);
     const off = _P.set(0, -this.cgH, -this.comZ).applyQuaternion(grp.quaternion);
     grp.position.copy(p).add(off);
+    this._al = alpha; this._late = lite && !!this._imp; if (this._late) return;
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i], mw = this.model.wheels[i];
       const len = w.contact ? w.rest - w.comp : w.rest;

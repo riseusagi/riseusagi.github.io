@@ -227,15 +227,25 @@ export class UI {
       c.strokeStyle = L.hex; c.lineWidth = Math.max(4, 3.5 / s);
       if (!L.elev) c.setLineDash([12 / s, 8 / s]);
       c.beginPath();
-      let first = true;
-      for (let q = L.s0; q <= L.s1 + 1; q += 50) {
-        railFrame(L, q, f);
-        if (first) { c.moveTo(f.x, f.z); first = false; } else c.lineTo(f.x, f.z);
+      // 線の形は 1 度だけ計算し、地図に入る所だけ描く（全長 45km を毎回描くと地図のたびに引っかかる）
+      let mp = L._mp;
+      if (!mp || mp.s0 !== L.s0 || mp.s1 !== L.s1) {
+        mp = L._mp = { s0: L.s0, s1: L.s1, x: [], z: [], d: [], st: L.st.map((S) => { railFrame(L, S.s, f); return [f.x, f.z]; }) };
+        let d = 0;
+        for (let q = L.s0; q <= L.s1 + 1; q += 50) { railFrame(L, q, f); const n = mp.x.length; if (n) d += Math.hypot(f.x - mp.x[n - 1], f.z - mp.z[n - 1]); mp.x.push(f.x); mp.z.push(f.z); mp.d.push(d); }
       }
-      c.stroke();
+      const RR = R + 80, inR = (i) => Math.abs(mp.x[i] - cx0) < RR && Math.abs(mp.z[i] - cz0) < RR;
+      let open = false;
+      const flush = () => { if (open) { c.stroke(); open = false; } };
+      for (let i = 1; i < mp.x.length; i++) {
+        if (!inR(i) && !inR(i - 1)) { flush(); continue; }
+        if (!open) { c.beginPath(); c.lineDashOffset = mp.d[i - 1]; c.moveTo(mp.x[i - 1], mp.z[i - 1]); open = true; }
+        c.lineTo(mp.x[i], mp.z[i]);
+      }
+      flush();
       c.restore();
-      for (const S of L.st) {
-        railFrame(L, S.s, f);
+      for (let j = 0; j < L.st.length; j++) {
+        const S = L.st[j]; f.x = mp.st[j][0]; f.z = mp.st[j][1];
         if (Math.abs(f.x - cx0) > R + 100 || Math.abs(f.z - cz0) > R + 100) continue;
         this.blip(c, f.x, f.z, L.hex, s > 0.2 ? 8 : 6, s, '駅');
         if (s > 0.08 && s < 0.6) {

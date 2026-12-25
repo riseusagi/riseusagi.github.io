@@ -13,6 +13,7 @@ import { BlockWorld, blockBody, msBody } from './blocks.js';
 
 const V = THREE.Vector3;
 const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const DIR0 = [[0, 0, 0], ...DIR];
 const MAX_HITS = 600, SPAN = 3; // SPAN: 横にのびて持ちこたえられるマスの数
 const h3 = (a, b, c, d) => { const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7 + d * 53.3) * 43758.5453; return s - Math.floor(s); };
 const DUST = [0.62, 0.58, 0.52];
@@ -180,14 +181,20 @@ export class Wreck {
     });
     // 別の箱どうしのつながり（塔と土台など）
     W.link = [];
-    if (W.G.length > 1) for (const Q of W.G) this.each(Q, (i, j, k, id) => {
-      for (const d of [[0, 0, 0], ...DIR]) {
+    if (W.G.length > 1) for (const Q of W.G) {
+     const far = Math.max(...Q.cs) * 0.5 + 1.3, near = W.G.filter((T) => T !== Q && T.s.minX - far < Q.s.maxX && T.s.maxX + far > Q.s.minX && T.s.minY - far < Q.s.maxY && T.s.maxY + far > Q.s.minY && T.s.minZ - far < Q.s.maxZ && T.s.maxZ + far > Q.s.minZ);
+     if (near.length) this.each(Q, (i, j, k, id) => {
+      const c0 = this.world(Q, i + 0.5, j + 0.5, k + 0.5); let hit = false; // どの箱からも遠いマスは調べない
+      for (const { s: t } of near) if (c0[0] > t.minX - far && c0[0] < t.maxX + far && c0[1] > t.minY - far && c0[1] < t.maxY + far && c0[2] > t.minZ - far && c0[2] < t.maxZ + far) { hit = true; break; }
+      if (!hit) return;
+      for (const d of DIR0) {
         const e = [i, j, k].map((v, a) => v + d[a]);
         if (d.some((v) => v) && e.every((v, a) => v >= 0 && v < Q.n[a])) continue;
         const w = this.world(Q, i + 0.5 + d[0] * (0.5 + 0.8 / Q.cs[0]), j + 0.5 + d[1] * (0.5 + 0.8 / Q.cs[1]), k + 0.5 + d[2] * (0.5 + 0.8 / Q.cs[2]));
         for (const T of W.G) { if (T === Q) continue; const o = this.cellAt(T, w[0], w[1], w[2], 0.3); if (o >= 0) W.link.push([id, o, d[1]]); }
       }
-    });
+     });
+    }
     W.adj = new Map();
     const ad = (a, b, up) => { let l = W.adj.get(a); if (!l) W.adj.set(a, l = []); l.push(b, up); };
     for (const [a, b, dy] of W.link) { ad(a, b, dy > 0 ? 1 : 0); ad(b, a, dy < 0 ? 1 : 0); }
@@ -419,7 +426,7 @@ export class Wreck {
     }
   }
   rebuild(W) {
-    const ch = W.ch; this.dirty.delete(W); this.fresh.delete(W); W.gone = 0;
+    const ch = W.ch; this.dirty.delete(W); this.fresh.delete(W); W.gone = 0; W.rT = this.GM.time; this.wake();
     if (this.chunks.get(ch.cx, ch.cz) !== ch || !ch.base) return;
     for (const m of W.meshes) { ch.base.remove(m); m.geometry.dispose(); }
     const { B } = this.shape(W, () => true, ch.cx * 100, ch.cz * 100, { rubble: !W.falling }), M = this.M;
@@ -661,8 +668,10 @@ export class Wreck {
     if (split && this.GM.audio.collapse) this.GM.audio.collapse(old.pos, clamp(F.vol / 9000 + sp / 40, 0.25, 0.9), 1.5);
     return true;
   }
+  wake() { for (const F of this.falls) if (F.body && F.body.sleeping) { F.body.wake(); F.still = 0; } }
   unbody(F) {
     if (!F.body) return;
+    this.wake();
     this.bw.remove(F.body); this.GM.world.remove(F.ghost); const L = this.chunks.movers, i = L.indexOf(F.ghost); if (i >= 0) L.splice(i, 1);
     F.body = F.ghost = null;
   }
@@ -784,11 +793,14 @@ export class Wreck {
       this.dust(x, y, z, 3, F.wd * 0.5, b.v.x * 0.3, 0, b.v.z * 0.3, 3, 11, 4.5); this.bit(x, y, z, b.v.x + (Math.random() - 0.5) * 5, b.v.y * 0.6, b.v.z + (Math.random() - 0.5) * 5, 0.25 + Math.random() * 0.6);
     }
     // 近くの車: 起こす。下じきになった車はつぶれる
-    for (const c of GM.allCars()) {
+    for (const c of this.cars) {
       const q = c.body; if (!q || c.netProxy || c.exploded || q.max.x < b.min.x - 1 || q.min.x > b.max.x + 1 || q.max.z < b.min.z - 1 || q.min.z > b.max.z + 1 || q.max.y < b.min.y - 2 || q.min.y > b.max.y) continue;
       if (c.ghost && GM.traffic.unghost) GM.traffic.unghost(c); if (q.sleeping) q.wake();
       for (const s of b.shapes) { _p.subVectors(q.pos, s.wc); if (Math.abs(_p.dot(b.ax[0])) < s.h[0] - 0.2 && Math.abs(_p.dot(b.ax[1])) < s.h[1] - 0.2 && Math.abs(_p.dot(b.ax[2])) < s.h[2] - 0.2) { GM.hurtCar(c, 1e5, F.by); if (c.health <= 0 && !c.boat) GM.explodeCar(c, F.by); break; } }
     }
+    // 止まった塊は物理を休ませる。支えが壊れる・ほかの塊がぶつかる・モビルスーツが近づくと動きだす（wake）
+    F.still = sp < 0.35 && !F.hinge && !held && !this.ms.size ? (F.still || 0) + dt : 0;
+    if (b.sleeping) { if (!F.still) b.wake(); } else if (F.still > 0.5) { b.sleeping = true; b.v.set(0, 0, 0); b.w.set(0, 0, 0); }
     if (held) { F.rest = 0; F.age = Math.min(F.age || 0, 20); return false; }
     F.age = (F.age || 0) + dt; F.rest = (!F.hinge || F.a > 0.1) && sp < 0.9 ? F.rest + dt : 0;
     if (F.mine && F.rest > 0.7 && !F.sag && F.H > F.wd * 1.7 && F.vol > 400 && !F.hinge && F.a > 0.5) { F.sag = true; const j = this.job(F); j.n = Math.max(j.n, 2); } // 橋のように引っかかった長い塊は、自分の重さで折れる
@@ -1017,6 +1029,7 @@ export class Wreck {
   poseIn(m) {
     const F = this.findBlock(m); if (!F || F.mine) return;
     const b = F.body, p = _p.fromArray(m.p), d = p.distanceTo(b.pos); if (d > 80) return;
+    if (b.sleeping && (d > 0.3 || Math.hypot(...m.v) > 0.5)) { b.wake(); F.still = 0; } else if (b.sleeping) return;
     b.pos.lerp(p, d > 8 ? 0.7 : 0.3); b.q.slerp(_q.fromArray(m.q).normalize(), 0.3); b.v.fromArray(m.v).clampLength(0, 60); b.w.fromArray(m.w).clampLength(0, 5); b.updateDerived();
     if (m.h) F.held = this.bw.time;
   }
@@ -1027,7 +1040,8 @@ export class Wreck {
     this.physics(dt); this.runJobs();
     for (const W of this.wait) if (GM.time >= W.fallAt) { this.collapse(W); break; }
     for (const W of this.fresh) this.rebuild(W); // はじめて壊れた建物は、消えて見えないようその場で
-    for (const W of this.dirty) { this.rebuild(W); break; } // 1 フレームに 1 つまで
+    for (const W of this.dirty) if (!(GM.time - W.rT < 0.15)) { this.rebuild(W); break; } // 1 フレームに 1 つまで。続けて壊れている建物は 0.15 秒ごとにまとめて作り直す
+    this.cars = this.falls.length ? GM.allCars() : null;
     for (let i = this.falls.length - 1; i >= 0; i--) { const F = this.falls[i]; if (this.step(F, dt)) { this.falls.splice(this.falls.indexOf(F), 1); this.finish(F); } }
     if (this.ms.size) this.yield(dt, this.nn || 1);
     // 穴から出る火と煙

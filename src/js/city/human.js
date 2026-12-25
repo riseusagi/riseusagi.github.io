@@ -84,11 +84,9 @@ function footAt(g, G, o) {
 
 // ---------------------------------------------------------------- 描画
 // 手足の形（関節の位置を中心にした丸い端・先が細くなる・筋肉のふくらみ）。上端 y=0 が関節、下端 y=-len が次の関節
-function limbGeo(r0, r1, len, bulge, at = 0.35, seg = 12) {
+function limbGeo(r0, r1, len, bulge, at = 0.35, seg = 12, N = 6, M = 10) {
   const pts = [];
-  const N = 6;
   for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + (i / N) * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(a) * r1, -len + Math.sin(a) * r1)); }
-  const M = 10;
   for (let i = M - 1; i >= 1; i--) {
     const t = i / M;
     const r = r0 + (r1 - r0) * t + bulge * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, t / (2 * at) ))), 1.4) * (t < 2 * at ? 1 : 0)
@@ -112,7 +110,8 @@ export class Crowd {
     const capTop = new THREE.CylinderGeometry(1, 1, 1, 14); capTop.translate(0, 0.5, 0);
     const brim = new THREE.CylinderGeometry(1, 1, 1, 14, 1, false, -Math.PI / 2, Math.PI); brim.scale(1, 1, 1.4);
     const gunG = new THREE.BoxGeometry(1, 1, 1);
-    const P = (name, geo, m, per = 1, shadow = true) => {
+    // lo: 離れた人に使う簡単な形（三角形が 1/4 くらい）
+    const P = (name, geo, m, per = 1, shadow = true, lo = null) => {
       const im = new THREE.InstancedMesh(geo, m, max * per);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.setColorAt(0, _c.set(0xffffff));
@@ -121,27 +120,31 @@ export class Crowd {
       im.frustumCulled = false;
       im.count = 0;
       scene.add(im);
-      this[name] = im;
+      if (name) this[name] = im;
       this.parts.push(im);
+      if (lo) im.userData.lo = P(null, lo, m, per, shadow);
       return im;
     };
     this.parts = [];
-    P('head', sph(16, 12), skin);
-    P('hair', hairCap, hairM);
-    P('hairLong', cap(0.5, 1, 10), hairM);
+    P('head', sph(16, 12), skin, 1, true, sph(9, 6));
+    const hairLo = new THREE.SphereGeometry(1, 9, 5, 0, TAU, 0, Math.PI * 0.56), capLo = (r, h) => new THREE.CapsuleGeometry(r, h, 2, 8);
+    P('hair', hairCap, hairM, 1, true, hairLo);
+    P('hairLong', cap(0.5, 1, 10), hairM, 1, true, capLo(0.5, 1));
     P('neck', new THREE.CylinderGeometry(1, 1, 1, 10), skin);
-    P('torso', cap(0.5, 1, 14), cloth);
-    P('pelvis', cap(0.5, 1, 12), cloth);
-    const upperG = limbGeo(0.053, 0.043, 0.29, 0.009, 0.4);
-    P('upper', upperG, cloth, 2);
-    P('upperS', upperG, skin, 2); // 半そでの腕（肌の質感）
+    P('torso', cap(0.5, 1, 14), cloth, 1, true, capLo(0.5, 1));
+    P('pelvis', cap(0.5, 1, 12), cloth, 1, true, capLo(0.5, 1));
+    const upperG = limbGeo(0.053, 0.043, 0.29, 0.009, 0.4), limb = (...a) => [limbGeo(...a), limbGeo(...a, 7, 2, 4)], upperLo = limbGeo(0.053, 0.043, 0.29, 0.009, 0.4, 7, 2, 4);
+    const L2 = (name, m, ...a) => { const [h, l] = limb(...a); P(name, h, m, 2, true, l); };
+    P('upper', upperG, cloth, 2, true, upperLo);
+    P('upperS', upperG, skin, 2, true, upperLo); // 半そでの腕（肌の質感）
     // 半そで: 肩の丸い部分まですっぽり覆う（腕の肌色が肩からはみ出さないように）
-    P('sleeve', limbGeo(0.062, 0.057, 0.12, 0.004, 0.4), cloth, 2);
-    P('fore', limbGeo(0.043, 0.03, 0.235, 0.009, 0.25), skin, 2);
-    P('hand', sph(8, 6), skin, 2);
-    P('thigh', limbGeo(0.082, 0.056, 0.44, 0.012, 0.3), cloth, 2);
-    P('shin', limbGeo(0.056, 0.037, 0.42, 0.015, 0.28), cloth, 2);
-    P('shoe', shoeG, shoe, 2);
+    L2('sleeve', cloth, 0.062, 0.057, 0.12, 0.004, 0.4);
+    L2('fore', skin, 0.043, 0.03, 0.235, 0.009, 0.25);
+    P('hand', sph(8, 6), skin, 2, true, sph(5, 4));
+    L2('thigh', cloth, 0.082, 0.056, 0.44, 0.012, 0.3);
+    L2('shin', cloth, 0.056, 0.037, 0.42, 0.015, 0.28);
+    const shoeLo = new THREE.CapsuleGeometry(0.5, 1, 2, 6); shoeLo.rotateX(Math.PI / 2);
+    P('shoe', shoeG, shoe, 2, true, shoeLo);
     P('capT', capTop, cloth);
     P('capB', brim, cloth);
     // 着せ替えの小物（服屋）: メガネ・帽子・上着・リュック。使う人がいないときは 0 個で描かない
@@ -151,8 +154,8 @@ export class Crowd {
     P('hatTop', capTop, cloth);
     P('hatBrim', new THREE.CylinderGeometry(1, 1, 1, 18), cloth);
     P('helm', hairCap, mat(0.15, 0.3));
-    P('jkTorso', cap(0.5, 1, 14), cloth);
-    P('jkArm', upperG, cloth, 2);
+    P('jkTorso', cap(0.5, 1, 14), cloth, 1, true, capLo(0.5, 1));
+    P('jkArm', upperG, cloth, 2, true, upperLo);
     P('pack', box, cloth);
     P('gun', gunG, gunM, 3, false); // 銃は 1 人 3 個まで（スナイパーのスコープ・ロケットの筒）
     // 小物（スマホ・紙袋・傘の柄）と傘
@@ -164,8 +167,9 @@ export class Crowd {
     this.ox = 0; this.oy = 0; this.oz = 0;
   }
   // o: 描く原点（カメラの近く）。行列は原点からの位置で持つ（島の端のような遠い所でも float32 の丸めでガタガタしない）
-  begin(o) {
-    this._rec = null;
+  // zoom: 望遠の倍率（スコープでは遠くの人も細かい形で描く）
+  begin(o, zoom = 1) {
+    this._rec = null; this._cam = o || null; this._lod2 = (17 * Math.max(1, zoom)) ** 2; this._lo = false;
     if (o) { this.ox = Math.round(o.x / 16) * 16; this.oy = Math.round(o.y / 16) * 16; this.oz = Math.round(o.z / 16) * 16; }
     for (const im of this.parts) { im.count = 0; im.position.set(this.ox, this.oy, this.oz); }
   }
@@ -180,6 +184,7 @@ export class Crowd {
     }
   }
   put(im, m, ox, oy, oz, sx, sy, sz, col) {
+    if (this._lo && im.userData.lo) im = im.userData.lo;
     if (im.count >= im.instanceMatrix.count) return;
     _l.compose(_v.set(ox, oy, oz), IDQ, _s.set(sx, sy, sz));
     _w.multiplyMatrices(m, _l);
@@ -269,6 +274,7 @@ export class Crowd {
 
   // 1 人分の部品を書き込む。base を渡すと（車の座席など）その行列の中に置く
   add(p, base = null) {
+    { const c = this._cam; if (c) { const e = base && base.elements, x = e ? e[12] : p.x, y = e ? e[13] : p.y, z = e ? e[14] : p.z; this._lo = (x - c.x) ** 2 + (y - c.y) ** 2 + (z - c.z) ** 2 > this._lod2; } else this._lo = false; }
     const L = p.look.cos ? dress(p.look) : p.look, s = L.s, w = L.w;
     this._rec = null; if ((!base || p.bike) && !p.rag && !(p.lie > 0) && isGhost(p.look.fx)) this.ghostStart(p, p.look.fx);
     const sp = p.speed, run = smooth(RUN0, RUN1, sp), moving = clamp(sp / 1.1, 0, 1), walk = 1 - run;

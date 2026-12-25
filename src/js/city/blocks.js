@@ -15,7 +15,7 @@ export class BlockWorld extends World {
   }
   step(dt) {
     this.dt = dt;
-    for (const b of this.bodies) if (b.F && !b.kinematic) this.drive(b, b.F);
+    for (const b of this.bodies) if (b.F && !b.kinematic) { if (b.sleeping) { b.v.set(0, 0, 0); b.w.set(0, 0, 0); } else this.drive(b, b.F); }
     super.step(dt);
     for (let k = 0; k < this.nc; k++) { const c = this.pool[k], m = c.a.ms ? c.a : c.b && c.b.ms ? c.b : null; if (m) m.load += c.jn / dt / G; }
   }
@@ -62,8 +62,11 @@ export class BlockWorld extends World {
   bodyContacts(a, b) {
     const m = a.ms ? a : b.ms ? b : null, o = m === a ? b : a;
     if (m && (o.ms || !o.F || (m.skipT > 0 && m.skip === o.F))) return;
-    const n0 = this.nc; super.bodyContacts(a, b);
+    const n0 = this.nc, sa = a.sleeping, sb = b.sleeping; super.bodyContacts(a, b);
     const n = this.nc - n0; if (!n) return;
+    // 止まっている塊は、速い物がぶつかったときだけ起こす（ゆっくり触れているだけなら動かない台として扱う）
+    if (sa && b.v.lengthSq() < 1) a.sleeping = true;
+    if (sb && a.v.lengthSq() < 1) b.sleeping = true;
     if (m) {
       const sg = m === a ? 1 : -1;
       // 塊の上に立っている（足もとで当たっていて、上へ押される向き）: 乗った重さだけをかける
