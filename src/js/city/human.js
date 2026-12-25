@@ -225,7 +225,7 @@ export class Crowd {
   }
   ghostMesh(im) {
     let g = this.gim.get(im); if (g) return g;
-    const geo = new THREE.BufferGeometry(); geo.index = im.geometry.index; for (const k of ['position', 'normal']) geo.setAttribute(k, im.geometry.attributes[k]);
+    const geo = new THREE.BufferGeometry(); geo.index = im.geometry.index; for (const k of ['position', 'normal', 'uv', 'color']) if (im.geometry.attributes[k]) geo.setAttribute(k, im.geometry.attributes[k]);
     const n = [...this.cos.values()].includes(im) ? im.instanceMatrix.count : Math.max(48, Math.min(40, this.max) * Math.ceil(im.instanceMatrix.count / Math.max(1, this.max))), al = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('ga', al);
     if (!this.gmat) {
       this.gmat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, transparent: true, side: THREE.FrontSide });
@@ -234,7 +234,8 @@ export class Crowd {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGa;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vGa;');
       };
     }
-    g = new THREE.InstancedMesh(geo, this.gmat, n); g.setColorAt(0, _c.set(0xffffff)); g.instanceMatrix.setUsage(THREE.DynamicDrawUsage); g.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    let gm = this.gmat; if (im.material.map || im.material.vertexColors) { gm = this.gmat.clone(); gm.onBeforeCompile = this.gmat.onBeforeCompile; gm.map = im.material.map; gm.vertexColors = im.material.vertexColors; } // 絵や色の付いた部品は残像にも同じ絵
+    g = new THREE.InstancedMesh(geo, gm, n); g.setColorAt(0, _c.set(0xffffff)); g.instanceMatrix.setUsage(THREE.DynamicDrawUsage); g.instanceColor.setUsage(THREE.DynamicDrawUsage);
     g.frustumCulled = false; g.castShadow = false; g.receiveShadow = false; g.count = 0; g.renderOrder = 3; this.scene.add(g); this.gim.set(im, g);
     return g;
   }
@@ -463,7 +464,7 @@ export class Crowd {
     this.put(this.pelvis, pel, 0, 0.0, 0, 0.33 * w, 0.12 * s, 0.21 * w, pants);
     this.put(this.torso, ch, 0, 0.22 * s, 0, (L.fem ? 0.33 : 0.37) * w, 0.2 * s, (L.fem ? 0.2 : 0.22) * w, shirt);
     this.put(this.neck, ch, 0, 0.44 * s, 0.005, 0.048, 0.09 * s, 0.05, skin);
-    this.put(this.head, hd, 0, 0.1 * s, 0, 0.093, 0.118 * s, 0.105, skin);
+    if (!(p.look.cos && COSTUMES[p.look.cos] && COSTUMES[p.look.cos].nohead)) this.put(this.head, hd, 0, 0.1 * s, 0, 0.093, 0.118 * s, 0.105, skin);
     const hat = L.hat | 0;
     if (hat === 1) { // ニット帽
       this.put(this.knit, hd, 0, 0.118 * s, -0.006, 0.108, 0.145 * s, 0.12, L.hatC ?? 0x2a2a30);
