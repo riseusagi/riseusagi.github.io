@@ -231,7 +231,7 @@ export class Wreck {
     let deadV = 0;
     for (const Q of W.G) {
       const A = Q.n[0] * Q.n[2], cv = Q.cs[0] * Q.cs[1] * Q.cs[2], wk = new Uint8Array(Q.n[1]);
-      for (let j = 0; j < Q.n[1]; j++) { let a = 0; for (let q = j * A; q < (j + 1) * A; q++) if (Q.dead[q]) deadV += cv; else a++; wk[j] = a / A < 0.55 ? 1 : 0; } // 柱が足りない階は上を支えられない
+      for (let j = 0; j < Q.n[1]; j++) { let a = 0; for (let q = j * A; q < (j + 1) * A; q++) if (Q.dead[q]) deadV += cv; else a++; wk[j] = a < A && (a / A < 0.55 || this.snaps(Q, j, a)) ? 1 : 0; } // 柱が足りない階は上を支えられない
       weak.push(wk);
       this.each(Q, (i, j, k, id, q) => { info[id] = Q.dead[q] ? null : [Q, i, j, k, wk[j]]; });
     }
@@ -253,6 +253,22 @@ export class Wreck {
     out.all = deadV > W.vol * 0.62 && deadV < W.vol * 0.9999;
     if (out.all) for (let id = 0; id < W.n; id++) if (info[id]) out[id] = 1;
     return n || out.all ? out : null;
+  }
+  // つながっていても、残りが細い・片寄っている階は曲げに負けて折れる。
+  // 壊れる前を 1 とした力 = 圧縮 × (1 + 曲げ)。上が高くて細い建物ほど小さな力で折れる
+  snaps(Q, j, a) {
+    if (!a) return true;
+    const nx = Q.n[0], nz = Q.n[2], A = nx * nz, cs = Q.cs;
+    let sx = 0, sz = 0, xx = 0, zz = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+      if (Q.dead[i + nx * (k + nz * j)]) continue;
+      const x = (i + 0.5 - nx / 2) * cs[0], z = (k + 0.5 - nz / 2) * cs[2];
+      sx += x; sz += z; xx += x * x; zz += z * z; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+    const f = (s, q, lo, hi, c) => { const e = s / a, I = q / a - e * e + c * c / 12; return Math.abs(e) * Math.max(hi + c / 2 - e, e - lo + c / 2) / I; };
+    const bend = f(sx, xx, x0, x1, cs[0]) + f(sz, zz, z0, z1, cs[2]);
+    const slim = clamp((Q.n[1] - 1 - j) * cs[1] / Math.min(nx * cs[0], nz * cs[2]) / 4, 0, 1);
+    return A / a * (1 + bend) > 4 - 1.2 * slim;
   }
   drop(W, m) { for (const Q of W.G) for (let q = 0; q < Q.dead.length; q++) if (m[Q.off + q]) Q.dead[q] = 1; }
 

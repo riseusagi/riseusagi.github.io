@@ -587,7 +587,7 @@ void main(){
     c.body.v.y += 5.5; c.body.w.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3);
     // 飛んでいる物が建物にぶつかった: 機体の大きさだけ壊れる
     if (c.boom && c.boomP && c.air) { const bp = c.boomP, dv = new V(bp.x - p.x, 0, bp.z - p.z).normalize(), by = c === P.car || byPlayer;
-      const [R, L, pw] = c.type === 'liner' ? [14, 20, 1.6] : c.jet ? [9, 13, 1.3] : [7, 6, 1]; // 壊れる半径・めりこむ深さ・爆風
+      const [R, L, pw] = c.type === 'liner' ? [15, 28, 1.6] : c.jet ? [9, 13, 1.3] : [7, 6, 1]; // 壊れる半径・めりこむ深さ・爆風
       if (wreck.raze(bp, R, { byPlayer: by, to: bp.clone().addScaledVector(dv, L) })) {
         GM.boom(bp.clone(), clamp(R * 1.7, 12, 20), by, pw, { nobld: true }); // 建物の壁で大爆発
         for (let k = c.type === 'liner' ? 5 : 2; k > 0; k--) effects.explode(bp.clone().add(new V((Math.random() - 0.5) * R * 1.5, (Math.random() - 0.3) * R, (Math.random() - 0.5) * R * 1.5)), new V(-dv.x * 7, 3, -dv.z * 7));
