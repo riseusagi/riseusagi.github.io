@@ -803,7 +803,7 @@ void main(){
       police.mechs.push(m); ui.big('ラフレシア', '尾の先の下へ行って乗りこめ', '', 3.5);
       return 'ラフレシアが現れた';
     },
-    SEAB7K91VSBR123XTM: () => { // F91（f91.js）。1 機だけ: もう一度入れると、だれも乗っていないのを呼び直す
+    FORMULA91: () => { // F91（f91.js）。1 機だけ: もう一度入れると、だれも乗っていないのを呼び直す
       if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
       for (const m of police.mechs) if (m.isF91 && !m.pilot) m.gone = true;
       const s = beside(16), m = new F91(GM, s.x, s.z); m.yaw = s.yaw + Math.PI;
