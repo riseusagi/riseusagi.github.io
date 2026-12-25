@@ -402,6 +402,12 @@ export function fieldType(x, z) {
   if (simplex2(x * 0.0021 + 4.4, z * 0.0021 - 8.8) > 0.25) return 0; // 森・牧草地
   return r < 0.35 ? 0 : r < 0.6 ? 1 : r < 0.8 ? 2 : 3;
 }
+// 山の中の、木のない場所（0〜1）: 広い草地と、小さな空き地
+export function clearing(x, z) {
+  const big = simplex2(x * 0.0042 + 31, z * 0.0042 - 17) + 0.28 * simplex2(x * 0.017 - 5, z * 0.017 + 8);
+  const small = simplex2(x * 0.013 + 71, z * 0.013 + 23) + 0.2 * simplex2(x * 0.05, z * 0.05 + 4);
+  return Math.max(smooth(0.2, 0.36, big), smooth(0.6, 0.72, small));
+}
 export function forestDensity(x, z) {
   return smooth(0.15, 0.45, simplex2(x * 0.0021 + 4.4, z * 0.0021 - 8.8)) * 0.9 + 0.1 * smooth(0.3, 0.6, simplex2(x * 0.01, z * 0.01));
 }

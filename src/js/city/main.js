@@ -16,6 +16,7 @@ import { Sea, makeWaterMaterial } from './sea.js';
 import { CarLOD } from './carlod.js';
 import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager } from './chunks.js';
+import { Wreck } from './wreck.js';
 import { World, boxBox } from './physics.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
 import { Vehicle, nitroPush, nitroSweep, NITRO_V } from './vehicle.js';
@@ -333,6 +334,9 @@ void main(){
   GM.enterMech = (m) => { if (!P.car && !P.mech) enterMech(m); };
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
+  const wreck = GM.wreck = new Wreck(GM, scene, M, chunks); // 建物が壊れる（wreck.js）
+  wreck.onChange = (cx, cz, st) => farCity.record(cx, cz, st, true);
+  if (touch) wreck.q = 0.5;
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
   GM.save = save;
   const interiors = GM.interiors = new Interiors(GM); // 建物の中（店・セーフハウス）
@@ -581,6 +585,8 @@ void main(){
     const p = c.body.pos.clone();
     effects.explode(p, c.body.v); audio.explosion(p);
     c.body.v.y += 5.5; c.body.w.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3);
+    // 飛んでいる物が建物にぶつかった: 機体の大きさだけ壊れる
+    if (c.boom && c.boomP && c.air) { const bp = c.boomP, dv = new V(bp.x - p.x, 0, bp.z - p.z).normalize(), R = c.type === 'liner' ? 13 : c.jet ? 7 : 5; wreck.raze(bp.clone().addScaledVector(dv, R * 0.45), R, { byPlayer: c === P.car || byPlayer }); }
     if (!c.dented) c.dentBlast(p.clone().addScaledVector(c.body.ax[2], c.spec.geo.L), 1); // 自分から爆発: 前（エンジン）がへこむ
     const pm = c.model.paint; pm.color.setHex(0x1b1917); pm.roughness = 0.95; pm.metalness = 0.15; pm.clearcoat = 0; pm.emissiveIntensity = 0;
     for (const o of world.bodies) {
@@ -629,6 +635,7 @@ void main(){
   GM.boom = (p, r, byPlayer, pow = 1, opt = {}) => {
     if (net.on && !opt.remote) net.sync.boomOut(p, r, pow, opt); // オンライン: みんなの画面でも爆発する
     if (!opt.noFx) { effects.explode(p, _zv); audio.explosion(p); }
+    if (!opt.remote && !opt.nobld) wreck.raze(p, clamp(r * 0.5 * Math.sqrt(pow), 2.2, 7), { byPlayer }); // 建物が壊れる（ほかの人の分は 'bw' で届く）
     const burn = opt.burn || (opt.shell && opt.shell.burn) || 0;
     for (const o of world.bodies) {
       const d = o.pos.distanceTo(p);
@@ -2461,6 +2468,7 @@ void main(){
     // 見た目のエフェクト（服屋で選ぶ。残像は human.js の Crowd が描く）
     if (!P.dead && !GM.scoped && (P.car ? P.car.bike : !P.mech && !P.pass)) personFx(P.person, dt, effects);
     if (net.on) for (const r of net.remotes.values()) if (r.st && !r.st.dead && !r.st.mech && !r.st.pass && (!r.st.car || (r.car && r.car.bike))) personFx(r.person, dt, effects);
+    wreck.update(dt);
     effects.update(dt, all, focus, camera.position, alpha, hits);
     audio.update(dt, P.car, all, camera, input.horn && !!P.car);
 

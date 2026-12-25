@@ -309,6 +309,15 @@ export class GameAudio {
     this.noiseBurst(d, t, 0.5, 'highpass', 3000, 800, 0.7, 0.5);
     this.metal(d, t + 0.05, 0.3, 0.7, 1.5);
   }
+  // 建物が崩れる音: 長い地鳴りと、割れる音の続き（g: 大きさ、dur: 秒）
+  collapse(pos, g = 1, dur = 5) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.noiseBurst(d, t, dur + 2, 'lowpass', 420, 50, 0.7, 1.9 * g);
+    this.tone(d, t, dur, 'sine', 48, 24, 1.1 * g);
+    const n = Math.min(14, Math.round(dur * 2.5));
+    for (let k = 0; k < n; k++) this.noiseBurst(d, t + dur * k / n + Math.random() * 0.15, 0.35, 'bandpass', 900 + Math.random() * 1600, 180, 0.8, (0.35 + Math.random() * 0.5) * g);
+  }
   cannon(pos) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime, d = this.out(pos);

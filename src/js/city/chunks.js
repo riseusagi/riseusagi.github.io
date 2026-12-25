@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
-  groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, signalState, heightAt,
+  groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, clearing, signalState, heightAt,
   waterAt, shoreLevel, coastDist, pondAt, blobR, SEA_Y, BEACH_W,
 } from './world.js';
 import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
@@ -207,8 +207,8 @@ export class ChunkManager {
 
   load(cx, cz, d, srvOnly = false) {
     const ch = { cx, cz, dist: d, srvOnly, base: null, props: null, index: new StaticIndex(cx * G, cz * G), pindex: null, treeMeshes: [], treeHi: null, details: [], detailVis: null, lamps: [], signals: [], house: [], parkPaths: [] };
-    this.buildBase(ch);
     this.chunks.set(this.key(cx, cz), ch);
+    this.buildBase(ch);
     if (d < Math.min(DETAIL_R, this.propVis + 40)) this.buildProps(ch);
     this.showByDist(ch, d);
     return ch;
@@ -327,10 +327,13 @@ export class ChunkManager {
     grp.position.set(x0, 0, z0); grp.updateMatrix(); grp.matrixAutoUpdate = false;
     this.addMesh(grp, B.road, this.M.road, { normals: true });
     const mk1 = this.addMesh(grp, B.mark, this.M.roadMark, { normals: true }); if (mk1) ch.details.push(mk1);
-    this.addMesh(grp, B.walk, this.M.walk, { cast: false });
+    ch.mWalk = this.addMesh(grp, B.walk, this.M.walk, { cast: false });
     this.addMesh(grp, B.ground, this.M.ground);
-    this.addMesh(grp, B.bld, this.M.building, { cast: true });
-    this.addMesh(grp, B.neon, this.M.neon, { cast: false });
+    ch.mBld = this.addMesh(grp, B.bld, this.M.building, { cast: true });
+    ch.mNeon = this.addMesh(grp, B.neon, this.M.neon, { cast: false });
+    // 壊せる建物（wreck.js）。屋上ヘリポートのビルは中を歩けるので壊れない
+    const own = (s) => s.building && s.c.x > x0 && s.c.x < x0 + G && s.c.z > z0 && s.c.z < z0 + G;
+    ch.blds = B.statics.filter((s) => own(s) && !s.heliport); ch.bldsX = B.statics.filter((s) => s.building && (s.heliport || !own(s)));
     if (this.M.water) { const wm = this.addMesh(grp, B.water, this.M.water, { receive: false }); if (wm) wm.renderOrder = 2; }
     const T = this.T, t = B.trees, FM = B.wild ? this.M.foliageWild : this.M.foliage;
     const push = (m) => { if (m) ch.treeMeshes.push(m); };
@@ -353,6 +356,7 @@ export class ChunkManager {
     ch.base = grp;
     this.scene.add(grp);
     this.occInfo(ch, B, grp);
+    if (this.onLoaded) this.onLoaded(ch);
   }
 
   // ------------------------------------------------------------ 隠れて見えない物を描かない（occlusion.js）
@@ -1096,7 +1100,7 @@ export class ChunkManager {
     const gs = 6.5;
     for (let gz = 0; gz < G / gs; gz++) for (let gx = 0; gx < G / gs; gx++) {
       const x = x0 + (gx + R()) * gs, z = z0 + (gz + R()) * gs;
-      let dens = forestDensity(x, z), mtn = false;
+      let dens = forestDensity(x, z), mtn = false, open = 0;
       if (wc > 0.05) {
         const w = wildAt(x, z);
         if (w > 0.05) {
@@ -1104,10 +1108,11 @@ export class ChunkManager {
           const tl = 118 + 22 * simplex2(x * 0.004, z * 0.004);
           if (g.ny < 0.74 || g.h > tl + 14) continue;          // 崖と森林限界より上は木なし
           dens = Math.max(dens, (0.62 + 0.3 * simplex2(x * 0.006 + 9, z * 0.006)) * Math.min(1, w * 2)) * (1 - smooth(tl - 25, tl + 14, g.h) * 0.85);
+          open = clearing(x, z) * Math.min(1, w * 3); dens *= 1 - open; // 草地・岩場
           mtn = g.h > 55;
         }
       }
-      const p = dens * 0.85 + 0.012;
+      const p = dens * 0.85 + 0.012 * (1 - open * 0.8);
       if (R() > p) continue;
       let bad = false;
       for (const [ex, ez, er] of excl) if ((x - ex) ** 2 + (z - ez) ** 2 < er * er) { bad = true; break; }
@@ -1251,6 +1256,9 @@ export class ChunkManager {
     const fd = forestDensity(x, z);
     if (fd > 0.3 || h < 90) { r *= 0.78; g *= 0.82; b *= 0.72; }
     const tl = 118 + 22 * simplex2(x * 0.004, z * 0.004);
+    // 木のない草地は明るい色（ところどころ乾いた草）
+    const op = clearing(x, z) * Math.min(1, w * 3);
+    if (op > 0) { r += (0.27 + n2 * 0.09 - r) * op * 0.85; g += (0.36 + n * 0.05 - g) * op * 0.85; b += (0.13 - b) * op * 0.85; }
     // 森林限界より上は枯れ草色
     const al = smooth(tl - 20, tl + 20, h);
     r += (0.42 + n2 * 0.06 - r) * al; g += (0.38 + n2 * 0.05 - g) * al; b += (0.24 - b) * al;

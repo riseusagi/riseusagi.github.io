@@ -85,7 +85,8 @@ if (abs(vFN.y) < 0.5) {
   tkey(tx, tz) { return tx + ',' + tz; }
 
   // 読みこんだ街区の本物の建物を覚える（chunks.js から）
-  record(cx, cz, statics) {
+  // hurt: 建物が壊れた（wreck.js）。残った形で覚えなおす
+  record(cx, cz, statics, hurt = false) {
     const L = [];
     for (const s of statics) {
       if (!s.building || s.h[0] < 1.5 || s.h[2] < 1.5 || s.h[1] * 2 < 3) continue;
@@ -94,9 +95,9 @@ if (abs(vFN.y) < 0.5) {
     }
     for (let i = L.length - 1; i >= 0; i--) if (L.some((o, j) => j !== i && inside(L[i], o))) L.splice(i, 1);
     const k = this.key(cx, cz), old = this.cache.get(k);
-    if (old && old.length === L.length) return;
+    if (old && old.length === L.length && !hurt) return;
     if (this.cache.size > 30000) this.cache.clear();
-    this.cache.set(k, L);
+    L.hurt = hurt; this.cache.set(k, L);
     const tk = this.tkey(Math.floor(cx / TILE), Math.floor(cz / TILE));
     this.ver.set(tk, (this.ver.get(tk) || 0) + 1);
   }
@@ -110,6 +111,7 @@ if (abs(vFN.y) < 0.5) {
     const pal = P.pal;
     const real = this.cache.get(this.key(cx, cz));
     const colOf = () => { const c = pal[Math.floor(R() * pal.length)], t = 0.9 + R() * 0.2; return [c[0] * t, c[1] * t, c[2] * t]; };
+    if (real && real.hurt && !real.length) return; // 全部崩れた
     if (real && real.length) {
       // 重なっている箱は同じ色・同じ窓にする（同じ面どうしが前後を取りあっても見た目が変わらない＝ちらつかない）
       const grp = real.map((_, i) => i), root = (i) => (grp[i] === i ? i : (grp[i] = root(grp[i])));

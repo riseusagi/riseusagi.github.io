@@ -418,7 +418,7 @@ class Craft extends Vehicle {
     if (dv > th && this.time - this.lastDent > 0.1) {
       this.lastDent = this.time;
       this.health = Math.max(0, this.health - (dv - th) * k);
-      if (dv > boomAt) this.boom = true;
+      if (dv > boomAt) { this.boom = true; this.boomP = b.impactP.clone(); }
       if (this.health <= 0) this.engineDead = true;
     }
     return dv;

@@ -26,7 +26,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000;
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -130,6 +130,8 @@ export class NetSync {
     net.sendTo(peer, this.worldState('wj'), true);
     const L = [...this.broken.values()];
     for (let i = 0; i < L.length; i += 300) net.sendTo(peer, { t: 'bkl', L: L.slice(i, i + 300) }, true);
+    const H = GM.wreck.all().slice(-3000);
+    for (let i = 0; i < H.length; i += 300) net.sendTo(peer, { t: 'bwl', L: H.slice(i, i + 300) }, true);
   }
   // 参加者: 参加前の自分の世界を片づける
   // full: ワールドリセット（チート）。チートで出した車も消す（乗っている物は残す）
@@ -155,6 +157,7 @@ export class NetSync {
     tryDo(() => { for (const b of [...GM.boats]) if (!keep(b)) GM.leisure.removeBoat(b); });
     tryDo(() => { for (const p of [...GM.peds.list]) GM.peds.remove(p); for (const d of [...GM.peds.drops]) GM.peds.killDrop(d); });
     tryDo(() => GM.effects.clearDebris());
+    tryDo(() => GM.wreck.reset());
     tryDo(() => { for (const s of [...GM.chunks.broken]) GM.chunks.restoreStatic(s); });
     tryDo(() => { if (GM.rail) for (const tr of GM.rail.trains) for (const c of tr.cars) c.pas = null; });
     this.broken.clear();
@@ -175,6 +178,14 @@ export class NetSync {
   remember(k, p) {
     this.broken.set(k, p);
     if (this.broken.size > MAX_BROKEN) this.broken.delete(this.broken.keys().next().value);
+  }
+  // 建物が壊れた（wreck.js）: 当たった場所と半径だけを送る。形はどの画面でも同じになる
+  wreckOut(h) { this.net.out({ t: 'bw', h }, true); }
+  wreckIn(h, fx) {
+    if (!Array.isArray(h) || h.length !== 4 || !h.every(num)) return;
+    const W = this.GM.wreck, r = clamp(h[3], 0, 16);
+    if (fx) { W.raze(new V(h[0], h[1], h[2]), r, { remote: true }); return; }
+    W.preload([h[0], h[1], h[2], r]);
   }
   breakIn(p, fx) {
     if (!vec3(p)) return;
@@ -516,6 +527,8 @@ export class NetSync {
       case 'wj': if (net.role === 'guest') { this.resetWorld(); this.applyWorld(m, true); this.GM.toast('オンライン: ホストの世界に合わせた', 2.5); } break;
       case 'ws': if (net.role === 'guest') this.applyWorld(m, false); break;
       case 'bkl': if (Array.isArray(m.L)) for (const p of m.L) this.breakIn(p, false); break;
+      case 'bwl': if (Array.isArray(m.L)) for (const h of m.L.slice(0, 300)) this.wreckIn(h, false); break;
+      case 'bw': this.wreckIn(m.h, true); break;
       case 'bk': this.breakIn(m.p, true); break;
       case 'sl': this.shellIn(m); break;
       case 'bo': this.boomIn(m); break;
