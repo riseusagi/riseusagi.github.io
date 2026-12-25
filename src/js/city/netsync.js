@@ -24,7 +24,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000;
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -207,6 +207,16 @@ export class NetSync {
     if (m.snd === 'cannon') GM.audio.cannon(p); else if (m.snd === 'beam') GM.audio.beam(p);
     const d = v.clone().normalize(), fx = GM.effects;
     for (let k = 0; k < 12; k++) fx.glow.emit(p.x, p.y, p.z, d.x * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, d.y * 6 + (Math.random() - 0.5) * 4, d.z * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, 0.15, 1.2, 0.3, 6, 3, 1.2, 1);
+  }
+  // ラフレシアの触手が弾を落とした。ほかの人の弾なら、持ち主の画面でも消してもらう
+  swatOut(s, p) { if (s.key) this.net.out({ t: 'sx', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)] }, true); }
+  swatIn(m) {
+    const GM = this.GM, po = GM.police;
+    if (typeof m.k !== 'string' || !vec3(m.p)) return;
+    const i = po.shells.findIndex((s) => s.key === m.k && !s.beam);
+    if (i >= 0) { GM.scene.remove(po.shells[i].mesh); po.shells.splice(i, 1); }
+    const p = new V(m.p[0], m.p[1], m.p[2]);
+    if (p.distanceTo(GM.focusPos()) < 1500) { GM.effects.explode(p, new V()); GM.audio.explosion(p); }
   }
   // 爆発（main.js の GM.boom から）
   boomOut(p, r, pow, opt = {}) {
@@ -492,6 +502,7 @@ export class NetSync {
       case 'bk': this.breakIn(m.p, true); break;
       case 'sl': this.shellIn(m); break;
       case 'bo': this.boomIn(m); break;
+      case 'sx': this.swatIn(m); break;
       case 'm': this.mechIn(m); break;
       case 'mh': this.mechHurtIn(m); break;
       case 'ci': this.impulseIn(m); break;

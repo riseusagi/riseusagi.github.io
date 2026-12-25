@@ -204,8 +204,22 @@ export class Raf {
     }
     this.next -= dt;
     if (C && C.beam && this.fireT <= 0) { this.fireT = 0.11; this.beam(look); }
+    if (C) this.guard();
     for (const T of L) {
       T.cool -= dt; T.prev.copy(T.tip);
+      if (T.st === 3) { // 飛んでくる弾を落としにいく（弾の少し先をねらって追いかける）
+        const s = T.shell; T.t += dt;
+        if (!s || !C || T.t > 3 || !GM.police.shells.includes(s)) { T.st = 0; T.shell = null; T.vel.set(0, 0, 0); continue; }
+        const D = T.tip.distanceTo(s.pos), v = 330;
+        _a.copy(s.pos).addScaledVector(s.vel, Math.min(0.5, D / (v + s.vel.length()))); // 出会う所
+        _b.subVectors(_a, T.root); if (_b.length() > REACH) _a.copy(T.root).addScaledVector(_b, REACH / _b.length());
+        _b.subVectors(_a, T.tip); const l = _b.length(), st = v * dt;
+        if (l > 0.01) { T.dir.lerp(_c.copy(_b).divideScalar(l), 0.4).normalize(); T.tip.addScaledVector(_b, Math.min(1, st / l)); }
+        // 届いた。または、もう機体のすぐそばまで来た
+        const dx = s.pos.x - this.pos.x, dz = s.pos.z - this.pos.z, reach = 3 + s.vel.length() * dt;
+        if (T.tip.distanceTo(s.pos) < reach || (dx * dx + dz * dz < 17 * 17 && s.pos.y < this.pos.y + 46)) { T.tip.copy(s.pos); this.swat(s); T.shell = null; T.st = 2; T.t = 0; T.vel.set(0, 0, 0); }
+        continue;
+      }
       if (T.st === 1) { // ため → 突き
         T.t += dt;
         if (T.t < 0.16) { const e = T.t / 0.16; T.tip.lerpVectors(T.from, T.mid, e * (2 - e)); T.dir.lerp(look, Math.min(1, dt * 20)).normalize(); continue; }
@@ -231,6 +245,33 @@ export class Raf {
       T.dir.lerp(_c, 1 - Math.exp(-(C ? 8 : 3) * dt)).normalize();
     }
     void GM;
+  }
+  // 脳波コントロールの守り: 向かってくるミサイル・ロケット・砲弾（ビームは除く）に、いちばん近い触手を 1 本ずつ向ける
+  guard() {
+    const S = this.GM.police.shells;
+    for (const s of S) {
+      if (s.beam || s.from === this || s.swat || (s.byPlayer && !s.ghost)) continue;
+      const cx = this.pos.x - s.pos.x, cy = this.pos.y + 20 - s.pos.y, cz = this.pos.z - s.pos.z, d2 = cx * cx + cy * cy + cz * cz;
+      if (d2 > 170 * 170) continue;
+      const v2 = s.vel.lengthSq() || 1, t = (cx * s.vel.x + cy * s.vel.y + cz * s.vel.z) / v2; // 最も近づくまでの時間
+      if (s.home !== this) {
+        if (t < 0 || t > 3) continue;
+        const mx = cx - s.vel.x * t, my = cy - s.vel.y * t, mz = cz - s.vel.z * t;
+        if (mx * mx + my * my + mz * mz > 30 * 30) continue; // 当たらない弾は放っておく
+      }
+      let best = null, bd = Infinity;
+      for (const T of this.T.L) { if (T.st === 3) continue; const d = T.tip.distanceToSquared(s.pos) + (T.st ? 4e4 : 0); if (d < bd) { bd = d; best = T; } }
+      if (!best) return;
+      best.st = 3; best.t = 0; best.shell = s; s.swat = true;
+    }
+  }
+  // 弾を空中で落とす（爆発は見た目だけ）
+  swat(s) {
+    const GM = this.GM, po = GM.police, p = s.pos.clone(), i = po.shells.indexOf(s);
+    if (i >= 0) { GM.scene.remove(s.mesh); po.shells.splice(i, 1); }
+    GM.effects.explode(p, _a.set(0, 0, 0)); GM.audio.explosion(p);
+    GM.camShake(clamp(0.6 - p.distanceTo(GM.camera.position) / 160, 0, 0.5));
+    if (GM.net && GM.net.on) GM.net.sync.swatOut(s, p);
   }
   strike(T) {
     T.st = 1; T.t = 0; T.from.copy(T.tip);
