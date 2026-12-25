@@ -3,7 +3,8 @@
 (() => {
   "use strict";
   let threeP = null;
-  const touch = matchMedia("(pointer: coarse)").matches;
+  // ペンやマウスの設定で coarse にならない Android もあるので、機種の名前でも見る
+  const touch = matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 0 && /Android|iPhone|iPad/.test(navigator.userAgent));
 
   const G = {
     touch,
@@ -58,7 +59,7 @@
         if (st.id !== null) return;
         e.preventDefault();
         st.id = e.pointerId;
-        zone.setPointerCapture(e.pointerId);
+        try { zone.setPointerCapture(e.pointerId); } catch { st.id = null; return; }
         const r = box.getBoundingClientRect();
         ox = e.clientX; oy = e.clientY;
         base.style.left = ox - r.left + "px";
@@ -89,7 +90,7 @@
       const st = { on: false };
       btn.addEventListener("pointerdown", (e) => {
         e.preventDefault();
-        btn.setPointerCapture(e.pointerId);
+        try { btn.setPointerCapture(e.pointerId); } catch { /* 重くて、もう指が離れている */ }
         st.on = true;
         btn.classList.add("on");
         if (onDown) onDown();

@@ -1391,17 +1391,23 @@ void main(){
   addEventListener('mouseup', (e) => { if (e.button === 0) ms.l = false; if (e.button === 2) ms.r = false; });
   box.addEventListener('contextmenu', (e) => e.preventDefault());
   // iOS: 連続タップ・ピンチで画面が拡大されないようにする（2 回目のタップは自分で click を出す）
-  let lastTouchEnd = 0;
+  let lastTouchEnd = 0; const extra = new Set(); // extra: ほかの指を置いたまま触れた指（ブラウザは click を出さない）
+  const extraEnd = (e) => { let hit = false; for (const t of e.changedTouches) if (extra.delete(t.identifier)) hit = true; return hit; };
+  box.addEventListener('touchcancel', extraEnd);
   box.addEventListener('touchend', (e) => {
-    const now = performance.now();
-    if (now - lastTouchEnd < 350) {
+    const now = performance.now(), t = e.changedTouches[0];
+    if (extraEnd(e)) { // スティックを倒したまま「スマホ」「全画面」などを押した
+      if (e.cancelable) e.preventDefault();
+      const b = e.target.closest && e.target.closest('button, [data-tab], input'), o = document.elementFromPoint(t.clientX, t.clientY);
+      if (b && o && b.contains(o)) b.click();
+    } else if (now - lastTouchEnd < 350 && e.cancelable) { // cancelable でない = スクロールの終わり
       e.preventDefault();
       const b = e.target.closest && e.target.closest('button, [data-tab], input');
       if (b && b.closest('.oc-panel, .g3d-ov, .oc-phone-btn, .g3d-fs')) b.click();
     }
     lastTouchEnd = now;
   }, { passive: false });
-  box.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && !e.target.closest('.oc-touch')) e.preventDefault(); }, { passive: false });
+  box.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && !e.target.closest('.oc-touch')) { e.preventDefault(); for (const t of e.changedTouches) extra.add(t.identifier); } }, { passive: false });
   for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) box.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
   addEventListener('mousemove', (e) => {
     if (!GM.mouseLocked || GM.paused) return;
