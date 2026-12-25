@@ -18,7 +18,7 @@ import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager } from './chunks.js';
 import { World, boxBox } from './physics.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
-import { Vehicle } from './vehicle.js';
+import { Vehicle, nitroPush } from './vehicle.js';
 import { CARS, SPORT_COLORS, CAR_COLORS } from './cars.js';
 import { RIDES } from './aircraft.js';
 import { Ambulance } from './ambulance.js';
@@ -569,6 +569,11 @@ void main(){
 
   // 爆発
   function explodeCar(c, byPlayer) {
+    if (c.bicycle) { // 自転車は燃えない: 吹き飛んで倒れるだけ
+      c.burnT = 0; c.body.v.y += 5; if (c.body.sleeping) c.body.wake();
+      if (c.occupied) c.crash(8); else c.fallT = 4;
+      return;
+    }
     c.exploded = true; c.health = 0; c.engineDead = true; c.lights = false;
     const p = c.body.pos.clone();
     effects.explode(p, c.body.v); audio.explosion(p);
@@ -734,7 +739,7 @@ void main(){
       c.color = col; c.model.paint.color.setHex(col); syncGlow(c); return 'ペンキで塗り替えた';
     },
     BATANKYU: () => { if (P.dead) return 'もうたおれている'; wasted({}); return 'ばたんきゅー'; }, // 自分をたおす
-    NITRO: () => toggle('nitro', '車の加速 3 倍 ON', '車の加速 3 倍 OFF'),
+    NITRO: () => toggle('nitro', '車・バイク・船の加速 3 倍 ON', '車・バイク・船の加速 3 倍 OFF'),
     HEIWA: () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
     HAYAOKURI: () => toggle('fast', '時間が 10 倍で進む ON', '時間が 10 倍で進む OFF'),
     IPPATSU: () => toggle('punch', 'パンチ一撃 ON', 'パンチ一撃 OFF'),
@@ -2040,7 +2045,6 @@ void main(){
     realT += dt;
     if (!GM.cheats.clock) GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1) * (net.on ? net.cfg.time : 1)) % 24; // オンラインはサーバー設定の時間の進み
     if (P.car) {
-      P.car.boostK = GM.cheats.nitro ? 3 : 1;
       if (GM.cheats.rainbow && !P.car.exploded && P.car.model.paint) { P.car.model.paint.color.setHSL((realT * 0.25) % 1, 0.85, 0.5); syncGlow(P.car); }
     }
     GM.time = simTime;
@@ -2145,6 +2149,7 @@ void main(){
     hitMap.clear();
     while (acc >= FDT && n < 8) {
       for (const c of all) c.step(FDT);
+      if (GM.cheats.nitro && P.car && !P.car.ghost) nitroPush(P.car, FDT);
       world.step(FDT);
       simTime += FDT;
       for (const c of all) {

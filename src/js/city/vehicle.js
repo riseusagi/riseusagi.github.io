@@ -30,6 +30,27 @@ function tireCurveLat(s) {
   return 1 - 0.13 * (1 - Math.exp(-(s - 1) * 1.2));
 }
 
+// チートの NITRO: ふだんの加速の 2 倍ぶんを車体に直接足す（合わせて 3 倍）。1 刻みごとに呼ぶ
+// エンジンの力を 3 倍にすると、タイヤが空転するか空転防止に消されて速くならないので、タイヤを通さない
+export function nitroPush(c, dt) {
+  const b = c.body, sp = c.spec, I = c.input, m = b.mass, v = c.vf;
+  if (c.air || c.exploded || (c.engineDead && !c.bicycle) || c.fallT > 0 || I.hand > 0.1) return;
+  const back = c.gear < 0 && c.auto && !c.bike && !c.boat;
+  const thr = back ? I.down : I.up;
+  if (thr < 0.05 || (back ? I.up : I.down) > 0.1) return; // ブレーキ中は押さない
+  let a;
+  if (c.boat) a = sp.geo.thrust / m * Math.min(1, (c.wet || 0) * 1.6);
+  else if (c.bike) a = c.legs.some((w) => w.contact) ? Math.min(sp.drive, sp.power / Math.max(2, Math.abs(v))) / m * clamp((1.45 - v / sp.maxV) / 0.4, 0, 1) : 0;
+  else if (c.gear !== 0 && c.wheels.some((w) => w.contact)) {
+    if (!c._pMax) for (const [n, t] of sp.torque) c._pMax = Math.max(c._pMax || 0, n * t / RPM * 0.9);
+    a = Math.min(sp.mu * 9.81 * (sp.drive === 2 ? 1 : 0.55), c._pMax * (c.tuneE || 1) / (m * Math.max(3, Math.abs(v))));
+    if (c.gear < 0) a *= -clamp(1.3 + v / 14, 0, 1); // バックは出しすぎない
+  }
+  if (!a) return;
+  if (b.sleeping) b.wake();
+  b.v.addScaledVector(b.ax[2], 2 * a * thr * dt);
+}
+
 export class Vehicle {
   constructor(type, spec, { color, scene, plateTex = null, darkRims = false, model = null }) {
     this.type = type; this.spec = spec;
@@ -243,7 +264,7 @@ export class Vehicle {
     const tmax = interp(sp.torque, sp.redline * 0.7);
     const eb = tmax * 0.13 * (0.3 + 0.7 * this.rpm / sp.redline);
     const turbo = T && T.turbo ? 1 + (T.turbo === 1 ? 0.18 : 0.34) * clamp((this.rpm / sp.redline - 0.4) / 0.3, 0, 1) : 1;
-    const healthF = turbo * (this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300) * (this.boostK || 1) * (this.tuneE || 1); // boostK: チートの NITRO。tuneE: 改造したエンジン
+    const healthF = turbo * (this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300) * (this.tuneE || 1); // tuneE: 改造したエンジン
     if (this.gear === 0 || shifting) {
       const free = sp.idle + thr * (sp.redline * 1.02 - sp.idle);
       this.rpm = damp(this.rpm, shifting ? Math.max(sp.idle, shaftRpm * 0.85 + thr * 600) : free, shifting ? 14 : 6, dt);

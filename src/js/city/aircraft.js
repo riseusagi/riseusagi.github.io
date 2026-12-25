@@ -747,6 +747,7 @@ export class Bike extends Craft {
   constructor(type, color, scene) {
     super(type, color, scene);
     this.bike = true; this.bicycle = type === 'bicycle';
+    if (this.bicycle) Object.defineProperty(this, 'health', { get: () => 1000, set() {} }); // 自転車はエンジンが無い: 撃たれても爆風でも壊れず、煙も火も出ない
     const sp = this.spec, g = sp.geo, cg = this.cgH, m = sp.mass;
     this.makeBody([{ c: new V(0, g.boxY - cg, 0), h: new V(0.2, g.boxH, g.L * 0.4) }], new V(m * 0.3, m * 0.25, m * 0.1), 0.55, 0.05);
     this.legs = [leg(0, g.wheelR - cg, g.wb / 2, g.wheelR, m * 0.5, 0.05, 0.75), leg(0, g.wheelR - cg, -g.wb / 2, g.wheelR, m * 0.5, 0.05, 0.75)];
@@ -822,7 +823,7 @@ export class Bike extends Craft {
     const b = this.body;
     if (b.impact <= 0) return 0;
     const dv = b.impact / b.mass;
-    if (dv > 3 && this.time - this.lastDent > 0.1) { this.lastDent = this.time; this.health = Math.max(0, this.health - (dv - 3) * (this.bicycle ? 0 : 40)); if (this.health <= 0 && !this.bicycle) this.engineDead = true; }
+    if (dv > 3 && this.time - this.lastDent > 0.1) { this.lastDent = this.time; this.health = Math.max(0, this.health - (dv - 3) * 40); if (this.health <= 0 && !this.bicycle) this.engineDead = true; }
     if (this.occupied && dv > (this.bicycle ? 4.5 : 6)) this.crash(dv);
     return dv;
   }
