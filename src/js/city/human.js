@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from './noise.js';
 import { initRag, stepRag, ragBones } from './ragdoll.js';
-import { COSTUMES, costumeGeo, costumeMat, dress, isGhost } from './costumes.js';
+import { COSTUMES, costumeGeo, costumeMat, dress, jawY, holeK, AKU_TOP, isGhost } from './costumes.js';
 
 const TAU = Math.PI * 2;
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -208,7 +208,7 @@ export class Crowd {
       if (P.f === 1) { // マント: 付け根から、速いほど後ろへなびく
         const t = p._cape = (p._cape ?? 0) + ((0.1 + Math.min(p.sit ? 6 : p.speed || 0, 9) * 0.11 + (p.air > 0 ? 0.5 : 0)) - (p._cape ?? 0)) * 0.06;
         _l.makeRotationX(t + Math.sin(performance.now() * 0.006) * 0.03 * Math.min(1, t * 2)); _l.setPosition(P.p[0], P.p[1], P.p[2]); _w.multiply(_l); _w.scale(_s.set(P.s[0], P.s[1], P.s[2]));
-      } else _w.multiply(P.mtx);
+      } else { if (P.f === 3) { const k = holeK(p.mouth); _l.makeScale(1, k, 1); _l.setPosition(0, AKU_TOP * (1 - k), 0); _w.multiply(_l); } else if (P.f === 2) _w.multiply(_l.makeTranslation(0, jawY(p.mouth), 0)); _w.multiply(P.mtx); }
       const e = _w.elements; e[12] -= this.ox; e[13] -= this.oy; e[14] -= this.oz;
       im.setMatrixAt(im.count, _w); im.setColorAt(im.count, _c.setHex(col)); im.count++;
       if (this._rec) this._rec.push(im, _w.clone(), col);

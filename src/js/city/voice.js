@@ -36,6 +36,8 @@ function level(an) {
   return Math.sqrt(s / _buf.length);
 }
 
+const mouthOf = (lvl) => clamp((lvl - 0.008) * 7, 0, 1); // 声の大きさ → 口の開き（悪魔博士のコスチュームの口が動く）
+
 export class Voice {
   constructor(net) {
     this.net = net;
@@ -74,6 +76,7 @@ export class Voice {
     this.stop();
     for (const o of this.outs.values()) this.dropOut(o);
     this.outs.clear(); this.map.clear();
+    if (this.GM.P && this.GM.P.person) this.GM.P.person.mouth = undefined;
   }
   // 参加者: ホストから「この番はこの人」
   onMap(m) {
@@ -148,6 +151,7 @@ export class Voice {
       for (const [id, tr] of w) if (tr && !this.outs.has(id)) { const o = this.makeOut(tr); if (o) this.outs.set(id, o); }
     }
     const GM = this.GM, P = GM.P, CS = GM.CS, vol = clamp(Number(CS.voiceVol ?? 1) || 0, 0, 2), near = CS.voiceNear !== false;
+    for (const r of N.remotes.values()) if (r.person && !(r.st && r.st.vo)) r.person.mouth = undefined;
     for (const [id, o] of this.outs) {
       const r = N.remotes.get(id);
       let k = vol;
@@ -155,7 +159,9 @@ export class Voice {
       o.g.gain.setTargetAtTime(k, o.g.context.currentTime, 0.1);
       o.lvl = o.lvl * 0.7 + level(o.an) * 0.3;
       if (r) r.talk = o.lvl > 0.015 && !!(r.st && r.st.vo);
+      if (r && r.person && r.st && r.st.vo) r.person.mouth = mouthOf(o.lvl);
     }
     this.level = this.micAn && !this.muted ? this.level * 0.7 + level(this.micAn) * 0.3 : 0;
+    if (P.person) P.person.mouth = this.on ? mouthOf(this.level) : undefined; // マイクを切っているときは元の顔
   }
 }
