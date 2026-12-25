@@ -497,7 +497,7 @@ export class Police {
       if (!m.isDom && m.dead && !m.counted) { m.counted = true; this.mechNext = Math.max(this.mechNext, 15); }
       // ジムどうしは重ならない
       for (const o of this.mechs) {
-        if (o === m || o.dead || m.dead) continue;
+        if (o === m || o.dead || m.dead || Math.abs(o.pos.y - m.pos.y) > 25) continue;
         const dx = m.pos.x - o.pos.x, dz = m.pos.z - o.pos.z, dd = dx * dx + dz * dz;
         if (dd < 144 && dd > 1e-4) { const k = (12 - Math.sqrt(dd)) * 0.5 * Math.min(1, dt * 4) / Math.sqrt(dd); m.pos.x += dx * k; m.pos.z += dz * k; }
       }
@@ -811,7 +811,7 @@ export class Police {
       }
       // ジムの弾は味方のジムに当たらない（警察のジムどうし／プレイヤーが乗ったジムは自分の弾）
       const fromMech = !!(s.from && s.from.isMech);
-      const canHit = (m) => m !== s.from && (!fromMech || !!m.pilot !== !!s.from.pilot);
+      const canHit = (m) => m !== s.from && (!fromMech || s.from.isRaf || !!m.pilot !== !!s.from.pilot);
       // ジムは弾の通り道（1.2m きざみ）で調べる（速い弾・重いときにすり抜けない）
       if (!hit) {
         const steps = Math.max(1, Math.ceil(a.distanceTo(n) / 1.2));
