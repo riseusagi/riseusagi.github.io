@@ -2272,7 +2272,7 @@ void main(){
     const nc = !rcar && !P.car && !P.mech && !P.pass && !nm && !here && !leisure.busy && !inRail ? nearestCar() : null;
     const pm = P.mech;
     const air = P.car && P.car.air ? P.car : null;
-    const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `${air.blimp || air.hover ? 'エンジン' : 'ローター'} ${Math.round(air.rotorK * 100)}%　` : ''}${air.jet ? `速さ ${Math.round(air.speed * 3.6)}km/h　スロットル ${Math.round(air.thr * 100)}%${air.ab > 0.5 ? '＋AB' : ''}　` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
+    const airTxt = air ? `${air.spec.name}　高度 ${Math.max(0, Math.round(air.alt))}m　${air.heli && air.rotorK < 0.99 ? `${air.blimp || air.hover ? 'エンジン' : 'ローター'} ${Math.round(air.rotorK * 100)}%　` : ''}${air.jet ? `速さ ${Math.round(air.speed * 3.6)}km/h　スロットル ${Math.round(air.thr * 100)}%${air.ab > 0.5 ? '＋AB' : ''}　${air.airK < 0.7 ? `エンジン出力 ${Math.round(air.airK * 100)}%${air.airTop ? '（空気が薄く、これ以上は登れません）' : ''}　` : ''}` : ''}${touch ? '「降りる」' : 'F'}: 降りる` : null;
     const chuteTxt = !P.car && !P.mech && (P.chute || P.canChute) ? `${touch ? '「ジャンプ」' : 'Space'}: パラシュートを${P.chute ? 'しまう' : '開く'}` : null;
     const inTxt = !P.dead && interiors.cur ? interiors.prompt(touch) : null;
     if (interiors.cur && !P.dead) ui.prompt(inTxt); // 建物の中: 外の車・ジムなどは出さない

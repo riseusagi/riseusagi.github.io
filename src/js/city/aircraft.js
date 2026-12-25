@@ -582,6 +582,9 @@ export class Blimp extends Heli {
 // ---------------------------------------------------------------- 戦闘機
 // W/S でスロットルを上げ下げ（離すとそのまま。いちばん上で W を押し続けるとアフターバーナー）、Space/Shift で機首を上げ下げ、A/D で傾けて曲がる。
 // 機首の向きへ速度が向く（ゲームらしい飛び方）。55m/s をこえると重力を打ち消すので、道路を走って Space で離陸
+// 高い所ほど空気が薄くなり、エンジンの力・翼の揚力・舵の効きが弱まる。登れなくなった高さが、その機体の上限になる
+// [力が約 37% に落ちる高さ, 水平に飛び続けられるおよその上限]（m）。ゲームの空に合わせて実際より低く縮めてある
+const AIR_H = { prop: [750, 1200], liner: [2300, 2500], jet: [2000, 4000] };
 export class Jet extends Craft {
   constructor(color, scene, type = 'jet') {
     super(type, color, scene);
@@ -610,11 +613,16 @@ export class Jet extends Craft {
     if (on) this.thr = clamp(this.thr + ((I.up > 0.1 ? 1 : 0) - (I.down > 0.1 ? 1 : 0)) * 0.8 * dt, 0, 1);
     else this.thr = Math.max(0, this.thr - dt * 0.5);
     this.ab = clamp(this.ab + (on && this.jp.ab && this.thr > 0.98 && I.up > 0.1 ? 3 : -3) * dt, 0, 1);
-    const T = this.thr + this.ab * 0.6, s = this.speed, gk = this.GM && this.GM.world ? (this.GM.world.gravK ?? 1) : 1;
+    // 空気の濃さ（1 = 地上）。0.05 より薄い所は、勢いで上がり続けないように押し戻す
+    const [AH, top] = AIR_H[this.type] || AIR_H.jet, ad = this.airK = Math.min(1, Math.exp(-b.pos.y / AH)), over = b.pos.y - AH * 3;
+    this.airTop = b.pos.y > top * 0.92;
+    if (over > 0 && b.v.y > 0) b.f.y -= m * b.v.y * Math.min(20, over / 100);
+    const T = (this.thr + this.ab * 0.6) * ad, s = this.speed, gk = this.GM && this.GM.world ? (this.GM.world.gravK ?? 1) : 1;
     const JP = this.jp; b.f.addScaledVector(fwd, m * JP.thrust * T);
-    if (s > 0.01) { const d = (0.02 + 0.0011 * s) * m; b.f.x -= b.v.x * d; b.f.y -= b.v.y * d; b.f.z -= b.v.z * d; }
+    if (s > 0.01) { const d = (0.02 + 0.0011 * s * Math.max(0.35, ad)) * m; b.f.x -= b.v.x * d; b.f.y -= b.v.y * d; b.f.z -= b.v.z * d; }
     // 揚力: 前へ 55m/s で重力をちょうど打ち消す
-    b.f.y += m * 9.81 * gk * clamp((Math.max(0, this.vf) / JP.liftV) ** 2, 0, 1);
+    const lf = clamp((Math.max(0, this.vf) / JP.liftV) ** 2 * ad, 0, 1);
+    b.f.y += m * 9.81 * gk * lf;
     const pin = on ? I.lift || 0 : 0, st = on ? I.steer : 0;
     this.gearK = JP.fixedGear ? 1 : clamp(this.gearK + (this.alt < 30 ? 1 : -1) * 1.5 * dt, 0, 1); // 低いときだけ脚を出す
     // 脚が出ていれば車輪で支える（ブレーキはスロットル 0 で S。前輪で向きを変える）
@@ -631,8 +639,9 @@ export class Jet extends Craft {
       wp = this.vf > JP.liftV * 0.82 && pin > 0 ? -0.55 * Math.min(1, JP.turn * 1.6) : b.w.dot(left); wr = -roll * 3; wy = b.w.dot(up);
       void pitch;
     } else {
-      const ctl = clamp(s / (JP.liftV * 0.82), 0.15, 1) * JP.turn; // 遅いと舵が効かない
+      const ctl = clamp(s * Math.sqrt(ad) / (JP.liftV * 0.82), 0.15, 1) * JP.turn; // 遅いと舵が効かない（空気が薄くても）
       wp = -pin * 1.25 * ctl;
+      if (on && pitch > -0.35) wp += (1 - lf) * (1 - ad) * 1.6; // 空気が薄くて支えきれない: 機首が下がる
       wr = st * 2.4 * ctl;
       wy = -st * 0.22 * ctl;
     }
@@ -642,14 +651,14 @@ export class Jet extends Craft {
     b.w.lerp(_a, on || ground ? k : k * 0.2);
     // 空中: 速度が機首の向きへ寄る
     const s0 = JP.liftV * 0.45;
-    if (!ground && s > s0) { _v.copy(fwd).multiplyScalar(s); b.v.lerp(_v, (1 - Math.exp(-2.2 * dt)) * clamp((s - s0) / (s0 * 1.4), 0, 1)); }
+    if (!ground && s > s0) { _v.copy(fwd).multiplyScalar(s); b.v.lerp(_v, (1 - Math.exp(-2.2 * dt * Math.max(0.25, ad))) * clamp((s - s0) / (s0 * 1.4), 0, 1)); }
     this.rpm = this.spec.idle + (this.spec.redline - this.spec.idle) * clamp(T / 1.6, 0, 1);
     this.throttle = clamp(T / 1.6 + 0.2, 0, 1); this.gear = 1;
   }
   handleImpact() { return this.impactDamage(5, 55, 16); }
   syncVisual(alpha) {
     this.syncBase(alpha);
-    const M = this.model, T = this.thr + this.ab * 0.6;
+    const M = this.model, T = (this.thr + this.ab * 0.6) * (this.airK ?? 1);
     const vis = T > 0.04;
     for (const f of M.flames) { f.visible = vis; f.scale.set(0.85 + this.ab * 0.3, 0.85 + this.ab * 0.3, 0.6 + T * 2.2 + this.ab * 1.5 + Math.random() * 0.25); }
     M.flameMat.color.setRGB(1.2 + this.ab * 0.8, 0.55 + this.ab * 0.5, 0.25 + this.ab * 0.9);

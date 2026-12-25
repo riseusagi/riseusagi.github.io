@@ -38,7 +38,7 @@ function nitroAir(c, dt, K) {
   const b = c.body, I = c.input, f = b.ax[2];
   if (!c.occupied || c.engineDead) return;
   if (c.jet) {
-    const T = c.thr + c.ab * 0.6;
+    const T = (c.thr + c.ab * 0.6) * (c.airK ?? 1); // 空気の薄い所では弱い
     if (T > 0.02 && !(I.down > 0.1)) b.v.addScaledVector(f, (K - 1) * c.jp.thrust * T * dt);
     return;
   }
