@@ -8,6 +8,7 @@ import { rng, hashi, clamp } from './noise.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { TILE } from './textures.js';
 import { makeStatic } from './chunks.js';
+import { boxBox, BB } from './physics.js';
 import { BlockWorld, blockBody, msBody } from './blocks.js';
 
 const V = THREE.Vector3;
@@ -57,7 +58,7 @@ export class Wreck {
     // 倒れるビルの物理（blocks.js）。chunks.movers: 弾・カメラ・人が当たる動く塊
     const bw = this.bw = new BlockWorld(chunks); this.ms = new Map(); this.acc = 0; this.sendT = 0; chunks.movers = [];
     chunks.onHuman = (h, dt, floor) => this.human(h, dt, floor);
-    bw.onStatic = (F, p, sp) => this.hitBuilding(F, p, sp);
+    bw.onStatic = (F, p, sp, v) => this.hitBuilding(F, p, sp, v);
     bw.onGround = (F, p, sp) => this.hitGround(F, p, sp);
     bw.onCrash = (A, B, p, sp) => this.crash(A, B, p, sp);
   }
@@ -557,7 +558,7 @@ export class Wreck {
   // 強くぶつかった: 当たった所がつぶれ、塊がいくつかに割れる
   smash(F, p, sp) {
     const T = this.bw.time, lim = 6.5 + F.gen * 2.5;
-    if (!F.mine || !F.body || F.mode !== 'free' || F.vol < 160 || sp < 3.5) return;
+    if (!F.mine || !F.body || F.mode !== 'free' || F.vol < 160 || sp < (T - F.held < 0.5 ? lim : 3.5)) return; // 支えられている間は、強い衝撃でだけ壊れる
     if (T > (F.cT || 0)) { // 当たっている間、ぶつかった面から次々につぶれていく
       F.cT = T + 0.13; const u = this.toRest(F, p); this.job(F).hits.push([u.x, u.y, u.z, clamp(1.2 + sp * 0.2 + F.wd * 0.12, 2.2, 7.5)]);
     }
@@ -790,7 +791,7 @@ export class Wreck {
     }
     if (held) { F.rest = 0; F.age = Math.min(F.age || 0, 20); return false; }
     F.age = (F.age || 0) + dt; F.rest = (!F.hinge || F.a > 0.1) && sp < 0.9 ? F.rest + dt : 0;
-    if (F.mine && F.rest > 0.7 && !F.sag && F.H > F.wd * 1.7 && F.vol > 400 && !F.hinge) { F.sag = true; const j = this.job(F); j.n = Math.max(j.n, 2); } // 橋のように引っかかった長い塊は、自分の重さで折れる
+    if (F.mine && F.rest > 0.7 && !F.sag && F.H > F.wd * 1.7 && F.vol > 400 && !F.hinge && F.a > 0.5) { F.sag = true; const j = this.job(F); j.n = Math.max(j.n, 2); } // 橋のように引っかかった長い塊は、自分の重さで折れる
     if (F.rest > (F.landed ? 5 : 3.5) || F.age > 45 || b.pos.y < F.g - 40) { // 止まった: くだけて沈む
       F.box = [b.min.x, b.max.x - b.min.x, b.min.z, b.max.z - b.min.z]; const h = b.max.y - Math.min(heightAt(b.pos.x, b.pos.z), b.pos.y);
       F.sinkT = Math.min(8, Math.sqrt(h * 0.4) + h / 14 + 0.6); F.mode = 'sink'; F.t = 0; F.v = 0; this.unbody(F);
@@ -799,11 +800,11 @@ export class Wreck {
     return false;
   }
   // 残っている建物にぶつかった: 当たった所が壊れる
-  hitBuilding(F, p, sp) {
+  hitBuilding(F, p, sp, v = sp) { // v: ほんとうの速さ（もたれているだけなら 0 に近い）
     if (F.hT > 0) return; F.hT = 0.14;
     const R = clamp(1.6 + sp * 0.22 + F.wd * 0.13, 3, 9);
     if (F.mine && F.hits++ < 40) this.raze(p.clone(), R, { byPlayer: F.by, own: true }); else this.burst(p, 3);
-    this.smash(F, p, sp - 2);
+    this.smash(F, p, v - 2);
     this.thump(p, sp, F);
   }
   thump(p, sp, F) {
@@ -896,9 +897,10 @@ export class Wreck {
       const H = m.isRaf ? 35 : m.isF91 ? 15.6 : 18, w = m.isRaf ? 8 : 2.6, C = m.ctl || {}, up = m.netProxy ? m.pilot : C.up || C.boost;
       // 支えられる重さ（建物の体積 m³）: 上昇・ブースト中は力が増す
       B.cap = (m.isRaf ? 90000 : m.isF91 ? 34000 : 24000) * (up ? 1.5 : 1) * (m.maxOn ? 1.4 : 1) * (!m.isRaf && m.pos.y < GM.mechFloor(m.pos.x, m.pos.z) + 0.8 ? 1.8 : 1); // 地面に足がついていれば踏んばれる
-      const h = (H - B.squat + (B.k > 0.3 && !m.isRaf ? 2.5 : 0)) / 2, s = B.shapes[0]; s.h[0] = s.h[2] = w; s.h[1] = h; B.H = H; // 支えている間は腕を上げている分だけ高い
-      B.v.subVectors(m.pos, B.last).multiplyScalar(1 / dt); if (B.v.length() > 45) B.v.setLength(45); B.last.copy(m.pos);
-      B.pos.set(m.pos.x, m.pos.y + h, m.pos.z); B.updateDerived(); B.pen = 0; B.load = 0; B.F = null; B.stand = null; B.sp = 0; B.skipT -= dt;
+      const h = (H - B.squat + (m.isRaf ? 0 : 2.5 * B.k)) / 2, s = B.shapes[0]; s.h[0] = s.h[2] = w + (m.isRaf ? 0 : 1.1 * B.k); s.h[1] = h; B.H = H; // 支えている間は腕を上げている分だけ高い
+      // 支えている間は、前へ進んでもゆっくり押す（押しすぎて割らない）
+      B.v.subVectors(m.pos, B.last).multiplyScalar(1 / dt); { const mv = B.hF && B.hF.a < 0.07 ? 0 : B.k > 0.05 ? 1.2 : 2.5; if (B.v.length() > mv) B.v.setLength(mv); } (B.prev || (B.prev = new V())).copy(B.last); B.last.copy(m.pos);
+      B.pos.set(m.pos.x, m.pos.y + h, m.pos.z); B.updateDerived(); B.pen = 0; B.load = 0; B.hF = B.F || (B.k > 0.05 ? B.hF : null); B.F = null; B.stand = null; B.sp = 0; B.skipT -= dt;
     }
     for (const [m, B] of this.ms) if (!seen.has(m)) { this.bw.remove(B); this.ms.delete(m); m.holdK = 0; m.squatK = 0; }
   }
@@ -918,6 +920,37 @@ export class Wreck {
     }
     return h;
   }
+  // モビルスーツは塊の中に入れない: 0.4m より深く入ったら、必ず外へ出す（力が足りないときは、これで押されて下がる）。
+  // 戻り値: 地面や後ろの建物にはさまれて、逃げられなかった深さ
+  keepOut(m, B, ground) {
+    // 速く動いたとき: 通り道を 1.5m ずつたどり、最初に当たった所で止める（突き抜けない）
+    const to = m.pos.clone(), L = B.prev ? to.distanceTo(B.prev) : 0, n = L > 1.5 && L < 25 ? Math.ceil(L / 1.5) : 1; let stuck = 0;
+    for (let i = 1; i <= n; i++) { if (n > 1) m.pos.lerpVectors(B.prev, to, i / n); this.kept = false; stuck = this.pushOut(m, B, ground); if (this.kept) break; }
+    return stuck;
+  }
+  pushOut(m, B, ground) {
+    const GM = this.GM, s = B.shapes[0]; let stuck = 0;
+    for (let it = 0; it < 4; it++) {
+      B.pos.set(m.pos.x, m.pos.y + s.h[1], m.pos.z); B.updateDerived();
+      let D = 0.4, n = null;
+      for (const F of this.falls) {
+        const b = F.mode === 'free' && F.body; if (!b || (B.skipT > 0 && B.skip === F)) continue;
+        if (b.min.x > B.max.x || b.max.x < B.min.x || b.min.y > B.max.y || b.max.y < B.min.y || b.min.z > B.max.z || b.max.z < B.min.z) continue;
+        for (const t of b.shapes) { const c = boxBox(s.wc, B.ax, s.h, t.wc, b.ax, t.h); for (let k = 0; k < c; k++) if (BB.depth[k] > D) { D = BB.depth[k]; n = _n.set(BB.nx, BB.ny, BB.nz); } }
+      }
+      if (!n) break;
+      let d = D - 0.35; this.kept = true;
+      const hz = Math.hypot(n.x, n.z); if (hz > 0.75) { d /= hz; n.set(n.x / hz, 0, n.z / hz); } // かたむいた壁: まっすぐ後ろへ戻す（壁に沿って上下にすべらない）
+      if (n.y < -0.3 && ground) { // 上から押さえられている: 横へ逃がさず、ひざで受ける
+        stuck = Math.max(stuck, d * -n.y); break;
+      }
+      const x = m.pos.x + n.x * d, z = m.pos.z + n.z * d;
+      if (GM.mechFloor(x, z, 2.5, m.pos.y) < m.pos.y + 7) { m.pos.x = x; m.pos.z = z; } else stuck = Math.max(stuck, d);
+      m.pos.y = Math.max(m.pos.y + n.y * d, GM.mechFloor(m.pos.x, m.pos.z, 2.5, m.pos.y));
+      if (m.vel) { const v = m.vel.x * n.x + m.vel.y * n.y + m.vel.z * n.z; if (v < -1.5) m.vel.addScaledVector(n, -1.5 - v); } // 押しこむ速さは残す（ビルを押せる）
+    }
+    return stuck;
+  }
   // 力の結果: 押し負けた分だけ下がる・ひざを曲げる。つぶれたら支えられない
   yield(dt, n) {
     const GM = this.GM;
@@ -933,15 +966,20 @@ export class Wreck {
       if (on) B.up = clamp((B.pp.y - m.pos.y - B.H * 0.55) / (B.H * 0.3), 0, 1); m.holdUp = B.up || 0;
       const fl = m.isRaf ? heightAt(m.pos.x, m.pos.z) : GM.mechFloor(m.pos.x, m.pos.z), ground = m.pos.y < fl + 0.8;
       B.sl = (B.sl || 0) + ((on ? B.load / n / B.cap : 0) - (B.sl || 0)) * (1 - Math.exp(-6 * dt));
-      const weak = B.pen > 4 ? 1 : clamp((B.sl - 0.75) / 0.2, 0, 1); // 力が足りないときだけ押し負ける
-      if (on && B.pen > 0.1 && weak > 0) {
-        const d = Math.min(B.pen - 0.08, 6) * Math.min(1, 9 * dt) * weak;
-        if (!m.netProxy) {
-          const x = m.pos.x + B.pn.x * d, z = m.pos.z + B.pn.z * d; if (GM.mechFloor(x, z) < m.pos.y + 7) { m.pos.x = x; m.pos.z = z; }
-          if (B.pn.y > 0 || !ground) m.pos.y += B.pn.y * d;
+      // 壁に向かって進んでいる間は手でつかむ: 壁に沿って横へすべらない（横や後ろへ動かせば離れられる）
+      if (on && !m.netProxy && B.prev && B.skipT <= 0) {
+        const C = m.ctl || {}, l = Math.hypot(C.mx || 0, C.mz || 0), hz = Math.hypot(B.pn.x, B.pn.z);
+        if (l > 0.1 && hz > 0.6) {
+          const nx = B.pn.x / hz, nz = B.pn.z / hz, tx = -nz, tz = nx;
+          if ((C.mx * nx + C.mz * nz) / l < -0.45) {
+            const b = B.F.body, t = (m.pos.x - B.prev.x) * tx + (m.pos.z - B.prev.z) * tz; let u = 0; if (b) { b.velAt(m.pos.x, B.pp.y, m.pos.z, _s); u = (_s.x * tx + _s.z * tz) * dt; }
+            if (Math.abs(t) < 8) { m.pos.x -= tx * (t - u); m.pos.z -= tz * (t - u); }
+            if (m.vel) { const v = m.vel.x * tx + m.vel.z * tz; m.vel.x -= tx * v; m.vel.z -= tz * v; }
+          }
         }
-        if (B.pn.y < -0.3 && ground) B.squat += -B.pn.y * d;
-      } else B.squat = Math.max(0, B.squat - dt * 2.2);
+      }
+      const press = m.netProxy || B.stand ? 0 : this.keepOut(m, B, ground);
+      if (press > 0) B.squat += Math.min(press, 30 * dt); else if (!on || B.sl < 0.75) B.squat = Math.max(0, B.squat - dt * 2.2);
       B.last.copy(m.pos); // 押された分は、自分で動いた速さに数えない
       m.squatK = clamp(B.squat / (B.H * 0.4), 0, 1);
       if (!on) continue;
@@ -954,7 +992,9 @@ export class Wreck {
         if (B.say <= 0) { B.say = 1.2; GM.toast(load > 0.97 ? '重すぎる！ 押されている' : `ビルを支えている（力 ${Math.round(clamp(load, 0, 1) * 100)}%）`, 1.3); if (GM.audio.servo) GM.audio.servo(m.pos, 1.2); }
       }
       if (B.squat > B.H * 0.42) { // 支えきれない
-        B.skip = B.F; B.skipT = 5; B.squat = 0; B.k = 0;
+        // 塊のほうに穴があき、そこを通って落ちてくる
+        if (!m.netProxy) { const u = B.F, a = this.toRest(u, m.pos), e = this.toRest(u, new V(m.pos.x, m.pos.y + B.H + 4, m.pos.z)); if (u.mode === 'free' && u.body) this.job(u).hits.push([a.x, a.y, a.z, 6.5, e.x, e.y, e.z]); }
+        B.skip = B.F; B.skipT = 1.2; B.squat = 0; B.k = 0;
         if (!m.netProxy) m.hurt(m.isRaf ? 1500 : 2400, false, B.pp.clone()); if (me) GM.toast('支えきれなかった！', 2);
       }
     }

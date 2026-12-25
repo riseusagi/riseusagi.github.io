@@ -47,7 +47,7 @@ export class BlockWorld extends World {
         }
         let deep = 0; for (let k = 0; k < n; k++) if (BB.depth[k] > deep) { deep = BB.depth[k]; if (!hard) kb = k; }
         const lean = !F.W.sts.includes(s) && F.a > 0.08; if (lean) F.lean2 = true;
-        if ((hard || (deep > 1.8 && !F.hinge) || (lean && F.leanT > 0.7)) && this.onStatic) { F.leanT = 0; this.onStatic(F, BB.pts[kb], Math.max(-vn, 6)); } // ゆっくりでも深くめり込んだら、相手がくだける
+        if ((hard || (deep > 1.8 && !F.hinge) || (lean && F.leanT > 0.7)) && this.onStatic) { F.leanT = 0; this.onStatic(F, BB.pts[kb], Math.max(-vn, 6), -vn); } // ゆっくりでも深くめり込んだら、相手がくだける
       }
     });
   }
@@ -75,7 +75,7 @@ export class BlockWorld extends World {
       for (let k = n0; k < this.nc; k++) {
         const c = this.pool[k]; c.max = m.cap * G * this.dt / n; c.mu = 0.9; c.e = 0;
         if (c.depth > m.pen) { m.pen = c.depth; m.pn.copy(c.n).multiplyScalar(sg); m.pp.copy(c.p); }
-        c.depth = (m.sl || 0) < 0.8 ? Math.max(0, c.depth - 0.25) : 0; // 力に余裕があれば塊を押し戻す。足りなければ wreck.js でモビルスーツの側が下がる
+        c.depth = (m.sl || 0) < 0.8 ? Math.max(0, c.depth - 0.38) : 0; // 力に余裕があれば塊を押し戻す。足りなければ wreck.js でモビルスーツの側が下がる
       }
       m.F = o.F; o.F.held = this.time;
       return;
