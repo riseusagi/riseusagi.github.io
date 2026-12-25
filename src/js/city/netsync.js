@@ -196,14 +196,22 @@ export class NetSync {
   shellOut(s) {
     s.key = this.me + ':' + (++this.serial);
     const p = s.pos, v = s.vel;
-    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0), snd: s.snd || '' }, true);
+    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0), snd: s.snd || '', h: this.homeOut(s.home) }, true);
+  }
+  // 追いかけるミサイルの目標（人・人の乗ったモビルスーツ）。受けた側の画面でも同じように曲げる
+  homeOut(o) { return !o ? '' : o.netProxy ? o.netProxy.owner : o.id && o.st ? o.id : o === this.GM.P.mech ? this.me : ''; }
+  homeIn(h) {
+    const GM = this.GM;
+    if (typeof h !== 'string' || !h) return null;
+    if (h === this.me) return { me: true, get pos() { return GM.P.mech ? GM.P.mech.pos : GM.focusPos(); } };
+    const r = this.net.remotes.get(h); return r ? { get pos() { return r.pos; } } : null;
   }
   shellIn(m) {
     const GM = this.GM;
     if (!vec3(m.p) || !vec3(m.v) || !num(m.g) || typeof m.k !== 'string') return;
     const p = new V(m.p[0], m.p[1], m.p[2]), v = new V(m.v[0], m.v[1], m.v[2]);
     if (p.distanceTo(GM.camera.position) > 3000) return;
-    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30) });
+    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30), home: this.homeIn(m.h), turn: 7 });
     if (m.snd === 'cannon') GM.audio.cannon(p); else if (m.snd === 'beam') GM.audio.beam(p);
     const d = v.clone().normalize(), fx = GM.effects;
     for (let k = 0; k < 12; k++) fx.glow.emit(p.x, p.y, p.z, d.x * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, d.y * 6 + (Math.random() - 0.5) * 4, d.z * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, 0.15, 1.2, 0.3, 6, 3, 1.2, 1);
@@ -215,7 +223,8 @@ export class NetSync {
     if (typeof m.k !== 'string' || !vec3(m.p)) return;
     const i = po.shells.findIndex((s) => s.key === m.k && !s.beam);
     if (i >= 0) { GM.scene.remove(po.shells[i].mesh); po.shells.splice(i, 1); }
-    const p = new V(m.p[0], m.p[1], m.p[2]);
+    const p = new V(m.p[0], m.p[1], m.p[2]), R = GM.P.mech;
+    if (R && R.isRaf && !R.dead && p.distanceTo(R.pos) < 80) R.lunge(p); // 相手の画面で落とした分も、自分の触手を動かす
     if (p.distanceTo(GM.focusPos()) < 1500) { GM.effects.explode(p, new V()); GM.audio.explosion(p); }
   }
   // 爆発（main.js の GM.boom から）
@@ -226,6 +235,7 @@ export class NetSync {
       m.sk = s.key || ''; m.dm = Math.round(s.dmg || 700);
       if (s.hand) m.pk = r2(s.hand); // 人が撃つロケット: 市民へのダメージの倍率
       if (s.burn) m.bn = r2(s.burn); // ロケットの直撃（持ち主の画面で車が爆発する）
+      if (s.beam) m.bm = 1; // ビーム（I フィールドで防げる）
       m.fm = s.from && s.from.isMech ? (s.from.pilot ? 2 : 1) : 0;
       if (mk && mk.netProxy) m.hm = [mk.netProxy.owner, mk.netProxy.n];
     }
@@ -247,9 +257,9 @@ export class NetSync {
     if (!dm) return;
     let direct = null;
     if (Array.isArray(m.hm) && m.hm[0] === this.me) direct = po.mechs.find((q) => q.nid === m.hm[1]);
-    if (direct) direct.hurt(dm, false, p);
+    if (direct && !(m.bm && direct.isRaf)) direct.hurt(dm, false, p);
     for (const q of po.mechs) {
-      if (q === direct || !q.near(p, 2)) continue;
+      if (q === direct || (m.bm && q.isRaf) || !q.near(p, 2)) continue;
       if (m.fm === 1 && !q.pilot) continue; // 警察のジムの弾は警察のジムに当たらない
       q.hurt(dm, false, p);
     }

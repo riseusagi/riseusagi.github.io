@@ -761,11 +761,12 @@ export class Police {
     // オンライン: ほかの人の画面のジム・ドム（影）にも当てる（傷は爆発の知らせで持ち主がつける）
     const mechs = net ? this.mechs.concat(net.sync.mechList()) : this.mechs;
     const cars = net ? GM.allCars().concat(net.cars()) : GM.allCars();
+    const rafs = mechs.filter((m) => m.isRaf && m.ready && !m.dead && !m.gone);
     for (let i = this.shells.length - 1; i >= 0; i--) {
-      const s = this.shells[i]; s.t += dt;
+      const s = this.shells[i]; if (!s) continue; s.t += dt;
       s.vel.y -= (s.g || 0) * dt;
       // 追いかけるミサイル（ノヴァ・インフィニティ）: 目標へ向きを寄せる（速さはそのまま）
-      if (s.home && !s.ghost) {
+      if (s.home) {
         const tg = s.home.body ? s.home.body.pos : s.home.pos;
         if (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down || (s.home.st && (s.home.st.dead || s.home.st.car || GM.time - s.home.seen > 3))) s.home = null; // プレイヤー（オンライン）: 倒れた・乗った・いなくなった
         else {
@@ -785,9 +786,25 @@ export class Police {
         if (a.y < gh - 1.2) gh = floorAt(n.x, n.z, a.y);
         if (n.y < gh + 0.05) hit = _h.set(n.x, Math.max(n.y, gh + 0.2), n.z);
       }
+      // ラフレシア（人が乗っているとき）: まわりに入ったミサイル・砲弾は触手がすべて落とす。ビームは I フィールドで散る
+      if (rafs.length) {
+        let done = false;
+        for (const m of rafs) {
+          if (m === s.from || (m === P.mech && s.byPlayer && !s.ghost)) continue;
+          if (!s.beam) {
+            if (s.ghost && m.netProxy) continue; // ほかの人どうしのことは、その人たちの画面で決める
+            if (m.inside(a, hit || n, _v)) { m.block(s, _v.clone()); done = true; break; }
+          } else {
+            const e = hit || n, steps = Math.max(1, Math.ceil(a.distanceTo(e) / 1.5));
+            for (let k = 0; k <= steps && !done; k++) if (m.near(_v.lerpVectors(a, e, k / steps), 3)) { m.field(_v.clone(), s.vel); GM.scene.remove(s.mesh); this.shells.splice(i, 1); done = true; }
+            if (done) break;
+          }
+        }
+        if (done) continue;
+      }
       // 見た目だけの弾: 建物・地面で消えるだけ（爆発は持ち主の知らせで起きる）
       if (s.ghost) {
-        if (hit || s.t > 3.2) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }
+        if (hit || s.t > (s.home ? 6 : 3.2)) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }
         a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
         if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
         else if (s.meteor) this.meteorTrail(s, n, dt);
@@ -849,7 +866,7 @@ export class Police {
         }
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech });
-          for (const m of mechs) if (!m.netProxy && canHit(m) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
+          for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && m.isRaf) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);
         continue;
