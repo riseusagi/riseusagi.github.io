@@ -245,6 +245,7 @@ export class Mech {
       const fl2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z) : gh;
       const ny = this.pos.y + this.vel.y * dt;
       if (ny <= fl2) {
+        if (GM.wreck) GM.wreck.stomp({ x: this.pos.x, y: fl2, z: this.pos.z }, -this.vel.y, 1.1);
         if (this.vel.y < -9) { this.kick('dip', Math.min(12, -this.vel.y * 0.6)); this.dust(this.pos.x, this.pos.z, 40, 8); shake(1.1); GM.audio.msStep(this.pos, 1.5); }
         this.pos.y = this.pos.y < fl2 - 3 ? this.pos.y + (fl2 - this.pos.y) * Math.min(1, dt * 8) : fl2; this.vel.y = Math.max(0, this.vel.y);
       } else this.pos.y = ny;

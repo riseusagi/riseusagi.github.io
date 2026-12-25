@@ -247,6 +247,7 @@ export class F91 extends Mech {
       if (can(nx, nz) || !can(this.pos.x, this.pos.z)) { this.pos.x = nx; this.pos.z = nz; } else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; } else { this.vel.x *= -0.2; this.vel.z *= -0.2; }
       const f2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z) : fl, ny = this.pos.y + this.vel.y * dt;
       if (ny <= f2) {
+        if (GM.wreck) GM.wreck.stomp({ x: this.pos.x, y: f2, z: this.pos.z }, -this.vel.y, 1);
         if (this.vel.y < -10) { this.dip = Math.min(0.8, -this.vel.y * 0.025); this.dust(this.pos.x, this.pos.z, 34, 8); GM.camShake(0.6); GM.audio.msStep(this.pos, 1.2); }
         this.pos.y = this.pos.y < f2 - 3 ? this.pos.y + (f2 - this.pos.y) * Math.min(1, dt * 10) : f2; this.vel.y = Math.max(0, this.vel.y);
       } else this.pos.y = ny;

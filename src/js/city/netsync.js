@@ -23,7 +23,7 @@ const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100
 const skey = (x, z) => Math.round(x * 4) + ',' + Math.round(z * 4);
 const vec3 = (a) => Array.isArray(a) && a.length === 3 && a.every(num);
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const MAX_BROKEN = 6000;
+const MAX_BROKEN = 6000, _w = new V();
 
 export class NetSync {
   static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl']);
@@ -182,10 +182,11 @@ export class NetSync {
   // 建物が壊れた（wreck.js）: 当たった場所と半径だけを送る。形はどの画面でも同じになる
   wreckOut(h) { this.net.out({ t: 'bw', h }, true); }
   wreckIn(h, fx) {
-    if (!Array.isArray(h) || h.length !== 4 || !h.every(num)) return;
-    const W = this.GM.wreck, r = clamp(h[3], 0, 16);
-    if (fx) { W.raze(new V(h[0], h[1], h[2]), r, { remote: true }); return; }
-    W.preload([h[0], h[1], h[2], r]);
+    if (!Array.isArray(h) || (h.length !== 4 && h.length !== 7) || !h.every(num)) return;
+    const W = this.GM.wreck, r = clamp(h[3], 0, 16), to = h.length > 4 ? new V(h[4], h[5], h[6]) : null;
+    if (to && to.distanceTo(_w.set(h[0], h[1], h[2])) > 130) return;
+    if (fx) { W.raze(new V(h[0], h[1], h[2]), r, { remote: true, to }); return; }
+    W.preload([h[0], h[1], h[2], r, ...h.slice(4)]);
   }
   breakIn(p, fx) {
     if (!vec3(p)) return;

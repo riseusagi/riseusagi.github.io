@@ -574,8 +574,9 @@ export class Police {
     if (H.down) {
       H.vel.y -= 9.8 * dt; H.pos.addScaledVector(H.vel, dt); H.yaw += dt * 3;
       if (Math.random() < 0.6) GM.effects.smoke.emit(H.pos.x, H.pos.y, H.pos.z, 0, 1, 0, 2.5, 1.5, 5, 0.1, 0.1, 0.1, 0.6, 0.8, 0.3);
-      const gh = heightAt(H.pos.x, H.pos.z);
-      if (H.pos.y < gh + 1) { GM.effects.explode(H.pos, _v.set(0, 0, 0)); GM.audio.explosion(H.pos); GM.blast(H.pos, 14, false); if (GM.net && GM.net.on) GM.net.sync.blastOut(H.pos, 14, 'heli'); this.killHeli(); return; }
+      const gh = heightAt(H.pos.x, H.pos.z), q = H.pos, hb = GM.segHit(q.x - H.vel.x * dt, q.y - H.vel.y * dt, q.z - H.vel.z * dt, q.x, q.y - 1, q.z) < 0.999;
+      if (hb) GM.wreck.raze(q.clone(), 7, {}); // 建物に墜落
+      if (hb || H.pos.y < gh + 1) { GM.effects.explode(H.pos, _v.set(0, 0, 0)); GM.audio.explosion(H.pos); GM.blast(H.pos, 14, false); if (GM.net && GM.net.on) GM.net.sync.blastOut(H.pos, 14, 'heli'); this.killHeli(); return; }
     } else {
       // 目標: プレイヤーの上空をゆっくり回る
       const gh = heightAt(fp.x, fp.z);

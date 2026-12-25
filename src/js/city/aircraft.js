@@ -499,7 +499,7 @@ export class Heli extends Craft {
     this.rpm = sp.idle + (sp.redline - sp.idle) * R * (0.8 + 0.2 * Math.max(0, lift));
     this.throttle = R * (0.45 + 0.55 * Math.max(0, lift)); this.gear = 1;
   }
-  handleImpact() { return this.impactDamage(3.5, 70, 13); }
+  handleImpact() { return this.impactDamage(3.5, 70, 11); }
   syncVisual(alpha) {
     this.syncBase(alpha);
     const M = this.model, R = this.rotorK;
@@ -646,7 +646,7 @@ export class Jet extends Craft {
     this.rpm = this.spec.idle + (this.spec.redline - this.spec.idle) * clamp(T / 1.6, 0, 1);
     this.throttle = clamp(T / 1.6 + 0.2, 0, 1); this.gear = 1;
   }
-  handleImpact() { return this.impactDamage(5, 55, 22); }
+  handleImpact() { return this.impactDamage(5, 55, 16); }
   syncVisual(alpha) {
     this.syncBase(alpha);
     const M = this.model, T = this.thr + this.ab * 0.6;

@@ -401,6 +401,7 @@ export class Dom {
     else this.vy += ((ty - pos.y) * 55 - this.vy * 11) * dt;
     pos.y += this.vy * dt;
     if (pos.y < fl + 0.25) {
+      if (this.GM.wreck) this.GM.wreck.stomp({ x: pos.x, y: fl, z: pos.z }, -this.vy, 1.3);
       if (this.vy < -10) { this.GM.audio.msStep(pos, 1.2); const fp = this.GM.focusPos(); if (Math.hypot(fp.x - pos.x, fp.z - pos.z) < 120) this.GM.camShake(0.5); }
       pos.y = fl + 0.25; this.vy = Math.max(0, this.vy);
     }

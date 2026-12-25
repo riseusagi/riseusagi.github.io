@@ -586,7 +586,13 @@ void main(){
     effects.explode(p, c.body.v); audio.explosion(p);
     c.body.v.y += 5.5; c.body.w.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3);
     // 飛んでいる物が建物にぶつかった: 機体の大きさだけ壊れる
-    if (c.boom && c.boomP && c.air) { const bp = c.boomP, dv = new V(bp.x - p.x, 0, bp.z - p.z).normalize(), R = c.type === 'liner' ? 13 : c.jet ? 7 : 5; wreck.raze(bp.clone().addScaledVector(dv, R * 0.45), R, { byPlayer: c === P.car || byPlayer }); }
+    if (c.boom && c.boomP && c.air) { const bp = c.boomP, dv = new V(bp.x - p.x, 0, bp.z - p.z).normalize(), by = c === P.car || byPlayer;
+      const [R, L, pw] = c.type === 'liner' ? [14, 20, 1.6] : c.jet ? [9, 13, 1.3] : [7, 6, 1]; // 壊れる半径・めりこむ深さ・爆風
+      if (wreck.raze(bp, R, { byPlayer: by, to: bp.clone().addScaledVector(dv, L) })) {
+        GM.boom(bp.clone(), clamp(R * 1.7, 12, 20), by, pw, { nobld: true }); // 建物の壁で大爆発
+        for (let k = c.type === 'liner' ? 5 : 2; k > 0; k--) effects.explode(bp.clone().add(new V((Math.random() - 0.5) * R * 1.5, (Math.random() - 0.3) * R, (Math.random() - 0.5) * R * 1.5)), new V(-dv.x * 7, 3, -dv.z * 7));
+      }
+    } else if (c.air && !c.balloon) wreck.raze(p, c.type === 'liner' ? 9 : 5, { byPlayer }); // 建物のそばで爆発した
     if (!c.dented) c.dentBlast(p.clone().addScaledVector(c.body.ax[2], c.spec.geo.L), 1); // 自分から爆発: 前（エンジン）がへこむ
     const pm = c.model.paint; pm.color.setHex(0x1b1917); pm.roughness = 0.95; pm.metalness = 0.15; pm.clearcoat = 0; pm.emissiveIntensity = 0;
     for (const o of world.bodies) {
@@ -635,7 +641,11 @@ void main(){
   GM.boom = (p, r, byPlayer, pow = 1, opt = {}) => {
     if (net.on && !opt.remote) net.sync.boomOut(p, r, pow, opt); // オンライン: みんなの画面でも爆発する
     if (!opt.noFx) { effects.explode(p, _zv); audio.explosion(p); }
-    if (!opt.remote && !opt.nobld) wreck.raze(p, clamp(r * 0.5 * Math.sqrt(pow), 2.2, 7), { byPlayer }); // 建物が壊れる（ほかの人の分は 'bw' で届く）
+    if (!opt.remote && !opt.nobld) {
+      const sh = opt.shell, k = r * pow;
+      if (sh && sh.beam) wreck.pierce(p, sh.vel.clone().normalize(), clamp(1.6 + k * 0.11, 2.2, 3.6), 20 + k * 4.4, { byPlayer }); // ビームは風穴を開ける
+      else wreck.raze(p, clamp(r * 0.5 * Math.sqrt(pow), 2.2, 7), { byPlayer });
+    } // 建物が壊れる（ほかの人の分は 'bw' で届く）
     const burn = opt.burn || (opt.shell && opt.shell.burn) || 0;
     for (const o of world.bodies) {
       const d = o.pos.distanceTo(p);

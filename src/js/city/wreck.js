@@ -43,6 +43,9 @@ function grad(v) {
   return [...[0, 1, 2].map((k) => (ff * e[k] - ef * f[k]) / D), ...[0, 1, 2].map((k) => (ee * f[k] - ef * e[k]) / D), v[1][3] - v[0][3], v[1][4] - v[0][4], v[2][3] - v[0][3], v[2][4] - v[0][4]];
 }
 
+// 当たりの範囲 [minX, maxX, minY, maxY, minZ, maxZ]
+function box6(h, r) { const o = []; for (let k = 0; k < 3; k++) { const e = h.length > 6 ? h[4 + k] : h[k]; o.push(Math.min(h[k], e) - r, Math.max(h[k], e) + r); } return o; }
+
 export class Wreck {
   constructor(GM, scene, M, chunks) {
     this.GM = GM; this.scene = scene; this.M = M; this.chunks = chunks;
@@ -53,11 +56,11 @@ export class Wreck {
   }
 
   // ------------------------------------------------------------ 当たった
-  // p: 場所、R: 壊れる半径（m）
+  // p: 場所、R: 壊れる半径（m）。opt.to: そこまでまっすぐつらぬく（ビームの風穴・飛行機の突入）
   raze(p, R, opt = {}) {
-    const ch0 = this.chunks, G = 100, r = R + 3, hit = [p.x, p.y, p.z, R].map((v) => Math.round(v * 100) / 100);
+    const ch0 = this.chunks, G = 100, r = R + 3, e = opt.to || p, hit = (opt.to ? [p.x, p.y, p.z, R, e.x, e.y, e.z] : [p.x, p.y, p.z, R]).map((v) => Math.round(v * 100) / 100);
     let any = false;
-    for (let cz = Math.floor((p.z - r) / G); cz <= Math.floor((p.z + r) / G); cz++) for (let cx = Math.floor((p.x - r) / G); cx <= Math.floor((p.x + r) / G); cx++) {
+    for (let cz = Math.floor((Math.min(p.z, e.z) - r) / G); cz <= Math.floor((Math.max(p.z, e.z) + r) / G); cz++) for (let cx = Math.floor((Math.min(p.x, e.x) - r) / G); cx <= Math.floor((Math.max(p.x, e.x) + r) / G); cx++) {
       const k = ch0.key(cx, cz), ch = ch0.get(cx, cz);
       if (!ch) { if (opt.remote) this.keep(k, hit); continue; }
       const L = this.strike(ch, hit);
@@ -71,7 +74,7 @@ export class Wreck {
     }
     if (!any) return false;
     if (!opt.remote && this.GM.net && this.GM.net.on) this.GM.net.sync.wreckOut(hit);
-    this.burst(p, R);
+    if (!opt.quiet) this.burst(p, R);
     return true;
   }
   keep(k, hit) {
@@ -80,8 +83,8 @@ export class Wreck {
   }
   // 参加したとき: ホストの世界で前に壊れた分（音や崩れる動きなし）
   preload(hit) {
-    const r = hit[3] + 3, C = this.chunks, L = new Set();
-    for (let cz = Math.floor((hit[2] - r) / 100); cz <= Math.floor((hit[2] + r) / 100); cz++) for (let cx = Math.floor((hit[0] - r) / 100); cx <= Math.floor((hit[0] + r) / 100); cx++) {
+    const r = hit[3] + 3, C = this.chunks, L = new Set(), b = box6(hit, r);
+    for (let cz = Math.floor(b[4] / 100); cz <= Math.floor(b[5] / 100); cz++) for (let cx = Math.floor(b[0] / 100); cx <= Math.floor(b[1] / 100); cx++) {
       const ch = C.get(cx, cz); this.keep(C.key(cx, cz), hit);
       if (ch) for (const W of this.strike(ch, hit)) L.add(W);
     }
@@ -91,14 +94,14 @@ export class Wreck {
 
   // 街区の中の建物に当てる → 形が変わった建物
   strike(ch, h) {
-    const out = [], r = h[3] + 1.5;
+    const out = [], b = box6(h, h[3] + 1.5), off = (s) => s.minX > b[1] || s.maxX < b[0] || s.minY > b[3] || s.maxY < b[2] || s.minZ > b[5] || s.maxZ < b[4];
     if (!ch.blds || !ch.blds.length) return out;
     let near = false;
-    for (const s of ch.blds) if (s.minX < h[0] + r && s.maxX > h[0] - r && s.minZ < h[2] + r && s.maxZ > h[2] - r && s.minY < h[1] + r && s.maxY > h[1] - r) { near = true; break; }
+    for (const s of ch.blds) if (!off(s)) { near = true; break; }
     if (!near) return out;
     const X = ch.wr || (ch.wr = this.survey(ch)), done = new Set();
     X.S.forEach((s, i) => {
-      if (s.minX > h[0] + r || s.maxX < h[0] - r || s.minZ > h[2] + r || s.maxZ < h[2] - r || s.minY > h[1] + r || s.maxY < h[1] - r) return;
+      if (off(s)) return;
       const c = X.cl[i]; if (done.has(c)) return; done.add(c);
       const W = X.W.get(c) || this.open(ch, X, c);
       if (this.bite(W, h)) out.push(W);
@@ -202,16 +205,20 @@ export class Wreck {
   bite(W, h) {
     let n = 0;
     for (const Q of W.G) {
-      const g = this.grid(Q, h[0], h[1], h[2]), R = h[3], cs = Q.cs;
-      const lo = g.map((v, a) => Math.max(0, Math.floor(v - R * 1.2 / cs[a]))), hi = g.map((v, a) => Math.min(Q.n[a] - 1, Math.floor(v + R * 1.2 / cs[a])));
+      const g = this.grid(Q, h[0], h[1], h[2]), R = h[3], cs = Q.cs, z = h.length > 6 ? this.grid(Q, h[4], h[5], h[6]) : g;
+      const lo = g.map((v, a) => Math.max(0, Math.floor(Math.min(v, z[a]) - R * 1.2 / cs[a]))), hi = g.map((v, a) => Math.min(Q.n[a] - 1, Math.floor(Math.max(v, z[a]) + R * 1.2 / cs[a])));
+      const D = g.map((v, a) => (z[a] - v) * cs[a]), L2 = D[0] * D[0] + D[1] * D[1] + D[2] * D[2];
       for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) for (let i = lo[0]; i <= hi[0]; i++) {
-        const d = Math.hypot((i + 0.5 - g[0]) * cs[0], (j + 0.5 - g[1]) * cs[1], (k + 0.5 - g[2]) * cs[2]);
+        const ex = (i + 0.5 - g[0]) * cs[0], ey = (j + 0.5 - g[1]) * cs[1], ez = (k + 0.5 - g[2]) * cs[2], t = L2 ? clamp((ex * D[0] + ey * D[1] + ez * D[2]) / L2, 0, 1) : 0;
+        const d = Math.hypot(ex - D[0] * t, ey - D[1] * t, ez - D[2] * t);
         const q = i + Q.n[0] * (k + Q.n[2] * j);
         if (!Q.dead[q] && d < R * (0.85 + 0.35 * h3(i, j, k, Q.i))) { Q.dead[q] = 1; n++; }
       }
-      // いちばん近いマスは必ず壊れる
-      const m = g.map((v, a) => clamp(v, 0, Q.n[a]));
-      if (Math.hypot(...m.map((v, a) => (v - g[a]) * cs[a])) < 1.3) {
+      // いちばん近いマス（つらぬいた線の通り道のマス）は必ず壊れる
+      const N = L2 ? Math.ceil(Math.sqrt(L2)) : 0;
+      for (let q0 = 0; q0 <= N; q0++) {
+        const f = N ? q0 / N : 0, w = g.map((v, a) => v + (z[a] - v) * f), m = w.map((v, a) => clamp(v, 0, Q.n[a]));
+        if (Math.hypot(...m.map((v, a) => (v - w[a]) * cs[a])) > (N ? 0.05 : 1.3)) continue;
         const c = m.map((v, a) => Math.min(Q.n[a] - 1, Math.floor(v))), q = c[0] + Q.n[0] * (c[2] + Q.n[2] * c[1]);
         if (!Q.dead[q]) { Q.dead[q] = 1; n++; }
       }
@@ -491,6 +498,28 @@ export class Wreck {
     this.dust(p.x, p.y, p.z, 5 + R * 1.5, R, 0, 1, 0, 1.5, 4 + R, 3.2);
     for (let k = 0; k < (4 + R * 2) * this.q; k++) this.bit(p.x + (Math.random() - 0.5) * R, p.y + (Math.random() - 0.5) * R, p.z + (Math.random() - 0.5) * R, (Math.random() - 0.5) * 16, Math.random() * 9, (Math.random() - 0.5) * 16, 0.12 + Math.random() * 0.45);
     if (R > 3) { if (this.fires.length > 7) this.fires.shift(); this.fires.push({ x: p.x, y: p.y, z: p.z, t: 14 + R * 2, r: Math.min(5, R * 0.6), e: 0 }); }
+  }
+  // ビーム: 建物をまっすぐつらぬいて風穴を開ける。d: 向き（長さ 1）、L: つらぬく長さ
+  pierce(p, d, R, L, opt = {}) {
+    const a = p.clone().addScaledVector(d, -0.6), b = p.clone().addScaledVector(d, L);
+    const f = this.GM.segHit(b.x, b.y, b.z, a.x, a.y, a.z, 0); // 向こう側から見て、最初の壁 = 出口
+    if (!this.raze(a, R, { ...opt, to: b })) return false;
+    if (f > 0.001 && f < 0.999) this.spurt(b.clone().lerp(a, f), d, R);
+    return true;
+  }
+  // 出口から吹き出す破片・火花・粉じん
+  spurt(p, d, R) {
+    if (p.distanceTo(this.GM.camera.position) > 700) return;
+    const E = this.GM.effects;
+    this.dust(p.x, p.y, p.z, 6 + R * 2, R, d.x * 12, d.y * 12, d.z * 12, 1.5, 4 + R, 2.6);
+    for (let k = 0; k < 14 * this.q; k++) this.bit(p.x, p.y, p.z, d.x * (8 + Math.random() * 22) + (Math.random() - 0.5) * 9, d.y * 14 + Math.random() * 6, d.z * (8 + Math.random() * 22) + (Math.random() - 0.5) * 9, 0.12 + Math.random() * 0.4);
+    for (let k = 0; k < 26 * this.q; k++) E.glow.emit(p.x, p.y, p.z, d.x * 26 + (Math.random() - 0.5) * 14, d.y * 26 + (Math.random() - 0.5) * 14, d.z * 26 + (Math.random() - 0.5) * 14, 0.4 + Math.random() * 0.5, 0.5, 0.1, 6, 3, 1.4, 1, 1, -9);
+    if (this.fires.length > 11) this.fires.shift(); this.fires.push({ x: p.x - d.x, y: p.y - d.y, z: p.z - d.z, t: 9, r: 1.4, e: 0 });
+  }
+  // 重い物が屋上に速く着地した: 足もとが少し壊れる（v: 落ちる速さ、w: 足の幅）
+  stomp(pos, v, w = 1) {
+    if (!(v > 16) || pos.y < heightAt(pos.x, pos.z) + 2) return false;
+    return this.raze(new V(pos.x, pos.y - 1, pos.z), clamp((1.5 + (v - 16) * 0.07) * w, 1.5, 5));
   }
   // 飛びちる破片
   bit(x, y, z, vx, vy, vz, s) {

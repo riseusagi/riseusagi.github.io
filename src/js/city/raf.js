@@ -162,7 +162,7 @@ export class Raf {
       this.pos.x = nx; this.pos.z = nz; } else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z = 0; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x = 0; } else { this.vel.x = this.vel.z = 0; }
     const lo = Raf.floor(GM, this.pos.x, this.pos.z) + 1;
     this.pos.y = Math.min(900, this.pos.y + this.vel.y * dt);
-    if (this.pos.y < lo) { this.pos.y += (lo - this.pos.y) * Math.min(1, dt * 10); if (this.vel.y < 0) this.vel.y = 0; }
+    if (this.pos.y < lo) { if (GM.wreck) GM.wreck.stomp({ x: this.pos.x, y: lo - 1, z: this.pos.z }, -this.vel.y, 1.5); this.pos.y += (lo - this.pos.y) * Math.min(1, dt * 10); if (this.vel.y < 0) this.vel.y = 0; }
     this.speed = Math.hypot(this.vel.x, this.vel.z);
     // 向き: 視点（マウス）の方へ
     if (C) this.sv += (clamp(wrapA(C.camYaw - this.yaw) * 5, -2.2, 2.2) - this.sv) * (1 - Math.exp(-9 * dt)); else this.sv *= Math.exp(-5 * dt);
