@@ -305,8 +305,9 @@ void main(){
 
   GM.focusPos = () => (P.car ? P.car.body.pos : P.mech ? P.mech.pos : P.pos);
   // ジムの足もとの高さ（地形と建物の屋根。小物は無視）
-  GM.mechFloor = (x, z, r = 2.5) => {
+  GM.mechFloor = (x, z, r = 2.5, y = null) => { // y: 今の高さ（倒れたビルの塊の上に立てる）
     let h = heightAt(x, z);
+    if (y !== null && chunks.movers.length) h = Math.max(h, wreck.floorAt(x, z, y));
     chunks.queryStatics(x - r, -1e4, z - r, x + r, 1e4, z + r, (st) => { if (st.building && st.maxY > h) h = st.maxY; });
     return h;
   };

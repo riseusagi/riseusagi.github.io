@@ -5,6 +5,7 @@ import { World, Body, boxInertia, boxBox, BB } from './physics.js';
 import { heightAt } from './world.js';
 
 const V = THREE.Vector3, G = 9.81;
+const SOFT = 2.2; // 強くぶつかったときの柔らかさ: はね返らず、つぶれながら めり込んで止まる
 const _v = new V(), _g = { h: 0, nx: 0, ny: 1, nz: 0 };
 
 export class BlockWorld extends World {
@@ -42,7 +43,7 @@ export class BlockWorld extends World {
         for (let k = 0; k < n; k++) {
           const c = this.contact(); c.a = b; c.p.copy(BB.pts[k]); c.n.set(BB.nx, BB.ny, BB.nz);
           c.depth = hard ? 0 : BB.depth[k]; c.mu = 0.6; c.e = 0; c.isStatic = true;
-          if (hard) c.max = b.mass * -vn * 0.12 / n;
+          if (hard) c.max = b.mass * -vn * SOFT * this.dt / n; else if (c.depth > 0.5) c.depth = 0; // めり込んだ所は押し返さない
         }
         let deep = 0; for (let k = 0; k < n; k++) if (BB.depth[k] > deep) { deep = BB.depth[k]; if (!hard) kb = k; }
         const lean = !F.W.sts.includes(s) && F.a > 0.08; if (lean) F.lean2 = true;
@@ -53,8 +54,8 @@ export class BlockWorld extends World {
   groundContacts(b) {
     if (!b.F) return;
     const n0 = this.nc; super.groundContacts(b);
-    let sp = 0, q = null;
-    for (let k = n0; k < this.nc; k++) { const p = this.pool[k].p; b.velAt(p.x, p.y, p.z, _v); if (-_v.y > sp) { sp = -_v.y; q = p; } }
+    let sp = 0, q = null; const n = this.nc - n0;
+    for (let k = n0; k < this.nc; k++) { const c = this.pool[k], p = c.p; b.velAt(p.x, p.y, p.z, _v); if (-_v.y > sp) { sp = -_v.y; q = p; } if (_v.y < -6) { c.max = b.mass * -_v.y * SOFT * 2 * this.dt / n; c.depth = 0; } else if (c.depth > 0.5) c.depth = 0.05; }
     if (this.nc > n0) b.F.touch = true;
     if (sp > 3 && this.onGround) this.onGround(b.F, q, sp);
   }
@@ -65,6 +66,12 @@ export class BlockWorld extends World {
     const n = this.nc - n0; if (!n) return;
     if (m) {
       const sg = m === a ? 1 : -1;
+      // 塊の上に立っている（足もとで当たっていて、上へ押される向き）: 乗った重さだけをかける
+      let up = 0, low = 0; for (let k = n0; k < this.nc; k++) { up += this.pool[k].n.y * sg / n; low += this.pool[k].p.y / n; }
+      if (up > 0.45 && low < m.pos.y) {
+        for (let k = n0; k < this.nc; k++) { const c = this.pool[k]; m.sp = Math.max(m.sp, c.depth); c.max = 400 * G * this.dt / n; c.mu = 0; c.e = 0; c.depth = 0; }
+        m.stand = o.F; return;
+      }
       for (let k = n0; k < this.nc; k++) {
         const c = this.pool[k]; c.max = m.cap * G * this.dt / n; c.mu = 0.9; c.e = 0;
         if (c.depth > m.pen) { m.pen = c.depth; m.pn.copy(c.n).multiplyScalar(sg); m.pp.copy(c.p); }
@@ -75,6 +82,9 @@ export class BlockWorld extends World {
     }
     const c = this.pool[n0]; this.relVel2(a, b, c.p);
     const vn = -_v.dot(c.n);
+    // はね返らず、互いにつぶれながら めり込む
+    const mu = a.mass * b.mass / (a.mass + b.mass);
+    for (let k = n0; k < this.nc; k++) { const c = this.pool[k]; c.e = 0; if (vn > 3.5) { c.max = mu * vn * SOFT * this.dt / n; c.depth = 0; } else if (c.depth > 0.5) c.depth = 0; }
     if (vn > 4 && this.onCrash) this.onCrash(a.F, b.F, c.p, vn);
   }
   relVel2(a, b, p) { b.velAt(p.x, p.y, p.z, _v); const x = _v.x, y = _v.y, z = _v.z; a.velAt(p.x, p.y, p.z, _v); _v.x -= x; _v.y -= y; _v.z -= z; }
@@ -97,6 +107,6 @@ export function blockBody(boxes, yaw) {
 }
 export function msBody() {
   const b = new Body({ mass: 1, shapes: [{ c: new V(), h: new V(1, 1, 1), ground: false }], inertia: new V(1, 1, 1), friction: 0.9, restitution: 0, kind: 'ms' });
-  b.setKinematic(); b.ms = true; b.cap = 1; b.load = 0; b.pen = 0; b.pn = new V(); b.pp = new V(); b.F = null; b.skip = null; b.skipT = 0; b.squat = 0; b.k = 0; b.last = null;
+  b.setKinematic(); b.ms = true; b.cap = 1; b.load = 0; b.pen = 0; b.pn = new V(); b.pp = new V(); b.F = null; b.skip = null; b.skipT = 0; b.stand = null; b.sp = 0; b.squat = 0; b.k = 0; b.last = null;
   return b;
 }

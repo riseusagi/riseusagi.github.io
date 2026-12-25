@@ -51,7 +51,7 @@ export class Wreck {
   constructor(GM, scene, M, chunks) {
     this.GM = GM; this.scene = scene; this.M = M; this.chunks = chunks;
     this.store = new Map(); // 街区のキー → 当たった場所 [x, y, z, 半径] の並び
-    this.dirty = new Set(); this.wait = new Set(); this.falls = []; this.fires = [];
+    this.dirty = new Set(); this.wait = new Set(); this.falls = []; this.fires = []; this.jobs = []; this.fresh = new Set();
     this.bits = []; this.im = null; this.q = 1;
     chunks.onLoaded = (ch) => this.replay(ch);
     // 倒れるビルの物理（blocks.js）。chunks.movers: 弾・カメラ・人が当たる動く塊
@@ -79,6 +79,7 @@ export class Wreck {
         if (!W.fallAt && this.support(W)) { W.fallAt = this.GM.time + (W.H > 30 ? 1.1 : 0.35); this.wait.add(W); } // きしんでから落ちる
       }
     }
+    if (!opt.remote && !opt.own && this.hitBlocks(p, R, e)) { if (!any) { if (!opt.quiet) this.burst(p, R); return true; } }
     if (!any) return false;
     if (!opt.remote && this.GM.net && this.GM.net.on) this.GM.net.sync.wreckOut(hit);
     if (!opt.quiet) this.burst(p, R);
@@ -110,7 +111,7 @@ export class Wreck {
     X.S.forEach((s, i) => {
       if (off(s)) return;
       const c = X.cl[i]; if (done.has(c)) return; done.add(c);
-      const W = X.W.get(c) || this.open(ch, X, c);
+      let W = X.W.get(c); if (!W) { W = this.open(ch, X, c); this.fresh.add(W); } // 元の見た目から外したので、1 マスも壊れなくても必ず作り直す
       if (this.bite(W, h)) out.push(W);
     });
     return out;
@@ -289,7 +290,7 @@ export class Wreck {
 
   // ------------------------------------------------------------ 見た目と当たり箱を作る
   // on(id): 描くマスか。lay: 階ごとに三角形を分ける（上から順に消していくため）
-  shape(W, on, ox, oz, { rubble = false, lay = false } = {}) {
+  shape(W, on, ox, oz, { rubble = false, lay = false, free = false } = {}) {
     const mk = (o) => { const b = new MeshBuilder(o); b.ox = ox; b.oz = oz; return b; };
     const B = [mk({ color: true, extra: 'atile' }), mk({ color: true }), mk({ color: true })], tl = [];
     const lays = [];
@@ -297,7 +298,7 @@ export class Wreck {
       const [nx, ny, nz] = Q.n, A = nx * nz, cs = Q.cs, s = Q.s, st = new Uint8Array(nx * ny * nz), cc = new Map();
       const is = (i, j, k) => i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && st[i + nx * (k + nz * j)] > 0;
       let any = false;
-      this.each(Q, (i, j, k, id, q) => { if (!Q.dead[q] && on(id)) { st[q] = 1; any = true; } });
+      this.each(Q, (i, j, k, id, q) => { if ((free || !Q.dead[q]) && on(id)) { st[q] = 1; any = true; } });
       const L0 = lays.length; if (lay) for (let j = 0; j < ny; j++) lays.push({ y: s.minY + (j + 1) * cs[1], s, end: 0 });
       if (any) {
         // 壊れたところのとなり（2）
@@ -417,7 +418,7 @@ export class Wreck {
     }
   }
   rebuild(W) {
-    const ch = W.ch; this.dirty.delete(W); W.gone = 0;
+    const ch = W.ch; this.dirty.delete(W); this.fresh.delete(W); W.gone = 0;
     if (this.chunks.get(ch.cx, ch.cz) !== ch || !ch.base) return;
     for (const m of W.meshes) { ch.base.remove(m); m.geometry.dispose(); }
     const { B } = this.shape(W, () => true, ch.cx * 100, ch.cz * 100, { rubble: !W.falling }), M = this.M;
@@ -489,7 +490,7 @@ export class Wreck {
       const { B } = this.shape(W, (id) => top[id] === 1, px, pz);
       F.grp = this.group(B, y0); F.grp.position.set(px, y0, pz); F.py = y0;
       this.scene.add(F.grp);
-      F.top = top; F.H = y1 - y0;
+      F.top = top; F.H = y1 - y0; F.anchor = F.grp.position.clone(); F.gen = 0;
     } else F.g = W.y0;
     if (m.all) {
       const { B, lays } = this.shape(W, (id) => !top[id], 0, 0, { lay: true });
@@ -509,28 +510,155 @@ export class Wreck {
   }
   // 落ちる塊に剛体を付ける。script: 真下へつぶれる動き（位置は step が決め、ほかの物を押すだけ）
   embody(F, W, top, script) {
-    const L = [];
-    for (const Q of W.G) {
-      const [nx, ny, nz] = Q.n, cnt = new Array(ny).fill(0), lo = [1e9, 0, 1e9], hi = [-1, 0, -1]; let mx = 0;
-      this.each(Q, (i, j, k, id) => { if (top[id] !== 1) return; mx = Math.max(mx, ++cnt[j]); lo[0] = Math.min(lo[0], i); hi[0] = Math.max(hi[0], i); lo[2] = Math.min(lo[2], k); hi[2] = Math.max(hi[2], k); });
-      if (!mx) continue;
-      let a = 0, b = ny - 1; while (cnt[a] < mx * 0.5) a++; while (cnt[b] < mx * 0.5) b--;
-      const c = this.world(Q, (lo[0] + hi[0] + 1) / 2, (a + b + 1) / 2, (lo[2] + hi[2] + 1) / 2), h = [(hi[0] - lo[0] + 1) * Q.cs[0] / 2 - 0.08, (b - a + 1) * Q.cs[1] / 2 - 0.08, (hi[2] - lo[2] + 1) * Q.cs[2] / 2 - 0.08];
-      L.push({ c: new V(...c), h, yaw: Math.atan2(Q.s.ax[2].x, Q.s.ax[2].z), v: h[0] * h[1] * h[2] });
-    }
-    if (!L.length) return;
-    L.sort((a, b) => b.v - a.v); if (L.length > 6) L.length = 6;
+    const L = this.boxes(W, top); if (!L.length) return;
     const { body, ghost, q0i, com } = blockBody(L, L[0].yaw);
-    body.F = F; ghost.F = F; ghost.setKinematic(); F.body = body; F.ghost = ghost; F.q0i = q0i; F.off = com.clone().sub(F.grp.position); F.rest = 0; F.hits = 0; F.hT = 0; F.held = -9;
+    body.F = F; ghost.F = F; ghost.setKinematic(); F.body = body; F.ghost = ghost; F.q0i = q0i; F.off = com.clone().sub(F.anchor); F.rc = com; F.rest = 0; F.hits = 0; F.hT = 0; F.held = -9;
     F.script = script || (F.mode !== 'topple' && !F.high) || !!F.low && F.mode !== 'topple';
     if (F.script) body.setKinematic();
     else {
       // 下に残りがあれば、折れ目のふちを軸に倒れはじめる。なければそのまま落ちる
       F.hp = new V(F.cx + F.dx * F.wd / 2, F.y0, F.cz + F.dz * F.wd / 2);
       let sup = !F.high; if (!sup) this.chunks.queryStatics(F.cx - F.wd * 0.4, F.y0 - 1.5, F.cz - F.wd * 0.4, F.cx + F.wd * 0.4, F.y0 + 0.3, F.cz + F.wd * 0.4, (q) => { if (q.building) sup = true; });
-      F.hinge = sup; F.hl = F.hp.clone().sub(com).applyQuaternion(q0i); F.mode = 'free';
+      F.hinge = sup; F.hr = F.hp.clone(); F.hl = F.hp.clone().sub(com).applyQuaternion(q0i); F.mode = 'free';
     }
     this.bw.add(body); this.GM.world.add(ghost); this.chunks.movers.push(ghost);
+  }
+  // 塊のマスを、建物の箱ごとに 1 つの箱で囲む（はみ出した少しのマスは数えない）
+  boxes(W, top) {
+    const L = [];
+    for (const Q of W.G) {
+      const C = Q.n.map((n) => new Array(n).fill(0)); let any = false;
+      this.each(Q, (i, j, k, id) => { if (top[id] !== 1) return; any = true; C[0][i]++; C[1][j]++; C[2][k]++; });
+      if (!any) continue;
+      const lo = [], hi = [];
+      C.forEach((c, a) => { const m = Math.max(...c) * (a === 1 ? 0.5 : 0.4); let u = 0, v = c.length - 1; while (c[u] < m) u++; while (c[v] < m) v--; lo[a] = u; hi[a] = v; });
+      const c = this.world(Q, (lo[0] + hi[0] + 1) / 2, (lo[1] + hi[1] + 1) / 2, (lo[2] + hi[2] + 1) / 2), h = [0, 1, 2].map((a) => (hi[a] - lo[a] + 1) * Q.cs[a] / 2 - 0.08);
+      L.push({ c: new V(...c), h, yaw: Math.atan2(Q.s.ax[2].x, Q.s.ax[2].z), v: h[0] * h[1] * h[2] });
+    }
+    L.sort((a, b) => b.v - a.v); if (L.length > 6) L.length = 6;
+    return L;
+  }
+  // ------------------------------------------------------------ 折れた塊がさらに壊れる
+  // 世界の場所 → 倒れる前の建物の中の場所
+  toRest(F, p) { return new V(p.x, p.y, p.z).sub(F.grp.position).applyQuaternion(_q.copy(F.grp.quaternion).invert()).add(F.anchor); }
+  // 爆発・ビームが塊に当たった
+  hitBlocks(p, R, e) {
+    let any = false;
+    for (const F of this.falls) {
+      const b = F.mode === 'free' && F.body; if (!b) continue;
+      if (Math.max(p.x, e.x) < b.min.x - R || Math.min(p.x, e.x) > b.max.x + R || Math.max(p.y, e.y) < b.min.y - R || Math.min(p.y, e.y) > b.max.y + R || Math.max(p.z, e.z) < b.min.z - R || Math.min(p.z, e.z) > b.max.z + R) continue;
+      const u = this.toRest(F, p), h = [u.x, u.y, u.z, R]; if (e !== p) { const w = this.toRest(F, e); h.push(w.x, w.y, w.z); }
+      const j = this.job(F); j.hits.push(h); any = true;
+    }
+    return any;
+  }
+  // 壊す予約（物理の計算の途中では形を変えない）
+  job(F) { let j = this.jobs.find((j) => j.F === F); if (!j) this.jobs.push(j = { F, hits: [], n: 1, sp: 0 }); return j; }
+  // 強くぶつかった: 当たった所がつぶれ、塊がいくつかに割れる
+  smash(F, p, sp) {
+    const T = this.bw.time, lim = 6.5 + F.gen * 2.5;
+    if (!F.mine || !F.body || F.mode !== 'free' || F.vol < 160 || sp < 3.5) return;
+    if (T > (F.cT || 0)) { // 当たっている間、ぶつかった面から次々につぶれていく
+      F.cT = T + 0.13; const u = this.toRest(F, p); this.job(F).hits.push([u.x, u.y, u.z, clamp(1.2 + sp * 0.2 + F.wd * 0.12, 2.2, 7.5)]);
+    }
+    if (sp < lim || T < (F.bT || 0)) return;
+    F.bT = T + 0.5; F.hinge = false;
+    const j = this.job(F);
+    j.n = Math.max(j.n, clamp(Math.round(1.6 + (sp - lim) / 5 + F.vol / 16000), 2, F.gen ? 3 : 5)); j.sp = Math.max(j.sp, sp);
+    if (!j.v) { j.v = F.body.v.clone(); j.w = F.body.w.clone(); } // ぶつかる直前の勢い: 割れた残りはそのまま落ちつづける
+  }
+  runJobs() {
+    if (!this.jobs.length) return;
+    const j = this.jobs.shift(), F = j.F; if (F.mode !== 'free' || !F.body || !this.falls.includes(F)) return;
+    j.hits = j.hits.slice(0, 8).map((h) => h.map((v) => Math.round(v * 100) / 100)); j.s = (Math.random() * 1e6) | 0;
+    const m = { t: 'bb', k: [F.W.ch.cx, F.W.ch.cz, F.W.id], n: Math.round(F.vol), c: F.rc.toArray().map((v) => Math.round(v * 10) / 10), h: j.hits, m: j.n, s: j.s };
+    if (this.breakup(F, j) && this.GM.net && this.GM.net.on) this.GM.net.out(m, true);
+  }
+  findBlock(m) {
+    let best = null, bd = 5;
+    for (const F of this.falls) { if (F.mode !== 'free' || !F.body || F.W.ch.cx !== m.k[0] || F.W.ch.cz !== m.k[1] || F.W.id !== m.k[2] || Math.abs(F.vol - m.n) > m.n * 0.3) continue; const d = Math.hypot(F.rc.x - m.c[0], F.rc.y - m.c[1], F.rc.z - m.c[2]); if (d < bd) { bd = d; best = F; } }
+    return best;
+  }
+  breakIn(m) { const F = this.findBlock(m); if (F) this.breakup(F, { hits: m.h, n: m.m, s: m.s, sp: 0 }); }
+  // hits: なくなるマスの範囲（倒れる前の場所）、n: いくつに割るか、s: 乱数の種（みんなの画面で同じ割れ方になる）
+  breakup(F, { hits, n, s, sp = 0, v = null, w = null }) {
+    const W = F.W, top = F.top, P = [], ids = [], cv = [], lab = new Int16Array(W.n).fill(-1), R = rng(hashi(s, 7, 311)), lost = [];
+    const A0 = W.G.reduce((a, q) => (q.s.h[0] * q.s.h[1] * q.s.h[2] > a.s.h[0] * a.s.h[1] * a.s.h[2] ? q : a), W.G[0]).s.ax, neck = new Map();
+    let near = -1, nd = 1e9;
+    for (const Q of W.G) this.each(Q, (i, j, k, id) => {
+      if (top[id] !== 1) return;
+      const c = this.world(Q, i + 0.5, j + 0.5, k + 0.5), key = Math.round(c[1]); let L = neck.get(key); if (!L) neck.set(key, L = [0, 0]); L[0]++;
+      for (const h of hits) {
+        const D = h.length > 6 ? [h[4] - h[0], h[5] - h[1], h[6] - h[2]] : [0, 0, 0], l2 = D[0] * D[0] + D[1] * D[1] + D[2] * D[2], e = [c[0] - h[0], c[1] - h[1], c[2] - h[2]], t = l2 ? clamp((e[0] * D[0] + e[1] * D[1] + e[2] * D[2]) / l2, 0, 1) : 0;
+        const d = Math.hypot(e[0] - D[0] * t, e[1] - D[1] * t, e[2] - D[2] * t) - h[3] * (0.85 + 0.35 * h3(i, j, k, Q.i));
+        if (d < nd) { nd = d; near = id; }
+        if (d < 0) { lost.push([id, c]); return; }
+      }
+      L[1]++; lab[id] = 0; ids.push(id); P[id] = [c[0] * A0[0].x + c[2] * A0[0].z, c[1], c[0] * A0[2].x + c[2] * A0[2].z, i, j, k, c]; cv[id] = Q.cs[0] * Q.cs[1] * Q.cs[2];
+    });
+    if (!lost.length && near >= 0 && nd < 1.8) { lost.push([near, P[near][6]]); lab[near] = -1; }
+    if (!lost.length && n < 2) return false;
+    // 平らな面で割る（いちばん長い塊の、長い向きの途中で）。割れ目はマス 1 つ分ほどでこぼこ
+    let nl = 1;
+    const ext = (l) => { const a = [1e9, 1e9, 1e9], b = [-1e9, -1e9, -1e9]; let c = 0; for (const id of ids) if (lab[id] === l) { c++; for (let q = 0; q < 3; q++) { a[q] = Math.min(a[q], P[id][q]); b[q] = Math.max(b[q], P[id][q]); } } return [a, b, c]; };
+    const cutAt = (l, a, at) => { const to = nl++, jag = (id) => (h3(P[id][3] + s % 97, P[id][4], P[id][5], a) - 0.5) * 3; let c = 0; for (const id of ids) if (lab[id] === l && P[id][a] + jag(id) > at) { lab[id] = to; c++; } return c; };
+    // 細くなった階では、そこで折れる
+    const ys = [...neck.keys()].sort((a, b) => a - b), mx = Math.max(...[...neck.values()].map((L) => L[0]));
+    for (let q = 2; q < ys.length - 2; q++) { const L = neck.get(ys[q]); if (L[1] < L[0] && L[0] > mx * 0.35 && L[1] / L[0] < 0.4) { const to = nl++; for (const id of ids) if (lab[id] === 0 && P[id][1] > ys[q]) lab[id] = to; break; } }
+    for (let q = 1; q < n; q++) {
+      let bl = 0, bs = -1, be = null;
+      for (let l = 0; l < nl; l++) { const e = ext(l), z = e[2] < 6 ? -1 : Math.max(e[1][0] - e[0][0], e[1][1] - e[0][1], e[1][2] - e[0][2]); if (z > bs) { bs = z; bl = l; be = e; } }
+      if (bs < 7) break;
+      const a = [0, 1, 2].reduce((x, y) => (be[1][y] - be[0][y] > be[1][x] - be[0][x] ? y : x), 0);
+      cutAt(bl, a, be[0][a] + bs * (0.34 + R() * 0.32));
+    }
+    // つながっているマスごとにまとめる
+    const seen = new Uint8Array(W.n), comps = [], QI = new Int16Array(W.n); W.G.forEach((Q, g) => QI.fill(g, Q.off, Q.off + Q.dead.length));
+    for (const id0 of ids) {
+      if (seen[id0] || lab[id0] < 0) continue;
+      const st = [id0], C = { ids: [], vol: 0 }, l = lab[id0]; seen[id0] = 1;
+      const go = (o) => { if (!seen[o] && lab[o] === l) { seen[o] = 1; st.push(o); } };
+      while (st.length) {
+        const id = st.pop(), Q = W.G[QI[id]], nx = Q.n[0], A = nx * Q.n[2], [, , , i, j, k] = P[id]; C.ids.push(id); C.vol += cv[id];
+        if (i > 0) go(id - 1); if (i + 1 < nx) go(id + 1); if (k > 0) go(id - nx); if (k + 1 < Q.n[2]) go(id + nx); if (j > 0) go(id - A); if (j + 1 < Q.n[1]) go(id + A);
+        const ad = W.adj.get(id); if (ad) for (let q = 0; q < ad.length; q += 2) go(ad[q]);
+      }
+      comps.push(C);
+    }
+    comps.sort((a, b) => b.vol - a.vol);
+    // なくなった所・小さすぎるかけらは、破片と粉じんになる
+    const G = F.grp, b0 = F.body, out = (c) => _p.set(c[0], c[1], c[2]).sub(F.anchor).applyQuaternion(G.quaternion).add(G.position);
+    const room = Math.max(1, (this.q < 1 ? 9 : 16) - this.falls.length + 1), keep = comps.filter((C, i) => i < room && C.vol > (i ? 70 : 45));
+    for (const C of comps) if (!keep.includes(C)) for (const id of C.ids) lost.push([id, P[id][6]]);
+    const st = Math.max(1, Math.ceil(lost.length / (26 * this.q)));
+    if (G.position.distanceTo(this.GM.camera.position) < 800) for (let q = 0; q < lost.length; q += st) {
+      const x = out(lost[q][1]); b0.velAt(x.x, x.y, x.z, _s); this.bit(x.x, x.y, x.z, _s.x * 0.6 + (Math.random() - 0.5) * 12, _s.y * 0.4 + Math.random() * 8, _s.z * 0.6 + (Math.random() - 0.5) * 12, 0.3 + Math.random() * 1.1);
+      if (q % (st * 2) === 0) this.dust(x.x, x.y, x.z, 2, 5, _s.x * 0.2, 1, _s.z * 0.2, 3, 12, 4.5);
+    }
+    if (!keep.length) { F.gone = true; return true; }
+    const old = { v: b0.v.clone(), w: b0.w.clone(), pos: b0.pos.clone() }, split = keep.length > 1, gen = F.gen, hinge = F.hinge && !split, q0 = G.quaternion.clone(), g0 = G.position.clone();
+    this.unbody(F); this.scene.remove(G); G.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    keep.forEach((C, i) => {
+      const N = i ? { W, t: 0, y: 0, v: 0, a: 0, w: 0, mine: F.mine, by: F.by, mode: 'free', li: -1, dT: 0, dx: F.dx, dz: F.dz, ax: F.ax, anchor: F.anchor, py: F.py, y0: F.y0, y1: F.y1, lean: F.lean } : F;
+      if (i) { W.falling++; this.falls.push(N); }
+      N.top = new Uint8Array(W.n); for (const id of C.ids) N.top[id] = 1;
+      N.vol = C.vol; N.hinge = i ? false : hinge; if (split) N.gen = gen + 1;
+      N.grp = this.group(this.shape(W, (id) => N.top[id] === 1, F.anchor.x, F.anchor.z, { free: true }).B, F.anchor.y); N.grp.position.copy(g0); N.grp.quaternion.copy(q0); this.scene.add(N.grp);
+      const L = this.boxes(W, N.top), { body, ghost, q0i, com } = blockBody(L, L[0].yaw);
+      const h = L[0].h; N.wd = Math.max(2, Math.min(...h) * 2); N.H = Math.max(...h) * 2;
+      body.F = ghost.F = N; ghost.setKinematic(); N.body = body; N.ghost = ghost; N.q0i = q0i; N.off = com.clone().sub(F.anchor); N.rc = com;
+      body.q.copy(q0i).invert().premultiply(q0); body.pos.copy(N.off).applyQuaternion(q0).add(g0);
+      // 勢い: 割れる直前の速さを引きつぎ、少し広がる
+      const V0 = v || old.v, W0 = w || old.w, d = body.pos.clone().sub(old.pos), k = v ? 0.8 : 1;
+      body.v.copy(V0).multiplyScalar(k).add(_n.crossVectors(W0, d).multiplyScalar(k)); body.w.copy(W0).multiplyScalar(k);
+      if (split) { const z = Math.min(3, 0.8 + sp * 0.08); d.y *= 0.2; if (d.lengthSq() > 0.01) body.v.addScaledVector(d.normalize(), z); body.w.x += (R() - 0.5) * 0.35; body.w.z += (R() - 0.5) * 0.35; }
+      body.updateDerived();
+      N.g = heightAt(body.pos.x, body.pos.z); N.rest = 0; N.age = 0; N.hits = i ? 6 : F.hits; N.hT = 0.1; if (i) N.held = -9; N.bT = this.bw.time + (split ? 0.3 : 0); if (split) N.landed = false;
+      if (N.hinge) N.hl = N.hr.clone().sub(com).applyQuaternion(q0i);
+      this.bw.add(body); this.GM.world.add(ghost); this.chunks.movers.push(ghost); this.shadow(N);
+    });
+    if (split && this.GM.audio.collapse) this.GM.audio.collapse(old.pos, clamp(F.vol / 9000 + sp / 40, 0.25, 0.9), 1.5);
+    return true;
   }
   unbody(F) {
     if (!F.body) return;
@@ -590,7 +718,7 @@ export class Wreck {
     if (!F.mine) return;
     const p = new V(F.cx, y, F.cz), big = F.vol > 500;
     this.GM.boom(p.clone(), clamp(F.wd * 0.65, 5, 18), F.by, 0.8, { noFx: true, nobld: true });
-    if (big && !F.lays && y > F.g + 4) this.raze(p, clamp(F.wd * 0.35, 3, 7), { byPlayer: F.by });
+    if (big && !F.lays && y > F.g + 4) this.raze(p, clamp(F.wd * 0.35, 3, 7), { byPlayer: F.by, own: true });
   }
   step(F, dt) {
     const E = this.GM, H = F.y1 - F.y0, G = F.grp;
@@ -644,6 +772,7 @@ export class Wreck {
   // 本編の物理・弾・人が当たる影を、塊の今の位置に合わせる
   shadow(F) { const g = F.ghost, b = F.body; g.pos.copy(b.pos); g.q.copy(b.q); g.v.copy(b.v); g.w.copy(b.w); g.updateDerived(); F.cx = b.pos.x; F.cz = b.pos.z; }
   stepFree(F, dt, near) {
+    if (F.gone) return true;
     const GM = this.GM, G = F.grp, b = F.body;
     F.hT -= dt;
     G.quaternion.copy(b.q).multiply(F.q0i); G.position.copy(F.off).applyQuaternion(G.quaternion).negate().add(b.pos);
@@ -661,6 +790,7 @@ export class Wreck {
     }
     if (held) { F.rest = 0; F.age = Math.min(F.age || 0, 20); return false; }
     F.age = (F.age || 0) + dt; F.rest = (!F.hinge || F.a > 0.1) && sp < 0.9 ? F.rest + dt : 0;
+    if (F.mine && F.rest > 0.7 && !F.sag && F.H > F.wd * 1.7 && F.vol > 400 && !F.hinge) { F.sag = true; const j = this.job(F); j.n = Math.max(j.n, 2); } // 橋のように引っかかった長い塊は、自分の重さで折れる
     if (F.rest > (F.landed ? 5 : 3.5) || F.age > 45 || b.pos.y < F.g - 40) { // 止まった: くだけて沈む
       F.box = [b.min.x, b.max.x - b.min.x, b.min.z, b.max.z - b.min.z]; const h = b.max.y - Math.min(heightAt(b.pos.x, b.pos.z), b.pos.y);
       F.sinkT = Math.min(8, Math.sqrt(h * 0.4) + h / 14 + 0.6); F.mode = 'sink'; F.t = 0; F.v = 0; this.unbody(F);
@@ -670,9 +800,10 @@ export class Wreck {
   }
   // 残っている建物にぶつかった: 当たった所が壊れる
   hitBuilding(F, p, sp) {
-    if (F.hT > 0) return; F.hT = 0.22;
-    const R = clamp(1.2 + sp * 0.2 + F.wd * 0.1, 2.5, 8);
-    if (F.mine && F.hits++ < 16) this.raze(p.clone(), R, { byPlayer: F.by }); else this.burst(p, 3);
+    if (F.hT > 0) return; F.hT = 0.14;
+    const R = clamp(1.6 + sp * 0.22 + F.wd * 0.13, 3, 9);
+    if (F.mine && F.hits++ < 40) this.raze(p.clone(), R, { byPlayer: F.by, own: true }); else this.burst(p, 3);
+    this.smash(F, p, sp - 2);
     this.thump(p, sp, F);
   }
   thump(p, sp, F) {
@@ -682,11 +813,12 @@ export class Wreck {
   }
   // 倒れるビルどうし
   crash(A, B, p, sp) {
-    if (!A || !B || (A.hT > 0 && B.hT > 0)) return; A.hT = B.hT = 0.3;
-    this.thump(p, sp, A.vol > B.vol ? A : B);
+    if (!A || !B || (A.hT > 0 && B.hT > 0)) return; A.hT = B.hT = 0.14;
+    this.thump(p, sp, A.vol > B.vol ? A : B); this.smash(A, p, sp - 1); this.smash(B, p, sp - 1);
     for (let k = 0; k < 14 * this.q; k++) this.bit(p.x, p.y, p.z, (Math.random() - 0.5) * 22, Math.random() * 10, (Math.random() - 0.5) * 22, 0.3 + Math.random() * 0.9);
   }
   hitGround(F, p, sp) {
+    this.smash(F, p, sp);
     if (F.gT > this.bw.time) return; F.gT = this.bw.time + 0.4;
     this.thump(p, sp, F);
     if (sp < 7 || F.landed) return;
@@ -697,7 +829,7 @@ export class Wreck {
       const u = ((i + 0.5) / n * 2 - 1) * s.h[a], x = s.wc.x + b.ax[a].x * u, y = s.wc.y + b.ax[a].y * u, z = s.wc.z + b.ax[a].z * u, g = heightAt(x, z);
       if (y - g > F.wd * 0.9 + 3) continue;
       const q = new V(x, g + 1, z); this.dust(x, g + 1, z, 20, F.wd, 0, 2, 0, 5, 20, 7); for (let k = 0; k < 6; k++) this.bit(x, g + 3, z, (Math.random() - 0.5) * 18, 3 + Math.random() * 7, (Math.random() - 0.5) * 18, 0.3 + Math.random() * 0.9);
-      if (F.mine) { E.boom(q, clamp(F.wd * 0.6, 6, 14), F.by, 0.7, { noFx: true, nobld: true }); this.raze(q, clamp(F.wd * 0.4, 3, 7), { byPlayer: F.by }); }
+      if (F.mine) { E.boom(q, clamp(F.wd * 0.6, 6, 14), F.by, 0.7, { noFx: true, nobld: true }); this.raze(q, clamp(F.wd * 0.4, 3, 7), { byPlayer: F.by, own: true }); }
     }
     if (E.audio.explosion) E.audio.explosion(new V(F.cx, F.g, F.cz));
   }
@@ -766,14 +898,37 @@ export class Wreck {
       B.cap = (m.isRaf ? 90000 : m.isF91 ? 34000 : 24000) * (up ? 1.5 : 1) * (m.maxOn ? 1.4 : 1) * (!m.isRaf && m.pos.y < GM.mechFloor(m.pos.x, m.pos.z) + 0.8 ? 1.8 : 1); // 地面に足がついていれば踏んばれる
       const h = (H - B.squat + (B.k > 0.3 && !m.isRaf ? 2.5 : 0)) / 2, s = B.shapes[0]; s.h[0] = s.h[2] = w; s.h[1] = h; B.H = H; // 支えている間は腕を上げている分だけ高い
       B.v.subVectors(m.pos, B.last).multiplyScalar(1 / dt); if (B.v.length() > 45) B.v.setLength(45); B.last.copy(m.pos);
-      B.pos.set(m.pos.x, m.pos.y + h, m.pos.z); B.updateDerived(); B.pen = 0; B.load = 0; B.F = null; B.skipT -= dt;
+      B.pos.set(m.pos.x, m.pos.y + h, m.pos.z); B.updateDerived(); B.pen = 0; B.load = 0; B.F = null; B.stand = null; B.sp = 0; B.skipT -= dt;
     }
     for (const [m, B] of this.ms) if (!seen.has(m)) { this.bw.remove(B); this.ms.delete(m); m.holdK = 0; m.squatK = 0; }
+  }
+  // (x, z) の真下にある塊の上の面（高さ y のすぐ下まで）。モビルスーツの足場
+  floorAt(x, z, y) {
+    let h = -1e9; this.fb = null;
+    for (const b of this.chunks.movers) {
+      if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z || b.min.y > y + 2.5) continue;
+      for (const s of b.shapes) { // 真上から下ろした線と、かたむいた箱
+        const dx = x - s.wc.x, dz = z - s.wc.z; let t0 = -1e9, t1 = 1e9, ny = 0;
+        for (let a = 0; a < 3; a++) {
+          const A = b.ax[a], o = dx * A.x + dz * A.z; if (Math.abs(A.y) < 1e-5) { if (Math.abs(o) > s.h[a]) { t1 = -2e9; break; } continue; }
+          const u = (-s.h[a] - o) / A.y, v = (s.h[a] - o) / A.y; t0 = Math.max(t0, Math.min(u, v)); if (Math.max(u, v) < t1) { t1 = Math.max(u, v); ny = Math.abs(A.y); }
+        }
+        if (t1 < t0 || ny < 0.5) continue; const q = s.wc.y + t1; if (q <= y + 2.5 && q > h) { h = q; this.fb = b; }
+      }
+    }
+    return h;
   }
   // 力の結果: 押し負けた分だけ下がる・ひざを曲げる。つぶれたら支えられない
   yield(dt, n) {
     const GM = this.GM;
     for (const [m, B] of this.ms) {
+      // 塊の上に立っている: 支える扱いにせず、足場としていっしょに動く
+      if (!m.netProxy) {
+        if (B.stand && B.sp > 0.05) m.pos.y += Math.min(B.sp, 3) * Math.min(1, 12 * dt);
+        const h = this.floorAt(m.pos.x, m.pos.z, m.pos.y), b = this.fb;
+        if (b && m.pos.y < h + 1) { b.velAt(m.pos.x, h, m.pos.z, _s); m.pos.x += _s.x * dt; m.pos.z += _s.z * dt; m.pos.y = Math.max(h, m.pos.y + Math.min(0, _s.y) * dt); if (m.vel && m.vel.y < 0) m.vel.y = 0; }
+      }
+      if (B.stand) B.last.copy(m.pos);
       const on = !!B.F; B.k += ((on ? 1 : 0) - B.k) * (1 - Math.exp(-(on ? 12 : 4) * dt)); m.holdK = B.k < 0.02 ? 0 : B.k;
       if (on) B.up = clamp((B.pp.y - m.pos.y - B.H * 0.55) / (B.H * 0.3), 0, 1); m.holdUp = B.up || 0;
       const fl = m.isRaf ? heightAt(m.pos.x, m.pos.z) : GM.mechFloor(m.pos.x, m.pos.z), ground = m.pos.y < fl + 0.8;
@@ -816,11 +971,11 @@ export class Wreck {
     const N = this.GM.net; this.sendT -= dt;
     if (N && N.on && this.sendT <= 0) {
       this.sendT = 0.12; const f = (v) => Math.round(v * 1000) / 1000;
-      for (const F of this.falls) if (F.mine && F.mode === 'free' && F.vol > 300) { const b = F.body, W = F.W; N.out({ t: 'bf', k: [W.ch.cx, W.ch.cz, W.id], n: Math.round(F.vol), p: b.pos.toArray().map(f), q: b.q.toArray().map(f), v: b.v.toArray().map(f), w: b.w.toArray().map(f), h: this.bw.time - F.held < 0.3 ? 1 : 0 }, false); }
+      for (const F of this.falls.filter((F) => F.mine && F.mode === 'free' && F.body && F.vol > 300).sort((a, b) => b.vol - a.vol).slice(0, 6)) { const b = F.body, W = F.W; N.out({ t: 'bf', k: [W.ch.cx, W.ch.cz, W.id], n: Math.round(F.vol), c: F.rc.toArray().map(f), p: b.pos.toArray().map(f), q: b.q.toArray().map(f), v: b.v.toArray().map(f), w: b.w.toArray().map(f), h: this.bw.time - F.held < 0.3 ? 1 : 0 }, false); }
     }
   }
   poseIn(m) {
-    const F = this.falls.find((F) => !F.mine && F.mode === 'free' && F.W.ch.cx === m.k[0] && F.W.ch.cz === m.k[1] && F.W.id === m.k[2] && Math.abs(F.vol - m.n) < m.n * 0.3); if (!F) return;
+    const F = this.findBlock(m); if (!F || F.mine) return;
     const b = F.body, p = _p.fromArray(m.p), d = p.distanceTo(b.pos); if (d > 80) return;
     b.pos.lerp(p, d > 8 ? 0.7 : 0.3); b.q.slerp(_q.fromArray(m.q).normalize(), 0.3); b.v.fromArray(m.v).clampLength(0, 60); b.w.fromArray(m.w).clampLength(0, 5); b.updateDerived();
     if (m.h) F.held = this.bw.time;
@@ -829,8 +984,9 @@ export class Wreck {
   update(dt) {
     if (dt <= 0) return;
     const GM = this.GM;
-    this.physics(dt);
+    this.physics(dt); this.runJobs();
     for (const W of this.wait) if (GM.time >= W.fallAt) { this.collapse(W); break; }
+    for (const W of this.fresh) this.rebuild(W); // はじめて壊れた建物は、消えて見えないようその場で
     for (const W of this.dirty) { this.rebuild(W); break; } // 1 フレームに 1 つまで
     for (let i = this.falls.length - 1; i >= 0; i--) { const F = this.falls[i]; if (this.step(F, dt)) { this.falls.splice(this.falls.indexOf(F), 1); this.finish(F); } }
     if (this.ms.size) this.yield(dt, this.nn || 1);
@@ -861,8 +1017,8 @@ export class Wreck {
   }
   // 全部元どおり（ワールドリセット・オンラインに入ったとき）
   reset() {
-    this.store.clear(); this.dirty.clear(); this.wait.clear(); this.fires.length = 0; this.bits.length = 0;
-    for (const F of this.falls) this.unbody(F);
+    this.store.clear(); this.dirty.clear(); this.fresh.clear(); this.wait.clear(); this.fires.length = 0; this.bits.length = 0;
+    this.jobs.length = 0; for (const F of this.falls) this.unbody(F);
     for (const F of this.falls) for (const g of [F.grp, F.low]) if (g) { this.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
     this.falls.length = 0;
     for (const ch of [...this.chunks.chunks.values()]) if (ch.wr && ch.wr.W.size) this.chunks.unload(ch); // 読みなおすと元の形になる

@@ -220,7 +220,7 @@ export class Mech {
       const C = this.pilot && this.ctl ? this.ctl : {};
       if (!this.vel) this.vel = new V();
       if (this.boostE === undefined) this.boostE = 1;
-      const fl = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z) : gh;
+      const fl = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z, 2.5, this.pos.y) : gh;
       const air = this.pos.y > fl + 0.6;
       const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0));
       if (this.boostE < 0.02) this.over = true; else if (this.boostE > 0.3) this.over = false;
@@ -237,12 +237,12 @@ export class Mech {
       else if (!air) this.boostE = Math.min(1, this.boostE + dt * 0.3);
       // 建物: 体より高い壁は越えられない（低い屋根には乗れる）
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
-      const can = (x, z) => !GM.mechFloor || GM.mechFloor(x, z) < this.pos.y + 7;
+      const can = (x, z) => !GM.mechFloor || GM.mechFloor(x, z, 2.5, this.pos.y) < this.pos.y + 7;
       if (can(nx, nz)) { this.pos.x = nx; this.pos.z = nz; }
       else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; }
       else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; }
       else { this.vel.x *= -0.2; this.vel.z *= -0.2; }
-      const fl2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z) : gh;
+      const fl2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z, 2.5, this.pos.y) : gh;
       const ny = this.pos.y + this.vel.y * dt;
       if (ny <= fl2) {
         if (GM.wreck) GM.wreck.stomp({ x: this.pos.x, y: fl2, z: this.pos.z }, -this.vel.y, 1.1);

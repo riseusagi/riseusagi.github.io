@@ -221,7 +221,7 @@ export class F91 extends Mech {
     if (this.maxOn) { this.maxE -= dt / MAX_T; if (this.maxE <= 0) { this.maxE = 0; this.maxOn = false; GM.toast('最大稼働 終了', 1.6); GM.audio.servo(this.pos, 1.5); } } else this.maxE = Math.min(1, this.maxE + dt / MAX_CD);
     this.guardT = Math.max(0, this.guardT - dt);
     if (this.guardOff > 0) { this.guardOff -= dt; if (this.guardOff <= 0) this.guard = 0.6; } else if (!this.guardT) this.guard = Math.min(1, this.guard + dt * 0.12);
-    const fl = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z) : groundInfo(this.pos.x, this.pos.z, false).h;
+    const fl = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z, 2.5, this.pos.y) : groundInfo(this.pos.x, this.pos.z, false).h;
     let air = this.pos.y > fl + 0.6, faceYaw = this.yaw, thrust = 0, lean = 0, roll = 0, crouch = 0, aim = 0, sa = 0, boost = false;
     if (this.state === 'drop') {
       const h = this.pos.y - fl; this.vel.set(0, -Math.max(6, Math.min(46, h * 0.9)), 0); this.pos.y += this.vel.y * dt; thrust = 1.6; crouch = h < 20 ? 0.35 : 0.1;
@@ -244,9 +244,9 @@ export class F91 extends Mech {
       if (C.down && !fly) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt)); // 下降: 上から一気に降り、地面の近くでゆるめる
       if (this.pos.y > fl + 900 && this.vel.y > 0) this.vel.y *= Math.exp(-5 * dt);
       if (fly && !X) this.boostE = Math.max(0, this.boostE - dt * 0.05); else if (!fly) this.boostE = Math.min(1, this.boostE + dt * (air ? 0.12 : 0.5));
-      const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => !GM.mechFloor || GM.mechFloor(x, z) < this.pos.y + 6;
+      const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => !GM.mechFloor || GM.mechFloor(x, z, 2.5, this.pos.y) < this.pos.y + 6;
       if (can(nx, nz) || !can(this.pos.x, this.pos.z)) { this.pos.x = nx; this.pos.z = nz; } else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; } else { this.vel.x *= -0.2; this.vel.z *= -0.2; }
-      const f2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z) : fl, ny = this.pos.y + this.vel.y * dt;
+      const f2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z, 2.5, this.pos.y) : fl, ny = this.pos.y + this.vel.y * dt;
       if (ny <= f2) {
         if (GM.wreck) GM.wreck.stomp({ x: this.pos.x, y: f2, z: this.pos.z }, -this.vel.y, 1);
         if (this.vel.y < -10) { this.dip = Math.min(0.8, -this.vel.y * 0.025); this.dust(this.pos.x, this.pos.z, 34, 8); GM.camShake(0.6); GM.audio.msStep(this.pos, 1.2); }
