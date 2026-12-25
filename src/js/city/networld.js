@@ -6,6 +6,7 @@
 // 参加者が乗りこんだ車はその人に渡し（tk）、乗り捨てて離れたらホストへ返す（handoff）。
 // 影を撃つ・殴る・奪うと持ち主に知らせ、持ち主が本物に反映する。警察（パトカー・警官・ヘリ）は追われている人の画面のものを影として見せる。
 // 同じ場所に両方の車が重なったら、ID の大きい側が自分の車を消す。ほかの人の目の前には新しい車・人を出さない（net.js の nearRemote）。
+import { COSTUMES, EFFECTS } from './costumes.js';
 import * as THREE from 'three';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
@@ -26,11 +27,12 @@ const GIVE_ST = new Set(['walk', 'idle', 'wait', 'cross', 'flee', 'cower']);
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 
-const LOOK_KEYS = { s: 'n', w: 'n', fem: 'b', skin: 'n', hairC: 'n', shirt: 'n', pants: 'n', shoes: 'n', hair: 'n', sleeve: 'n', capC: 'n', jacket: 'b', cop: 'b', glass: 'n', hat: 'n', hatC: 'n', jk: 'n', jkC: 'n', pack: 'n', packC: 'n' };
+const LOOK_KEYS = { s: 'n', w: 'n', fem: 'b', skin: 'n', hairC: 'n', shirt: 'n', pants: 'n', shoes: 'n', hair: 'n', sleeve: 'n', capC: 'n', jacket: 'b', cop: 'b', glass: 'n', hat: 'n', hatC: 'n', jk: 'n', jkC: 'n', pack: 'n', packC: 'n', cos: 'n', fx: 'n' };
 export function safeLook(l) {
   const o = { s: 1, w: 1, fem: false, skin: 0xc89070, hairC: 0x222222, shirt: 0x3355aa, pants: 0x222233, shoes: 0x111111, hair: 0, sleeve: 1, capC: 0x222222, jacket: false };
   if (l && typeof l === 'object') for (const [k, t] of Object.entries(LOOK_KEYS)) { const v = l[k]; if (t === 'n' && num(v)) o[k] = v; if (t === 'b' && typeof v === 'boolean') o[k] = v; }
   o.s = clamp(o.s, 0.8, 1.2); o.w = clamp(o.w, 0.8, 1.25); o.hair = clamp(Math.round(o.hair), 0, 3);
+  o.cos = clamp(Math.round(o.cos || 0), 0, COSTUMES.length - 1); o.fx = clamp(Math.round(o.fx || 0), 0, EFFECTS.length - 1); // コスチューム・エフェクト
   o.glass = clamp(Math.round(o.glass || 0), 0, 2); o.hat = clamp(Math.round(o.hat || 0), 0, 3); o.jk = o.jk ? 1 : 0; o.pack = o.pack ? 1 : 0;
   return o;
 }

@@ -1,4 +1,5 @@
 // 画面: HUD（お金・体力・手配度・時計・ミニマップ・武器・速度・仕事）、スマホ（地図・仕事・車・設定）、店の画面
+import { COSTUMES, EFFECTS } from './costumes.js';
 import { FISH_KINDS } from './leisure.js';
 import { frame as railFrame } from './rail.js';
 import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS } from './world.js';
@@ -665,7 +666,7 @@ export class UI {
     const hex = (c) => '#' + ((c >>> 0) & 0xffffff).toString(16).padStart(6, '0');
     const pal = (key, list) => `<div class="oc-pal" data-k="${key}">${list.map((c) => `<button type="button" data-c="${c}" style="background:${hex(c)}" class="${L[key] === c ? 'on' : ''}"></button>`).join('')}<input type="color" data-k="${key}" value="${hex(L[key] ?? 0x333333)}" title="好きな色"></div>`;
     const seg = (key, opts) => `<div class="oc-seg" data-sk="${key}">${opts.map(([v, t]) => `<button type="button" data-v="${v}" class="${(L[key] | 0) === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
-    const tabs = `<div class="oc-tabs oc-gtabs">${[['color', '服の色'], ['hair', '髪・体'], ['acc', '小物']].map(([k, t]) => `<button type="button" data-ct="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+    const tabs = `<div class="oc-tabs oc-gtabs">${[['color', '服の色'], ['hair', '髪・体'], ['acc', '小物'], ['cos', 'コスチューム'], ['fx', 'エフェクト']].map(([k, t]) => `<button type="button" data-ct="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     const ACC = [0x1e1e22, 0xe8e8e8, 0x8a1e22, 0x2a3d66, 0x3d6b4a, 0xc9a66b, 0xe2c84a, 0xff7ad0];
     let body = '';
     if (tab === 'color') body = `<h4>シャツ</h4>${pal('shirt', SHIRTS)}<h4>ズボン</h4>${pal('pants', PANTS)}<h4>くつ</h4>${pal('shoes', SHOES)}
@@ -675,17 +676,35 @@ export class UI {
       <h4>体つき</h4>${seg('fem', [[0, 'がっしり'], [1, 'ほっそり']])}
       <h4>身長</h4><input type="range" data-r="s" min="0.85" max="1.15" step="0.01" value="${L.s}">
       <h4>体のはば</h4><input type="range" data-r="w" min="0.85" max="1.2" step="0.01" value="${L.w}">`;
+    else if (tab === 'cos') body = `<h4>面白コスチューム${free ? '' : `<small>1 着 ${yen(1000)}</small>`}</h4>${seg('cos', COSTUMES.map((c, i) => [i, c ? c.name : '着ない']))}<p class="oc-note">着ているあいだ、髪や小物は隠れます。「着ない」でいつもの服に戻ります</p>`;
+    else if (tab === 'fx') body = `<h4>エフェクト${free ? '' : `<small>${yen(1000)}</small>`}</h4>${seg('fx', EFFECTS.map((t, i) => [i, t]))}<p class="oc-note">残像は、動いているあいだ 0.2 秒ごとに止まった姿が残ります。炎の足跡も動いているときだけ出ます</p>`;
     else body = `<h4>メガネ</h4>${seg('glass', [[0, 'なし'], [1, 'メガネ'], [2, 'サングラス']])}
       <h4>帽子</h4>${seg('hat', [[0, 'なし'], [1, 'ニット帽'], [2, 'ハット'], [3, 'ヘルメット']])}${L.hat ? pal('hatC', ACC) : ''}
       <h4>上着</h4>${seg('jk', [[0, 'なし'], [1, 'ジャケット']])}${L.jk ? pal('jkC', ACC) : ''}
       <h4>リュック</h4>${seg('pack', [[0, 'なし'], [1, 'あり']])}${L.pack ? pal('packC', ACC) : ''}`;
-    const e = this.open(`<h3>${free ? 'クローゼット' : '服屋'}</h3><p class="oc-note">${free ? '自分の家なので着がえはただ' : `着がえは 1 回 ${yen(price)}。右の四角で好きな色も選べます`}</p>${tabs}${body}
-      ${free ? '' : `<p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`}`, 'shop');
-    const change = (fn) => { if (!price || GM.spend(price)) { fn(); GM.applyLook(); GM.save(); this.clothShop(free); } };
+    const old = this.el.panel.querySelector('.oc-gbody'), keepY = old && !this.el.panel.hidden && this._cY === tab ? old.scrollTop : 0, tabX = (this.el.panel.querySelector('.oc-gtabs') || {}).scrollLeft || 0; this._cY = tab;
+    const e = this.open(`<h3>${free ? 'クローゼット' : '服屋'}</h3><p class="oc-note">${free ? '自分の家なので着がえはただ' : `着がえは 1 回 ${yen(price)}。右の四角で好きな色も選べます`}</p>${tabs}<div class="oc-gbody">${body}</div>
+      ${free ? '' : `<p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`}`, 'shop garage' + (this.box.clientHeight > this.box.clientWidth * 0.9 ? ' port' : '') + (this.box.clientHeight < 560 ? ' low' : ''));
+    e.querySelector('.oc-gbody').scrollTop = keepY; e.querySelector('.oc-gtabs').scrollLeft = tabX;
+    // 着た姿を見ながら選ぶ: 外側をドラッグで回す、ホイール・2 本指で寄る
+    const me = GM.shopMe = this._me || { yaw: 0.35, pitch: 0.08, dist: 3.1 }; this._me = me;
+    this._revert = () => { GM.shopMe = null; };
+    const pts = new Map(); let pd = 0;
+    const zoom = (k) => { me.dist = Math.max(1.3, Math.min(5, me.dist * k)); };
+    e.onpointerdown = (ev) => { if (ev.target !== e) return; pts.set(ev.pointerId, [ev.clientX, ev.clientY]); pd = 0; try { e.setPointerCapture(ev.pointerId); } catch { /* もう離れた */ } };
+    e.onpointermove = (ev) => {
+      const o = pts.get(ev.pointerId); if (!o) return;
+      if (pts.size === 1) { me.yaw -= (ev.clientX - o[0]) * 0.009; me.pitch = Math.max(-0.25, Math.min(1.2, me.pitch + (ev.clientY - o[1]) * 0.006)); }
+      o[0] = ev.clientX; o[1] = ev.clientY;
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pd) zoom(pd / d); pd = d; }
+    };
+    e.onpointerup = e.onpointercancel = (ev) => { pts.delete(ev.pointerId); pd = 0; };
+    e.onwheel = (ev) => { if (ev.target === e) { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.1 : 1 / 1.1); } };
+    const change = (fn, cost = price) => { if (!cost || GM.spend(cost)) { fn(); GM.applyLook(); GM.save(); this.clothShop(free); } };
     e.querySelectorAll('[data-ct]').forEach((b) => { b.onclick = () => this.clothShop(free, b.dataset.ct); });
     e.querySelectorAll('.oc-pal').forEach((pl) => pl.querySelectorAll('button').forEach((b) => { b.onclick = () => change(() => { L[pl.dataset.k] = Number(b.dataset.c); }); }));
     e.querySelectorAll('.oc-pal input[type="color"]').forEach((ip) => { ip.onchange = () => change(() => { L[ip.dataset.k] = parseInt(ip.value.slice(1), 16); }); });
-    e.querySelectorAll('[data-sk]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.sk, v = Number(b.dataset.v); if ((L[k] | 0) === v) return; change(() => { L[k] = k === 'fem' ? !!v : v; }); }; }));
+    e.querySelectorAll('[data-sk]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.sk, v = Number(b.dataset.v); if ((L[k] | 0) === v) return; change(() => { L[k] = k === 'fem' ? !!v : v; }, free || !v ? (k === 'cos' || k === 'fx' ? 0 : price) : k === 'cos' || k === 'fx' ? 1000 : price); }; }));
     e.querySelectorAll('[data-r]').forEach((ip) => { ip.onchange = () => change(() => { L[ip.dataset.r] = Number(ip.value); }); });
   }
   // 修理・塗装・改造の店。選んだ物はすぐ車に出る見本（下書き）で、「決定」で初めてお金を払って改造に入る

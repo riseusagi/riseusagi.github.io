@@ -3,13 +3,14 @@
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from './noise.js';
 import { initRag, stepRag, ragBones } from './ragdoll.js';
+import { COSTUMES, costumeGeo, costumeMat, dress, isGhost } from './costumes.js';
 
 const TAU = Math.PI * 2;
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const _l = new THREE.Matrix4(), _w = new THREE.Matrix4();
 const IDQ = new THREE.Quaternion();
 const M = Array.from({ length: 24 }, () => new THREE.Matrix4());
-const _c = new THREE.Color();
+const _c = new THREE.Color(), _gc = new THREE.Color();
 
 // 肌・髪・服の色
 export const SKINS = [0xf1d0b5, 0xe8bc98, 0xd9a47c, 0xc68a62, 0xa8704c, 0x8a5636, 0x6a3f28, 0xf6dcc6];
@@ -101,7 +102,7 @@ function limbGeo(r0, r1, len, bulge, at = 0.35, seg = 12) {
 
 export class Crowd {
   constructor(scene, max = 110) {
-    this.max = max;
+    this.max = max; this.scene = scene; this.cos = new Map(); this.cmat = new Map(); this.ghosts = []; this.gim = new Map(); this._rec = null;
     const mat = (rough, metal = 0) => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: rough, metalness: metal });
     const skin = mat(0.62), cloth = mat(0.88), hairM = mat(0.7), shoe = mat(0.55), gunM = mat(0.45, 0.6);
     const cap = (r, h, rs = 12) => new THREE.CapsuleGeometry(r, h, 4, rs);
@@ -164,10 +165,12 @@ export class Crowd {
   }
   // o: 描く原点（カメラの近く）。行列は原点からの位置で持つ（島の端のような遠い所でも float32 の丸めでガタガタしない）
   begin(o) {
+    this._rec = null;
     if (o) { this.ox = Math.round(o.x / 16) * 16; this.oy = Math.round(o.y / 16) * 16; this.oz = Math.round(o.z / 16) * 16; }
     for (const im of this.parts) { im.count = 0; im.position.set(this.ox, this.oy, this.oz); }
   }
   end() {
+    this.drawGhosts();
     // 使った分だけ GPU に送る。0 個の部品は描かない
     for (const im of this.parts) {
       im.visible = im.count > 0;
@@ -184,11 +187,79 @@ export class Crowd {
     im.setMatrixAt(im.count, _w);
     im.setColorAt(im.count, _c.setHex(col));
     im.count++;
+    if (this._rec) this._rec.push(im, _w.clone(), col);
+  }
+  // ---- コスチューム（costumes.js の部品の表）。使う形だけ、使ったときに作る
+  cosMesh(g, m) {
+    const k = g + m; let im = this.cos.get(k); if (im) return im;
+    let mt = this.cmat.get(m); if (!mt) this.cmat.set(m, mt = costumeMat(m));
+    im = new THREE.InstancedMesh(costumeGeo(g), mt, Math.min(16, this.max) * 26); // 同時に着て見えるのは 16 人ぶん
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    im.castShadow = m !== 'g'; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.position.set(this.ox, this.oy, this.oz);
+    this.scene.add(im); this.parts.push(im); this.cos.set(k, im);
+    return im;
+  }
+  costume(C, p, s, w) {
+    for (const P of C.parts) {
+      const col = P.c < 0 ? p.look.skin : P.c;
+      if (P.f === 1 && p.sit && !p.bike) continue;
+      const im = this.cosMesh(P.g, P.m); if (im.count >= im.instanceMatrix.count) continue;
+      _w.copy(M[P.b]).scale(_s.set(P.b === 3 ? 1 : w, s, P.b === 3 ? 1 : w));
+      if (P.f === 1) { // マント: 付け根から、速いほど後ろへなびく
+        const t = p._cape = (p._cape ?? 0) + ((0.1 + Math.min(p.sit ? 6 : p.speed || 0, 9) * 0.11 + (p.air > 0 ? 0.5 : 0)) - (p._cape ?? 0)) * 0.06;
+        _l.makeRotationX(t + Math.sin(performance.now() * 0.006) * 0.03 * Math.min(1, t * 2)); _l.setPosition(P.p[0], P.p[1], P.p[2]); _w.multiply(_l); _w.scale(_s.set(P.s[0], P.s[1], P.s[2]));
+      } else _w.multiply(P.mtx);
+      const e = _w.elements; e[12] -= this.ox; e[13] -= this.oy; e[14] -= this.oz;
+      im.setMatrixAt(im.count, _w); im.setColorAt(im.count, _c.setHex(col)); im.count++;
+      if (this._rec) this._rec.push(im, _w.clone(), col);
+    }
+  }
+  // ---- 残像: 0.2 秒ごとに今の姿をそのまま写して置く。1.1 秒かけて消える
+  ghostStart(p, fx) {
+    const t = performance.now() * 0.001;
+    if (t - (p._gT || 0) < 0.2 || (p._gX !== undefined && (p.x - p._gX) ** 2 + (p.y - p._gY) ** 2 + (p.z - p._gZ) ** 2 < 0.04)) return; // 止まっているあいだは重ねない
+    p._gT = t; p._gX = p.x; p._gY = p.y; p._gZ = p.z;
+    const g = { t, fx, x: this.ox, y: this.oy, z: this.oz, h: (t * 0.45) % 1, it: [] };
+    this.ghosts.push(g); if (this.ghosts.length > 40) this.ghosts.shift();
+    this._rec = g.it;
+  }
+  ghostMesh(im) {
+    let g = this.gim.get(im); if (g) return g;
+    const geo = new THREE.BufferGeometry(); geo.index = im.geometry.index; for (const k of ['position', 'normal']) geo.setAttribute(k, im.geometry.attributes[k]);
+    const n = [...this.cos.values()].includes(im) ? im.instanceMatrix.count : Math.max(48, Math.min(40, this.max) * Math.ceil(im.instanceMatrix.count / Math.max(1, this.max))), al = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('ga', al);
+    if (!this.gmat) {
+      this.gmat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, transparent: true, side: THREE.FrontSide });
+      this.gmat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ga; varying float vGa;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGa = ga;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGa;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vGa;');
+      };
+    }
+    g = new THREE.InstancedMesh(geo, this.gmat, n); g.setColorAt(0, _c.set(0xffffff)); g.instanceMatrix.setUsage(THREE.DynamicDrawUsage); g.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    g.frustumCulled = false; g.castShadow = false; g.receiveShadow = false; g.count = 0; g.renderOrder = 3; this.scene.add(g); this.gim.set(im, g);
+    return g;
+  }
+  drawGhosts() {
+    const t = performance.now() * 0.001;
+    for (const g of this.gim.values()) { g.count = 0; g.position.set(this.ox, this.oy, this.oz); }
+    while (this.ghosts.length && t - this.ghosts[0].t > 1.1) this.ghosts.shift();
+    for (const gh of this.ghosts) {
+      const a = 0.62 * (1 - (t - gh.t) / 1.1), dx = gh.x - this.ox, dy = gh.y - this.oy, dz = gh.z - this.oz;
+      if (a <= 0 || t - gh.t < 0.06) continue; // 出たばかりは本人と重なる
+      for (let i = 0; i < gh.it.length; i += 3) {
+        const g = this.ghostMesh(gh.it[i]); if (g.count >= g.instanceMatrix.count) continue;
+        _w.copy(gh.it[i + 1]); _w.elements[12] += dx; _w.elements[13] += dy; _w.elements[14] += dz;
+        g.setMatrixAt(g.count, _w);
+        _c.setHex(gh.it[i + 2]); if (gh.fx === 2) _c.lerp(_gc.setHSL(gh.h, 1, 0.55), 0.8);
+        g.setColorAt(g.count, _c); g.geometry.attributes.ga.setX(g.count, a); g.count++;
+      }
+    }
+    for (const g of this.gim.values()) { g.visible = g.count > 0; if (g.visible) { g.instanceMatrix.needsUpdate = true; g.instanceColor.needsUpdate = true; g.geometry.attributes.ga.needsUpdate = true; } }
   }
 
   // 1 人分の部品を書き込む。base を渡すと（車の座席など）その行列の中に置く
   add(p, base = null) {
-    const L = p.look, s = L.s, w = L.w;
+    const L = p.look.cos ? dress(p.look) : p.look, s = L.s, w = L.w;
+    this._rec = null; if ((!base || p.bike) && !p.rag && !(p.lie > 0) && isGhost(p.look.fx)) this.ghostStart(p, p.look.fx);
     const sp = p.speed, run = smooth(RUN0, RUN1, sp), moving = clamp(sp / 1.1, 0, 1), walk = 1 - run;
     const ph = p.ph, g0 = ((ph / TAU) % 1 + 1) % 1; // 左足の周期（0 = 左のかかとが着く）
     // 時間（曲がるときの傾き・着地のため）
@@ -436,6 +507,7 @@ export class Crowd {
       this.put(this.shin, M[mi + 1], 0, 0, 0, 1, s, 1, pants);
       this.put(this.shoe, M[mi === 8 ? 12 : 13], 0, -0.03 * s, 0.04, 0.105, 0.075, 0.18, L.shoes);
     }
+    if (p.look.cos && COSTUMES[p.look.cos]) this.costume(COSTUMES[p.look.cos], p, s, w);
     // 手の銃
     if (p.gun === 4) {
       // ロケットランチャー: 肩にのせる太い筒（オリーブ色）と、先の弾頭
@@ -456,6 +528,7 @@ export class Crowd {
       this.put(this.item, ch, 0.13 * w, 0.62 * s + 0.1, 0.16, 0.02, 1.05, 0.02, 0x222226);
       this.put(this.umb, ch, 0.12 * w, 0.62 * s + 0.32, 0.12, 0.6, 1, 0.6, p.umbC || 0x222a44);
     }
+    this._rec = null;
     this.handR.copy(M[7]);
     // パラシュートのひもの根元（両手のまん中。人の位置からのずれ）。rides.js の Canopy が使う
     if (p.chute && !base) {
