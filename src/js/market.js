@@ -146,7 +146,7 @@
     const min = M.floorPrice(c), has = J.owned(c.id);
     const same = listings.filter((l) => l.c === c.id).map((l) => l.p);
     const low = same.length ? Math.min(...same) : 0;
-    const def = Math.max(min, low || min * 5);
+    const def = Math.max(min, low || J.RARITY[c.rarity].coin * 5);
     f.innerHTML = `<div class="mk-form-card">${J.cardHTML(c)}</div>
 <label class="mk-field"><span>値段（${yen(min)} 〜 ${yen(MAX)} コイン）</span>
   <span class="mk-input">${J.COIN_SVG}<input type="number" id="price" inputmode="numeric" min="${min}" max="${MAX}" step="1" value="${def}"></span></label>

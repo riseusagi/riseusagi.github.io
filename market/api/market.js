@@ -15,8 +15,9 @@ const R_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const R_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
 const ORIGINS = ["https://riseusagi.github.io", "http://localhost:5190", "http://127.0.0.1:5190"];
 const CARDS_URL = "https://riseusagi.github.io/cards.json";
-// 最低価格 = そのレア度を引いたときにもらえるコイン（これより安いと買ってすぐ得をする抜け道になる）
-const FLOOR = { N: 1, R: 3, SR: 10, SSR: 30, UR: 100, LEGEND: 500 };
+// 最低価格はどのカードも 1（マーケットで買ったカードではレア度のコインは出ないので、安くても抜け道にならない）
+const MIN_PRICE = 1;
+const RARITIES = ["N", "R", "SR", "SSR", "UR", "LEGEND"];
 const MAX_PRICE = 999999999;
 const PER_SELLER = 20; // 1 人が同時に出品できる数
 const TOTAL = 3000; // 全体の出品数の上限
@@ -78,7 +79,7 @@ async function cardsBy() {
   return cardsCache.by;
 }
 // 動画のカードと LEGEND だけ（LEGEND 以外の隠しカードは出品できない）
-const tradable = (c) => c && c.rarity in FLOOR && (c.id === "sp-legend" || (!c.hidden && c.kind !== "special"));
+const tradable = (c) => c && RARITIES.includes(c.rarity) && (c.id === "sp-legend" || (!c.hidden && c.kind !== "special"));
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const newId = () => Date.now().toString(36) + randomBytes(3).toString("hex");
@@ -149,7 +150,7 @@ export default async function handler(req, res) {
       const card = (await cardsBy())[b.card];
       if (!tradable(card)) return send(res, 400, { error: "bad_card" });
       const p = Number(b.price);
-      if (!Number.isInteger(p) || p < FLOOR[card.rarity] || p > MAX_PRICE) return send(res, 400, { error: "bad_price", min: FLOOR[card.rarity], max: MAX_PRICE });
+      if (!Number.isInteger(p) || p < MIN_PRICE || p > MAX_PRICE) return send(res, 400, { error: "bad_price", min: MIN_PRICE, max: MAX_PRICE });
       const id = newId();
       const l = { c: card.id, p, s: me, i: sid, t: Date.now() };
       const r = await redis(["EVAL", LUA_LIST, "2", OPEN, CNT, id, JSON.stringify(l), me, String(PER_SELLER), String(TOTAL)]);

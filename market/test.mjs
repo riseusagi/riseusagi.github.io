@@ -23,14 +23,20 @@ try {
   check("鍵がおかしいと断る", (await call("xyz", { a: "sync" })).s === 400);
   let r = await call(A, { a: "list", card: "sp-diamond", price: 999 });
   check("LEGEND 以外の隠しカードは出品できない", r.s === 400 && r.j.error === "bad_card");
-  r = await call(A, { a: "list", card: "sp-legend", price: 499 });
-  check("LEGEND は 500 未満で出品できない", r.s === 400 && r.j.error === "bad_price");
+  r = await call(A, { a: "list", card: "sp-legend", price: 0 });
+  check("LEGEND は 1 未満で出品できない", r.s === 400 && r.j.error === "bad_price");
   r = await call(A, { a: "list", card: "sp-legend", price: 999999999 });
   check("LEGEND を 999,999,999 で出品できる", r.s === 200 && r.j.listing && r.j.listing.p === 999999999, JSON.stringify(r.j));
   if (r.j.listing) await call(A, { a: "cancel", id: r.j.listing.id });
   { const s1 = await call(A, { a: "sync" }); await call(A, { a: "sync", ack: s1.j.inbox.map((e) => e.f) }); }
-  r = await call(A, { a: "list", card: UR.id, price: 99 });
-  check("UR は 100 未満で出品できない", r.s === 400 && r.j.error === "bad_price", JSON.stringify(r.j));
+  r = await call(A, { a: "list", card: UR.id, price: 0 });
+  check("UR は 1 未満で出品できない", r.s === 400 && r.j.error === "bad_price", JSON.stringify(r.j));
+  for (const id of [UR.id, "sp-legend"]) {
+    r = await call(A, { a: "list", card: id, price: 1 });
+    check(`${id} を 1 で出品できる`, r.s === 200 && r.j.listing && r.j.listing.p === 1, JSON.stringify(r.j));
+    if (r.j.listing) await call(A, { a: "cancel", id: r.j.listing.id });
+  }
+  { const s1 = await call(A, { a: "sync" }); await call(A, { a: "sync", ack: s1.j.inbox.map((e) => e.f) }); }
   r = await call(A, { a: "list", card: N.id, price: 1.5 });
   check("小数の値段は断る", r.s === 400 && r.j.error === "bad_price");
   r = await call(A, { a: "list", card: N.id, price: 1000000000 });

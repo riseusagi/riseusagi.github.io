@@ -531,9 +531,9 @@
   // 出品・購入・売上の受け渡しだけサーバー（market/api/market.js、Vercel + Upstash Redis）。
   // コインとカードはこのブラウザに保存したまま。本人確認はこのブラウザで作る秘密のキー S.market.key
   const MARKET_API = "https://jg2-market.vercel.app/api/market";
-  // 出品できるのは動画のカードと LEGEND（ほかの隠しカードは不可）。最低価格はレア度のコイン、上限は 999,999,999
+  // 出品できるのは動画のカードと LEGEND（ほかの隠しカードは不可）。最低価格はどのカードも 1、上限は 999,999,999
   const tradable = (c) => !!c && (c.id === "sp-legend" || (!c.hidden && c.kind !== "special" && RARITY[c.rarity].order <= 5));
-  const floorPrice = (c) => RARITY[c.rarity].coin;
+  const floorPrice = () => 1;
   const MAX_PRICE = 999999999;
   // 公式ショップ: 持っていないカードも、決まった値段でいつでも買える（通信なし）
   const SHOP_PRICE = { N: 30, R: 100, SR: 300, SSR: 1000, UR: 3000, LEGEND: 30000 };
