@@ -38,6 +38,12 @@ import { openModelBook, bookCount } from './modelbook.js';
 const ROAD_COL = ['#d7dbe2', '#b3bac4', '#8a929d', '#68707b'];
 const _p = { x: 0, z: 0 };
 const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
+// 画面左上の所持金: 10 億からは「1,000兆」「3兆25億」のように大きい単位だけにする（長いと時計やボタンに重なる）
+const yenHud = (n) => {
+  if (n < 1e9) return yen(n);
+  const U = n >= 1e12 ? [1e12, '兆', 1e8, '億'] : [1e8, '億', 1e4, '万'], a = Math.floor(n / U[0]), b = Math.floor((n % U[0]) / U[2]);
+  return '¥' + a.toLocaleString('ja-JP') + U[1] + (b && a < 10 ? b.toLocaleString('ja-JP') + U[3] : '');
+};
 export const CAR_PRICE = { coupe: 42000, muscle: 36000, suv: 18000, sedan: 9000, hatch: 7000, pickup: 12000, van: 8000, truck: 15000 };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -116,7 +122,7 @@ export class UI {
   // ------------------------------------------------------------ 毎フレーム
   update(dt) {
     const GM = this.GM, P = GM.P, CS = GM.CS, e = this.el;
-    const money = yen(CS.money);
+    const money = yenHud(CS.money);
     if (e.money.textContent !== money) e.money.textContent = money;
     e.hp.style.width = Math.max(0, P.hp) + '%';
     e.ar.style.width = P.armor + '%'; e.arWrap.hidden = P.armor <= 0;

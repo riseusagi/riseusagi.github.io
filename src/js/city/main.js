@@ -908,6 +908,10 @@ void main(){
     YUUGATA: () => { GM.hour = 18; envTimer = 0; return '夕方になった'; },
     TOKEITOMERU: () => toggle('clock', '時間が止まった ON', '時間が動きだした'),
     OKANEMOCHI: () => { CS.money += 10000000; save(); return 'お金 +¥10,000,000'; },
+    KOKKAYOSAN: () => { // 上限 9,000 兆: これより大きいと 1 円単位の計算が狂う
+      if (CS.money >= 9e15) return 'お金が多すぎて、もう持てない';
+      CS.money = Math.min(9e15, CS.money + 1e15); save(); toys.cast('money'); return 'お金 +¥1,000,000,000,000,000（1,000兆円）';
+    },
     HOSHIGO: () => { police.setLevel(5); return '手配 ★5'; },
     JUUTAI: () => { const r = toggle('juutai', '車がいっぱい ON', '車がいっぱい OFF'); if (GM.cheats.juutai) GM.cheats.garagara = false; traffic.densK = GM.cheats.juutai ? 2.5 : 1; return r; },
     GARAGARA: () => {
