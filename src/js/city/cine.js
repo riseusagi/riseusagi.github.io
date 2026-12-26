@@ -91,7 +91,7 @@ void main() {
       vec3 c = c0 + c1 * t;
       float lit = 1.0;
       if (all(greaterThan(c, vec3(0.0))) && all(lessThan(c, vec3(1.0)))) lit = step(c.z - 0.0004, unpackRGBAToDepth(texture2D(tS, c.xy)));
-      air += lit * sqrt(t) * 0.1 * exp(-max(D.y * len * t + sp.z, 0.0) / 45.0); // 2t dt。かすみは地面の近くだけ（見上げたとき空が白くならない）
+      air += lit * sqrt(t) * 0.1 * exp(-max(D.y * len * t + sp.z, 0.0) / 25.0); // 2t dt。かすみは地面の近くだけ（見上げたとき空が白くならない）
     }
     air *= len;
   }

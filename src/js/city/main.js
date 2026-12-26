@@ -171,7 +171,7 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   const ssr = new SSRPass(composer, camera); composer.addPass(ssr);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.92);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0, 0.92); // 広がり方は下の bloomFactors で時間帯ごとに決める
   // ブルームの明るいところを取り出すときに、壊れた画素（NaN・無限大。強い反射が半精度の上限を超えたときなど）を消す。
   // そのままだとぼかしで画面の半分ほどが黒い四角になる（別の処理を足すと MSAA の画面をもう 1 枚使うので、ここに入れる）
   {
@@ -1404,9 +1404,11 @@ void main(){
       }
     }
     renderer.toneMappingExposure = (1.0 + nightF * 0.4) * eyeAdapt(dt, sd, dayF, nightF);
-    bloom.strength = 0.26 + nightF * 0.16 + (Q.look ? 0.16 * dayF : 0);
+    // 昼は、にじみを狭い範囲だけにする（広くすると、見上げたときに雲の白さが手前の人や木・ビルにかぶって画面が白くなる）
+    bloom.strength = 0.26 + nightF * 0.16;
+    { const f = bloom.compositeMaterial.uniforms.bloomFactors.value; f[0] = 0.56; f[1] = 0.58 - 0.13 * dayF; f[2] = 0.6 - 0.45 * dayF; f[3] = 0.62 - 0.59 * dayF; f[4] = 0.64 * (1 - dayF); }
     cine.camH = GM.inside ? 0 : Math.max(0, camera.position.y - heightAt(camera.position.x, camera.position.z));
-    cine.airK = (0.00045 + 0.001 * ss + 0.001 * W.fog) * (1 - indoorK) * dayF; // 光の筋の濃さ（朝夕は濃く）
+    cine.airK = (0.00028 + 0.0009 * ss + 0.001 * W.fog) * (1 - indoorK) * dayF; // 光の筋の濃さ（朝夕は濃く）
     M.night.uNight.value = Math.max(nightF, smooth(0.6, 1, ov) * 0.35 * dayF);
     M.night.uLitFrac.value = 0.24 + 0.14 * nightF;
     M.bulb.emissiveIntensity = 9 * Math.max(nightF, smooth(0.7, 1, ov) * 0.4 + W.fog * 0.3);
