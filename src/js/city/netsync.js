@@ -15,6 +15,7 @@ import { Raf, Tentacles, disposeRaf } from './raf.js';
 import { buildRaf } from './rafmodel.js';
 import { RafDoom } from './rafdoom.js';
 import { F91, Echo, setVsbr, disposeF91 } from './f91.js';
+import { setMaxLook } from './f91model.js';
 import { loadF91Asset, buildF91 } from './f91model.js';
 import { clamp } from './noise.js';
 
@@ -456,7 +457,7 @@ export class NetSync {
       x.R.draw(x.pos, dt);
       return;
     }
-    if (x.kind === 3) { if (e && e.length >= 2) { x.vk = (x.vk || 0) + (clamp(e[1], 0, 1) - (x.vk || 0)) * k; setVsbr(M, x.vk); } x.obj.echo.update(dt, !!(e && e[0] === 1) && !x.obj.dead, x.pos); return; }
+    if (x.kind === 3) { if (e && e.length >= 2) { x.vk = (x.vk || 0) + (clamp(e[1], 0, 1) - (x.vk || 0)) * k; setVsbr(M, x.vk); x.fk = (x.fk || 0) + ((e[0] === 1 ? 1 : 0) - (x.fk || 0)) * (1 - Math.exp(-8 * dt)); setMaxLook(M, x.fk); } x.obj.echo.update(dt, !!(e && e[0] === 1) && !x.obj.dead, x.pos); return; }
     if (e) {
       if (x.kind && e.length >= 9) {
         M.eyeMat.color.setRGB(e[0], e[1], e[2]); M.bladeMat.color.setRGB(e[3], e[4], e[5]); M.haloMat.opacity = e[6];

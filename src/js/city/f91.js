@@ -6,7 +6,7 @@ import { groundInfo } from './world.js';
 import { clamp } from './noise.js';
 import { Mech } from './mech.js';
 import { aimAssist, leadAim } from './aimassist.js';
-import { loadF91Asset, buildF91, F91_H } from './f91model.js';
+import { loadF91Asset, buildF91, setMaxLook, F91_H } from './f91model.js';
 
 const V = THREE.Vector3;
 const HP = 7000, GUARD = 10000, MAX_T = 25, MAX_CD = 25;
@@ -27,15 +27,16 @@ const LIFE = 0.85, NG = 8;
 export class Echo {
   constructor(scene, M) {
     this.scene = scene; this.M = M; this.L = []; this.t = 0; this.i = 0; this.hist = []; this.lag = null;
-    this.src = []; M.model.traverse((o) => { if (o.isMesh && o.geometry.index && o.material.map) this.src.push(o); });
-    this.src.sort((a, b) => M.mats.indexOf(a.material) - M.mats.indexOf(b.material));
+    this.src = []; M.model.traverse((o) => { if (o.isMesh && o.geometry.index && o.material.map && !o.userData.noEcho) this.src.push(o); });
+    this.mi = (o) => (o.material === M.finMat ? 1 : M.mats.indexOf(o.material)); // フィンは材質だけ別で、絵は 2 枚目と同じ
+    this.src.sort((a, b) => this.mi(a) - this.mi(b));
   }
   make() {
     let nv = 0, ni = 0; for (const o of this.src) { nv += o.geometry.attributes.position.count; ni += o.geometry.index.count; }
     if (!this.uv) {
       this.uv = new Float32Array(nv * 2); this.ix = new Uint16Array(ni); this.gr = [[0, 0], [0, 0]]; let v = 0, i = 0;
       for (const o of this.src) {
-        const u = o.geometry.attributes.uv, x = o.geometry.index, g = this.gr[this.M.mats.indexOf(o.material)];
+        const u = o.geometry.attributes.uv, x = o.geometry.index, g = this.gr[this.mi(o)];
         if (!g[1]) g[0] = i; g[1] += x.count;
         for (let k = 0; k < u.count; k++) { this.uv[(v + k) * 2] = u.getX(k); this.uv[(v + k) * 2 + 1] = u.getY(k); }
         for (let k = 0; k < x.count; k++) this.ix[i + k] = x.getX(k) + v;
@@ -58,7 +59,7 @@ export class Echo {
     const P = e.mesh.geometry.attributes.position, A = P.array; let v = 0;
     _inv.makeTranslation(-pos.x, -pos.y, -pos.z);
     for (const o of this.src) {
-      const s = o.geometry.attributes.position, ib = s.data.array, st = s.data.stride; let vis = true;
+      const s = o.geometry.attributes.position, ib = s.data ? s.data.array : s.array, st = s.data ? s.data.stride : 3; let vis = true;
       for (let q = o; q && vis; q = q.parent) vis = q.visible;
       const m = _m4.multiplyMatrices(_inv, o.matrixWorld).elements;
       for (let k = 0; k < s.count; k++, v += 3) {
@@ -354,7 +355,8 @@ export class F91 extends Mech {
     // ヴェスバー・肩のフィン・横のスカート
     const vx = vk * (1.94 + pitch - back);
     B.vsbrL.rotation.set(vx, 0, 0, 'ZYX'); B.vsbrR.rotation.set(vx, 0, 0, 'ZYX'); setVsbr(this.m, vk);
-    for (let i = 0; i < 3; i++) { const z = this.finK * (0.18 + 0.24 * i); put('finL' + i, 0, 0, -z, 30); put('finR' + i, 0, 0, z, 30); }
+    for (let i = 0; i < 3; i++) { const z = this.finK * (0.24 - 0.17 * i); put('finL' + i, 0, 0, z, 30); put('finR' + i, 0, 0, -z, 30); } // 下の羽ほど下へ開く
+    setMaxLook(this.m, this.finK);
     put('shL', 0, 0, -0.35 * vk - 0.12 * this.finK); put('shR', 0, 0, 0.35 * vk + 0.12 * this.finK);
     put('sideL', 0, 0, -0.1 * cr - (Q.air ? 0.12 : 0)); put('sideR', 0, 0, 0.1 * cr + (Q.air ? 0.12 : 0));
   }
