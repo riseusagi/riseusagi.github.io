@@ -54,6 +54,7 @@ export class UI {
   <div class="oc-bl"><canvas class="oc-map" width="220" height="220"></canvas><div class="oc-street"></div></div>
   <div class="oc-br"><div class="oc-wpn"><b></b><span></span></div><div class="oc-spd" hidden><b>0</b><span>km/h</span><i><s></s></i><i class="oc-nos" hidden><s></s></i></div></div>
   <div class="oc-job" hidden><b></b><span></span><em></em></div>
+  <div class="oc-help" hidden></div>
   <div class="oc-prompt" hidden></div>
   <div class="oc-toast"></div>
   <div class="oc-cross" hidden><i></i></div>
@@ -72,7 +73,7 @@ export class UI {
       job: q('.oc-job'), jobName: q('.oc-job b'), jobInfo: q('.oc-job span'), jobT: q('.oc-job em'),
       prompt: q('.oc-prompt'), toast: q('.oc-toast'), cross: q('.oc-cross'), scope: q('.oc-scope'), area: q('.oc-area'), hurt: q('.oc-hurt'),
       big: q('.oc-big'), panel: q('.oc-panel'), phoneBtn: q('.oc-phone-btn'),
-      song: q('.oc-song'),
+      song: q('.oc-song'), help: q('.oc-help'),
     };
     this.map = this.el.map.getContext('2d');
     this.mapT = 0; this.toastT = 0; this.areaT = 0; this.songT = 0; this.bigT = 0; this.hurtA = 0; this.flashA = 0;
@@ -92,6 +93,11 @@ export class UI {
     const e = this.el.big; e.className = 'oc-big on ' + cls;
     e.querySelector('b').textContent = title; e.querySelector('span').textContent = sub || '';
     this.bigT = sec;
+  }
+  // 乗り物の操作説明（乗っている間ずっと）。仕事の欄と知らせは、この下へずらす
+  help(t) {
+    const e = this.el.help, h = this.el.hud; if (this._ht === t) return; this._ht = t; e.hidden = !t; e.textContent = t || '';
+    if (!this._hro && window.ResizeObserver) { this._hro = new ResizeObserver(() => h.style.setProperty('--help-b', e.hidden ? '0px' : `${e.offsetTop + e.offsetHeight}px`)); this._hro.observe(e); }
   }
   prompt(t) { if (this._pt === t) return; this._pt = t; this.el.prompt.hidden = !t; if (t) this.el.prompt.textContent = t; }
   stars(n, up) {

@@ -5,6 +5,7 @@ import { heightAt, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { buildRaf, tealMat, ROOTS } from './rafmodel.js';
 import { aimAssist, leadAim } from './aimassist.js';
+import { RafDoom, HOLD } from './rafdoom.js';
 
 const V = THREE.Vector3;
 const N = ROOTS.length, SEG = 22, SIDE = 6, REACH = 115;
@@ -127,9 +128,7 @@ export class Raf {
     if (at) for (let k = 0; k < 10; k++) E.glow.emit(at.x, at.y, at.z, (Math.random() - 0.5) * 10, Math.random() * 6, (Math.random() - 0.5) * 10, 0.3 + Math.random() * 0.3, 0.12, 0.04, 6, 3.6, 1.4, 1, 1.5, -9.8);
     if (this.hp <= 0) {
       this.dead = true; this.state = 'fall'; this.fallT = 0; this.vel.y = Math.min(this.vel.y, 2);
-      // 操縦席のまわりが爆発する
-      for (let k = 0; k < 4; k++) { _a.set(this.pos.x + (Math.random() - 0.5) * 10, this.pos.y + 25 + k * 3, this.pos.z + (Math.random() - 0.5) * 10); E.explode(_a, _b.set(0, 0, 0)); }
-      GM.audio.explosion(_a);
+      this.cockpit(false); this.doom = new RafDoom(GM, this.m, this.T); // 操縦席が爆発する（rafdoom.js）
       if (this.pilot) GM.mechEject(true);
       GM.toast('ラフレシアが落ちた！', 3);
     }
@@ -272,12 +271,12 @@ export class Raf {
       best.st = 3; best.t = 0; best.shell = s; s.swat = true;
     }
   }
-  // 最後の守り: 機体のまわり（半径 20m の柱）に入った弾は、必ずいちばん近い触手がたたき落とす（police.updateShells から。a → b は弾の通り道）
   // I フィールドの内側（同じ 20m の柱）。ここから撃たれたビームは防げない
   inField(p) {
     const y = p.y - this.pos.y, dx = p.x - this.pos.x, dz = p.z - this.pos.z;
     return y > -8 && y < 50 && dx * dx + dz * dz < 20 * 20;
   }
+  // 最後の守り: 機体のまわり（半径 20m の柱）に入った弾は、必ずいちばん近い触手がたたき落とす（police.updateShells から。a → b は弾の通り道）
   inside(a, b, out) {
     if (!this.ready || this.dead || !this.pilot) return false;
     const n = Math.max(1, Math.ceil(a.distanceTo(b) / 5));
@@ -357,8 +356,8 @@ export class Raf {
       const T = L[(this.beamI = (this.beamI + 7) % N)];
       if (T.st || T.dir.dot(look) < 0.6) continue;
       const p = T.tip.clone().addScaledVector(T.dir, 3.8), d = this.lead(p, new V(), 230, 0).sub(p).normalize();
-      GM.police.addShell(p, d.clone().multiplyScalar(230), { from: this, beam: true, g: 0, r: 5, pow: 2.4, burn: 2.4, byPlayer: true, dmg: 1260, snd: n % 2 ? '' : 'beam', scale: 0.55, peds: true, life: 5 });
-      for (let k = 0; k < 8; k++) GM.effects.glow.emit(p.x, p.y, p.z, d.x * 12 + (Math.random() - 0.5) * 5, d.y * 12 + (Math.random() - 0.5) * 5, d.z * 12 + (Math.random() - 0.5) * 5, 0.14, 1.5, 0.3, 4.5, 1.2, 3.6, 1, 1.5, 0);
+      GM.police.addShell(p, d.clone().multiplyScalar(230), { from: this, beam: true, g: 0, r: 5, pow: 2.4, burn: 2.4, byPlayer: true, dmg: 1260, snd: n % 2 ? '' : 'beam', red: true, peds: true, life: 5 });
+      for (let k = 0; k < 8; k++) GM.effects.glow.emit(p.x, p.y, p.z, d.x * 12 + (Math.random() - 0.5) * 5, d.y * 12 + (Math.random() - 0.5) * 5, d.z * 12 + (Math.random() - 0.5) * 5, 0.14, 1.5, 0.3, 6, 0.5, 0.35, 1, 1.5, 0);
       if ((this.beamN = (this.beamN || 0) + 1) % 2) GM.audio.beam(p);
       T.vel.addScaledVector(d, -28); // 反動
       return;
@@ -366,15 +365,23 @@ export class Raf {
   }
   fall(dt, fl) {
     const GM = this.GM; this.fallT += dt;
-    this.vel.y -= 9 * dt; this.vel.x *= Math.exp(-0.5 * dt); this.vel.z *= Math.exp(-0.5 * dt);
-    this.pos.addScaledVector(this.vel, dt); this.yaw += dt * 0.5; this.open += (0.25 - this.open) * dt;
-    if (Math.random() < dt * 4) { _a.set(this.pos.x + (Math.random() - 0.5) * 16, this.pos.y + 10 + Math.random() * 22, this.pos.z + (Math.random() - 0.5) * 16); GM.effects.explode(_a, _b.set(0, 0, 0)); GM.audio.explosion(_a); }
-    this.place(dt); this.m.root.rotation.x += Math.min(0.5, this.fallT * 0.12); this.m.root.updateMatrixWorld(true); this.T.roots(); this.control(null, 0, dt); this.T.draw(this.pos, dt);
-    if (this.pos.y < fl - 4 || this.fallT > 25) {
+    const D = this.doom || (this.doom = new RafDoom(GM, this.m, this.T)), t = this.fallT - HOLD;
+    if (t < 0) { // 空中でこらえる（少しずつ沈む）
+      this.vel.multiplyScalar(Math.exp(-2.5 * dt)); this.vel.y -= 4 * dt; this.yaw += dt * 0.12; this.flinch = 0.6;
+      this.pos.addScaledVector(this.vel, dt); if (this.pos.y < fl + 1) { this.pos.y = fl + 1; this.vel.y = 0; }
+    } else {
+      this.vel.y -= 11 * dt; this.vel.x *= Math.exp(-0.5 * dt); this.vel.z *= Math.exp(-0.5 * dt);
+      this.pos.addScaledVector(this.vel, dt); this.yaw += dt * 0.5;
+      if (Math.random() < dt * 4) { _a.set(this.pos.x + (Math.random() - 0.5) * 16, this.pos.y + 10 + Math.random() * 22, this.pos.z + (Math.random() - 0.5) * 16); GM.effects.explode(_a, _b.set(0, 0, 0)); GM.audio.explosion(_a); }
+    }
+    this.open += ((t < 0 ? -0.12 : 0.25) - this.open) * Math.min(1, dt * 2);
+    this.place(dt); this.m.root.rotation.x += clamp(t * 0.14, 0, 0.6); this.m.root.updateMatrixWorld(true); this.T.roots();
+    D.flail(dt, true); D.update(dt); this.T.draw(this.pos, dt);
+    if (this.pos.y < fl - 4 || this.fallT > 60) {
       for (let k = 0; k < 4; k++) GM.boom(new V(this.pos.x + (Math.random() - 0.5) * 14, fl + 2 + k * 7, this.pos.z + (Math.random() - 0.5) * 14), 14, false, 1.2);
       this.gone = true;
     }
   }
-  dispose() { this.gone = true; this.ready = false; this.T.dispose(); disposeRaf(this.GM.scene, this.m); }
+  dispose() { this.gone = true; this.ready = false; if (this.doom) this.doom.dispose(); this.T.dispose(); disposeRaf(this.GM.scene, this.m); }
 }
 export function disposeRaf(scene, m) { scene.remove(m.root); m.root.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); for (const k in m.mats) m.mats[k].dispose(); }

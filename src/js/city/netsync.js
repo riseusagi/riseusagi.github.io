@@ -13,6 +13,7 @@ import { Mech, buildMech, loadMechAsset } from './mech.js';
 import { Dom, buildDom, loadDomAsset } from './dom.js';
 import { Raf, Tentacles, disposeRaf } from './raf.js';
 import { buildRaf } from './rafmodel.js';
+import { RafDoom } from './rafdoom.js';
 import { F91, Echo, setVsbr, disposeF91 } from './f91.js';
 import { loadF91Asset, buildF91 } from './f91model.js';
 import { clamp } from './noise.js';
@@ -210,7 +211,7 @@ export class NetSync {
   shellOut(s) {
     s.key = this.me + ':' + (++this.serial);
     const p = s.pos, v = s.vel;
-    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0), snd: s.snd || '', h: this.homeOut(s.home) }, true);
+    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0) | (s.red ? 16 : 0), snd: s.snd || '', h: this.homeOut(s.home) }, true);
   }
   // 追いかけるミサイルの目標（人・人の乗ったモビルスーツ）。受けた側の画面でも同じように曲げる
   homeOut(o) { return !o ? '' : o.netProxy ? o.netProxy.owner : o.id && o.st ? o.id : o === this.GM.P.mech ? this.me : ''; }
@@ -225,7 +226,7 @@ export class NetSync {
     if (!vec3(m.p) || !vec3(m.v) || !num(m.g) || typeof m.k !== 'string') return;
     const p = new V(m.p[0], m.p[1], m.p[2]), v = new V(m.v[0], m.v[1], m.v[2]);
     if (p.distanceTo(GM.camera.position) > 3000) return;
-    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30), home: this.homeIn(m.h), turn: 7 });
+    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), red: !!(m.f & 1) && !!(m.f & 16), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30), home: this.homeIn(m.h), turn: 7 });
     if (m.snd === 'cannon') GM.audio.cannon(p); else if (m.snd === 'beam') GM.audio.beam(p);
     const d = v.clone().normalize(), fx = GM.effects;
     for (let k = 0; k < 12; k++) fx.glow.emit(p.x, p.y, p.z, d.x * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, d.y * 6 + (Math.random() - 0.5) * 4, d.z * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, 0.15, 1.2, 0.3, 6, 3, 1.2, 1);
@@ -451,6 +452,7 @@ export class NetSync {
           this._v.set(x.pos.x + e[0], x.pos.y + e[1], x.pos.z + e[2]).sub(T.tip); if (this._v.lengthSq() > 1) T.dir.lerp(this._v.normalize(), kt).normalize();
         });
       }
+      if (x.obj.dead) { if (!x.doom) x.doom = new RafDoom(this.GM, M, x.R); x.doom.flail(dt, false); x.doom.update(dt); } // 最期の爆発
       x.R.draw(x.pos, dt);
       return;
     }
@@ -505,6 +507,7 @@ export class NetSync {
   dropMech(x) {
     x.gone = true; x.obj.ready = false;
     const M = x.m; if (!M) return;
+    if (x.doom) { x.doom.dispose(); x.doom = null; }
     if (x.R) { x.R.dispose(); x.R = null; disposeRaf(this.GM.scene, M); x.m = null; return; }
     if (x.kind === 3) { if (x.obj.echo) { x.obj.echo.dispose(); x.obj.echo = null; } disposeF91(this.GM.scene, M); x.m = null; return; }
     this.GM.scene.remove(M.root);

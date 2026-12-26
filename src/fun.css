@@ -745,13 +745,14 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .oc-spd span { display: block; font: 600 12px var(--pixel); color: #cfd6ea; }
 .oc-spd i { display: block; width: 120px; height: 5px; margin: 6px 0 0 auto; border-radius: 3px; background: rgba(0,0,0,.5); overflow: hidden; }
 .oc-spd s { display: block; height: 100%; text-decoration: none; }
-.oc-job { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 12px; background: var(--oc-glass); box-shadow: inset 0 0 0 1px var(--oc-line); white-space: nowrap; max-width: calc(100% - 420px); }
+.oc-job { position: absolute; left: 50%; top: max(14px, calc(var(--help-b, 0px) + 6px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 12px; background: var(--oc-glass); box-shadow: inset 0 0 0 1px var(--oc-line); white-space: nowrap; max-width: calc(100% - 420px); }
 .oc-job b { color: var(--oc-gold); }
 .oc-job span { font-size: 13px; color: #e2e7f2; overflow: hidden; text-overflow: ellipsis; }
 .oc-job em { font: 700 20px var(--pixel); font-style: normal; min-width: 2.4em; text-align: right; }
 .oc-job em.low { color: #ff5a5a; }
+.oc-help { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 520px); min-width: min(320px, calc(100% - 420px)); padding: 6px 14px; border-radius: 10px; background: var(--oc-glass); font-size: 12.5px; line-height: 1.5; font-weight: 700; text-align: center; text-wrap: balance; box-shadow: inset 0 0 0 1px var(--oc-line); }
 .oc-prompt { position: absolute; left: 50%; bottom: 24%; transform: translateX(-50%); padding: 6px 16px; border-radius: 10px; background: var(--oc-glass); font-size: 14px; font-weight: 700; box-shadow: inset 0 0 0 1px var(--oc-line); }
-.oc-toast { position: absolute; left: 50%; top: 64px; transform: translate(-50%, -8px); padding: 8px 18px; border-radius: 10px; background: var(--oc-glass); font-size: 14px; font-weight: 700; opacity: 0; transition: opacity .25s, transform .25s; max-width: 80%; text-align: center; }
+.oc-toast { position: absolute; left: 50%; top: max(64px, calc(var(--help-b, 0px) + 8px)); transform: translate(-50%, -8px); padding: 8px 18px; border-radius: 10px; background: var(--oc-glass); font-size: 14px; font-weight: 700; opacity: 0; transition: opacity .25s, transform .25s; max-width: 80%; text-align: center; }
 .oc-toast.on { opacity: 1; transform: translate(-50%, 0); }
 .oc-area { position: absolute; right: 24px; bottom: 120px; text-align: right; opacity: 0; transition: opacity .6s; }
 .oc-area.on { opacity: 1; }
@@ -884,6 +885,8 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb button { width: 58px; height: 58px; border: 0; border-radius: 50%; background: rgba(14,18,30,.6); box-shadow: inset 0 0 0 2px rgba(255,255,255,.28); color: #fff; font: 700 12px var(--sans); touch-action: none; }
 .oc-tb button.on { background: rgba(51,71,255,.75); }
 .oc-tb button.big { width: 70px; height: 70px; font-size: 14px; background: rgba(51,71,255,.45); }
+.oc-tb button.hold { position: relative; line-height: 1.15; background: conic-gradient(rgba(255,120,80,.95) calc(var(--h, 0) * 360deg), rgba(14,18,30,.6) 0); }
+.oc-tb button.hold::after { content: "長押し"; display: block; font-size: 10px; opacity: .8; }
 .oc-tb button.act { background: rgba(255,190,40,.55); }
 .oc-tb [data-m="car"] { display: none; }
 .oc-tb.driving [data-m="car"] { display: block; }
@@ -918,8 +921,9 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-box:has(.oc-touch.driving:not([hidden])) .oc-br { bottom: 236px; }
 .ct-info { margin-top: 40px; }
 @media (max-width: 900px) {
-  .oc-job { max-width: calc(100% - 32px); top: 60px; }
-  .oc-toast { top: 110px; }
+  .oc-job { max-width: calc(100% - 32px); top: max(60px, calc(var(--help-b, 0px) + 6px)); }
+  .oc-toast { top: max(110px, calc(var(--help-b, 0px) + 8px)); }
+  .oc-help { left: 244px; right: 190px; width: auto; max-width: none; min-width: 0; transform: none; font-size: 11.5px; padding: 5px 10px; }
 }
 @media (max-width: 700px) {
   .oc-tl { left: 10px; top: 10px; }
@@ -938,7 +942,8 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
   .oc-song { left: 10px; right: auto; top: 222px; bottom: auto; text-align: left; }
   .oc-song b { font-size: 14px; }
   .oc-song span { font-size: 10px; }
-  .oc-job { left: 122px; right: 54px; top: 96px; transform: none; max-width: none; flex-wrap: wrap; gap: 2px 8px; padding: 6px 10px; white-space: normal; }
+  .oc-help { left: 122px; right: 54px; top: 58px; width: auto; max-width: none; transform: none; font-size: 10.5px; line-height: 1.4; padding: 5px 8px; text-align: left; text-wrap: wrap; }
+  .oc-job { left: 122px; right: 54px; top: max(96px, calc(var(--help-b, 0px) + 6px)); transform: none; max-width: none; flex-wrap: wrap; gap: 2px 8px; padding: 6px 10px; white-space: normal; }
   .oc-job span { font-size: 11.5px; }
   .oc-job em { font-size: 15px; }
   .oc-toast { top: auto; bottom: 182px; font-size: 13px; max-width: 86%; }

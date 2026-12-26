@@ -216,6 +216,10 @@ export class Police {
     this.rocketMat = new THREE.MeshStandardMaterial({ color: 0x4b5038, roughness: 0.55, metalness: 0.3 });
     this.beamGeo = new THREE.CylinderGeometry(0.28, 0.28, 7, 8); this.beamGeo.rotateX(Math.PI / 2);
     this.beamMat = new THREE.MeshBasicMaterial({ color: 0xff7ae0, toneMapped: false });
+    // ラフレシアの長い赤いビーム: 先が原点、うしろへ 34m
+    this.redGeo = new THREE.CylinderGeometry(0.3, 0.1, 34, 8).translate(0, -17, 0).rotateX(Math.PI / 2);
+    this.redMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.5, 0.35), toneMapped: false });
+    this.redGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.05, 0.05), toneMapped: false, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
     this.mechs = []; this.mechT = 0; this.mechMode = false; this.mechAge = 0; this.mechNext = 0;
     this.zeon = null; this.zeonT = 0; this.zeonDone = false; // ドム（黒い三連星）: ジム部隊をジムでたおして 1 分後
     this.mOn = [this.mat(0xff2030), this.mat(0x2050ff)];
@@ -735,8 +739,9 @@ export class Police {
   }
   addShell(pos, vel, o) {
     if (o.meteor && !this.meteorGeo) { this.meteorGeo = new THREE.IcosahedronGeometry(1.6, 1); this.meteorMat = new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.95, emissive: 0xff5a10, emissiveIntensity: 1.2, flatShading: true }); }
-    const mesh = o.meteor ? new THREE.Mesh(this.meteorGeo, this.meteorMat) : new THREE.Mesh(o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
+    const mesh = o.meteor ? new THREE.Mesh(this.meteorGeo, this.meteorMat) : new THREE.Mesh(o.red ? this.redGeo : o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.red ? this.redMat : o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
     mesh.position.copy(pos); mesh.lookAt(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
+    if (o.red) { const g = new THREE.Mesh(this.redGeo, this.redGlow); g.scale.set(2.8, 2.8, 1); mesh.add(g); mesh.scale.z = 0.02; } // 飛んだ分だけのびる
     if (o.scale) mesh.scale.setScalar(o.scale); // 人が撃つロケット（モビルスーツ用の弾を小さく）
     this.GM.scene.add(mesh);
     const s = { pos: pos.clone(), vel, t: 0, mesh, ...o };
@@ -745,6 +750,7 @@ export class Police {
     if (!o.ghost && this.GM.net && this.GM.net.on) this.GM.net.sync.shellOut(s);
     return s;
   }
+  redTrail(s, n) { s.mesh.scale.z = Math.min(1, s.vel.length() * s.t / 34 + 0.02); this.GM.effects.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.5, 0.4, 6, 0.4, 0.3, 0.9, 1, 0); }
   // 隕石（チート）の炎と煙の尾
   meteorTrail(s, n, dt) {
     const fx = this.GM.effects;
@@ -821,7 +827,8 @@ export class Police {
       if (s.ghost) {
         if (hit || s.t > (s.home ? 6 : 3.2)) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }
         a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
-        if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
+        if (s.red) this.redTrail(s, n);
+        else if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
         else if (s.meteor) this.meteorTrail(s, n, dt);
         else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
         continue;
@@ -894,7 +901,8 @@ export class Police {
         continue;
       }
       a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
-      if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
+      if (s.red) this.redTrail(s, n);
+      else if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
       else if (s.meteor) this.meteorTrail(s, n, dt);
       else if (s.rocket) {
         // うしろの噴射と煙の尾
