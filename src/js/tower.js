@@ -4,7 +4,7 @@
   const J = window.JG, S = J.S, G = window.G3D;
   const $ = (s, r = document) => r.querySelector(s);
   const sfx = (k) => J.sfx[k] && J.sfx[k]();
-  const H = 1, START = 6, RANGE = 9.5;
+  const H = 1, START = 6, RANGE = 9.5, BASE = 400; // BASE: 土台の柱の長さ（高く積んで引いて見ても下の端が出ない）
 
   const card = $("#game");
   card.innerHTML = `<div class="g3d-box tw-box" id="box" tabindex="-1">
@@ -19,7 +19,7 @@
   let THREE, R, scene, cam, sun;
   let state = "load", stack = [], moving = null, debris = [], level = 0, combo = 0, perfects = 0, camY = 4, t0 = 0, hue0 = Math.random();
   let boxGeo;
-  const color = (i) => new THREE.Color().setHSL((hue0 + i * 0.032) % 1, 0.62, 0.56);
+  const color = (i) => new THREE.Color().setHSL((hue0 + i * 0.032) % 1, 0.62, 0.56, THREE.SRGBColorSpace); // 色空間を書かないと白っぽくなる
 
   function slab(x, z, w, d, i) {
     const m = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: color(i) }));
@@ -29,14 +29,15 @@
     scene.add(m);
     return { m, x, z, w, d, i };
   }
+  function drop3d(d) { scene.remove(d.m); d.m.material.dispose(); if (d.ring) d.m.geometry.dispose(); }
   function reset() {
     for (const s of stack) { scene.remove(s.m); s.m.material.dispose(); }
-    for (const d of debris) { scene.remove(d.m); d.m.material.dispose(); }
+    for (const d of debris) drop3d(d);
     if (moving) { scene.remove(moving.m); moving.m.material.dispose(); }
     stack = []; debris = []; moving = null; level = 0; combo = 0; perfects = 0;
     hue0 = Math.random();
     const base = slab(0, 0, START, START, 0);
-    base.m.scale.y = 8; base.m.position.y = -3.5;
+    base.m.scale.y = BASE; base.m.position.y = H - BASE / 2; // 上の面を 1 段目の下の面（y = H）に合わせる
     stack.push(base);
     camY = 4;
   }
@@ -56,14 +57,15 @@
     if (state !== "play" || !moving) return;
     const s = moving, top = stack[stack.length - 1], ax = s.axis, size = ax === "x" ? "w" : "d";
     const delta = s[ax] - top[ax], over = top[size] - Math.abs(delta);
-    if (over <= 0) {
+    const perfect = Math.abs(delta) < 0.16; // 細いブロックでも「ぴったり」を先に見る
+    if (over <= 0 && !perfect) {
       // 外れた
       moving = null;
       debris.push({ m: s.m, vx: ax === "x" ? s.dir * s.speed * 0.4 : 0, vz: ax === "z" ? s.dir * s.speed * 0.4 : 0, vy: 0, rx: Math.random() * 2, rz: Math.random() * 2, t: 0 });
       level--;
       return gameOver();
     }
-    if (Math.abs(delta) < 0.16) {
+    if (perfect) {
       // ぴったり
       s[ax] = top[ax];
       combo++;
@@ -107,8 +109,9 @@
     clearTimeout(banner.t);
     banner.t = setTimeout(() => bannerEl.classList.remove("show"), ms);
   }
+  let overT = 0, canRetry = false; // 失敗の直後の連打で、次の回が勝手に始まらないように
   function gameOver() {
-    state = "over";
+    state = "over"; canRetry = false;
     sfx("bad");
     const nb = J.setBest("tower", level);
     $("#best").textContent = S.best.tower || 0;
@@ -116,13 +119,16 @@
     const coins = Math.floor(level * 1.5) + perfects * 2;
     if (coins) J.addCoins(coins, `ブロックタワー ${level}段`);
     J.save();
-    setTimeout(() => {
+    clearTimeout(overT);
+    overT = setTimeout(() => {
+      setTimeout(() => (canRetry = true), 350);
       G.overlay(box, `<div><h2>くずれた！</h2><div class="go-score">${level} 段</div>
         <p>${nb && level ? '<span class="nb">ベスト更新！</span> · ' : ""}ぴったり ${perfects} 回 · +${coins} コイン</p>
         <div class="hero-cta"><button class="btn btn-primary" type="button" data-start>もう一回</button><a class="btn btn-ghost" href="../">あそぶへ</a></div></div>`, "game-over");
     }, 700);
   }
   function start() {
+    clearTimeout(overT);
     G.clear(box);
     reset();
     state = "play";
@@ -153,14 +159,14 @@
       if (d.ring) {
         const k = d.t / 0.5;
         d.m.scale.set(d.w + k * 2, d.d + k * 2, 1);
-        d.m.material.opacity = 0.7 * (1 - k);
+        d.m.material.opacity = 0.7 * Math.max(0, 1 - k);
         continue;
       }
       d.vy -= 30 * dt;
       d.m.position.x += d.vx * dt; d.m.position.z += d.vz * dt; d.m.position.y += d.vy * dt;
       d.m.rotation.x += d.rx * dt; d.m.rotation.z += d.rz * dt;
     }
-    for (const d of debris) if ((d.ring && d.t > 0.5) || d.t > 4) { scene.remove(d.m); d.m.material.dispose(); d.gone = true; }
+    for (const d of debris) if ((d.ring && d.t > 0.5) || d.t > 4) { drop3d(d); d.gone = true; }
     debris = debris.filter((d) => !d.gone);
     // カメラは積んだ高さについていく。終わったら全体が見えるまで引く
     const targetY = state === "over" ? Math.max(4, level * H * 0.5) : level * H + 2;
@@ -168,17 +174,21 @@
     const zoom = state === "over" ? Math.max(1, level / 12) : 1;
     cam.position.set(14 * zoom, camY + 11 * zoom, 14 * zoom);
     cam.lookAt(0, camY - (state === "over" ? 0 : 1.5), 0);
-    sun.position.set(8, camY + 20, 5);
+    sun.position.set(8 * zoom, camY + 20 * zoom, 5 * zoom);
+    if (sun.userData.z !== zoom) { // 引いて見るときは、影の範囲も塔の高さに合わせて広げる
+      const c = sun.shadow.camera; sun.userData.z = zoom;
+      c.left = c.bottom = -14 * zoom; c.right = c.top = 14 * zoom; c.far = 60 * zoom; c.updateProjectionMatrix();
+    }
     sun.target.position.set(0, camY - 4, 0);
     // 背景の色も高さで変わる
-    bg.c.setHSL((hue0 + level * 0.032 + 0.5) % 1, 0.45, 0.2);
+    bg.c.setHSL((hue0 + level * 0.032 + 0.5) % 1, 0.45, 0.2, THREE.SRGBColorSpace);
     scene.background.lerp(bg.c, Math.min(1, dt * 2));
     R.render(scene, cam);
   }
 
   // 操作
   box.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button, a")) return;
+    if (e.target.closest("button, a") || e.button > 0) return; // 右クリック・中クリックでは落とさない
     if (state === "play") { e.preventDefault(); drop(); }
   });
   addEventListener("keydown", (e) => {
@@ -187,7 +197,7 @@
     const r = box.getBoundingClientRect();
     if (r.bottom < 0 || r.top > innerHeight) return;
     if (state === "play") { e.preventDefault(); if (!e.repeat) drop(); }
-    else if ((state === "title" || state === "over") && !e.target.closest("button, a")) { e.preventDefault(); start(); }
+    else if ((state === "title" || (state === "over" && canRetry)) && !e.target.closest("button, a")) { e.preventDefault(); start(); }
   });
   box.addEventListener("click", (e) => { if (e.target.closest("[data-start]")) start(); });
   $("#fs").addEventListener("click", () => {
@@ -210,6 +220,7 @@
     sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.normalBias = 0.04;
     const sc = sun.shadow.camera;
     sc.left = sc.bottom = -14; sc.right = sc.top = 14; sc.near = 1; sc.far = 60;
     scene.add(sun, sun.target);

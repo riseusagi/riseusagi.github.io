@@ -975,7 +975,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 }
 
 /* ブロックタワー */
-.tw-box { cursor: pointer; }
+.tw-box { cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .tw-score { position: absolute; left: 0; right: 0; top: 18px; z-index: 5; text-align: center; pointer-events: none; color: #fff; text-shadow: 0 4px 12px rgba(0,0,0,.5); }
 .tw-score b { font: 700 64px/1 var(--pixel); }
 .tw-banner { top: 22%; font-size: 40px; }
