@@ -800,7 +800,8 @@ export class Police {
         if (a.y < gh - 1.2) gh = floorAt(n.x, n.z, a.y);
         if (n.y < gh + 0.05) hit = _h.set(n.x, Math.max(n.y, gh + 0.2), n.z);
       }
-      // ラフレシア（人が乗っているとき）: まわりに入ったミサイル・砲弾は触手がすべて落とす。ビームは I フィールドで散る
+      if (s.beam && !s.inF) s.inF = rafs.filter((m) => m.inField(s.pos)); // 撃った場所が I フィールドの内側だった機体（最初の 1 回だけ調べる）
+      // ラフレシア（人が乗っているとき）: まわりに入ったミサイル・砲弾は触手がすべて落とす。ビームは I フィールドで散る（内側から撃たれたものは素通し）
       if (rafs.length) {
         let done = false;
         for (const m of rafs) {
@@ -808,7 +809,7 @@ export class Police {
           if (!s.beam) {
             if (s.ghost && m.netProxy) continue; // ほかの人どうしのことは、その人たちの画面で決める
             if (m.inside(a, hit || n, _v)) { m.block(s, _v.clone()); done = true; break; }
-          } else {
+          } else if (!s.inF.includes(m)) {
             const e = hit || n, steps = Math.max(1, Math.ceil(a.distanceTo(e) / 1.5));
             for (let k = 0; k <= steps && !done; k++) if (m.near(_v.lerpVectors(a, e, k / steps), 3)) { m.field(_v.clone(), s.vel); GM.scene.remove(s.mesh); this.shells.splice(i, 1); done = true; }
             if (done) break;
@@ -887,7 +888,7 @@ export class Police {
         }
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech, car: hitCar });
-          for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && m.isRaf) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
+          for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && m.isRaf && !s.inF.includes(m)) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);
         continue;

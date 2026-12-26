@@ -75,7 +75,7 @@ function tankModel(spec, color) {
 }
 
 export const TANK = {
-  name: '戦車', desc: '6 気筒ディーゼル・26t', tank: true, armor: 0.15,
+  name: '戦車', desc: '6 気筒ディーゼル・26t', tank: true, armor: 0.15, blast: 0.45, // blast: 砲弾・ロケット・ビームの爆発の効き（銃弾と衝突は armor のまま）
   geo: { L: 7.0, W: 3.4, wb: 4.4, ovF: 1.3, wheelR: 0.44, wheelW: 0.5, track: 2.74, clear: 0.3,
     yNose: 1.2, yCowl: 1.5, yBelt: 1.6, yDeck: 1.6, yTail: 1.4, roofH: 2.35,
     zA: 1.2, zB: 1.0, zC: -1.6, zD: -1.9, noseW: 1, tailW: 1, rf: 0, rr: 0, tumble: 0.82, wheelI: 16 },

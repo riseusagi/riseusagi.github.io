@@ -704,7 +704,7 @@ void main(){
       o.v.addScaledVector(dir, f * 9 * Math.min(1, 1800 / o.mass));
       if (o.sleeping) o.wake();
       const ov = o.userData;
-      if (ov instanceof Vehicle && !ov.exploded) { ov.health = Math.max(0, ov.health - f * 950 * pow * (ov.spec.armor || 1)); if (ov.health <= 0) { ov.engineDead = true; if (byPlayer) ov.lastHitBy = true; } traffic.hit(ov, 12); }
+      if (ov instanceof Vehicle && !ov.exploded) { ov.health = Math.max(0, ov.health - f * 950 * pow * (ov.spec.blast || ov.spec.armor || 1)); if (ov.health <= 0) { ov.engineDead = true; if (byPlayer) ov.lastHitBy = true; } traffic.hit(ov, 12); }
     }
     const q = r * 0.6;
     chunks.queryStatics(p.x - q, p.y - 3, p.z - q, p.x + q, p.y + 5, p.z + q, (s) => {

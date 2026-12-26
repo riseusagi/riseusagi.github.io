@@ -256,6 +256,7 @@ export class NetSync {
       if (s.beam) m.bm = 1; // ビーム（I フィールドで防げる）
       m.fm = s.from && s.from.isMech ? (s.from.pilot ? 2 : 1) : 0;
       if (mk && mk.netProxy) m.hm = [mk.netProxy.owner, mk.netProxy.n];
+      if (s.beam && mk && mk.isRaf && s.inF && s.inF.includes(mk)) m.bi = 1; // I フィールドの内側から当てた
     }
     this.net.out(m, true);
   }
@@ -277,7 +278,7 @@ export class NetSync {
     if (!dm) return;
     let direct = null;
     if (Array.isArray(m.hm) && m.hm[0] === this.me) direct = po.mechs.find((q) => q.nid === m.hm[1]);
-    if (direct && !(m.bm && direct.isRaf)) direct.hurt(dm, false, p);
+    if (direct && !(m.bm && direct.isRaf && m.bi !== 1)) direct.hurt(dm, false, p);
     for (const q of po.mechs) {
       if (q === direct || (m.bm && q.isRaf) || !q.near(p, 2)) continue;
       if (m.fm === 1 && !q.pilot) continue; // 警察のジムの弾は警察のジムに当たらない

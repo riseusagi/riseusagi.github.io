@@ -273,6 +273,11 @@ export class Raf {
     }
   }
   // 最後の守り: 機体のまわり（半径 20m の柱）に入った弾は、必ずいちばん近い触手がたたき落とす（police.updateShells から。a → b は弾の通り道）
+  // I フィールドの内側（同じ 20m の柱）。ここから撃たれたビームは防げない
+  inField(p) {
+    const y = p.y - this.pos.y, dx = p.x - this.pos.x, dz = p.z - this.pos.z;
+    return y > -8 && y < 50 && dx * dx + dz * dz < 20 * 20;
+  }
   inside(a, b, out) {
     if (!this.ready || this.dead || !this.pilot) return false;
     const n = Math.max(1, Math.ceil(a.distanceTo(b) / 5));
@@ -292,7 +297,7 @@ export class Raf {
     if (!best || best.root.distanceTo(p) > REACH + 60) return;
     best.dir.subVectors(p, best.root).normalize(); best.tip.copy(p); best.st = this.T ? 2 : 0; best.t = 0; best.shell = null; best.vel.set(0, 0, 0);
   }
-  // I フィールド: ビームは機体の手前で散って消える
+  // I フィールド: 外から来たビームは機体の手前で散って消える
   field(p, v) {
     const E = this.GM.effects, n = _a.set(p.x - this.pos.x, 0, p.z - this.pos.z).normalize().clone(), u = new V(-n.z, 0, n.x), d = v.clone().normalize();
     for (let k = 0; k < 26; k++) {
