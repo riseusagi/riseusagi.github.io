@@ -10,6 +10,8 @@ import { BOATS } from './boat.js';
 import { buildAirliner } from './airport.js';
 import { loadMechAsset, buildMech, Mech } from './mech.js';
 import { loadF91Asset, buildF91 } from './f91model.js';
+import { MS_INFO, loadMsAsset, buildMs } from './msmodel.js';
+import { MS_KEYS } from './ms7.js';
 import { loadDomAsset, buildDom, Dom } from './dom.js';
 import { Crowd, makePerson, randomLook, copLook } from './human.js';
 import { LINES } from './rail.js';
@@ -214,6 +216,22 @@ export function openModelBook(GM) {
     info: '<p class="mbk-sub">モデリング：<a href="https://sketchfab.com/3d-models/f91-gundam-76de079c2d5e4c569884df89e6af63d1" target="_blank" rel="noopener">F91 Gundam</a>（JUSTGAME）／ <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>・関節の追加などの改変あり</p>' + p('白と青の小型モビルスーツ。全高 15.2 m。軽くて素早く、左腕のビームシールドで正面の攻撃を防ぐ。背中の 2 門のヴェスバーを脇の下から前へ向けて撃つ。最大稼働に入ると肩のフィンが開き、残像を残しながら動き、相手の誘導や照準を狂わせる。') + dl([['全高', '15.2 m'], ['動き', '歩行・ブースト飛行']]) + `<h5>武器</h5>${ul(['ビームライフル', 'ヴェスバー 2 門', 'ビームサーベル', 'ビームシールド'])}`,
     build: async () => buildF91(await loadF91Asset()).root,
   });
+
+  // 追加の 7 機（ms7.js）。図鑑にも、見るまでは出さない
+  const MSD = {
+    nu: ['白と黒のモビルスーツ。背中の 6 基のフィン・ファンネルを飛ばし、敵を囲んで撃つ。撃たない間はファンネルが機体を囲み、バリアを張る。', '歩行・ブースト飛行', ['ビームライフル', 'バズーカ', 'ビームサーベル', 'フィン・ファンネル 6 基']],
+    sinanju: ['赤い高速機。大きな翼の推進器で素早く向きを変えながら飛ぶ。高機動に入ると赤い光の尾を引いて、さらに速くなる。', '歩行・ブースト飛行', ['ビームライフル', '高出力ビーム', 'ビームサーベル', '盾']],
+    xi: ['全高 26 m の大型機。まっすぐ前へ飛ぶときはとても速い。全身からミサイルを一斉に撃つ。', '歩行・ブースト飛行', ['ビームライフル', '肩の大型ビーム 2 門', 'ミサイル 18 発', 'ビームサーベル']],
+    god: ['格闘が得意な機体。地上を高速で走り、大きく跳ぶ。右手に力をためて突っこむ必殺技は、ビルも壊す。', '高速走行・ジャンプ', ['拳と蹴り', 'マシンキャノン', 'ビームソード', '必殺技']],
+    gouf: ['青い地上戦用の機体。ワイヤーをビルや敵に掛けて、自分の体を引き寄せて動く。', '歩行・ダッシュ・ジャンプ・ワイヤー', ['ガトリング', '3 連装砲', 'ヒート・ソード', 'ワイヤー']],
+    fau: ['全身に火器と推進剤のタンクを積んだ重い機体。一斉射撃で撃ち切ると装備を捨てて、身軽になる。', '歩行・ブースト飛行', ['ビーム・マグナム', '両腕のガトリング', 'ミサイルとバズーカの一斉射撃', 'ビームサーベル']],
+    acguy: ['水の中が得意な機体。地上では歩きとジャンプで動き、海や湖では速く泳ぐ。', '歩行・ダッシュ・ジャンプ・潜水', ['腕のビーム', '頭のバルカン', '爪']],
+  };
+  for (const k of MS_KEYS) if (has('ms_' + k)) { const I = MS_INFO[k], [t, mv, w] = MSD[k]; add({
+    id: 'ms_' + k, cat: 'ms', name: I.name, sub: 'モビルスーツ', locked: false,
+    info: `<p class="mbk-sub">モデリング：<a href="${I.url}" target="_blank" rel="noopener">元のモデル</a>（${esc(I.by)}）／ <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>・関節の追加や軽量化などの改変あり</p>` + p(t) + dl([['全高', `${I.h} m`], ['動き', mv]]) + `<h5>武器</h5>${ul(w)}`,
+    build: async () => buildMs(await loadMsAsset(k)).root,
+  }); }
 
   const cats = [
     { id: 'car', name: '車' }, { id: 'special', name: '特別な車' }, { id: 'fun', name: '珍しい車' },

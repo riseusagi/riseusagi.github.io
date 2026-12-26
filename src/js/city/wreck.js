@@ -906,9 +906,9 @@ export class Wreck {
       let near = false; for (const b of this.chunks.movers) if (m.pos.x > b.min.x - 60 && m.pos.x < b.max.x + 60 && m.pos.z > b.min.z - 60 && m.pos.z < b.max.z + 60) near = true;
       if (!near) continue; seen.add(m);
       let B = this.ms.get(m); if (!B) { B = msBody(); B.last = m.pos.clone(); this.ms.set(m, B); this.bw.add(B); }
-      const H = m.isRaf ? 35 : m.isF91 ? 15.6 : 18, w = m.isRaf ? 8 : 2.6, C = m.ctl || {}, up = m.netProxy ? m.pilot : C.up || C.boost;
+      const H = m.isRaf ? 35 : m.isF91 ? 15.6 : m.isMs ? m.height : 18, w = m.isRaf ? 8 : 2.6, C = m.ctl || {}, up = m.netProxy ? m.pilot : C.up || C.boost;
       // 支えられる重さ（建物の体積 m³）: 上昇・ブースト中は力が増す
-      B.cap = (m.isRaf ? 90000 : m.isF91 ? 34000 : 24000) * (up ? 1.5 : 1) * (m.maxOn ? 1.4 : 1) * (!m.isRaf && m.pos.y < GM.mechFloor(m.pos.x, m.pos.z) + 0.8 ? 1.8 : 1); // 地面に足がついていれば踏んばれる
+      B.cap = (m.isRaf ? 90000 : m.isF91 ? 34000 : m.isMs ? m.S.cap : 24000) * (up ? 1.5 : 1) * (m.maxOn ? 1.4 : 1) * (!m.isRaf && m.pos.y < GM.mechFloor(m.pos.x, m.pos.z) + 0.8 ? 1.8 : 1); // 地面に足がついていれば踏んばれる
       const h = (H - B.squat + (m.isRaf ? 0 : 2.5 * B.k)) / 2, s = B.shapes[0]; s.h[0] = s.h[2] = w + (m.isRaf ? 0 : 1.1 * B.k); s.h[1] = h; B.H = H; // 支えている間は腕を上げている分だけ高い
       // 支えている間は、前へ進んでもゆっくり押す（押しすぎて割らない）
       B.v.subVectors(m.pos, B.last).multiplyScalar(1 / dt); { const mv = B.hF && B.hF.a < 0.07 ? 0 : B.k > 0.05 ? 1.2 : 2.5; if (B.v.length() > mv) B.v.setLength(mv); } (B.prev || (B.prev = new V())).copy(B.last); B.last.copy(m.pos);
