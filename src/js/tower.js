@@ -19,7 +19,7 @@
   let THREE, R, scene, cam, sun;
   let state = "load", stack = [], moving = null, debris = [], level = 0, combo = 0, perfects = 0, camY = 4, t0 = 0, hue0 = Math.random();
   let boxGeo;
-  const color = (i) => new THREE.Color().setHSL((hue0 + i * 0.032) % 1, 0.62, 0.56, THREE.SRGBColorSpace); // 色空間を書かないと白っぽくなる
+  const color = (i) => new THREE.Color().setHSL((hue0 + i * 0.032) % 1, 0.62, 0.56); // 色空間は書かない（白っぽい色合いが、いい雰囲気なので残す）
 
   function slab(x, z, w, d, i) {
     const m = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: color(i) }));
@@ -181,7 +181,7 @@
     }
     sun.target.position.set(0, camY - 4, 0);
     // 背景の色も高さで変わる
-    bg.c.setHSL((hue0 + level * 0.032 + 0.5) % 1, 0.45, 0.2, THREE.SRGBColorSpace);
+    bg.c.setHSL((hue0 + level * 0.032 + 0.5) % 1, 0.45, 0.2);
     scene.background.lerp(bg.c, Math.min(1, dt * 2));
     R.render(scene, cam);
   }
