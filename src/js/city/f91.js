@@ -255,7 +255,7 @@ export class F91 extends Mech {
       if (C.camYaw !== undefined) faceYaw = C.camYaw;
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw), vF = this.vel.x * s + this.vel.z * c, vL = this.vel.x * c - this.vel.z * s;
       this.speed = Math.hypot(this.vel.x, this.vel.z); this.walkV = air || boost ? 0 : Math.abs(vF) >= Math.abs(vL) * 0.7 ? Math.sign(vF || 1) * this.speed : this.speed;
-      lean = -clamp(vF / 60, -0.8, 1) * (boost || air ? 0.42 : 0.08); roll = -clamp(vL / 60, -1, 1) * (boost || air ? 0.4 : 0.05);
+      lean = -clamp(vF / 60, -0.8, 1) * (boost || air ? 0.42 : 0.08); roll = clamp(vL / 60, -1, 1) * (boost || air ? 0.4 : 0.05); // 進む側へ傾く（モデルは後ろ向きに入っているので、骨の z は左右が逆）
       thrust = this.empty ? 0 : this.holdK > 0.3 ? 1.6 : fly ? 1.6 : boost ? 1.5 : air ? 0.4 : 0; crouch = this.empty ? 0.3 : boost ? 0.32 : air ? 0.25 : 0; if (this.holdK) crouch = Math.max(crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
       if (boost) { this.bsT = (this.bsT || 0) - dt; if (this.bsT <= 0) { this.bsT = 0.9; GM.audio.boost(this.pos, 1); } if (!air && Math.random() < 0.5) this.dust(this.pos.x - s * 4, this.pos.z - c * 4, 2, 5); }
       else { this.bsT = 0; if (fly && Math.random() < dt * 2) GM.audio.boost(this.pos, 0.7); }
