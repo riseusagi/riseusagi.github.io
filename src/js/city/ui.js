@@ -146,7 +146,7 @@ export class UI {
       e.cross.classList.add('veh'); e.cross.classList.toggle('wait', !va.ready); e.cross.classList.toggle('aim', va.aim);
     } else {
       if (e.cross.classList.contains('veh')) { e.cross.classList.remove('veh', 'wait'); e.cross.style.left = ''; e.cross.style.top = ''; }
-      e.cross.hidden = !!GM.scoped || !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && GM.mouseLocked)));
+      e.cross.hidden = !!GM.scoped || !!(va && va.hide) || !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && GM.mouseLocked)));
       e.cross.classList.toggle('aim', P.aim);
     }
     // 仕事の時計
@@ -603,7 +603,7 @@ export class UI {
       <table class="oc-keys"><tr><td>WASD</td><td>移動（車: アクセル・ブレーキ・ハンドル）</td></tr><tr><td>Shift</td><td>走る</td></tr><tr><td>Space</td><td>ジャンプ（車: サイドブレーキ）</td></tr>
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
       <tr><td>1〜7 / ホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
-      <tr><td>V</td><td>車の視点</td></tr><tr><td>B</td><td>車内ラジオ オン/オフ</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
+      <tr><td>V</td><td>乗り物の視点を切り替える（前からも見られる）</td></tr><tr><td>B</td><td>車内ラジオ オン/オフ</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
     body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
     const qd = body.querySelector('.oc-qd'); qd.ontoggle = () => { this.qdOpen = qd.open; };

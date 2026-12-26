@@ -493,7 +493,17 @@ export class Airways {
     for (let u = T0.u0 + 10; u <= T0.u1 - 10; u += 25) cy(PMt.metal, u, T0.v1 + 16, 0.35, 0.35, 0, 8);
     // 屋上の設備
     for (let u = T0.u0 + 40; u < T0.u1 - 40; u += 90) if (u < hu0 - 20 || u > hu1 + 20) bx(PMt.wall, u, u + 14, T0.v0 + 20, T0.v0 + 30, T0.h + 1.6, T0.h + 4.6);
-    solid(T0.u0, T0.u1, T0.v0, T0.v1, 0, T0.h + 13);
+    // 当たりは見た目と同じ形に分ける: 本体・ひさし・柱・吹き抜け・その屋根・屋上の設備・車寄せの屋根・看板
+    solid(T0.u0, T0.u1, T0.v0, T0.v1, 0, T0.h + 1.6);
+    solid(T0.u0 - 8, T0.u1 + 8, T0.v0 - 10.4, T0.v1 + 4, T0.h, T0.h + 1.6);
+    for (let u = T0.u0 - 4; u <= T0.u1 + 4; u += 30) solid(u - 0.5, u + 0.5, T0.v0 - 8.5, T0.v0 - 7.5, 0, T0.h);
+    solid(hu0, hu1, T0.v0 + 6, T0.v1 - 6, T0.h, T0.h + 12);
+    solid(hu0 - 6, hu1 + 6, T0.v0, T0.v1, T0.h + 12, T0.h + 13.5);
+    for (let u = T0.u0 + 40; u < T0.u1 - 40; u += 90) if (u < hu0 - 20 || u > hu1 + 20) solid(u, u + 14, T0.v0 + 20, T0.v0 + 30, T0.h, T0.h + 4.6);
+    solid(T0.u0, T0.u1, T0.v1, T0.v1 + 18, 8, 8.8);
+    for (let u = T0.u0 + 10; u <= T0.u1 - 10; u += 25) solid(u - 0.35, u + 0.35, T0.v1 + 15.65, T0.v1 + 16.35, 0, 8);
+    solid((hu0 + hu1) / 2 - 37, (hu0 + hu1) / 2 + 37, T0.v0 + 5.4, T0.v0 + 6.2, T0.h + 13.5, T0.h + 31.5);
+    solid((T0.u0 + T0.u1) / 2 - 25, (T0.u0 + T0.u1) / 2 + 25, T0.v1 + 18, T0.v1 + 18.6, 8.8, 21.2);
     // 看板（駐機場側と陸側）
     const sm = new THREE.MeshBasicMaterial({ map: signTex(ap.name, 'AIRPORT', ap.col), toneMapped: false });
     const s1 = new THREE.Mesh(new THREE.PlaneGeometry(72, 18), sm); s1.position.set((hu0 + hu1) / 2, T0.h + 22.5, -(T0.v0 + 5.4)); g.add(s1);
@@ -511,6 +521,7 @@ export class Airways {
       bx(PMt.glass, du - 1.65, du + 1.65, GATE_V + R + 4, T0.v0 - 2, FLOOR + 1.0, FLOOR + 2.0);
       bx(PMt.dark, du - 1.9, du + 1.9, GATE_V + R + 0.1, GATE_V + R + 2.6, FLOOR - 0.4, FLOOR + 3.0);
       cy(PMt.metal, du, GATE_V + R + 8, 0.3, 0.3, 0, FLOOR - 0.2);
+      solid(du - 1.6, du + 1.6, GATE_V + 20, T0.v0, FLOOR - 0.2, FLOOR + 2.8); // 機体の翼が通る所（ドア側）は当たりなし
       bx(PMt.dark, du - 1.2, du + 1.2, GATE_V + R + 7, GATE_V + R + 9, 0, 0.9);
     }
     // 乗りこみの階段車（いまのゲートの機体のドアの横）
@@ -528,7 +539,7 @@ export class Airways {
     // 管制塔
     const tu = 65, tv = 65;
     bx(PMt.wall, tu - 18, tu + 18, tv - 8, tv + 14, 0, 9, null); solid(tu - 18, tu + 18, tv - 8, tv + 14, 0, 9);
-    cy(PMt.white, tu, tv, 3.6, 4.6, 0, 46, 20); solid(tu - 4.5, tu + 4.5, tv - 4.5, tv + 4.5, 0, 54);
+    cy(PMt.white, tu, tv, 3.6, 4.6, 0, 46, 20); solid(tu - 4, tu + 4, tv - 4, tv + 4, 0, 46); solid(tu - 6.6, tu + 6.6, tv - 6.6, tv + 6.6, 45, 52.8); solid(tu - 2.6, tu + 2.6, tv - 2.6, tv + 2.6, 52.8, 54.5);
     cy(PMt.white, tu, tv, 5.2, 4.0, 43, 46.5, 12);
     cy(PMt.glass, tu, tv, 7.2, 5.6, 46.5, 51.5, 12);
     cy(PMt.white, tu, tv, 7.8, 7.8, 51.5, 52.8, 12);
@@ -541,10 +552,11 @@ export class Airways {
     bx(PMt.door, h0 + 6, h1 - 6, hv0 - 0.5, hv0 + 0.1, 0, hh - 1, [8, 16]);
     { const gg = new THREE.CylinderGeometry(1, 1, h1 - h0, 28, 1, true, 0, Math.PI).rotateZ(Math.PI / 2); B.add(gg, PMt.metal, M4((h0 + h1) / 2, hh, -(hv0 + hv1) / 2, 0, 0, 0, 1, 12, (hv1 - hv0) / 2)); gg.dispose(); }
     { const gg = new THREE.CircleGeometry(1, 28, 0, Math.PI); for (const [u, ry] of [[h0, -Math.PI / 2], [h1, Math.PI / 2]]) B.add(gg, PMt.wall, M4(u, hh, -(hv0 + hv1) / 2, 0, ry, 0, (hv1 - hv0) / 2, 12, 1)); gg.dispose(); }
-    solid(h0, h1, hv0, hv1, 0, hh + 12);
+    solid(h0, h1, hv0, hv1, 0, hh);
+    for (let k = 0; k < 6; k++) { const w = (hv1 - hv0) / 2 * Math.sqrt(1 - ((2 * k + 1) / 12) ** 2), m = (hv0 + hv1) / 2; solid(h0, h1, m - w, m + w, hh + 2 * k, hh + 2 * k + 2); } // かまぼこ屋根は 2m ずつの段で近づける
     // 燃料タンク
-    for (const [u, v] of [[215, 155], [260, 155], [237, 197]]) { cy(PMt.tank, u, v, 15, 15, 0, 15, 28); cy(PMt.metal, u, v, 15.2, 15.2, 15, 15.6, 28); solid(u - 13, u + 13, v - 13, v + 13, 0, 15.6); }
-    for (const [a0, a1, b0, b1] of [[180, 330, 120, 121], [180, 330, 229, 230], [180, 181, 120, 230], [329, 330, 120, 230]]) bx(PMt.wall, a0, a1, b0, b1, 0, 1.2);
+    for (const [u, v] of [[215, 155], [260, 155], [237, 197]]) { cy(PMt.tank, u, v, 15, 15, 0, 15, 28); cy(PMt.metal, u, v, 15.2, 15.2, 15, 15.6, 28); for (const [a, b] of [[14.2, 7.5], [11.2, 11.2], [7.5, 14.2]]) solid(u - a, u + a, v - b, v + b, 0, 15.6); }
+    for (const [a0, a1, b0, b1] of [[180, 330, 120, 121], [180, 330, 229, 230], [180, 181, 120, 230], [329, 330, 120, 230]]) { bx(PMt.wall, a0, a1, b0, b1, 0, 1.2); solid(a0, a1, b0, b1, 0, 1.2); }
     // 消防署（赤い扉）
     bx(PMt.wall, -356, -304, 30, 58, 0, 10, null); solid(-356, -304, 30, 58, 0, 10);
     for (let k = 0; k < 4; k++) bx(PMt.red, -352 + k * 12, -344 + k * 12, 29.6, 30.2, 0, 6.5);

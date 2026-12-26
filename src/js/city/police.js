@@ -727,7 +727,7 @@ export class Police {
     T.recoil = Math.max(0, T.recoil - dt * 1.4);
     M.barrel.position.z = -0.6 * T.recoil * T.recoil;
     if (c.exploded) return;
-    GM.camera.getWorldDirection(_dir);
+    _dir.copy(GM.aimRay.d); // 前からの視点でも、ねらうのは戦車の前の方
     const hullYaw = Math.atan2(b.ax[2].x, b.ax[2].z);
     const e = wrapA(Math.atan2(_dir.x, _dir.z) - hullYaw - M.turret.rotation.y), st = 1.3 * dt;
     M.turret.rotation.y = wrapA(M.turret.rotation.y + clamp(e, -st, st));
