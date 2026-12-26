@@ -47,6 +47,8 @@ uniform sampler2D tD; uniform vec2 nf; uniform vec4 pj; // pj: 投影の x, y �
 float lin(float d) { return 2.0 * nf.x * nf.y / (nf.y + nf.x - (d * 2.0 - 1.0) * (nf.y - nf.x)); }
 float dep(vec2 uv) { ivec2 s = textureSize(tD, 0); return lin(texelFetch(tD, clamp(ivec2(uv * vec2(s)), ivec2(0), s - 1), 0).r); }
 vec3 pos(vec2 uv, float w) { return vec3((uv * 2.0 - 1.0 + pj.zw) * w / pj.xy, -w); }
+// 読んだ画素の真ん中の位置を返す（半分の大きさで描くと uv が画素の境目に乗るので、奥行きと位置がずれて筋になるのを防ぐ）
+vec3 at(vec2 uv) { vec2 s = vec2(textureSize(tD, 0)), p = clamp(floor(uv * s + 0.01), vec2(0.0), s - 1.0); return pos((p + 0.5) / s, lin(texelFetch(tD, ivec2(p), 0).r)); }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 `;
 // 半分の大きさ: r = 際の暗がり、g = 日の当たる空気の量、b = 奥行き
@@ -55,15 +57,15 @@ const GATHER = `
 ${COMMON}
 uniform sampler2D tS; uniform mat4 sm, cw; uniform vec4 sp; uniform vec2 px;
 void main() {
-  float w = dep(vUv), ao = 1.0, air = 0.0;
+  vec3 P = at(vUv);
+  float w = -P.z, ao = 1.0, air = 0.0;
   float a = ign(gl_FragCoord.xy);
-  vec3 P = pos(vUv, w);
 #if AO_N > 0
   if (w < 160.0) {
     // 面の向き: 左右・上下それぞれ、奥行きの近いほうの隣から求める（輪郭で向きがくずれない）
     vec2 dx = vec2(px.x, 0.0), dy = vec2(0.0, px.y);
-    vec3 r = pos(vUv + dx, dep(vUv + dx)) - P, l = P - pos(vUv - dx, dep(vUv - dx));
-    vec3 u = pos(vUv + dy, dep(vUv + dy)) - P, d = P - pos(vUv - dy, dep(vUv - dy));
+    vec3 r = at(vUv + dx) - P, l = P - at(vUv - dx);
+    vec3 u = at(vUv + dy) - P, d = P - at(vUv - dy);
     vec3 N = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
     float R = 1.7, rs = min(R * pj.y * 0.5 / w, 0.22), sum = 0.0, asp = px.x / px.y;
     float th = a * 6.2831853;
@@ -71,7 +73,7 @@ void main() {
       float q = (float(i) + 0.5) / float(AO_N), t = float(i) * 2.39996323 + th;
       vec2 uv = vUv + vec2(cos(t) * asp, sin(t)) * rs * q * sqrt(q);
       if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) continue;
-      vec3 v = pos(uv, dep(uv)) - P;
+      vec3 v = at(uv) - P;
       float vv = dot(v, v), nv = dot(v, N) - 0.012 - w * 0.0012;
       float f = max(0.0, 1.0 - vv / (R * R));
       sum += f * max(nv, 0.0) / sqrt(vv + 0.0025);
@@ -89,7 +91,7 @@ void main() {
       vec3 c = c0 + c1 * t;
       float lit = 1.0;
       if (all(greaterThan(c, vec3(0.0))) && all(lessThan(c, vec3(1.0)))) lit = step(c.z - 0.0004, unpackRGBAToDepth(texture2D(tS, c.xy)));
-      air += lit * sqrt(t) * 0.1; // 2t dt
+      air += lit * sqrt(t) * 0.1 * exp(-max(D.y * len * t + sp.z, 0.0) / 45.0); // 2t dt。かすみは地面の近くだけ（見上げたとき空が白くならない）
     }
     air *= len;
   }
@@ -113,6 +115,7 @@ void main() {
   vec4 src = texture2D(tC, vUv); vec3 c = src.rgb;
   if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
   c = clamp(c, 0.0, 64.0);
+  float sky = 0.0;
 #if USE_A > 0
   float w = dep(vUv); vec2 s = vec2(0.0); float n = 0.0;
   vec2 q = vUv / px - 0.5, f = fract(q), b = (floor(q) + 0.5) * px;
@@ -123,14 +126,15 @@ void main() {
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722)) * expo;
   float ao = mix(s.x, 1.0, smoothstep(0.5, 2.2, lum) * 0.65);
   c *= mix(vec3(1.0), pow(vec3(ao), vec3(1.0, 0.96, 0.9)), look.y);
-  float g = 0.72, cs = dot(normalize(pos(vUv, 1.0)), sunV);
-  float ph = 0.35 + (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cs, 1.5) * 0.5;
-  c += airCol * (1.0 - exp(-s.y * look.z)) * ph;
+  float g = 0.55, cs = dot(normalize(pos(vUv, 1.0)), sunV);
+  float ph = 0.45 + min((1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cs, 1.5) * 0.4, 1.6);
+  sky = smoothstep(nf.y * 0.5, nf.y * 0.8, w); // 空は、空の絵のほうがもう光の散らばりを描いている
+  c += airCol * (1.0 - exp(-s.y * look.z)) * ph * (1.0 - 0.6 * sky);
 #endif
   // 仕上げの色: 暗い所は青み、明るい所は暖かく。色を少し濃く
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), h = smoothstep(0.05, 1.1, l * expo);
   vec3 g3 = max(mix(vec3(l), c, 1.1), 0.0) * mix(vec3(0.99, 1.0, 1.02), vec3(1.04, 1.0, 0.94), h);
-  c = mix(c, g3, look.x);
+  c = mix(c, g3, look.x * (1.0 - sky));
   gl_FragColor = vec4(c, src.a);
 }`;
 
@@ -140,7 +144,7 @@ export class CinePass extends Pass {
     super();
     this.enabled = false; this.needsSwap = true;
     this.camera = camera; this.sun = sun; this.w = this.h = 2; this.a = this.b = null;
-    this.ao = 0; this.rays = false; this.look = false; this.airK = 0; this.expo = 1;
+    this.ao = 0; this.rays = false; this.look = false; this.airK = 0; this.camH = 2; // camH: カメラの地面からの高さ
     const nf = { value: new THREE.Vector2(0.1, 3400) }, pj = { value: new THREE.Vector4() }, tD = { value: null }, px = { value: new THREE.Vector2() };
     const mk = (fragmentShader, uniforms, defines = {}) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
     this.gather = mk(GATHER, { tD, nf, pj, px, tS: { value: null }, sm: { value: new THREE.Matrix4() }, cw: { value: new THREE.Matrix4() }, sp: { value: new THREE.Vector4() } }, { AO_N: 12, RAYS: 1 });
@@ -150,8 +154,9 @@ export class CinePass extends Pass {
   }
   get needDepth() { return this.ao > 0 || this.rays; }
   // look: 仕上げの色、ao: 0 なし / 1 / 2 細かい、rays: 光の筋
-  set({ look, ao, rays }) {
-    this.look = !!look; this.ao = ao || 0; this.rays = !!rays; this.enabled = this.look || this.needDepth;
+  // comp: ほかの仕上げ処理も使っているか。使っていない軽い画質では、色の仕上げのためだけに 1 枚増やさない
+  set({ look, ao, rays }, comp = true) {
+    this.look = !!look; this.ao = ao || 0; this.rays = !!rays; this.enabled = (this.look && comp) || this.needDepth;
     const D = (m, d) => { let ch = false; for (const k in d) if (m.defines[k] !== d[k]) { m.defines[k] = d[k]; ch = true; } if (ch) m.needsUpdate = true; };
     D(this.gather, { AO_N: this.ao === 0 ? 0 : this.ao > 1 ? 20 : 11, RAYS: this.rays ? 1 : 0 });
     D(this.final, { USE_A: this.needDepth ? 1 : 0 });
@@ -167,7 +172,7 @@ export class CinePass extends Pass {
     if (this.needDepth) {
       const g = this.gather.uniforms, sh = this.sun.shadow, on = this.rays && this.sun.castShadow && sh.map && this.airK > 0;
       g.tD.value = readBuffer.depthTexture; g.nf.value.set(cam.near, cam.far); g.pj.value.set(e[0], e[5], e[8], e[9]); g.px.value.set(1 / this.w, 1 / this.h);
-      g.tS.value = on ? sh.map.texture : null; g.sm.value.copy(sh.matrix); g.cw.value.copy(cam.matrixWorld); g.sp.value.set(on ? 1 : 0, 260, 0, 0);
+      g.tS.value = on ? sh.map.texture : null; g.sm.value.copy(sh.matrix); g.cw.value.copy(cam.matrixWorld); g.sp.value.set(on ? 1 : 0, 260, this.camH, 0);
       const draw = (m, t) => { this.quad.material = m; renderer.setRenderTarget(t); this.quad.render(renderer); };
       draw(this.gather, this.a);
       const B = this.blur.uniforms;

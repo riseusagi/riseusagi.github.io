@@ -125,8 +125,9 @@ async function boot() {
     mid: { farCity: 1600, pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150, clouds: 1 },
     high: { farCity: 2200, pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170, clouds: 2 },
   };
-  // 画面の反射（SSR）と、リアルな光（cine.js: look 光の色合い / soft 影の輪郭 / ao 際の暗がり / rays 光の筋）: 「最高」だけ最初から使う。細かい設定で 1 つずつ選べる
-  for (const k in QUALITY) Object.assign(QUALITY[k], { ssr: 0, ssrWater: true, ssrRoad: true, ssrCar: true, ssrBldg: true, look: 0, soft: 0, ao: 0, rays: false });
+  // 画面の反射（SSR）と、リアルな光（cine.js: look 光の色合い / soft 影の輪郭 / ao 際の暗がり / rays 光の筋）。色合いは全部、ぼけは「中」から、暗がりと光の筋は「高」から。反射は「最高」だけ。細かい設定で 1 つずつ選べる
+  for (const k in QUALITY) Object.assign(QUALITY[k], { ssr: 0, ssrWater: true, ssrRoad: true, ssrCar: true, ssrBldg: true, look: 1, soft: 0, ao: 0, rays: false });
+  QUALITY.high.soft = 1; if (!touch) { QUALITY.mid.soft = 1; QUALITY.high.ao = 1; QUALITY.high.rays = true; }
   QUALITY.max = Object.assign({}, QUALITY.high, { look: 1, soft: 1, ao: 2, rays: true, ssr: 1, ssrBldg: false, shadow: 4096, shadowR: 110 }, touch ? { pr: 1.5, shadow: 2048, shadowR: 60, ao: 1, ssr: 0, clouds: 1, radius: 460, farCity: 1600 } : {});
   // 細かい設定（プリセットの上に上書きする項目。スマホと PC で別々）
   const QCK = touch ? 'qcT' : 'qc';
@@ -1395,7 +1396,7 @@ void main(){
       const rl = GM.rail, tgt = GM.inside ? 1 : rl && (rl.under || (rl.ride && rl.ride.tr.cars[0].y < heightAt(P.pos.x, P.pos.z) - 3)) ? 1 : rl && rl.ride ? 0.6 : 0;
       indoorK = dt > 0 ? damp(indoorK, tgt, 3, dt) : tgt;
       if (indoorK > 0.001) {
-        sun.intensity *= 1 - indoorK * 0.8;
+        sun.intensity *= GM.inside ? 0 : 1 - indoorK * 0.8; // 店の中は日が入らない（壁のすき間から光がもれて見えるのを防ぐ）
         // 車内灯のような白い光（夜でも人が黒くならない）
         hemi.color.lerp(_c1.setRGB(0.66, 0.66, 0.63), indoorK); hemi.groundColor.lerp(_c1.setRGB(0.36, 0.34, 0.31), indoorK);
         hemi.intensity = lerp(hemi.intensity, 0.95, indoorK);
@@ -1404,6 +1405,7 @@ void main(){
     }
     renderer.toneMappingExposure = (1.0 + nightF * 0.4) * eyeAdapt(dt, sd, dayF, nightF);
     bloom.strength = 0.26 + nightF * 0.16 + (Q.look ? 0.16 * dayF : 0);
+    cine.camH = GM.inside ? 0 : Math.max(0, camera.position.y - heightAt(camera.position.x, camera.position.z));
     cine.airK = (0.00045 + 0.001 * ss + 0.001 * W.fog) * (1 - indoorK) * dayF; // 光の筋の濃さ（朝夕は濃く）
     M.night.uNight.value = Math.max(nightF, smooth(0.6, 1, ov) * 0.35 * dayF);
     M.night.uLitFrac.value = 0.24 + 0.14 * nightF;
@@ -2236,7 +2238,7 @@ void main(){
     for (const t of [rt, composer.renderTarget1, composer.renderTarget2]) if (t.samples !== Q.msaa) { t.samples = Q.msaa; t.dispose(); } // 倍率が変わったら作り直す（そのままだと描けなくなる）
     bloom.enabled = Q.bloom;
     LEAF.uLeaf.value = Q.look ? 1 : 0;
-    cine.set(Q); useDepth(composer, !!Q.ssr || cine.needDepth);
+    cine.set(Q, !!(Q.bloom || Q.msaa || Q.ssr)); useDepth(composer, !!Q.ssr || cine.needDepth);
     ssr.set(Q.ssr || 0, [Q.ssrWater, Q.ssrRoad, Q.ssrCar, Q.ssrBldg]);
     { const cd = cloudDefines(Q.clouds ?? 1); if (skyMat.defines.CLOUD_Q !== cd.CLOUD_Q) { skyMat.defines = cd; skyMat.needsUpdate = true; } }
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
