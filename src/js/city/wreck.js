@@ -902,7 +902,7 @@ export class Wreck {
     const GM = this.GM, P = GM.police, seen = new Set();
     const L = this.chunks.movers.length ? P.mechs.concat(GM.net && GM.net.on ? GM.net.sync.mechList() : []) : [];
     for (const m of L) {
-      if (!m.ready || m.dead || m.gone || m.state === 'fall') continue;
+      if (!m.ready || m.dead || m.gone || m.state === 'fall' || m.wrOn) continue; // ウェイブライダーは支えられない
       let near = false; for (const b of this.chunks.movers) if (m.pos.x > b.min.x - 60 && m.pos.x < b.max.x + 60 && m.pos.z > b.min.z - 60 && m.pos.z < b.max.z + 60) near = true;
       if (!near) continue; seen.add(m);
       let B = this.ms.get(m); if (!B) { B = msBody(); B.last = m.pos.clone(); this.ms.set(m, B); this.bw.add(B); }

@@ -889,7 +889,7 @@ void main(){
       return 'F91 が降りてくる';
     },
     // 追加の 7 機（ms7.js）
-    RX93NU: () => callMs('nu'), MSN06S: () => callMs('sinanju'), RX105XI: () => callMs('xi'), GF13017NJ2: () => callMs('god'), MS07B3: () => callMs('gouf'), RX0FULLARMOR: () => callMs('fau'), MSM04: () => callMs('acguy'),
+    RX93NU: () => callMs('nu'), MSN06S: () => callMs('sinanju'), RX105XI: () => callMs('xi'), GF13017NJ2: () => callMs('god'), MS07B3: () => callMs('gouf'), RX0FULLARMOR: () => callMs('fau'), MSM04: () => callMs('acguy'), MSZ006: () => callMs('zeta'),
     UFO: () => { const s = beside(P.car ? 14 : 12); rides.add('ufo', s.x, s.z, s.yaw); return touch ? 'UFO が出てきた（砲撃ボタンで牽引ビーム）' : 'UFO が出てきた（左クリックで牽引ビーム）'; },
     // ---- 置く物（目の前に。オンラインならみんなの画面にも）
     JANPUDAI: () => { toys.cast('ramp', P.car ? 14 : 6); return 'ジャンプ台を置いた'; },
@@ -1230,7 +1230,7 @@ void main(){
     const cy = camS.yaw;
     let dx = Math.sin(cy) * mz + -Math.cos(cy) * mx, dz = Math.cos(cy) * mz + Math.sin(cy) * mx;
     const dl = Math.hypot(dx, dz); if (dl > 1) { dx /= dl; dz /= dl; }
-    C.mx = dx; C.mz = dz; C.boost = boost; C.camYaw = cy;
+    C.mx = dx; C.mz = dz; C.boost = boost; C.camYaw = cy; C.camPitch = camS.pitch;
     C.up = can && (k('Space') || !!(tb.jump && tb.jump.on));
     C.fire = can && (ms.l || !!(tb.fire && tb.fire.on));
     C.aiming = can && (ms.r || (touch && !!P.touchAim));
@@ -1732,7 +1732,7 @@ void main(){
   function mechFrontCam(m, dt) {
     if (!camS.init) { camS.init = true; camS.y = m.pos.y; }
     camS.y = damp(camS.y, m.pos.y, m.isF91 || m.isMs ? 14 : 8, dt);
-    const yaw = camS.yaw, p0 = clamp(camS.pitch, -0.35, 1.2), dist = m.isRaf ? 68 : m.isMs ? Math.max(27, m.height * 1.6) : 27;
+    const yaw = camS.yaw, p0 = clamp(camS.pitch, -0.35, 1.2), dist = m.isRaf ? 68 : m.isMs ? Math.max(27, m.height * 1.6) * (1 + 0.35 * (m.tfK || 0)) : 27;
     _l.set(m.pos.x, camS.y + (m.isRaf ? 22 : m.isF91 ? 8.5 : m.isMs ? m.height * 0.56 : 10), m.pos.z);
     const at = (pp) => { _p.set(_l.x + Math.sin(yaw) * Math.cos(pp) * dist, _l.y + Math.sin(pp) * dist, _l.z + Math.cos(yaw) * Math.cos(pp) * dist); return chunks.segmentHit(_l.x, _l.y, _l.z, _p.x, _p.y, _p.z); };
     // 目の前に建物があると寄りすぎるので、上へ逃げて見下ろす
@@ -1756,7 +1756,7 @@ void main(){
     const head = _l.set(m.pos.x, camS.y + (m.isF91 ? 13.5 : m.isMs ? m.height * 0.87 : 15.5), m.pos.z);
     _d.set(Math.sin(yaw) * Math.cos(pp), -Math.sin(pp), Math.cos(yaw) * Math.cos(pp));
     _r.set(-Math.cos(yaw), 0, Math.sin(yaw));
-    const mz = m.isMs ? Math.max(1, m.height / 17) : 1, dist = lerp(30, 17, aimK) * mz, side = lerp(4, 8, aimK) * mz;
+    const mz = m.isMs ? Math.max(1, m.height / 17) : 1, wk = m.tfK || 0, dist = lerp(30, 17, aimK) * mz * (1 + 0.1 * wk), side = lerp(4, 8, aimK) * mz * (1 - 0.6 * wk);
     const pivot = _f.copy(head).addScaledVector(_r, side);
     _p.copy(pivot).addScaledVector(_d, -dist);
     const t = chunks.segmentHit(pivot.x, pivot.y, pivot.z, _p.x, _p.y, _p.z);
@@ -1766,7 +1766,7 @@ void main(){
     camera.position.copy(_p);
     _d.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     camera.lookAt(pivot.x + _d.x * 20, pivot.y + _d.y * 20, pivot.z + _d.z * 20);
-    return 64 - aimK * 14;
+    return 64 - aimK * 14 + wk * clamp(m.speed / 230, 0, 1) * 12;
   }
   function carCamera(dt) {
     const car = P.car || GM.passCar(), g = car.spec.geo, grp = car.model.group, q = grp.quaternion;
@@ -2361,7 +2361,7 @@ void main(){
     { const hv = P.dead ? null : P.mech || P.car; if (helpV !== hv || (hv && hv.exploded)) { helpV = hv; ui.help(hv ? rideHelp() : ''); } }
     if (interiors.cur && !P.dead) ui.prompt(inTxt); // 建物の中: 外の車・ジムなどは出さない
     else ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」長押し' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? pm.isRaf ? `ラフレシア 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　高度 ${Math.max(0, Math.round(pm.pos.y - heightAt(pm.pos.x, pm.pos.z)))}m　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm.isMs ? `${pm.name} 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　${pm.status()}　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm.isF91 ? `F91 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　シールド ${pm.guardOff > 0 ? '×' : Math.round(pm.guard * 100) + '%'}　最大稼働 ${pm.maxOn ? '残り ' + Math.ceil(pm.maxE * 20) + ' 秒' : pm.maxE >= 0.99 ? 'OK' : Math.round(pm.maxE * 100) + '%'}　${touch ? '「降りる」長押し' : 'F'}: 降りる` : `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」長押し' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}${WALK_IN.has(here.kind) && !P.car ? 'に入る' : ''}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ${nm.name || 'ジム'}に乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ${rj.name || 'ジム'}を修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('nitro', !!(P.car && P.car.nitroMax)); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.btns.classList.toggle('ride', !!(rail.ride || airways.ride)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = inAct ? interiors.btnLabel() : rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rp.label || (rail.ride && rail.ride.sit ? '立つ' : '座る')) : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; { const rf = !!(P.mech && P.mech.isRaf); tb.btns.classList.toggle('raf', rf); tb.btns.classList.toggle('mech', !!P.mech); const S7 = P.mech && P.mech.isMs ? P.mech.S : null, f9 = !!(P.mech && P.mech.isF91); tb.btns.classList.toggle('f91', f9 || !!(S7 && S7.r)); tb.btns.classList.toggle('msd', f9 || !!(S7 && (S7.fly || S7.swim))); if (f9 || (S7 && S7.r)) tb.btns.querySelector('[data-b="maxm"]').textContent = f9 ? '最大稼働' : S7.rb || S7.r; tb.btns.querySelector('[data-b="wpn"]').textContent = rf ? '下降' : S7 && S7.claw ? '爪' : S7 && !S7.fly ? '剣' : P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="fire"]').textContent = rf ? '触手' : '攻撃'; tb.btns.querySelector('[data-b="aim"]').textContent = rf ? 'ビーム' : '構え'; } tb.btns.querySelector('[data-b="jump"]').textContent = P.mech && !(P.mech.isMs && P.mech.S.jump) ? '上昇' : 'ジャンプ'; }
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('nitro', !!(P.car && P.car.nitroMax)); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.btns.classList.toggle('ride', !!(rail.ride || airways.ride)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = inAct ? interiors.btnLabel() : rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rp.label || (rail.ride && rail.ride.sit ? '立つ' : '座る')) : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; { const rf = !!(P.mech && P.mech.isRaf); tb.btns.classList.toggle('raf', rf); tb.btns.classList.toggle('mech', !!P.mech); const S7 = P.mech && P.mech.isMs ? P.mech.S : null, f9 = !!(P.mech && P.mech.isF91); tb.btns.classList.toggle('f91', f9 || !!(S7 && S7.r)); tb.btns.classList.toggle('msd', f9 || !!(S7 && (S7.fly || S7.swim))); if (f9 || (S7 && S7.r)) tb.btns.querySelector('[data-b="maxm"]').textContent = f9 ? '最大稼働' : S7.rb || S7.r; tb.btns.querySelector('[data-b="wpn"]').textContent = rf ? '下降' : S7 && P.mech.wr ? '体当たり' : S7 && S7.claw ? '爪' : S7 && !S7.fly ? '剣' : P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="fire"]').textContent = rf ? '触手' : '攻撃'; tb.btns.querySelector('[data-b="aim"]').textContent = rf ? 'ビーム' : '構え'; } tb.btns.querySelector('[data-b="jump"]').textContent = P.mech && !(P.mech.isMs && P.mech.S.jump) ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (interiors.cur && interiors.near && pressed.has('KeyE')) { if (interiors.near.act !== 'exit' && interiors.near.act !== 'tv' && interiors.near.act !== 'fridge') unlock(); interiors.act(); }
     else if (here && pressed.has('KeyE')) { if (WALK_IN.has(here.kind) && !P.car) interiors.enter(here); else { unlock(); ui.openShop(here); } }

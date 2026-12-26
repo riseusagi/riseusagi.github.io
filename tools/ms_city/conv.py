@@ -28,6 +28,8 @@ if k=='gouf':
         if 'metal' in l: return 'waist'
         if 'Spine1' in l: return 'body'
         return 'body'
+    # 顔: 目の前のガラス（元はほぼ透明）は外してモノアイを見せる。頭の本体は、寸法が 1% 違うほかの部品（パイプ・目）と中心をそろえる
+    ok=M!=mats.index('Material.019'); V,N,U,M,O=V[ok],N[ok],U[ok],M[ok],O[ok]; V[np.isin(O,[0,30,68,69,70])]/=1.0095
     lab=np.array([nm(x) for x in objs])[O]
     # 腰まわり（スカートの板・腰のパイプ）は waist
     cy=V[...,1].mean(1); lab[(lab=='body')&(cy<-.52)]='waist'

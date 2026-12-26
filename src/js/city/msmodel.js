@@ -12,17 +12,19 @@ export const MS_INFO = {
   gouf: { name: 'グフカスタム', h: 18.2, by: 'Ryanwill679', url: SK + 'bbde710f82294133950139d80a32875f' },
   fau: { name: 'フルアーマー・ユニコーン', h: 19.7, by: 'JUSTGAME', url: SK + 'e1f5ecac3fb248edb3fca1e321d60e86' },
   acguy: { name: 'アッガイ', h: 19.2, by: 'JUSTGAME', url: SK + '9dec0ae9c174437abd4afd4b68635729' },
+  zeta: { name: 'Ζガンダム', h: 19.85, by: 'Kanin Pungeen（artoriusmodel）', url: SK + '4c040c9c150844fa829ee7c8cf30172d' },
 };
 const cache = {};
 export function loadMsAsset(k) {
   if (cache[k]) return cache[k];
   const base = new URL('./assets/', import.meta.url);
   const p = cache[k] = Promise.all([
-    fetch(new URL(`ms_${k}.bin?v=3`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
-    new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=3`, base).href),
+    fetch(new URL(`ms_${k}.bin?v=4`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+    new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=4`, base).href),
   ]).then(([buf, tex]) => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8;
     const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n;
+    if (head.parts) return { k, h: head.h, bones: head.bones, tex, geo: [], ...unpack(head, buf, at) };
     const geo = head.geo.map((g) => {
       const q = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer(new Float32Array(buf, at + g.o, g.v * 8), 8);
       q.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); q.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); q.setAttribute('uv', new THREE.InterleavedBufferAttribute(ib, 2, 6));
@@ -34,6 +36,32 @@ export function loadMsAsset(k) {
   p.catch(() => { delete cache[k]; });
   return p;
 }
+// 可変機（Ζ）: 部品のまとまりごとに変形の動きを持つ。立ち姿は骨ごと、変形しきった姿は 1 つにまとめて描く（重くなるのは変形の間だけ）
+function unpack(head, buf, at) {
+  const O = {}, T = head.T, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1); for (const b of head.bones) O[b.n] = b.o;
+  const mk = (p, n, u, x) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setAttribute('uv', new THREE.BufferAttribute(u, 2)); g.setIndex(new THREE.BufferAttribute(x, 1)); return g; };
+  const join = (L) => { let a = 0, b = 0; for (const e of L) { a += e.p.length; b += e.x.length; } const p = new Float32Array(a), n = new Float32Array(a), u = new Float32Array(a / 3 * 2), x = new Uint32Array(b); let i = 0, k = 0; for (const e of L) { p.set(e.p, i); n.set(e.n, i); u.set(e.u, i / 3 * 2); for (let j = 0; j < e.x.length; j++) x[k + j] = e.x[j] + i / 3; i += e.p.length; k += e.x.length; } return mk(p, n, u, x); };
+  const parts = head.parts.map((g) => {
+    const a = new Uint16Array(buf, at + g.p, g.v * 3), b = new Uint8Array(buf, at + g.n, g.v * 3), c = new Uint16Array(buf, at + g.u, g.v * 2);
+    return { b: g.b, p: Float32Array.from(a, (e, i) => g.lo[i % 3] + e / 65535 * g.e), n: Float32Array.from(b, (e) => (e - 127) / 127), u: Float32Array.from(c, (e) => e / 65535), x: new Uint16Array(buf, at + g.x, g.i), k: new Float32Array(buf, at + g.k, T * 7) };
+  });
+  const by = {}; for (const e of parts) (by[e.b] ||= []).push(e);
+  const wr = parts.map((e) => { // 変形しきった姿
+    const o = (T - 1) * 7, k = e.k, p = new Float32Array(e.p.length), n = new Float32Array(p.length); q.set(k[o + 3], k[o + 4], k[o + 5], k[o + 6]); m.compose(v.set(k[o] + O[e.b][0], k[o + 1] + O[e.b][1], k[o + 2] + O[e.b][2]), q, one);
+    for (let i = 0; i < p.length; i += 3) { v.fromArray(e.p, i).applyMatrix4(m).toArray(p, i); v.fromArray(e.n, i).applyQuaternion(q).toArray(n, i); } return { ...e, p, n };
+  });
+  return { T, stand: Object.entries(by).map(([b, L]) => ({ b, q: join(L) })), parts: parts.map((e) => ({ b: e.b, k: e.k, q: mk(e.p, e.n, e.u, e.x) })), wr: join(wr) };
+}
+const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion();
+// 変形: x 0 立ち姿 〜 1 ウェイブライダー
+export function morphMs(M, x) {
+  const F = M.tf; if (!F || F.x === x) return; F.x = x;
+  for (const o of F.stand) o.visible = x <= 0; F.wr.visible = x >= 1; const on = x > 0 && x < 1;
+  const f = Math.min(F.T - 1.001, Math.max(0, x * (F.T - 1))), i = Math.floor(f), t = f - i;
+  for (const e of F.parts) { e.o.visible = on; if (!on) continue; const k = e.k, a = i * 7, b = a + 7; e.o.position.set(k[a] + (k[b] - k[a]) * t, k[a + 1] + (k[b + 1] - k[a + 1]) * t, k[a + 2] + (k[b + 2] - k[a + 2]) * t); e.o.quaternion.copy(_q0.fromArray(k, a + 3)).slerp(_q1.fromArray(k, b + 3), t); }
+}
+// アッガイの爪: x 0 腕の中 〜 1 出しきった姿
+export function clawMs(M, i, x) { const e = M.claws[i]; e.k = x; e.g.visible = x > 0.02; e.g.position.copy(e.c).addScaledVector(e.ax, -2.7 * (1 - x)); const r = 0.6 + 0.4 * Math.min(1, x * 1.6); e.g.scale.set(r, 1, r); }
 export function buildMs(A) {
   const mat = new THREE.MeshStandardMaterial({ map: A.tex, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
   const glow = new THREE.MeshStandardMaterial({ map: A.tex, emissiveMap: A.tex, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.5, side: THREE.DoubleSide });
@@ -45,6 +73,22 @@ export function buildMs(A) {
   }
   for (const g of A.geo) { const m = new THREE.Mesh(g.q, g.t ? glow : mat); m.castShadow = m.receiveShadow = true; bones[g.b].add(m); }
   const M = { root, model, bones, mat, mats: [mat, glow], scale: 1 }, k = A.k, z = A.h / 18;
+  if (A.parts) {
+    const add = (b, q) => { const m = new THREE.Mesh(q, mat); m.castShadow = m.receiveShadow = true; bones[b].add(m); return m; };
+    M.tf = { x: -1, T: A.T, stand: A.stand.map((g) => add(g.b, g.q)), parts: A.parts.map((g) => ({ o: add(g.b, g.q), k: g.k })), wr: add('root', A.wr) }; morphMs(M, 0);
+  }
+  if (k === 'acguy') { // 爪は収納式: 手のビーム砲だけ残し、6 本の爪を分けて腕の中へ引き込めるようにする
+    M.claws = ['L', 'R'].map((s) => {
+      const o = bones['claw' + s].children.find((e) => e.isMesh), q = o.geometry, P = q.attributes.position, X = q.index.array, d = s === 'R' ? 1 : -1, ax = new THREE.Vector3(0.4357 * d, -0.9001, 0), c = new THREE.Vector3(-0.16 * d, -0.08, 0), v = new THREE.Vector3();
+      const core = (i) => { v.fromBufferAttribute(P, i).sub(c); return v.addScaledVector(ax, -v.dot(ax)).length() < 0.72; }, A = [], Z = [];
+      for (let i = 0; i < X.length; i += 3) (core(X[i]) && core(X[i + 1]) && core(X[i + 2]) ? Z : A).push(X[i], X[i + 1], X[i + 2]);
+      const sub = (L) => { const g = new THREE.BufferGeometry(); for (const n of ['position', 'normal', 'uv']) g.setAttribute(n, q.attributes[n]); g.setIndex(L); return g; };
+      o.geometry = sub(Z); const g = new THREE.Group(), m = new THREE.Mesh(sub(A), o.material); m.castShadow = m.receiveShadow = true;
+      g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ax); m.quaternion.copy(g.quaternion).invert(); m.position.copy(c).negate().applyQuaternion(m.quaternion); g.add(m); bones['claw' + s].add(g);
+      return { g, ax, c, k: 0 };
+    });
+    clawMs(M, 0, 0); clawMs(M, 1, 0);
+  }
   const part = (n, p, x, y, w, rx = 0) => { const g = bones[n] = new THREE.Group(); g.name = n; g.rotation.order = 'ZYX'; g.position.set(x, y, w); g.rotation.x = rx; g.userData.rest = g.rotation.clone(); g.userData.p0 = g.position.clone(); bones[p].add(g); g.visible = false; return g; };
   if (k !== 'gouf' && k !== 'acguy') { // ビームサーベル（右手の中。ふだんは出さない）
     const c = { sinanju: [0xffe0ec, 0xff3a78], xi: [0xffe0f4, 0xff4ac0], fau: [0xffe0ec, 0xff4a7a], god: [0xe0ffe8, 0x3cf07a] }[k] || [0xd8ffe0, 0x16f04a], sb = part('saber', 'handR', 0.1, -0.9 * z, -0.4 * z, -1.45);
@@ -58,7 +102,7 @@ export function buildMs(A) {
     q.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 3, 1, 2, 3, 2, 0, 3, 0, 2, 1].flatMap((i) => T[i].toArray()), 3)); q.computeVertexNormals();
     M.barMat = new THREE.MeshBasicMaterial({ color: 0x3df0b0, transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
     g.add(new THREE.Mesh(q, M.barMat));
-    const lm = new THREE.MeshBasicMaterial({ color: 0x9dffe0, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false });
+    const lm = M.barLine = new THREE.MeshBasicMaterial({ color: 0x9dffe0, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false });
     for (const [a, b] of [[0, 1], [1, 2], [2, 0], [0, 3], [1, 3], [2, 3]]) { const l = T[a].distanceTo(T[b]), c = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, l, 6), lm); c.position.lerpVectors(T[a], T[b], 0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), T[b].clone().sub(T[a]).normalize()); g.add(c); }
   }
   if (k === 'god') { // 必殺技で光る右手

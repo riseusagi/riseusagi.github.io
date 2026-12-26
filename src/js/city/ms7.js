@@ -1,16 +1,16 @@
-// 追加の MS 7 機（チートコードだけで出る隠し機体）: ν・シナンジュ・Ξ・ゴッド・グフカスタム・フルアーマー・ユニコーン・アッガイ
+// 追加の MS 8 機（チートコードだけで出る隠し機体）: ν・シナンジュ・Ξ・ゴッド・グフカスタム・フルアーマー・ユニコーン・アッガイ・Ζ（可変機）
 // 形は msmodel.js。操作は F91（f91.js）と同じマウス視点で、機体ごとの違いは下の MS 表と special() にある
 import * as THREE from 'three';
 import { groundInfo, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { Mech } from './mech.js';
 import { aimAssist, leadAim } from './aimassist.js';
-import { MS_INFO, loadMsAsset, buildMs } from './msmodel.js';
+import { MS_INFO, loadMsAsset, buildMs, morphMs, clawMs } from './msmodel.js';
 
 const V = THREE.Vector3;
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const _a = new V(), _b = new V(), _c = new V(), _d = new V(), _h = new V(), _u = new V(), _q = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _x = new V();
-export const MS_KEYS = ['nu', 'sinanju', 'xi', 'god', 'gouf', 'fau', 'acguy']; // 並びはオンラインの番号（10〜16）。変えない
+const _a = new V(), _b = new V(), _c = new V(), _d = new V(), _h = new V(), _u = new V(), _q = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _x = new V(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
+export const MS_KEYS = ['nu', 'sinanju', 'xi', 'god', 'gouf', 'fau', 'acguy', 'zeta']; // 並びはオンラインの番号（10〜17）。変えない
 
 // 武器: t 種類、arm 構える腕、phi 銃の元の向き（水平から上へ rad）、b/p 銃口（骨と骨の中の位置）
 const RIFLE = (p, phi, o) => ({ t: 'beam', arm: 'R', phi, b: ['gun'], p: [p], sp: 280, r: 7, dmg: 1300, cd: 0.36, ...o });
@@ -19,8 +19,8 @@ export const MS = {
     hp: 8000, guard: 10000, walk: 13, boost: 76, air: 30, up: 40, fly: true, cap: 34000, jets: [['body', 1.3, 2, 3], ['body', -1.3, 2, 3]],
     main: RIFLE([2.2, -7.3, -4.6], -1.16), sub: { t: 'baz', arm: '', b: ['bazooka'], p: [[0, -3.3, 0]], sp: 170, r: 11, dmg: 3000, cd: 1.5, pow: 1.6 },
     saber: 2600, r: 'ファンネル', on: 20, cd: 18,
-    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック バズーカ・E サーベル・R フィン・ファンネル（撃つと攻撃・撃たない間はバリア）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 バズーカ・サーベル・ファンネル（撃つと攻撃・撃たない間はバリア）',
+    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック バズーカ・E サーベル・R フィン・ファンネル（撃つと攻撃・撃たない間は攻撃をバリアで防ぐ）・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 バズーカ・サーベル・ファンネル（撃つと攻撃・撃たない間は攻撃をバリアで防ぐ）',
   },
   sinanju: {
     hp: 7600, guard: 9000, walk: 14, boost: 98, air: 34, up: 46, fly: true, cap: 34000, agile: 1.3, jets: [['wingL', 0, 0.5, 3], ['wingR', 0, 0.5, 3], ['body', 0, 1.5, 3.5]],
@@ -65,6 +65,17 @@ export const MS = {
     pc: 'WASD 移動・Shift ダッシュ・Space ジャンプ（水の中では上へ）・Q 水の中で下へ・左クリック 腕のビーム・右クリックで構えて左クリック 頭のバルカン・E 爪・V 視点・F 降りる',
     sp: 'スティックで移動（倒しきるとダッシュ）・ジャンプ（水の中では上へ）・下降（水の中で下へ）・攻撃 腕のビーム・構えて攻撃 バルカン・爪',
   },
+  zeta: {
+    hp: 7800, guard: 8000, walk: 14, boost: 92, air: 34, up: 46, fly: true, cap: 34000, agile: 1.25, jets: [['body', 1.4, 1.5, 3], ['body', -1.4, 1.5, 3]], bend: 0.42,
+    main: RIFLE([-1.47, -9.6, -6.7], -1.02, { sp: 320, dmg: 1300, cd: 0.32 }), sub: { t: 'beam', arm: '', b: ['hml'], p: [[0.55, 16.9, 0.6]], sp: 480, r: 11, dmg: 3600, cd: 1.7, pow: 1.8, big: 1 },
+    saber: 2800, r: '変形', on: 0, cd: 1, tf: 1, // tf 変形にかかる秒
+    wr: { // ウェイブライダー（撃つ所は機体の足もとを原点にした位置）
+      main: { t: 'beam', arm: '', b: ['root'], p: [[0, 15.7, -18.2]], sp: 480, r: 7, dmg: 1300, cd: 0.32 }, sub: { t: 'beam', arm: '', b: ['root'], p: [[0, 11.6, -21.4]], sp: 620, r: 11, dmg: 3600, cd: 1.7, pow: 1.8, big: 1 },
+      jets: [['root', 3.2, 18.2, 6.4], ['root', -3.2, 18.2, 6.4], ['root', 0, 13, 6]], slow: 60, sp: 120, fwd: 170, boost: 230, ram: 285, dmg: 4200,
+    },
+    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック ハイパー・メガ・ランチャー・E サーベル・R 変形（ウェイブライダー: 見ている方へ飛ぶ・Shift 最高速・S 減速・E 体当たり・もう一度 R で戻る）・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 ハイパー・メガ・ランチャー・サーベル・変形（ウェイブライダー: 見ている方へ飛ぶ・スティックを倒しきると最高速・手前で減速・体当たり・もう一度 変形 で戻る）',
+  },
 };
 
 export function disposeMs(scene, M) { scene.remove(M.root); if (M.ex) for (const o of M.ex) scene.remove(o); const s = new Set(); M.root.traverse((o) => { if (o.isMesh) s.add(o.material); }); for (const m of s) m.dispose(); } // 形と絵は使い回す
@@ -73,7 +84,11 @@ export function disposeMs(scene, M) { scene.remove(M.root); if (M.ex) for (const
 // x: [構え 0〜1, 特別な動き 0/1, …機体ごと]。座標は機体からの差（m）
 export function applyMs(M, k, x, pos, dt) {
   const B = M.bones;
-  if (k === 'nu') {
+  if (k === 'zeta') { // 変形と、ウェイブライダーの傾き（まん中を軸にまわす）
+    const t = clamp(x[2] || 0, 0, 1); M.tfv = dt < 0 ? t : clamp(t, (M.tfv || 0) - dt * 1.3, (M.tfv || 0) + dt * 1.3); morphMs(M, M.tfv);
+    if (M.tfv > 0) { _a.set(0, WRC, 0).applyQuaternion(M.root.quaternion); M.root.position.x -= _a.x * M.tfv; M.root.position.z -= _a.z * M.tfv; }
+    if (dt >= 0) { const e = x[0] * x[0] * (3 - 2 * x[0]); B.hml.position.copy(B.hml.userData.p0).lerp(_a.copy(B.handL.position).add(HML), e); }
+  } else if (k === 'nu') {
     const g = B.bazooka, p = g.userData.p0, w = x[0]; g.position.set(p.x + (2.1 - p.x) * w, p.y + (3.9 - p.y) * w, p.z + (-0.6 - p.z) * w);
     const n = x.length > 30 ? 6 : 0; // ファンネル 6 基: 位置 3 ＋ 向き 3
     if (n && !M.fn) { M.fn = []; M.ex ||= []; for (let i = 0; i < 6; i++) { const b = B['fn' + i], f = new THREE.Group(), s = b.children.find((o) => o.isMesh), m = new THREE.Mesh(s.geometry, s.material); m.castShadow = true; f.add(m); M.root.parent.add(f); M.ex.push(f); M.fn.push(f); f.position.copy(b.getWorldPosition(_a)); } }
@@ -83,12 +98,14 @@ export function applyMs(M, k, x, pos, dt) {
       _q.setFromUnitVectors(FN_AX, _u.normalize()); if (dt < 0) f.quaternion.copy(_q); else f.quaternion.slerp(_q, 1 - Math.exp(-12 * dt));
     });
     for (let i = 0; i < 6; i++) B['fn' + i].visible = !n;
+  } else if (k === 'acguy') { for (let i = 0; i < 2; i++) { const t = clamp(x[2 + i] || 0, 0, 1), c = M.claws[i].k; clawMs(M, i, dt < 0 ? t : clamp(t, c - dt * 4, c + dt * 12)); }
   } else if (k === 'gouf') {
     const on = x.length >= 5;
     if (on && !M.wire) { M.wire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1, 6), new THREE.MeshStandardMaterial({ color: 0x9aa4b0, metalness: 0.6, roughness: 0.4, emissive: 0x2a6bff, emissiveIntensity: 0.5 })); (M.ex ||= []).push(M.wire); M.root.parent.add(M.wire); }
     if (M.wire) { M.wire.visible = on; if (on) { M.root.updateMatrixWorld(true); B.elbowR.localToWorld(_a.set(0, -2, -0.8)); _b.set(pos.x + x[2], pos.y + x[3], pos.z + x[4]); const l = _a.distanceTo(_b); M.wire.position.lerpVectors(_a, _b, 0.5); M.wire.scale.y = l; M.wire.quaternion.setFromUnitVectors(UP, _b.sub(_a).normalize()); } }
   }
 }
+const WRC = 14, HML = new V(0.5, -0.4, 1.7);
 const FN_AX = new V(-0.17, 0.92, -0.36).normalize(), UP = new V(0, 1, 0);
 
 export class Ms extends Mech {
@@ -98,7 +115,7 @@ export class Ms extends Mech {
     const S = MS[k];
     this.pos.set(x, y ?? this.pos.y, z); this.vel = new V(); this.aimV = new V(x, this.pos.y + 9, z + 60);
     this.hp = this.maxHp = S.hp; this.empty = true; this.pilot = false;
-    this.R = {}; this.aR = 0; this.aL = 0; this.subK = 0; this.fireT = 0; this.subT = 0; this.spE = 1; this.spOn = false; this.guardE = 1; this.guardT = 0; this.guardOff = 0; this.boostE = 1; this.jumpN = 0; this.gn = 0; this.combo = 0; this.jobs = []; this.deb = []; this.gatD = new Map();
+    this.R = {}; this.aR = 0; this.aL = 0; this.subK = 0; this.fireT = 0; this.subT = 0; this.spE = 1; this.spOn = false; this.guardE = 1; this.guardT = 0; this.guardOff = 0; this.boostE = 1; this.jumpN = 0; this.gn = 0; this.combo = 0; this.jobs = []; this.deb = []; this.gatD = new Map(); this.wr = false; this.tfK = 0; this.wp = 0; this.wb = 0; this.wsp = 0; this.carry = 0; this.ram = null; this.ramT = 0; this.cw = [0, 0]; this.cwT = [0, 0];
     loadMsAsset(k).then((a) => {
       if (this.gone) return;
       this.m = buildMs(a); GM.scene.add(this.m.root); this.legs();
@@ -108,11 +125,14 @@ export class Ms extends Mech {
   get height() { return MS_INFO[this.msk].h; }
   get S() { return MS[this.msk]; }
   get lite() { return this.msk === 'fau' && this.purged; }
-  get W2() { return this.lite ? this.S.lite.sub : this.S.sub; }
+  get wrOn() { const M = this.m || (this.netProxy && this.netProxy.m); return !!(M && M.tf && M.tf.x > 0.5); } // ウェイブライダーの形か（オンラインの影でも）
+  get W2() { return this.wr ? this.S.wr.sub : this.lite ? this.S.lite.sub : this.S.sub; }
   legs() { const B = this.m.bones; this.L1 = -B.Lknee.userData.p0.y; this.L2 = -B.bone4.userData.p0.y; }
   // ---- 当たり: 足と胴の 2 本の柱
+  axis(i, out) { const M = this.m || this.netProxy.m; out.set(0, 0, 1).applyQuaternion(M.root.quaternion); return out.multiplyScalar(5 + i * 9).add(_h.set(this.pos.x, this.pos.y + WRC, this.pos.z)); } // ウェイブライダーの当たり: 前後に並んだ 3 つの球
   rayHit(o, d, best) {
     if (!this.ready || this.dead) return -1;
+    if (this.wrOn) { let hit = -1; for (let i = -1; i < 2; i++) { const p = this.axis(i, _c).sub(o), b = p.dot(d), q = b * b - p.lengthSq() + 30; if (q < 0) continue; const t = b - Math.sqrt(q); if (t > 0 && t < best + 4 && (hit < 0 || t < hit)) hit = t; } return hit; }
     const H = this.height, px = this.pos.x - o.x, pz = this.pos.z - o.z, dxz = d.x * d.x + d.z * d.z; let hit = -1;
     for (const [y0, y1, r] of [[0, H * 0.49, H * 0.15], [H * 0.49, H * 1.02, H * 0.195]]) {
       if (dxz < 1e-6) { if (px * px + pz * pz < r * r) { const t = ((d.y > 0 ? y0 : y1) + this.pos.y - o.y) / d.y; if (t > 0 && (hit < 0 || t < hit)) hit = t; } continue; }
@@ -125,6 +145,7 @@ export class Ms extends Mech {
   }
   near(p, pad = 0) {
     if (!this.ready || this.dead) return false;
+    if (this.wrOn) { for (let i = -1; i < 2; i++) if (this.axis(i, _c).distanceToSquared(p) < (5.5 + pad) ** 2) return true; return false; }
     const H = this.height, y = p.y - this.pos.y, dx = p.x - this.pos.x, dz = p.z - this.pos.z, r = (y < H * 0.49 ? H * 0.15 : H * 0.205) + pad;
     return y > -1 && y < H * 1.04 && dx * dx + dz * dz < r * r;
   }
@@ -132,12 +153,12 @@ export class Ms extends Mech {
   // 盾（正面）と、ν のファンネルのバリア（全方向）
   blocks(dmg, at) {
     if (!this.pilot || !at || dmg >= 99999) return false;
-    if (this.fnOut && this.fnMode === 0 && this.m.bones.barrier.visible) {
-      this.fnHp -= dmg; this.barT = 0.5; this.spark(at, 24, 26, [1.2, 5, 4]); this.GM.audio.saber(at);
+    if (this.fnOut && this.fnMode === 0 && this.barOK) {
+      this.fnHp -= dmg; this.barT = 1.1; this.spark(at, 24, 26, [1.2, 5, 4]); this.GM.audio.saber(at);
       if (this.fnHp <= 0) { this.spOn = false; this.spE = 0; this.GM.toast('バリアが破られた', 1.6); }
       return true;
     }
-    if (!this.S.guard || this.guardOff > 0 || this.lite) return false;
+    if (!this.S.guard || this.guardOff > 0 || this.lite || this.tfK > 0) return false;
     const x = at.x - this.pos.x, z = at.z - this.pos.z, l = Math.hypot(x, z); if (l < 0.6) return false;
     if ((x * Math.sin(this.yaw) + z * Math.cos(this.yaw)) / l < 0.3) return false;
     this.guardE -= dmg / this.S.guard; this.guardT = 0.7;
@@ -158,7 +179,7 @@ export class Ms extends Mech {
       GM.toast(this.name + ' がこわれた！', 3);
     }
   }
-  stopAll() { this.spOn = false; this.fnOut = null; this.wire = null; this.gf = null; this.pslash = null; this.salvo = null; this.jobs.length = 0; if (this.m) this.arms(false); }
+  stopAll() { this.spOn = false; this.fnOut = null; this.wire = null; this.gf = null; this.pslash = null; this.salvo = null; this.wr = false; this.ram = null; this.jobs.length = 0; if (this.m) this.arms(false); }
   arms(on) { const B = this.m.bones; if (B.saber) { B.saber.visible = on; if (B.gun) B.gun.visible = !on; } }
   board() { this.pilot = true; this.empty = false; this.leave = false; this.state = 'walk'; this.fireT = this.subT = 0.2; this.vel.set(0, 0, 0); this.stopAll(); this.GM.audio.servo(this.pos, 1.5); this.GM.audio.boost(this.pos, 0.8); }
   unboard() { this.pilot = false; this.empty = true; this.ctl = null; this.stopAll(); }
@@ -166,7 +187,8 @@ export class Ms extends Mech {
     const S = this.S, L = [];
     if (S.guard && !this.lite) L.push(`盾 ${this.guardOff > 0 ? '×' : Math.round(this.guardE * 100) + '%'}`);
     if (S.fly) L.push(`上昇 ${Math.round(this.boostE * 100)}%`);
-    if (S.r) L.push(`${S.r} ${this.lite ? `装備が戻るまで ${Math.ceil((1 - this.spE) * S.cd)} 秒` : this.spOn ? `残り ${Math.ceil(this.spE * S.on)} 秒` : this.spE >= 0.99 ? 'OK' : `あと ${Math.ceil((1 - this.spE) * S.cd)} 秒`}`);
+    if (S.tf) L.push(this.wr ? `ウェイブライダー　${Math.round(this.vel.length() * 3.6)} km/h` : '変形 OK');
+    else if (S.r) L.push(`${S.r} ${this.lite ? `装備が戻るまで ${Math.ceil((1 - this.spE) * S.cd)} 秒` : this.spOn ? `残り ${Math.ceil(this.spE * S.on)} 秒` : this.spE >= 0.99 ? 'OK' : `あと ${Math.ceil((1 - this.spE) * S.cd)} 秒`}`);
     return L.join('　');
   }
   // ---- 敵を探す（ミサイルとファンネル）: 照準の向きから ang 以内を、近い順に
@@ -246,6 +268,7 @@ export class Ms extends Mech {
   // ---- R の動き
   special() {
     const GM = this.GM, k = this.msk, S = this.S; if (!S.r) return;
+    if (S.tf) { this.morph(); return; }
     if (k === 'gouf' && this.wire) { this.unhook(); return; }
     if (this.spOn) { if (S.on) this.spOn = false; return; }
     if (this.lite) { GM.toast('装備はもう捨てた', 1.4); return; }
@@ -255,6 +278,36 @@ export class Ms extends Mech {
     else if (k === 'xi' || k === 'fau') { this.spE = 0; this.salvo = { t: 0, n: 0, f: k === 'xi' ? this.hunt() : this.foes(900, 0.9) }; GM.audio.servo(this.pos, 1.6); }
     else if (k === 'god') { this.spE = 0; this.gf = { t: 0 }; GM.audio.servo(this.pos, 2); GM.audio.boost(this.pos, 1.2); }
     else if (k === 'gouf') this.hook();
+  }
+  // ---- 変形（Ζ）
+  morph() {
+    if (this.ram || (this.tfK > 0 && this.tfK < 1)) return;
+    const GM = this.GM; this.wr = !this.wr; this.wrT = 0; this.pslash = null; this.arms(false); GM.audio.servo(this.pos, 1.6); GM.audio.boost(this.pos, 1.2);
+    for (const t of [0.3, 0.62]) this.jobs.push([t, () => GM.audio.servo(this.pos, 1.2)]);
+    if (this.wr) { this.wsp = Math.max(20, this.vel.x * Math.sin(this.yaw) + this.vel.z * Math.cos(this.yaw)); this.wp = 0; this.wb = 0; } else this.carry = 1.8;
+    this.jobs.push([0.95, () => { GM.audio.boost(this.pos, this.wr ? 1.8 : 0.8); if (this.wr) GM.camShake(0.3); }]);
+  }
+  // ウェイブライダーの飛び方: 見ている方へ進む。地面と坂は自動でよける
+  glide(dt, C, fl, faceYaw) {
+    const GM = this.GM, S = this.S.wr, s = Math.sin(this.yaw), c = Math.cos(this.yaw), f = (C.mx || 0) * s + (C.mz || 0) * c, l = (C.mx || 0) * c - (C.mz || 0) * s, r = this.ram;
+    let v = r ? S.ram : f < -0.3 ? S.slow : C.boost ? S.boost : f > 0.3 ? S.fwd : S.sp, tp = clamp(0.1 - (C.camPitch || 0), -1.2, 1.2);
+    if (r) {
+      r.t += dt; const T = r.T && !r.T.dead && !r.T.gone ? r.T : null; if (T) tp = clamp(Math.atan2(T.pos.y + (T.isRaf ? 20 : 9) - this.pos.y - WRC, Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z)), -1, 1);
+      const n = this.axis(1, new V()).addScaledVector(_d.set(s * Math.cos(this.wp), Math.sin(this.wp), c * Math.cos(this.wp)), 6);
+      for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283; GM.effects.glow.emit(n.x + Math.cos(a) * 3 * c, n.y + Math.sin(a) * 3, n.z - Math.cos(a) * 3 * s, this.vel.x * 0.75, this.vel.y * 0.75, this.vel.z * 0.75, 0.25, 2.4, 0.4, 5, 1.4, 3.6, 0.9, 1, 0); }
+      for (const o of GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs) {
+        if (o === this || o.dead || !o.ready || o.gone || r.h.has(o) || !(o.near(n, o.isRaf ? 8 : 7) || o.near(this.axis(0, _x), 7))) continue;
+        r.h.add(o); GM.boom(n.clone(), 9, true, 1.4); o.hurt(S.dmg * (o.isRaf ? 0.5 : 1), true, n.clone()); this.spark(n, 60, 50, [5, 1.6, 4], 1.4, 0.4); GM.camShake(1);
+        if (o.isRaf) { this.vel.multiplyScalar(-0.5); this.wsp = 0; r.t = 9; }
+      }
+      if (r.t > (T && !r.h.size ? 2 : r.h.size ? 0.5 : 0.9)) this.ram = null;
+    }
+    this.wsp += (v - this.wsp) * (1 - Math.exp(-(r ? 6 : 1.7) * dt)); this.wp += (tp - this.wp) * (1 - Math.exp(-(r ? 8 : 3.2) * dt));
+    const cp = Math.cos(this.wp) * this.wsp, k = 1 - Math.exp(-(this.tfK < 1 ? 2.5 : 6) * dt); let vy = Math.sin(this.wp) * this.wsp + (C.up ? 45 : 0) - (C.down ? 45 : 0);
+    let g = fl; for (const t of [0.25, 0.5, 0.9]) g = Math.max(g, groundInfo(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t, false).h);
+    vy = Math.max(vy, (g + 3 - this.pos.y) * 3); // 低く飛ぶと地面すれすれで水平になる
+    this.vel.x += (s * cp + c * l * 28 - this.vel.x) * k; this.vel.z += (c * cp - s * l * 28 - this.vel.z) * k; this.vel.y += (vy - this.vel.y) * k;
+    this.wb += (clamp(-wrapA(faceYaw - this.yaw) * 2.6 - l * 0.45, -1.15, 1.15) - this.wb) * (1 - Math.exp(-5 * dt));
   }
   hook() {
     const GM = this.GM; this.m.root.updateMatrixWorld(true);
@@ -306,7 +359,7 @@ export class Ms extends Mech {
           if (Math.random() < 0.6) GM.effects.glow.emit(f.p.x - f.d.x * 5, f.p.y - f.d.y * 5, f.p.z - f.d.z * 5, -f.v.x * 0.1, -f.v.y * 0.1, -f.v.z * 0.1, 0.14, 1, 0.2, 2.4, 3.6, 6, 1, 1, 0);
         });
       } else this.fnOut = null;
-      this.barT = Math.max(0, (this.barT || 0) - dt); const g = B.barrier, in4 = !!this.fnOut && this.fnMode === 0 && this.fnOut.every((f, i) => i > 3 || f.p.distanceToSquared(g.localToWorld(_a.copy(this.m.tetra[i]))) < 100), on = in4; g.visible = on; if (on) this.m.barMat.opacity = 0.05 + this.barT * 0.5;
+      this.barT = Math.max(0, (this.barT || 0) - dt); const g = B.barrier, in4 = !!this.fnOut && this.fnMode === 0 && this.fnOut.every((f, i) => i > 3 || f.p.distanceToSquared(g.localToWorld(_a.copy(this.m.tetra[i]))) < 100), on = in4 && this.barT > 0; this.barOK = in4; g.visible = on; if (on) { const f = Math.min(1, this.barT / 0.6); this.m.barMat.opacity = 0.05 * f + Math.max(0, this.barT - 0.5) * 0.4; this.m.barLine.opacity = 0.75 * f; } // 膜が見えるのは攻撃を受けたときだけ（防ぐ力はいつもある）
     }
     if (k === 'sinanju' && this.spOn && this.speed > 20) for (let i = 0; i < 4; i++) GM.effects.glow.emit(this.pos.x + (Math.random() - 0.5) * 6, this.pos.y + 3 + Math.random() * 18, this.pos.z + (Math.random() - 0.5) * 6, this.vel.x * 0.2, this.vel.y * 0.2, this.vel.z * 0.2, 0.55, 1.7, 0.2, 6, 0.6, 0.4, 0.8, 1, 0); // 赤い光の尾
     // 捨てた装備が落ちていく
@@ -346,17 +399,19 @@ export class Ms extends Mech {
     }
   }
   jetsOn(g) {
-    const B = this.m.bones, E = this.GM.effects, S = this.S, q = this.msk === 'sinanju' && this.spOn ? [6, 1.6, 1] : [2.4, 3.6, 6], z = this.height / 18;
-    for (const [n, x, y, w] of S.jets) {
+    const B = this.m.bones, E = this.GM.effects, S = this.S, q = this.msk === 'sinanju' && this.spOn ? [6, 1.6, 1] : [2.4, 3.6, 6], z = this.height / 18, dr = this.wr ? 0.93 : 0.6;
+    for (const [n, x, y, w] of this.wr ? S.wr.jets : S.jets) {
       if (!B[n] || (this.lite && n[0] === 'b' && n !== 'body')) continue;
       B[n].localToWorld(_a.set(x, y, w)); B[n].localToWorld(_b.set(x, y - 0.55, w + 1)).sub(_a).normalize();
-      for (let k = 0; k < Math.ceil(g * 1.6); k++) E.glow.emit(_a.x, _a.y, _a.z, _b.x * 26 + (Math.random() - 0.5) * 3 + this.vel.x * 0.6, _b.y * 26 + (Math.random() - 0.5) * 3 + this.vel.y * 0.6, _b.z * 26 + (Math.random() - 0.5) * 3 + this.vel.z * 0.6, 0.15 + Math.random() * 0.1, 1.7 * z, 0.3, q[0], q[1], q[2], 1, 1, 0);
+      for (let k = 0; k < Math.ceil(g * 1.6); k++) E.glow.emit(_a.x, _a.y, _a.z, _b.x * 26 + (Math.random() - 0.5) * 3 + this.vel.x * dr, _b.y * 26 + (Math.random() - 0.5) * 3 + this.vel.y * dr, _b.z * 26 + (Math.random() - 0.5) * 3 + this.vel.z * dr, 0.15 + Math.random() * 0.1, 1.7 * z, 0.3, q[0], q[1], q[2], 1, 1, 0);
     }
   }
   // オンラインへ送る値（applyMs が読む）
   net() {
     const r = Math.round, L = [r(this.subK * 100) / 100, this.spOn ? 1 : 0], q = this.pos;
     if (this.fnOut) for (const f of this.fnOut) L.push(r((f.p.x - q.x) * 10) / 10, r((f.p.y - q.y) * 10) / 10, r((f.p.z - q.z) * 10) / 10, r(f.d.x * 100) / 100, r(f.d.y * 100) / 100, r(f.d.z * 100) / 100);
+    if (this.S.claw) L.push(r(this.cw[0] * 100) / 100, r(this.cw[1] * 100) / 100);
+    if (this.S.tf) L.push(r(this.tfK * 100) / 100);
     if (this.wire) L.push(r((this.wire.p.x - q.x) * 10) / 10, r((this.wire.p.y - q.y) * 10) / 10, r((this.wire.p.z - q.z) * 10) / 10);
     return L;
   }
@@ -366,7 +421,12 @@ export class Ms extends Mech {
     this.t += dt; const eye = H * 0.72;
     if (C.aim) this.aimV.copy(C.aim); else this.aimV.set(this.pos.x + Math.sin(this.yaw) * 60, this.pos.y + eye, this.pos.z + Math.cos(this.yaw) * 60);
     this.lock = C.fire && this.pilot && this.state === 'walk' ? aimAssist(this, 900, eye) : null; if (this.lock) this.aimV.copy(this.lock.p);
-    this.guardT = Math.max(0, this.guardT - dt);
+    this.guardT = Math.max(0, this.guardT - dt); this.carry = Math.max(0, this.carry - dt); this.ramT = Math.max(0, this.ramT - dt);
+    if (S.claw) for (let i = 0; i < 2; i++) { // 爪は攻撃する手だけ飛び出し、1 秒ほどでしまう
+      if (this.pslash != null && this.sw === (i ? 'pR' : 'pL')) { if (!this.cw[i]) GM.audio.servo(this.pos, 1.8); this.cwT[i] = 0.7; } else this.cwT[i] = Math.max(0, this.cwT[i] - dt);
+      this.cw[i] = clamp(this.cw[i] + (this.cwT[i] > 0 ? dt * 10 : -dt * 3), 0, 1);
+    }
+    if (S.tf) this.tfK = clamp(this.tfK + (this.wr ? dt : -dt) / S.tf, 0, 1);
     if (this.guardOff > 0) { this.guardOff -= dt; if (this.guardOff <= 0) this.guardE = 0.6; } else if (!this.guardT) this.guardE = Math.min(1, this.guardE + dt * 0.1);
     const floor = (x, z) => (GM.mechFloor ? GM.mechFloor(x, z, 2.5, this.pos.y) : groundInfo(x, z, false).h), fl = floor(this.pos.x, this.pos.z);
     let air = this.pos.y > fl + 0.6, faceYaw = this.yaw, thrust = 0, lean = 0, roll = 0, crouch = 0, wantR = 0, wantL = 0, sa = 0, boost = false, swim = false;
@@ -380,17 +440,20 @@ export class Ms extends Mech {
       if (this.fallT > 10) this.gone = true;
       crouch = clamp(this.fallT, 0, 1);
     } else {
-      const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0)), sl = this.pslash != null, busy = sl || !!this.gf, s0 = Math.sin(this.yaw), c0 = Math.cos(this.yaw);
+      const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0)), sl = this.pslash != null, W = this.wr, busy = sl || !!this.gf || !!this.ram || (this.tfK > 0 && this.tfK < 1), s0 = Math.sin(this.yaw), c0 = Math.cos(this.yaw);
       if (this.boostE < 0.02) this.over = true; else if (this.boostE > 0.25) this.over = false;
       const wq = S.swim ? waterAt(this.pos.x, this.pos.z) : null, lvl = wq ? wq.level : -1e9; swim = !!wq && this.pos.y + H * 0.5 < lvl; if (swim !== !!this.swimming) { this.swimming = swim; if (this.pilot && swim) GM.toast('水の中: 速く泳げる', 1.6); if (swim && this.vel.y < -14) this.vel.y = -14; }
-      boost = !!C.boost && mag > 0.1 && !busy; const fly = !!C.up && !!S.fly && !this.over;
+      boost = !!C.boost && mag > 0.1 && !busy; const fly = !!C.up && !!S.fly && !this.over && !W; if (this.tfK > 0) air = true;
       let vb = this.lite ? S.lite.boost : S.boost;
       if (S.dash && boost) vb += (S.dash - S.boost) * clamp(((C.mx * s0 + C.mz * c0) / mag - 0.6) / 0.35, 0, 1); // Ξ: まっすぐ前へはとても速い
-      const vm = swim ? S.swim * (boost ? 1.8 : 1) : (boost ? vb : air ? S.air : S.walk) * (1 + 0.5 * X), rate = (S.dash && boost ? 2 : boost ? 4 : swim ? 2.5 : air ? (S.fly ? 3 : 1.6) : 7) * ag, k = 1 - Math.exp(-rate * dt);
+      const vm = swim ? S.swim * (boost ? 1.8 : 1) : (boost ? vb : air ? S.air : S.walk) * (1 + 0.5 * X), rate = (S.dash && boost ? 2 : boost ? 4 : swim ? 2.5 : air ? (S.fly ? 3 : 1.6) : 7) * ag * (this.carry > 0 ? 0.25 : 1), k = 1 - Math.exp(-rate * dt);
       const tx = mag > 0.1 ? C.mx / mag * vm * mag : 0, tz = mag > 0.1 ? C.mz / mag * vm * mag : 0;
-      if (!this.gf && !this.wire) { this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k; }
+      if (C.camYaw !== undefined) faceYaw = C.camYaw;
+      if (this.ram && this.ram.T && !this.ram.T.dead) faceYaw = Math.atan2(this.ram.T.pos.x - this.pos.x, this.ram.T.pos.z - this.pos.z);
+      if (W) this.glide(dt, C, fl, faceYaw); else if (!this.gf && !this.wire) { this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k; }
       const upP = !!C.up && !this.upH; this.upH = !!C.up;
-      if (this.wire) { // ワイヤー: 掛けた所へ引かれる。壁に当たったら駆け上がる
+      if (W) { /* glide() が決めた */ }
+      else if (this.wire) { // ワイヤー: 掛けた所へ引かれる。壁に当たったら駆け上がる
         const w = this.wire; w.t += dt; if (w.o) { if (w.o.dead || w.o.gone) w.o = null; else w.p.set(w.o.pos.x, w.o.pos.y + 9, w.o.pos.z); }
         _a.set(w.p.x - this.pos.x, w.p.y - this.pos.y - H * 0.55, w.p.z - this.pos.z); const l = _a.length(), hz = Math.hypot(_a.x, _a.z), q = 1 - Math.exp(-3.5 * dt);
         this.vel.x += (_a.x / l * 72 - this.vel.x) * q; this.vel.y += (_a.y / l * 72 - this.vel.y) * q; this.vel.z += (_a.z / l * 72 - this.vel.z) * q;
@@ -403,7 +466,7 @@ export class Ms extends Mech {
         this.jumpN = air ? Math.max(1, this.jumpN) + 1 : 1; this.vel.y = S.jump; air = true; this.pos.y += 0.7; this.dust(this.pos.x, this.pos.z, 26, 8); GM.audio.boost(this.pos, 0.7); GM.audio.msStep(this.pos, 1); this.jetT = 0.5;
       } else if (boost && air && S.fly) this.vel.y *= Math.exp(-5 * dt);
       else if (!C.down || !S.fly) this.vel.y = Math.max(-48, this.vel.y - (S.jump ? 34 - (C.up && this.vel.y > 0 ? 9 : 0) : 22) * dt); // 押し続けると少し高く跳ぶ
-      if (C.down && S.fly && !fly) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt));
+      if (C.down && S.fly && !fly && !W) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt));
       if (this.pos.y > fl + 900 && this.vel.y > 0) this.vel.y *= Math.exp(-5 * dt);
       if (S.fly) { if (fly && !X) this.boostE = Math.max(0, this.boostE - dt * 0.05); else if (!fly) this.boostE = Math.min(1, this.boostE + dt * (air ? 0.12 : 0.5)); }
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => floor(x, z) < this.pos.y + 6; this.wallT = Math.max(0, (this.wallT || 0) - dt);
@@ -414,7 +477,6 @@ export class Ms extends Mech {
         if (this.vel.y < -10 && !swim) { this.dip = Math.min(0.8, -this.vel.y * 0.025); this.dust(this.pos.x, this.pos.z, 34, 8); GM.camShake(0.6); GM.audio.msStep(this.pos, 1.2); }
         this.pos.y = this.pos.y < f2 - 3 ? this.pos.y + (f2 - this.pos.y) * Math.min(1, dt * 10) : f2; this.vel.y = Math.max(0, this.vel.y); this.jumpN = 0;
       } else this.pos.y = ny;
-      if (C.camYaw !== undefined) faceYaw = C.camYaw;
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw), vF = this.vel.x * s + this.vel.z * c, vL = this.vel.x * c - this.vel.z * s;
       this.speed = Math.hypot(this.vel.x, this.vel.z); const run = boost && !S.fly && !air; // 飛ばない機体は、ダッシュ中も足で走る
       this.walkV = air || (boost && !run) || swim ? 0 : Math.abs(vF) >= Math.abs(vL) * 0.7 ? Math.sign(vF || 1) * this.speed : this.speed; this.run = run;
@@ -422,22 +484,24 @@ export class Ms extends Mech {
       this.jetT = Math.max(0, (this.jetT || 0) - dt);
       if (!this.empty) thrust = Math.max(thrust, this.holdK > 0.3 ? 1.6 : fly ? 1.6 : boost && (S.fly || air) ? 1.5 : run ? 0.8 : this.jetT > 0 ? 1.4 : this.gf && this.gf.go ? 2 : air && S.fly ? 0.4 : 0); if (swim) thrust = 0;
       crouch = this.empty ? 0.3 : run ? 0.12 : boost ? 0.32 : air ? 0.25 : 0; if (this.holdK) crouch = Math.max(crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
+      if (W) { thrust = this.ram || C.boost ? 2.6 : 1.4; crouch = 0; }
       if (boost) { this.bsT = (this.bsT || 0) - dt; if (this.bsT <= 0) { this.bsT = 0.9; if (!swim) GM.audio.boost(this.pos, 1); } if (!air && Math.random() < 0.5) this.dust(this.pos.x - s * 4, this.pos.z - c * 4, 2, 5); }
       else { this.bsT = 0; if (fly && Math.random() < dt * 2) GM.audio.boost(this.pos, 0.7); }
       if (swim && this.speed > 8) for (let i = 0; i < 2; i++) GM.effects.smoke.emit(this.pos.x + (Math.random() - 0.5) * 6, this.pos.y + H * 0.4 + Math.random() * 8, this.pos.z + (Math.random() - 0.5) * 6, 0, 3, 0, 1.2, 0.5, 1.6, 0.8, 0.92, 1, 0.4, 0.8, 0); // 泡
       // ---- 攻撃
-      const w2 = this.W2, sub = !!C.aiming && !busy, w = sub ? w2 : S.main;
+      const w2 = this.W2, sub = !!C.aiming && !busy, w = sub ? w2 : W ? S.wr.main : S.main;
       this.subK = clamp(this.subK + (sub ? dt * 4 : -dt * 3), 0, 1);
       this.aimHold = C.fire && !busy ? 0.9 : Math.max(0, (this.aimHold || 0) - dt);
       if (C.max && this.pilot && !busy) this.special();
       const arm = this.salvoAim ? 'LR' : (sub || this.aimHold > 0) && !busy && w.arm ? w.arm : ''; this.phi = this.salvoAim ? w2.phi || -1.15 : w.phi || this.phi || -1; wantR = arm.includes('R') ? 1 : 0; wantL = arm.includes('L') ? 1 : 0;
       this.fireT -= dt; this.subT -= dt;
-      const on = Math.abs(wrapA(faceYaw - this.yaw)) < 0.35, up = (w.arm || '').includes('R') ? this.aR : (w.arm || '') ? this.aL : 1;
+      const on = Math.abs(wrapA(faceYaw - this.yaw)) < (W ? 1.2 : 0.35), up = (w.arm || '').includes('R') ? this.aR : (w.arm || '') ? this.aL : 1;
       if (C.fire && !busy && on && !this.salvo) {
         if (w.t === 'punch') { const L = ['pR', 'pL', 'kick']; this.startMelee(L[this.combo++ % 3]); }
-        else if (sub ? this.subT <= 0 && this.subK >= (w.arm || this.msk === 'nu' ? 0.95 : 0.4) && up > 0.7 : this.fireT <= 0 && up > 0.7) { if (sub) this.subT = Math.max(this.subT + w.cd, 0); else this.fireT = Math.max(this.fireT + w.cd * (X ? 0.7 : 1), 0); this.m.root.updateMatrixWorld(true); this.use(w); }
+        else if (sub ? this.subT <= 0 && this.subK >= (w.arm || this.msk === 'nu' || (S.tf && !W) ? 0.95 : 0.4) && up > 0.7 : this.fireT <= 0 && up > 0.7) { if (sub) this.subT = Math.max(this.subT + w.cd, 0); else this.fireT = Math.max(this.fireT + w.cd * (X ? 0.7 : 1), 0); this.m.root.updateMatrixWorld(true); this.use(w); }
       }
-      if (C.slash && !busy) this.startMelee(S.claw ? (this.combo++ % 2 ? 'pL' : 'pR') : 'slash');
+      if (C.slash && !busy && W) { if (this.ramT <= 0) { this.ramT = 2.2; this.ram = { t: 0, h: new Set(), T: this.slashTarget(260) }; GM.audio.boost(this.pos, 2); GM.audio.saber(this.pos); GM.camShake(0.5); } }
+      else if (C.slash && !busy) this.startMelee(S.claw ? (this.combo++ % 2 ? 'pL' : 'pR') : 'slash');
       if (this.pslash != null) {
         const t = (this.pslash += dt * (this.sw === 'slash' ? 1 + 0.4 * X : S.claw ? 1.25 : 1.7)); wantR = wantL = 0;
         sa = t < 0.24 ? t / 0.24 : t < 0.36 ? 1 : t < 0.5 ? 1 - (t - 0.36) / 0.14 * 2 : -1 + clamp((t - 0.62) / 0.3, 0, 1);
@@ -461,7 +525,7 @@ export class Ms extends Mech {
     }
     this.specials(dt, C);
     if (!this.m) return;
-    const turn = wrapA(faceYaw - this.yaw); this.yaw = wrapA(this.yaw + turn * (1 - Math.exp(-(9 + 4 * ag) * dt)));
+    const turn = wrapA(faceYaw - this.yaw); this.yaw = wrapA(this.yaw + turn * (1 - Math.exp(-(this.wr ? (this.ram ? 8 : 3.4) : 9 + 4 * ag) * dt)));
     // ---- 足どり（歩幅は背の高さに合わせる）
     const vs = clamp(this.walkV || 0, -26, this.run ? 46 : 20), p0 = this.ph, st = 0.42 * H * (this.run ? 1.7 : 1) * (S.short || 1);
     this.ph += vs / st * Math.PI * dt; this.walkK = (this.walkK || 0) + (clamp(Math.abs(vs) / 5, 0, 1) - (this.walkK || 0)) * (1 - Math.exp(-7 * dt));
@@ -471,13 +535,16 @@ export class Ms extends Mech {
     this.poseF({ lean, roll, crouch: crouch + this.dip, air: air || swim, boost: boost && !this.run, sa, m: this.pslash != null ? this.sw : '', swim }, dt);
     this.m.root.position.set(this.pos.x, this.pos.y - (air || swim ? 0 : this.low), this.pos.z);
     const tl = this.state === 'fall' ? clamp((this.fallT - 0.5) / 1.3, 0, 1) : 0;
-    this.m.root.rotation.set(tl * tl * 1.48 * (this.fallDir || 1), this.yaw, 0, 'YXZ');
-    if (thrust > 0) { this.m.root.updateMatrixWorld(true); this.jetsOn(thrust); }
+    const tw = this.tfK; if (!this.wr) { this.wp *= Math.exp(-4 * dt); this.wb *= Math.exp(-4 * dt); }
+    this.m.root.rotation.set(tl * tl * 1.48 * (this.fallDir || 1) - this.wp * tw, this.yaw, this.wb * tw, 'YXZ');
+    if (tw > 0) this.m.root.position.y += (WRC - _a.set(0, WRC, 0).applyQuaternion(this.m.root.quaternion).y) * tw;
     applyMs(this.m, this.msk, this.net(), this.pos, -1);
+    if (thrust > 0) { this.m.root.updateMatrixWorld(true); this.jetsOn(thrust); }
   }
   poseF(Q, dt) {
     const B = this.m.bones, R = this.R, S = this.S, s = Math.sin(this.ph), c = Math.cos(this.ph), w = this.walkK || 0, cr = Q.crouch, ru = this.run ? 1.5 : 1, sh = S.short || 1, limp = this.state === 'fall' ? clamp(this.fallT, 0, 1) : 0, aR = this.aR, aL = this.aL;
     const put = (n, x, y = 0, z = 0, k = 16) => { if (!B[n]) return; const r = R[n] || (R[n] = [x, y, z]), e = 1 - Math.exp(-k * dt); r[0] += (x - r[0]) * e; r[1] += (y - r[1]) * e; r[2] += (z - r[2]) * e; B[n].rotation.set(r[0], r[1], r[2], 'ZYX'); };
+    if (this.tfK > 0) { for (const n of Object.keys(R)) put(n, 0, 0, 0, 14); this.low = 0; if (B.hml) { B.hml.position.copy(B.hml.userData.p0); B.hml.quaternion.identity(); } return; } // 変形中は、まっすぐ立った姿から部品を動かす
     const g = Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z), rel = wrapA(Math.atan2(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z) - this.yaw);
     const pitch = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - this.height * 0.72, g), -1.2, 1.2) : 0, look = this.pilot ? 1 : 0, sl = Q.m === 'slash', kick = Q.m === 'kick', u = (Q.sa + 1) / 2, gf = this.gf;
     let low = 9;
@@ -508,6 +575,7 @@ export class Ms extends Mech {
     if (gf) { if (gf.go) { ax = 1.55 - back; ex = 0.05; bx = -0.5; fx = 0.6; } else { ax = 0.9; az = 0.5; ex = 1.9; bx = 0.8; fx = 1.2; } }
     if (this.wire) { ax = 1.7 - back; ex = 0.1; }
     if (Q.swim && !aR && !Q.m) { ax = 2.6; az = 0.15; ex = 0; bx = 2.6; bz = -0.15; fx = 0; if (this.speed < 6) { ax = bx = 0.5; } }
+    if (S.bend) { const h = this.subK * (1 - aR); bx += (0.25 - bx) * h; fx += (1.35 - fx) * h; ex -= S.bend * (1 - aR); }
     if (limp) { ax = bx = 0.1; az = 0.3; bz = -0.3; ex = fx = 0.1; }
     const hk = this.holdK || 0; if (hk > 0.05 && !limp) { const ha = (1.35 + 1.4 * (this.holdUp || 0)) * hk - back, he = 0.25 + (this.squatK || 0) * 0.8; ax = bx = ha; az = 0.12; bz = -0.12; ex = fx = he; ay = 0; put('head', 0.45 * (this.holdUp || 0) * hk, 0, 0); } // 倒れるビルを両手で支える
     put('armR1', ax, ay, az, fast); put('elbowR', ex, 0, 0, fast); put('armL1', bx, by2, bz, fast); put('elbowL', fx, 0, 0, fast);
@@ -515,7 +583,11 @@ export class Ms extends Mech {
     if (this.msk === 'nu') put('bazooka', this.subK * (Math.PI / 2 + pitch - back), 0, 0, 30);
     if (this.msk === 'fau') for (const [n, q] of [['boostL', -1], ['boostR', 1]]) put(n, Q.boost || Q.air ? 0.35 : 0, 0, q * 0.05, 6);
     if (B.wingL) for (const [n, q] of [['wingL', -1], ['wingR', 1]]) put(n, this.msk === 'xi' && Q.boost ? 0.35 : 0, q * -(Q.air || Q.boost ? 0.22 : 0), 0, 6);
-    if (this.msk === 'nu' && B.barrier.visible) put('barrier', 0, this.t * 0.25, 0, 99);
+    if (B.hml) { // ハイパー・メガ・ランチャー: ふだんは盾の外側。構えると左手で腰だめに持つ
+      const e = this.tfK > 0 ? 0 : this.subK * this.subK * (3 - 2 * this.subK), p0 = B.hml.userData.p0; B.hml.position.copy(p0); B.hml.quaternion.identity();
+      if (e > 0) { this.m.root.updateMatrixWorld(true); _q.setFromEuler(_e.set(-Math.PI / 2 + pitch, 0, 0)); B.root.getWorldQuaternion(_q2); _q.premultiply(_q2); B.elbowL.getWorldQuaternion(_q2).invert(); _q.premultiply(_q2); B.hml.quaternion.slerp(_q, e); B.hml.position.lerp(_a.copy(B.handL.position).add(HML), e); }
+    }
+    if (this.fnOut) put('barrier', 0, this.t * 0.25, 0, 99);
   }
   dispose() { this.gone = true; this.ready = false; for (const q of this.deb) this.GM.scene.remove(q.g); this.deb.length = 0; if (this.m) { disposeMs(this.GM.scene, this.m); this.m = null; } }
 }
