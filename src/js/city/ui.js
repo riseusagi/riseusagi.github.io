@@ -569,11 +569,15 @@ export class UI {
     const seg = (key, list) => `<div class="oc-seg" data-k="${key}">${list.map(([v, t]) => `<button type="button" data-v="${v}" class="${String(O[key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     // 画質: プリセット（最低〜高）と、その上に上書きする細かい項目
     const QC = O[GM.qcKey] || {}, custom = Object.keys(QC).length > 0, Q = GM.Q;
-    const preset = `<div class="oc-seg" data-preset>${[['min', '最低'], ['low', '低'], ['mid', '中'], ['high', '高']].map(([v, t]) => `<button type="button" data-v="${v}" class="${!custom && O[GM.qKey] === v ? 'on' : ''}">${t}</button>`).join('')}${custom ? '<button type="button" class="on" disabled>カスタム</button>' : ''}</div>`;
+    const preset = `<div class="oc-seg" data-preset>${[['min', '最低'], ['low', '低'], ['mid', '中'], ['high', '高'], ['max', '最高']].map(([v, t]) => `<button type="button" data-v="${v}" class="${!custom && O[GM.qKey] === v ? 'on' : ''}">${t}</button>`).join('')}${custom ? '<button type="button" class="on" disabled>カスタム</button>' : ''}</div>`;
     const QI = [
       ['pr', '解像度', [[0.5, '50%'], [0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150%'], [2, '200%']]],
       ['shadow', '影', [[0, 'なし'], [1024, '低'], [2048, '中'], [4096, '高']]],
-      ['shadowR', '影を描く範囲', [[30, '30m'], [45, '45m'], [60, '60m'], [80, '80m']]],
+      ['shadowR', '影を描く範囲', [[30, '30m'], [45, '45m'], [60, '60m'], [80, '80m'], [110, '110m']]],
+      ['soft', '影の輪郭', [[0, '標準'], [1, '自然なぼけ']]],
+      ['look', '光の色合い', [[0, '標準'], [1, 'リアル']]],
+      ['ao', '物の際の暗がり', [[0, 'なし'], [1, 'あり'], [2, 'あり（細かい）']]],
+      ['rays', '光の筋・空気のかすみ', [[false, 'なし'], [true, 'あり']]],
       ['radius', '街を描く距離', [[250, '250m'], [300, '300m'], [460, '460m'], [620, '620m'], [800, '800m']]],
       ['farCity', '遠くの街（簡易な箱）', [[0, 'なし'], [800, '800m'], [1100, '1.1km'], [1600, '1.6km'], [2200, '2.2km'], [2600, '2.6km']]],
       ['msaa', 'アンチエイリアス', [[0, 'なし'], [2, '2x'], [4, '4x']]],

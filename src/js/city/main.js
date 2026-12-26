@@ -6,11 +6,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Horizon } from './occlusion.js';
-import { createMaterials, FOGU, MSFOG } from './materials.js';
+import { createMaterials, FOGU, MSFOG, LEAF } from './materials.js';
 import { FarLand } from './farland.js';
 import { FarCity } from './farcity.js';
 import { ATMO_GLSL, SUN_I, atmoJS } from './atmo.js';
-import { installSSR, SSRPass } from './ssr.js';
+import { installSSR, SSRPass, useDepth } from './ssr.js';
+import { installSoftShadow, CinePass } from './cine.js';
 import { CLOUD_GLSL, cloudTextures, cloudDefines, cloudShadeAt } from './clouds.js';
 import { Sea, makeWaterMaterial } from './sea.js';
 import { CarLOD } from './carlod.js';
@@ -124,8 +125,9 @@ async function boot() {
     mid: { farCity: 1600, pr: 1.25, shadow: 2048, shadowR: 55, radius: 460, bloom: true, msaa: 4, peds: 90, propVis: 220, treeHiR: 200, detailVis: 280, cars: 1, impD: 85, pedVis: 150, clouds: 1 },
     high: { farCity: 2200, pr: 1.75, shadow: 2048, shadowR: 70, radius: 620, bloom: true, msaa: 4, peds: 120, propVis: 270, treeHiR: 250, detailVis: 340, cars: 1, impD: 100, pedVis: 170, clouds: 2 },
   };
-  // 画面の反射（SSR）: どのプリセットでも最初はなし。細かい設定で使う物ごとに選べる
-  for (const k in QUALITY) Object.assign(QUALITY[k], { ssr: 0, ssrWater: true, ssrRoad: true, ssrCar: true, ssrBldg: true });
+  // 画面の反射（SSR）と、リアルな光（cine.js: look 光の色合い / soft 影の輪郭 / ao 際の暗がり / rays 光の筋）: 「最高」だけ最初から使う。細かい設定で 1 つずつ選べる
+  for (const k in QUALITY) Object.assign(QUALITY[k], { ssr: 0, ssrWater: true, ssrRoad: true, ssrCar: true, ssrBldg: true, look: 0, soft: 0, ao: 0, rays: false });
+  QUALITY.max = Object.assign({}, QUALITY.high, { look: 1, soft: 1, ao: 2, rays: true, ssr: 1, ssrBldg: false, shadow: 4096, shadowR: 110 }, touch ? { pr: 1.5, shadow: 2048, shadowR: 60, ao: 1, ssr: 0, clouds: 1, radius: 460, farCity: 1600 } : {});
   // 細かい設定（プリセットの上に上書きする項目。スマホと PC で別々）
   const QCK = touch ? 'qcT' : 'qc';
   const curQ = () => { const base = QUALITY[CS.opt[QK]] || QUALITY.mid, c = CS.opt[QCK]; return c && Object.keys(c).length ? Object.assign({}, base, c) : base; };
@@ -150,7 +152,7 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
 }
 `;
   }
-  installSSR();
+  installSSR(); installSoftShadow();
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -179,6 +181,7 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
       hm.needsUpdate = true;
     }
   }
+  const cine = new CinePass(camera, null); composer.addPass(cine);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -251,11 +254,13 @@ void main(){
   const hemi = new THREE.HemisphereLight(0xbcd0e8, 0x4a4438, 0.8); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 3);
   sun.castShadow = true; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
-  scene.add(sun); scene.add(sun.target);
+  scene.add(sun); scene.add(sun.target); cine.sun = sun;
   function setupShadow() {
     sun.shadow.mapSize.set(Q.shadow || 512, Q.shadow || 512);
     const c = sun.shadow.camera; c.left = -Q.shadowR; c.right = Q.shadowR; c.top = Q.shadowR; c.bottom = -Q.shadowR; c.near = 1; c.far = 600; c.updateProjectionMatrix();
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    // 1 を超えた分 = 太陽のにじみ（奥行き 599m × 傾き ÷ 影の地図の幅）。cine.js の自然なぼけ
+    sun.shadow.radius = Q.soft ? 1 + 599 * 0.035 / (Q.shadowR * 2) : 1;
   }
   setupShadow();
   const headLight = new THREE.SpotLight(0xfff2dc, 0, 140, 0.48, 0.55, 1.6);
@@ -1326,6 +1331,7 @@ void main(){
     eye.v = damp(eye.v, eye.tgt, eye.tgt > eye.v ? 1.2 : 2.5, dt);
     return eye.v;
   }
+  const over0 = (ov, W) => clamp(smooth(0.45, 1, ov) * 0.9 + W.fog * 0.8, 0, 1);
   function updateSky(dt, realT) {
     const W = GM.weather;
     const th = (GM.hour - 6) / 24 * TAU;
@@ -1377,6 +1383,13 @@ void main(){
     mixC(hemi.groundColor, [0.06, 0.055, 0.065], [0.42, 0.39, 0.33], dayF);
     hemi.intensity = (0.48 + 0.62 * dayF) * (1 + (1 - shade) * 0.5);
     scene.environmentIntensity = 0.15 + 0.55 * dayF;
+    // リアルな光: 日差しを強く暖かく、空からの光は弱く青く（日なたと日かげの差をはっきり）
+    if (Q.look) {
+      const k = dayF * (1 - over0(ov, W));
+      sun.intensity *= 1 + (0.95 - 0.3 * smooth(0.55, 0.95, e)) * k; if (e > -0.04) { sun.color.g *= 1 - 0.13 * k; sun.color.b *= 1 - 0.38 * k; }
+      hemi.color.lerp(_c1.setRGB(0.55, 0.62, 0.76), k * 0.7); hemi.groundColor.lerp(_c1.setRGB(0.6, 0.47, 0.33), k * 0.7);
+      hemi.intensity *= 1 - 0.12 * k;
+    }
     // 地下・電車の中: 外の光（太陽・空）を弱めて、車内の照明だけの明るさにする
     {
       const rl = GM.rail, tgt = GM.inside ? 1 : rl && (rl.under || (rl.ride && rl.ride.tr.cars[0].y < heightAt(P.pos.x, P.pos.z) - 3)) ? 1 : rl && rl.ride ? 0.6 : 0;
@@ -1390,7 +1403,8 @@ void main(){
       }
     }
     renderer.toneMappingExposure = (1.0 + nightF * 0.4) * eyeAdapt(dt, sd, dayF, nightF);
-    bloom.strength = 0.26 + nightF * 0.16;
+    bloom.strength = 0.26 + nightF * 0.16 + (Q.look ? 0.16 * dayF : 0);
+    cine.airK = (0.00045 + 0.001 * ss + 0.001 * W.fog) * (1 - indoorK) * dayF; // 光の筋の濃さ（朝夕は濃く）
     M.night.uNight.value = Math.max(nightF, smooth(0.6, 1, ov) * 0.35 * dayF);
     M.night.uLitFrac.value = 0.24 + 0.14 * nightF;
     M.bulb.emissiveIntensity = 9 * Math.max(nightF, smooth(0.7, 1, ov) * 0.4 + W.fog * 0.3);
@@ -2219,8 +2233,10 @@ void main(){
   GM.applyOpt = () => {
     const O = CS.opt;
     Q = curQ(); GM.Q = Q;
-    rt.samples = Q.msaa; composer.renderTarget1.samples = Q.msaa; composer.renderTarget2.samples = Q.msaa;
+    for (const t of [rt, composer.renderTarget1, composer.renderTarget2]) if (t.samples !== Q.msaa) { t.samples = Q.msaa; t.dispose(); } // 倍率が変わったら作り直す（そのままだと描けなくなる）
     bloom.enabled = Q.bloom;
+    LEAF.uLeaf.value = Q.look ? 1 : 0;
+    cine.set(Q); useDepth(composer, !!Q.ssr || cine.needDepth);
     ssr.set(Q.ssr || 0, [Q.ssrWater, Q.ssrRoad, Q.ssrCar, Q.ssrBldg]);
     { const cd = cloudDefines(Q.clouds ?? 1); if (skyMat.defines.CLOUD_Q !== cd.CLOUD_Q) { skyMat.defines = cd; skyMat.needsUpdate = true; } }
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
@@ -2631,7 +2647,7 @@ void main(){
     // 建物の中: 遠くは壁で見えないので、描く距離を短くして軽く
     { const f = GM.inside ? 90 : camFar0; if (camera.far !== f) { camera.far = f; camera.updateProjectionMatrix(); } }
     ssr.begin();
-    if (Q.bloom || Q.msaa || Q.ssr) composer.render(); else renderer.render(scene, camera);
+    if (Q.bloom || Q.msaa || Q.ssr || cine.enabled) composer.render(); else renderer.render(scene, camera);
   }
   function titleCam(dt) {
     // タイトル: 街の上をゆっくり回る
@@ -2695,7 +2711,7 @@ void main(){
     ui.toast(CS.jobs === 0 ? `まずは ${ph} のスマホから「仕事」へ。お金で武器や車が買える` : `おかえり。${ph} でスマホ`, 5);
   });
   // ほかの人に向けたデバッグ用
-  window.__city = { renderer, composer, ssr, GM, P, rail, police, amb, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
+  window.__city = { renderer, composer, ssr, cine, sun, hemi, GM, P, rail, police, amb, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
     testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, enter: (c) => { if (P.car) exitCar(false); enterCar(c); }, tp: (x, z) => placePlayer(x, z), weather: (k) => setWeather(k) };
   last = performance.now();
   requestAnimationFrame(frame);

@@ -47,6 +47,40 @@ export function wildFog(m, perVertex, extra) {
   return m;
 }
 
+// 木の葉（光の色合い「リアル」のときだけ）: 葉の集まりの濃淡と凹凸、ぎざぎざの輪郭、日の透け。近い所だけで、遠くは今までどおり
+export const LEAF = { uLeaf: { value: 0 } };
+function leafy(sh) {
+  sh.uniforms.uLeaf = LEAF.uLeaf;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeafP;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+{ vec4 lp = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  lp = instanceMatrix * lp;
+#endif
+  vLeafP = (modelMatrix * lp).xyz; }`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uLeaf; varying vec3 vLeafP; float gLeaf;
+float lh(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float ln(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(lh(i), lh(i + vec3(1, 0, 0)), f.x), mix(lh(i + vec3(0, 1, 0)), lh(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(lh(i + vec3(0, 0, 1)), lh(i + vec3(1, 0, 1)), f.x), mix(lh(i + vec3(0, 1, 1)), lh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+gLeaf = uLeaf * (1.0 - smoothstep(45.0, 90.0, length(vViewPosition))) * smoothstep(0.0, 0.04, diffuseColor.g - diffuseColor.r); // 緑の所だけ（幹はそのまま）
+if (gLeaf > 0.01) {
+  vec3 q = mod(vLeafP, 512.0);
+  float a = ln(q * 9.0) * 0.45 + ln(q * 21.0) * 0.55, b = ln(q * 15.0 + 41.0), c = ln(q * 15.0 + 83.0), big = ln(q * 2.6);
+  float rim = abs(dot(normal, normalize(vViewPosition)));
+  if (rim < 0.42 * gLeaf * ln(q * 7.0 + 17.0) + 0.1 * gLeaf * a) discard;
+  normal = normalize(normal + (vec3(a, b, c) - 0.5) * 1.7 * gLeaf);
+  float s = 0.45 + 0.75 * a + 0.5 * (big - 0.5);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(s) * mix(vec3(0.92, 1.0, 0.8), vec3(1.25, 1.1, 0.7), b * b), gLeaf);
+}`)
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+#if NUM_DIR_LIGHTS > 0
+  if (gLeaf > 0.01) reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(0.9, 1.0, 0.45) * pow(max(dot(-geometryViewDir, directionalLights[0].direction), 0.0), 3.0) * 0.12 * gLeaf;
+#endif`);
+}
+
 export function makeBuildingMaterial(atlas, night) {
   const m = new THREE.MeshStandardMaterial({
     map: atlas.albedo, roughnessMap: atlas.props, metalnessMap: atlas.props,
@@ -168,8 +202,8 @@ export function createMaterials() {
     building: makeBuildingMaterial(atlas, night),
     neon: makeNeon(night),
     prop: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),
-    foliage: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }),
-    foliageWild: wildFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), false),
+    foliage: Object.assign(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), { onBeforeCompile: leafy, customProgramCacheKey: () => 'leafy1' }),
+    foliageWild: wildFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), false, leafy),
     groundTex,
     bulb: new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.3 }),
     lens: new THREE.MeshBasicMaterial({ color: 0xffffff }),

@@ -103,6 +103,16 @@ export function installSSR() {
   THREE.ShaderLib.physical.uniforms.uSsr = { value: SHARED };
 }
 
+// 奥行きを読めるようにする（SSR と cine.js で使う。使わないときは今までどおりの軽さ）
+export function useDepth(composer, on) {
+  for (const t of [composer.renderTarget1, composer.renderTarget2]) {
+    if (!!t.depthTexture === on) continue;
+    t.dispose();
+    if (t.depthTexture) t.depthTexture.dispose();
+    t.depthTexture = on ? new THREE.DepthTexture(t.width, t.height, THREE.UnsignedIntType) : null;
+  }
+}
+
 // 描いた直後（ブルームなどの前）の画面を、色＋奥行き(m) にして半分の大きさで残す
 export class SSRPass extends Pass {
   constructor(composer, camera) {
@@ -127,12 +137,6 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; if (any(isnan(c)) || any(isinf(c))
     const on = q > 0;
     if (on !== this.enabled) {
       this.enabled = on; this.ready = false;
-      // 奥行きを読むのは使うときだけ（使わないときは今までどおりの軽さ）
-      for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-        t.dispose();
-        if (t.depthTexture) t.depthTexture.dispose();
-        t.depthTexture = on ? new THREE.DepthTexture(t.width, t.height, THREE.UnsignedIntType) : null;
-      }
       if (on) this.rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
       else if (this.rt) { this.rt.dispose(); this.rt = null; }
     }
