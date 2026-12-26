@@ -809,7 +809,7 @@ def build_gacha(cards, ch):
   <div class="wrap">
     <p class="hero-kicker">GACHA</p>
     <h1 class="page-title">カードガチャ</h1>
-    <p class="page-sub">一連と10連が引けます。引いたカードのレア度でコインがもらえます（N 1 · R 3 · SR 10 · SSR 30 · UR 100）。10連は SR 以上が 1 枚確定。全 {n} 種類から出ます。演出中に画面をタップするとスキップできます（一連。SSR 以上が出たときはスキップできません）。</p>
+    <p class="page-sub">一連・10連・100連が引けます。引いたカードのレア度でコインがもらえます（N 1 · R 3 · SR 10 · SSR 30 · UR 100）。10連は SR 以上が 1 枚、100連は 10 枚確定。全 {n} 種類から出ます。演出中に画面をタップするとスキップできます（一連。SSR 以上が出たときはスキップできません）。</p>
     <div class="gacha-stage" id="stage">
       <div class="rays" id="rays"></div>
       <button class="pack idle" id="pack" type="button" aria-label="一連を引く"></button>
@@ -820,8 +820,9 @@ def build_gacha(cards, ch):
       <span class="coins">{COIN_SVG}<span data-coins>0</span></span>
       <button class="btn btn-gold" id="one" type="button"><span class="one-lbl"><span>一連</span><span>スキップ</span></span></button>
       <button class="btn btn-primary" id="ten" type="button">10連 <small>{COIN_SVG}400</small></button>
+      <button class="btn btn-primary" id="hundred" type="button">100連 <small>{COIN_SVG}3,000</small></button>
     </div>
-    <p class="gacha-note">パックを押しても一連を引けます · 10連は SR 以上が 1 枚以上確定 · コインは動画を見たりミニゲームで増やせます（<a href="{root}fun/">あそぶ</a>）</p>
+    <p class="gacha-note">パックを押しても一連を引けます · 10連は SR 以上が 1 枚以上、100連は 10 枚以上確定 · コインは動画を見たりミニゲームで増やせます（<a href="{root}fun/">あそぶ</a>）</p>
     <details class="rates"><summary>排出率</summary><div id="rates"></div></details>
   </div>
 </section>'''

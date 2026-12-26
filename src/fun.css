@@ -306,6 +306,8 @@ body.chimayoi main { animation: chimayoi 0.9s ease-in-out infinite alternate; }
 .results { position: relative; z-index: 2; display: grid; gap: 14px; padding: 30px; width: 100%; justify-items: center; }
 .results.n1 { grid-template-columns: min(280px, 70vw); justify-content: center; }
 .results.n10 { grid-template-columns: repeat(5, minmax(0, 150px)); justify-content: center; }
+.results.n100 { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px; padding: 14px 20px 30px; }
+.gacha-sum.top { margin: 24px 12px 0; line-height: 1.9; }
 .slot { position: relative; width: 100%; aspect-ratio: 63 / 88; perspective: 900px; cursor: pointer; opacity: 0; transform: translateY(30px) scale(.8); transition: opacity .3s, transform .4s var(--ease); }
 .slot.show { opacity: 1; transform: none; }
 .slot .flip { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .55s var(--ease); }
@@ -323,6 +325,8 @@ body.chimayoi main { animation: chimayoi 0.9s ease-in-out infinite alternate; }
 }
 .slot.open .slot-coin { opacity: 1; transform: translate(-50%, 0) scale(1); }
 .results.n10 .slot-coin { font-size: 12px; padding: 1px 7px; }
+.results.n100 .slot-coin { font-size: 11px; padding: 0 5px; }
+.results.n100 .tc-new { font-size: 9px; padding: 1px 5px; top: -5px; left: -4px; }
 .slot.open.big-rar::after { content: ""; position: absolute; inset: -20%; pointer-events: none; background: radial-gradient(circle, var(--g, #fff) 0%, transparent 60%); opacity: 0; animation: rarflash 1s ease-out; }
 @keyframes rarflash { 20% { opacity: .8; } }
 .gacha-ctrl { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin-top: 22px; }
@@ -449,6 +453,7 @@ body.chimayoi main { animation: chimayoi 0.9s ease-in-out infinite alternate; }
   .omikuji { grid-template-columns: 1fr; }
   .omi-box { height: 170px; }
   .results.n10 { grid-template-columns: repeat(3, minmax(0, 130px)); }
+  .results.n100 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .hl { grid-template-columns: 1fr; gap: 10px; }
   .hl-vs { text-align: center; font-size: 28px; }
   .play-band { grid-template-columns: 1fr; padding: 24px; }
@@ -470,6 +475,7 @@ body.chimayoi main { animation: chimayoi 0.9s ease-in-out infinite alternate; }
   .coin-chip { height: 32px; padding: 0 10px 0 7px; font-size: 13px; }
   .results { padding: 20px 10px; }
   .results.n10 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .results.n100 { gap: 6px; padding: 12px 8px 24px; }
 }
 
 /* ナビが 6 項目になったので狭い画面で詰める */

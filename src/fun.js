@@ -20,7 +20,7 @@
     R: { label: "R", rate: 30, order: 2, color: "#4fd18b", coin: 3 },
     N: { label: "N", rate: 39.5, order: 1, color: "#9aa3c7", coin: 1 },
   };
-  const PRICE = { one: 0, ten: 400 };
+  const PRICE = { one: 0, ten: 400, hundred: 3000 };
 
   // ---------- セーブデータ ----------
   const today = () => {

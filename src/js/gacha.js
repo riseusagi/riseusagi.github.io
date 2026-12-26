@@ -21,7 +21,7 @@
     [...wakers].forEach((f) => f());
   }
   const stage = $("#stage"), pack = $("#pack"), burst = $("#burst"), rays = $("#rays");
-  const btnOne = $("#one"), btnTen = $("#ten");
+  const btnOne = $("#one"), btnTen = $("#ten"), btnHund = $("#hundred");
   let busy = false;
 
   // LEGEND（隠しカード）は通常コンプリートの後だけ出る
@@ -51,6 +51,7 @@
     btnOne.classList.toggle("is-skip", busy && skippable);
     btnOne.setAttribute("aria-label", busy && skippable ? "スキップ" : "一連");
     btnTen.disabled = busy || S.coins < J.PRICE.ten;
+    btnHund.disabled = busy || S.coins < J.PRICE.hundred;
   }
 
   function showPack() {
@@ -62,11 +63,11 @@
     pack.innerHTML = J.cardHTML({}, { back: true, label: "GACHA" }) + J.cardHTML({}, { back: true, label: "GACHA" });
   }
 
-  // 一連はコインを使わず何回でも、10連だけコイン
+  // 一連はコインを使わず何回でも、10連と100連はコイン
   async function pull(n) {
     if (busy) return;
-    if (n === 10 && !J.spend(J.PRICE.ten)) {
-      const b = btnTen;
+    if (n > 1 && !J.spend(n === 100 ? J.PRICE.hundred : J.PRICE.ten)) {
+      const b = n === 100 ? btnHund : btnTen;
       b.classList.remove("shake"); void b.offsetWidth; b.classList.add("shake");
       J.notify("<b>コインが足りません</b><span>一連を引いたり、動画やミニゲームで集めよう</span>", "", 2600);
       J.sfx.bad();
@@ -76,8 +77,8 @@
     S.stats.pulls += n;
     const got = [];
     for (let i = 0; i < n; i++) got.push(roll());
-    // 10連は SR 以上を 1 枚保証
-    if (n === 10 && !got.some((c) => J.RARITY[c.rarity].order >= 3)) got[9] = roll(3);
+    // 10 枚ごとに SR 以上を 1 枚保証（10連は 1 枚、100連は 10 枚）
+    for (let i = 0; i + 10 <= n; i += 10) if (!got.slice(i, i + 10).some((c) => J.RARITY[c.rarity].order >= 3)) got[i + 9] = roll(3);
     const best = got.reduce((a, c) => (J.RARITY[c.rarity].order > J.RARITY[a.rarity].order ? c : a));
     const bo = J.RARITY[best.rarity].order;
     // スキップできるのは一連だけ。SSR 以上が出たときは演出を最後まで見せる
@@ -106,30 +107,33 @@
       return r;
     });
     const wrap = document.createElement("div");
-    wrap.className = "results " + (n === 10 ? "n10" : "n1");
+    wrap.className = "results n" + n;
     wrap.innerHTML = res.map(({ card: c, isNew }) => {
       const o = J.RARITY[c.rarity].order;
       return `<div class="slot ${o >= 4 ? "glow-" + c.rarity + " big-rar" : ""}" data-id="${c.id}" role="button" tabindex="0" aria-label="カードをめくる">
         <span class="slot-coin rar-${c.rarity}">+${J.RARITY[c.rarity].coin}</span>
         <div class="flip"><div class="face back">${J.cardHTML({}, { back: true })}</div><div class="face front">${J.cardHTML(c, { isNew })}</div></div></div>`;
     }).join("");
+    // 100連は縦に長いので、結果のまとめを上に出す（めくっている間は場所だけ取っておく）
+    const sum = document.createElement("p");
+    sum.className = "gacha-sum";
+    if (n === 100) { sum.classList.add("top"); sum.textContent = "めくっています…"; stage.append(sum); }
     stage.append(wrap);
     const slots = [...wrap.children];
-    for (const [i, s] of slots.entries()) { await wait(i ? 70 : 150); s.classList.add("show"); }
+    for (const [i, s] of slots.entries()) { if (n < 100 || i % 10 === 0) await wait(i ? 70 : 150); s.classList.add("show"); }
     await wait(350);
     // 1 枚ずつめくる（レアはちょっと溜める）
-    for (const s of slots) {
+    for (const [i, s] of slots.entries()) {
       if (s.classList.contains("open")) continue;
       const c = J.by[s.dataset.id];
       const o = J.RARITY[c.rarity].order;
-      if (o >= 4) await wait(450);
-      flip(s);
-      await wait(n === 10 ? (o >= 4 ? 420 : 160) : 300);
+      if (o >= 4) await wait(n === 100 ? 160 : 450);
+      flip(s, n === 100 && o < 4 && i % 4 > 0);
+      await wait(n === 100 ? (o >= 4 ? 220 : 30) : n === 10 ? (o >= 4 ? 420 : 160) : 300);
     }
-    const sum = document.createElement("p");
-    sum.className = "gacha-sum";
-    sum.innerHTML = `NEW <b>${newN}</b> 枚 · レア度のコイン <b>+${coins}</b> · カードを押すとくわしく見られます`;
-    stage.append(sum);
+    const cnt = n === 100 ? Object.keys(J.RARITY).map((r) => [r, got.filter((c) => c.rarity === r).length]).filter((x) => x[1]).map(([r, k]) => `<span class="rar-${r}">${r} ${k}</span>`).join(" · ") + "<br>" : "";
+    sum.innerHTML = `${cnt}NEW <b>${newN}</b> 枚 · レア度のコイン <b>+${coins}</b> · カードを押すとくわしく見られます`;
+    if (n < 100) stage.append(sum);
     if (coins) { J.addCoins(coins, "ガチャのカード", true); J.sfx.coin(); }
     J.checkAch();
     J.save(true);
@@ -143,12 +147,12 @@
     rates();
   }
 
-  function flip(s) {
+  function flip(s, silent) {
     if (s.classList.contains("open")) return;
     s.classList.add("open");
     const c = J.by[s.dataset.id];
     const o = J.RARITY[c.rarity].order;
-    if (o >= 6) J.sfx.legend(); else if (o >= 4) J.sfx.rare(); else J.sfx.flip();
+    if (o >= 6) J.sfx.legend(); else if (o >= 4) J.sfx.rare(); else if (!silent) J.sfx.flip();
     const card = s.querySelector(".face.front .tcard");
     if (card) J.tilt(card);
   }
@@ -178,6 +182,7 @@
     pull(1);
   });
   btnTen.addEventListener("click", () => pull(10));
+  btnHund.addEventListener("click", () => pull(100));
 
   let ratesKey = "";
   function rates() {
