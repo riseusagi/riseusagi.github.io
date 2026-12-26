@@ -194,6 +194,7 @@ export function navDrive(car, pts, dt, { vmax = 30, aim = null, brakeAt = 0, avo
 // ---------------------------------------------------------------- 警察
 // ★3 から上は前（9, 18, 30）の 2 倍あばれないと上がらない（2026-12-20）
 const LEVEL_HEAT = [0, 1, 4, 18, 36, 60];
+const _fw = new THREE.Vector3();
 export class Police {
   constructor(GM) {
     this.GM = GM;
@@ -750,6 +751,26 @@ export class Police {
     if (!o.ghost && this.GM.net && this.GM.net.on) this.GM.net.sync.shellOut(s);
     return s;
   }
+  // ファンネル・ミサイル: 散らばって出たあと、1 発ずつ別の向きから回りこんで追う。相手が倒れたら次の相手を探し、建物は上へよける
+  funnel(s, dt) {
+    const GM = this.GM, F = s.fun, tg = s.home && (s.home.body ? s.home.body.pos : s.home.pos);
+    if (s.home && (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down)) s.home = null;
+    if (!s.home && s.t > 0.4 && (F.scan = (F.scan || 0) - dt) <= 0) { F.scan = 0.25; s.home = F.seek(s) || null; }
+    const sp = Math.min(170, 60 + s.t * 60), w = _fw;
+    if (s.t < 0.45) w.copy(s.vel); // 散らばる
+    else {
+      if (s.home && tg) { // 遠いうちは横へふくらみ、近づくほどまっすぐ
+        const v = s.home.vel || (s.home.body && s.home.body.v) || (s.home.netProxy && s.home.netProxy.vel);
+        w.set(tg.x, tg.y + (s.home.isRaf ? 20 : s.home.isMech || s.home.isDom ? 8 : 0.6), tg.z); const l = w.distanceTo(s.pos), k = Math.max(0, Math.min(l - 25, 60)) * 0.55; if (v) w.addScaledVector(v, Math.min(1, l / sp));
+        w.x += F.o.x * k; w.y += Math.abs(F.o.y) * k; w.z += F.o.z * k;
+      } else w.copy(F.at).addScaledVector(F.o, 25); // 相手がいない: 照準の先へ
+      w.sub(s.pos); const l = w.length() || 1; if (!s.home && l < 30) F.at.addScaledVector(F.d, 60); w.multiplyScalar(1 / l);
+      if ((F.pr = (F.pr || 0) - dt) <= 0) { F.pr = 0.06; const q = Math.min(l - 6, 45); F.up = q > 8 && GM.segHit(s.pos.x, s.pos.y, s.pos.z, s.pos.x + w.x * q, s.pos.y + w.y * q, s.pos.z + w.z * q) < 0.999; }
+      if (F.up) { w.x *= 0.25; w.z *= 0.25; w.y = 1; w.normalize(); }
+    }
+    s.vel.normalize().lerp(w.normalize(), Math.min(1, (s.home ? 7 + Math.max(0, s.t - 2) * 3 : 4) * dt)); if (s.vel.lengthSq() < 0.01) s.vel.copy(w); s.vel.setLength(sp);
+    if (Math.random() < 0.7) GM.effects.glow.emit(s.pos.x, s.pos.y, s.pos.z, 0, 0, 0, 0.5, 0.8, 0.15, 5, 2.6, 1, 0.8, 1, 0); // 光の尾
+  }
   redTrail(s, n) { s.mesh.scale.z = Math.min(1, s.vel.length() * s.t / 34 + 0.02); this.GM.effects.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.5, 0.4, 6, 0.4, 0.3, 0.9, 1, 0); }
   // 隕石（チート）の炎と煙の尾
   meteorTrail(s, n, dt) {
@@ -786,7 +807,8 @@ export class Police {
         }
         s.fakeD = l; s.vel.lerp(D.multiplyScalar(sp / l), Math.min(1, 9 * dt)).setLength(sp);
       }
-      if (s.home) {
+      if (s.fun) this.funnel(s, dt); // Ξ のファンネル・ミサイル
+      else if (s.home) {
         const tg = s.home.body ? s.home.body.pos : s.home.pos;
         if (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down || (s.home.st && (s.home.st.dead || s.home.st.car || GM.time - s.home.seen > 3))) s.home = null; // プレイヤー（オンライン）: 倒れた・乗った・いなくなった
         else {

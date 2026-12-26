@@ -32,9 +32,9 @@ export const MS = {
   xi: {
     hp: 11000, guard: 12000, walk: 13, boost: 72, dash: 150, air: 32, up: 44, fly: true, cap: 52000, agile: 0.8, jets: [['wingL', 0, -0.5, 2], ['wingR', 0, -0.5, 2], ['body', 2, 1, 3], ['body', -2, 1, 3]],
     main: RIFLE([0.1, -8.3, -13.2], -0.53, { r: 8, dmg: 1700, cd: 0.46 }), sub: { t: 'beam', arm: '', b: ['armR1', 'armL1'], p: [[0, 3.5, -3.5], [0, 3.5, -3.5]], sp: 420, r: 10, dmg: 2000, cd: 1.4, pow: 1.5, big: 1 },
-    saber: 2600, r: 'ミサイル', on: 0, cd: 10,
-    pc: 'WASD 移動・Shift ブースト（前へはとても速い）・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック 2 門の大型ビーム・E サーベル・R ミサイル一斉発射・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト。前へはとても速い）・上昇・下降・攻撃 ライフル・構えて攻撃 大型ビーム・サーベル・ミサイル',
+    saber: 2600, r: 'ファンネルミサイル', rb: 'ミサイル', on: 0, cd: 10,
+    pc: 'WASD 移動・Shift ブースト（前へはとても速い）・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック 2 門の大型ビーム・E サーベル・R ファンネル・ミサイル（18 発が敵を追いかける）・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト。前へはとても速い）・上昇・下降・攻撃 ライフル・構えて攻撃 大型ビーム・サーベル・ミサイル（18 発が敵を追いかける）',
   },
   god: {
     hp: 9000, walk: 17, boost: 78, air: 42, jump: 46, jumps: 2, cap: 40000, agile: 1.4, jets: [['body', 0.8, 1.5, 2.2], ['body', -0.8, 1.5, 2.2]],
@@ -179,6 +179,7 @@ export class Ms extends Mech {
     if (net) for (const c of net.cars()) if (!c.exploded && c.netOwner) add(c, c.body.pos, 0.5, c.body.v, 0.5);
     return L.sort((a, b) => a.s - b.s);
   }
+  hunt() { const L = this.foes(1200, Math.PI), M = L.filter((t) => t.o.isMech || t.o.isDom); return M.length ? M : L; } // ファンネル・ミサイルの相手: 全方向。モビルスーツがいればそちらだけ
   static alive(t) { const o = t && t.o; return !!o && !o.dead && !o.gone && !o.exploded && !o.down; }
   // ---- 武器
   muzzle(w, i, out) { return this.m.bones[w.b[i]].localToWorld(out.set(...w.p[i])); }
@@ -251,7 +252,7 @@ export class Ms extends Mech {
     if (this.spE < 0.99) { if (k !== 'gouf') GM.toast(`${S.r}まで あと ${Math.ceil((1 - this.spE) * S.cd)} 秒`, 1.4); return; }
     if (k === 'nu') { this.spOn = true; this.fnHp = 9000; GM.audio.boost(this.pos, 1.2); GM.ui.big('フィン・ファンネル', '', '', 1.4); }
     else if (k === 'sinanju') { this.spOn = true; GM.audio.boost(this.pos, 1.8); GM.camShake(0.5); this.spark(_a.set(this.pos.x, this.pos.y + 14, this.pos.z), 50, 50, [6, 0.8, 0.6], 1.2, 0.5); }
-    else if (k === 'xi' || k === 'fau') { this.spE = 0; this.salvo = { t: 0, n: 0, f: this.foes(900, 0.9) }; GM.audio.servo(this.pos, 1.6); }
+    else if (k === 'xi' || k === 'fau') { this.spE = 0; this.salvo = { t: 0, n: 0, f: k === 'xi' ? this.hunt() : this.foes(900, 0.9) }; GM.audio.servo(this.pos, 1.6); }
     else if (k === 'god') { this.spE = 0; this.gf = { t: 0 }; GM.audio.servo(this.pos, 2); GM.audio.boost(this.pos, 1.2); }
     else if (k === 'gouf') this.hook();
   }
@@ -272,8 +273,13 @@ export class Ms extends Mech {
     if (this.salvo) {
       const q = this.salvo, fa = k === 'fau', N = fa ? 26 : 18; q.t += dt; this.m.root.updateMatrixWorld(true); if (Ms.alive(q.f[0])) this.aimV.set(q.f[0].pos.x, q.f[0].pos.y + q.f[0].up, q.f[0].pos.z);
       while (q.n < N && q.t > 0.25 + q.n * (fa ? 0.08 : 0.055)) {
-        const i = q.n++, s = i % 2 ? 1 : -1, t = q.f.length ? q.f[i % Math.min(8, q.f.length)] : null, mz = new V();
+        const i = q.n++, s = i % 2 ? 1 : -1, t = q.f.length ? q.f[i % Math.min(fa ? 8 : 3, q.f.length)] : null, mz = new V();
         if (fa) B.pack.localToWorld(mz.set(s * (3.5 + (i % 3)), 5 + (i % 5) * 0.8, 1.5)); else B[i % 4 < 2 ? (s > 0 ? 'Rknee' : 'Lknee') : 'body'].localToWorld(mz.set(i % 4 < 2 ? s * 1.6 : s * 2.4, i % 4 < 2 ? -2 : 1.5, i % 4 < 2 ? -1.5 : -2.5));
+        if (!fa) { // Ξ: 横と上へ散らばって出て、そこから追いかける
+          const a = i * 2.4, o = new V(Math.cos(a), Math.sin(a), 0).applyAxisAngle(UP, this.yaw), f = _d.copy(this.aimV).sub(mz).normalize().clone(), dir = f.clone().multiplyScalar(0.55).add(o).setY(0.25 + Math.abs(o.y) * 0.8).normalize();
+          this.missile(mz, dir, Ms.alive(t) ? t : null, { life: 9, r: 7, fun: { o, d: f, at: mz.clone().addScaledVector(f, 260), seek: () => { const L = this.dead || this.gone || !this.m ? [] : this.hunt(); return L.length ? L[Math.floor(Math.random() * Math.min(3, L.length))].o : null; } } });
+          if (i % 3 === 0) GM.audio.cannon(mz); continue;
+        }
         const d = _d.copy(this.aimV).sub(mz).normalize(); d.x += (Math.random() - 0.5) * (t ? 0.9 : 0.12); d.y += t ? Math.random() * 0.6 : (Math.random() - 0.5) * 0.1; d.z += (Math.random() - 0.5) * (t ? 0.9 : 0.12); d.normalize();
         this.missile(mz, d, Ms.alive(t) ? t : null, fa ? { dmg: 700 } : null); if (i % 3 === 0) GM.audio.cannon(mz);
         if (fa && (i === 5 || i === 15)) { this.shell(B.pack.localToWorld(new V(i === 5 ? -4 : 4, 11.3, 4.3)), 170, { rocket: true, r: 12, dmg: 3000, pow: 1.8, snd: 'cannon' }); GM.camShake(0.8); }
