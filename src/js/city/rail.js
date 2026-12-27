@@ -16,6 +16,7 @@ const CAR_GAP = 0.8, NCAR = 3, FAR = 150; // FAR: これより遠い電車は簡
 const BOGIE = 7; // 車両のまん中から台車まで
 const TRAIN_L = NCAR * CAR_L + (NCAR - 1) * CAR_GAP;
 const TRACK = 2.2, PLAT0 = 3.75;
+const SDT = 0.5; // 時刻表の刻み（秒）
 const SEC = 400; // 見た目と当たり判定を作る区間の長さ
 const CENTRAL = 'セントラル';
 
@@ -185,6 +186,7 @@ export class Rail {
     GM.P.isPlayer = true;
     this.sections = new Map();
     this.trains = [];
+    this.clk = 0; this.base = null; // 運行の時計（秒）。base: オンラインのとき、実時間との差
     this.ride = null;   // { tr, k, lx, lz, lyaw, sit }
     this.under = null;  // { L, st }
     this.passengers = [];
@@ -194,22 +196,16 @@ export class Rail {
       L.geo = [0, 1, 2].map((k) => ({ ...carGeo(L, k), far: farGeo(L, k) }));
       // 電車の本数: 1 往復にかかる時間から、どの駅でも 2 分おき（片道ずつ）に来るように決める。
       // 1 編成の 1 往復を先に走らせて記録し、その時間を n 等分した所に並べる（どれも同じ動きなので間隔はくずれない）
-      const pro = { L, dir: 1, j: 0, s: L.st[0].s + TRAIN_L / 2, v: 0, state: 'dwell', t: 0, door: 0, next: 0 };
-      const snaps = [], SDT = 0.5;
-      let T = 0;
+      // 位置は時計（this.clk）だけで決まるので、オンラインでは時計を合わせれば全員同じ所を走る
+      const pro = { L, dir: 1, j: 0, s: L.st[0].s + TRAIN_L / 2, v: 0, state: 'run', t: 0, door: 0, next: 1 }, tab = [];
       for (let guard = 0; guard < 60000; guard++) {
-        snaps.push({ dir: pro.dir, j: pro.j, s: pro.s, v: pro.v, state: pro.state, t: pro.t, next: pro.next });
+        tab.push({ dir: pro.dir, j: pro.j, s: pro.s, v: pro.v, state: pro.state, t: pro.t, next: pro.next });
         const wasBack = pro.dir < 0;
-        this.runTrain(pro, SDT); T += SDT;
+        this.runTrain(pro, SDT);
         if (wasBack && pro.dir > 0) break; // 1 往復
       }
-      const n = Math.min(70, Math.max(2, Math.round(T / 120)));
-      for (let t = 0; t < n; t++) {
-        const q = snaps[Math.min(snaps.length - 1, Math.floor((t / n) * snaps.length))];
-        const tr = this.makeTrain(L, q.dir, q.j, scene);
-        Object.assign(tr, { dir: q.dir, j: q.j, s: q.s, v: q.v, state: q.state, t: q.t, next: q.next });
-        this.trains.push(tr);
-      }
+      L.tab = tab; const T = tab.length * SDT, n = Math.min(70, Math.max(2, Math.round(T / 120)));
+      for (let t = 0; t < n; t++) { const tr = this.makeTrain(L, 1, 0, scene); tr.off = t / n * T; this.trains.push(tr); this.seek(tr); }
     }
     // 地下鉄の入口の穴（歩道を描かない）。街を作る前に登録する
     for (const L1 of SUBWAYS()) for (const S of L1.st) for (const e of entrances(L1, S)) {
@@ -266,7 +262,8 @@ export class Rail {
     const GM = this.GM, P = GM.P;
     this.uSelf.value = 0.04 + night * 0.1; this.uWin.value = night * 0.75;
     // 電車の運行
-    for (const tr of this.trains) this.runTrain(tr, dt);
+    this.tick(dt);
+    for (const tr of this.trains) this.seek(tr);
     // 地下にいるか（位置で決める。死んだり捕まったりして地上へ移っても自然に戻る）
     if (P.car || this.ride) this.under = null;
     else { const zn = this.zone(P.pos.x, P.pos.z, P.pos.y + 0.05); this.under = zn && zn.deep ? zn : null; }
@@ -285,6 +282,7 @@ export class Rail {
         c.y = (yf + yb) / 2; c.gr = (yf - yb) / (2 * BOGIE); // 前後の台車が線路にのる高さと、前へ 1m 進むごとの上がり（坂）
         c.yaw = Math.atan2(f.tx * tr.dir, f.tz * tr.dir);
         c.s = s;
+        c.grp.position.set(c.x, c.y, c.z); // 描くのには使わない（行列は下で直に入れる）。hideCity がこの高さを見て、地下にいるとき頭上の物を隠す
         c.grp.visible = show;
         if (show) { const fr = Math.hypot(c.x - camPos.x, c.y - camPos.y, c.z - camPos.z) > FAR; if (fr !== c.far.visible) { c.far.visible = fr; for (const m of c.close) m.visible = !fr; } 
           // 坂では床をホームと同じ傾きにする。ドアや柱は垂直のまま（ホームも同じ作り）なので、どこでも床の高さがそろう
@@ -304,6 +302,43 @@ export class Rail {
     else if (!P.car && !P.mech) this.footInteract(dt);
   }
 
+  // 時計を進める。オンラインは実時間に合わせる（画面が裏にあった・重かった分も遅れない）。小さなずれは速さを 5% まで変えてなめらかに直す
+  tick(dt) {
+    const net = this.GM.net, now = performance.now() / 1000;
+    if (!net || !net.on) { this.base = null; this.clk += dt; return; }
+    if (this.base === null) this.base = this.clk + dt - now;
+    const e = this.base + now - this.clk;
+    this.clk += Math.abs(e - dt) > 1.5 ? e : dt + clamp(e - dt, -0.05 * dt, 0.05 * dt);
+  }
+  netClock() { return this.base === null ? this.clk : this.base + performance.now() / 1000; }
+  // 参加者: ホストの時計に合わせる
+  syncClock(t, snap) {
+    const b = t - performance.now() / 1000;
+    if (this.base === null || snap || Math.abs(b - this.base) > 1) this.base = b; else this.base += (b - this.base) * 0.3;
+  }
+  // 時計の時刻の位置へ（時刻表の間はなめらかにつなぐ）
+  seek(tr) {
+    const L = tr.L, N = L.tab.length, st = L.st, q = (((this.clk + tr.off) / SDT) % N + N) % N, i = Math.min(N - 1, Math.floor(q)), f = q - i, a = L.tab[i], b = L.tab[(i + 1) % N];
+    const mine = this.ride && this.ride.tr === tr, was = tr.state;
+    if (mine && a.dir !== tr.dir) { const r = this.ride; r.k = NCAR - 1 - r.k; r.lx = -r.lx; r.lz = -r.lz; r.lyaw += Math.PI; } // 折り返し
+    tr.dir = a.dir; tr.j = a.j; tr.next = a.next; tr.state = a.state;
+    if (a.state === 'dwell') {
+      const t = tr.t = a.t + f * SDT, dwell = tr.j === 0 || tr.j === st.length - 1 ? 26 : 15;
+      tr.s = a.s; tr.v = 0;
+      tr.door = t < 1 ? 0 : t < 2.5 ? (t - 1) / 1.5 : t < dwell - 3.5 ? 1 : t < dwell - 2 ? 1 - (t - (dwell - 3.5)) / 1.5 : 0;
+      if (mine && was === 'run') {
+        const S = st[tr.j];
+        this.GM.banner(`${S.name}`, `${L.name}　${S.name}駅に到着`, 'small');
+        this.GM.beep(880); setTimeout(() => this.GM.beep(660), 180);
+      }
+      return;
+    }
+    tr.t = 0; tr.door = 0; tr.v = a.v + (b.v - a.v) * f;
+    const m0 = a.v * a.dir * SDT, m1 = b.v * a.dir * SDT, d = b.s - a.s; // 位置と速さが両端で合う 3 次式
+    tr.s = a.s + f * (m0 + f * ((3 * d - 2 * m0 - m1) + f * (m0 + m1 - 2 * d)));
+  }
+
+  // 時刻表を作るときの走らせ方（最初に 1 往復だけ）
   runTrain(tr, dt) {
     const L = tr.L, st = L.st;
     const vmax = L.elev ? 30 : 33, acc = 1.15, dec = 1.25; // 2026-12-15 に速く（元は 19/21 m/s）
@@ -328,21 +363,12 @@ export class Rail {
     tr.s += tr.dir * tr.v * dt;
     if (dist < 0.5 && tr.v < 0.6) {
       tr.s = tgt; tr.v = 0; tr.j = tr.next; tr.state = 'dwell'; tr.t = 0;
-      if (this.ride && this.ride.tr === tr) {
-        const S = st[tr.j];
-        this.GM.banner(`${S.name}`, `${L.name}　${S.name}駅に到着`, 'small');
-        this.GM.beep(880); setTimeout(() => this.GM.beep(660), 180);
-      }
     }
   }
   flip(tr) {
     const S = tr.L.st[tr.j];
     tr.dir = -tr.dir;
     tr.s = S.s + tr.dir * TRAIN_L / 2;
-    if (this.ride && this.ride.tr === tr) {
-      const r = this.ride;
-      r.k = NCAR - 1 - r.k; r.lx = -r.lx; r.lz = -r.lz; r.lyaw += Math.PI;
-    }
   }
 
   // ------------------------------------------------------------ 区間
@@ -585,6 +611,14 @@ export class Rail {
     P.vel.set(0, 0, 0); P.onGround = true;
     // 体の見た目も同じ所へ（電車が動いたあとにもう一度置くので、ずれるとガクガクして見えた）
     const ps = P.person; ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw;
+  }
+  // オンライン: 乗っている電車と車内の位置（ほかの人の画面で同じ車両の中に置く）
+  netTag() { const r = this.ride, R = (v) => Math.round(v * 100) / 100; return r ? [this.trains.indexOf(r.tr), r.k, R(r.lx), R(r.lz), R(r.lyaw), r.sit ? 1 : 0, r.tr.dir] : null; }
+  remotePlace(g, ps, pos) {
+    if (!Array.isArray(g) || g.length !== 7 || !g.every(Number.isFinite)) return;
+    const tr = this.trains[g[0]], m = tr && g[6] !== tr.dir ? -1 : 1, c = tr && tr.cars[m < 0 ? NCAR - 1 - g[1] : g[1]]; if (!c || c.x > 1e8) return; // m: 折り返しの向きがまだちがう
+    this.pasPos(c, { lx: clamp(g[2], -1.8, 1.8) * m, lz: clamp(g[3], -CAR_L / 2, CAR_L / 2) * m }, ps);
+    ps.yaw = c.yaw + g[4] + (m < 0 ? Math.PI : 0); ps.sit = g[5] ? 1 : 0; ps.speed = Math.min(ps.speed, 3.4); pos.set(ps.x, ps.y, ps.z);
   }
   rideTick() {
     const r = this.ride;

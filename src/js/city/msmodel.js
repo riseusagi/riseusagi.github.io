@@ -21,7 +21,7 @@ export function loadMsAsset(k) {
   if (cache[k]) return cache[k];
   const base = new URL('./assets/', import.meta.url);
   const p = cache[k] = Promise.all([
-    fetch(new URL(`ms_${k}.bin?v=6`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+    fetch(new URL(`ms_${k}.bin?v=7`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
     new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=5`, base).href),
   ]).then(([buf, tex]) => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8;

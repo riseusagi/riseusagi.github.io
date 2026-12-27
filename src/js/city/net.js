@@ -10,7 +10,7 @@ import { RIDES, makeRide } from './aircraft.js';
 import { clamp } from './noise.js';
 import { WEAPONS } from './weapons.js';
 import { floorAt } from './world.js';
-import { NetWorld, safeLook } from './networld.js';
+import { NetWorld, safeLook, svcKind, dressCar } from './networld.js';
 import { NetSync } from './netsync.js';
 import { MS_KEYS } from './ms7.js';
 import { MS_INFO } from './msmodel.js';
@@ -375,6 +375,7 @@ export class Net {
       m.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       m.car = c.type; m.col = c.color; m.q = [b.q.x, b.q.y, b.q.z, b.q.w].map((v) => Math.round(v * 1e4) / 1e4);
       if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
+      const sv = svcKind(c); if (sv) m.sv = sv; // パトカー・救急車（ほかの人の画面でもランプと塗り分けを付ける）
       if (c.mods) m.md = packMods(c.mods); // 改造（tuning.js）
       if (c.health < 450) m.hp = Math.round(c.health); // 煙・火（ほかの人の画面にも）
       if (c.burnT > 0) m.bu = 1;
@@ -388,6 +389,7 @@ export class Net {
       m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0; if (ps.climb > 0) { m.cl = Math.round(ps.climb * 100) / 100; m.clh = Math.round((ps.climbH || 1.5) * 10) / 10; } if (P.chute) m.ct = Math.round((P.chuteTurn || 0) * 100) / 100;
       const tag = this.GM.interiors && this.GM.interiors.netTag(); if (tag) m.in = tag; // 建物の中（ほかの人の画面にも部屋を作る）
       const ar = this.GM.airways && this.GM.airways.netTag(); if (ar) m.ar = ar; // 旅客機の中（機体の番号と機内の位置）
+      const rl = this.GM.rail && this.GM.rail.netTag(); if (rl) m.rl = rl; // 電車の中
       if (P.mech) m.mech = P.mech.isMs ? 10 + MS_KEYS.indexOf(P.mech.msk) : P.mech.isF91 ? 3 : P.mech.isRaf ? 2 : 1; // ジムに乗っている（人は描かない。ジムは netsync.js が送る）
     }
     for (const k of ['x', 'y', 'z']) m[k] = Math.round(m[k] * 100) / 100;
@@ -408,7 +410,7 @@ export class Net {
   }
   // 相手の乗り物（物理なしの見た目だけ）
   syncCar(r, dt) {
-    const s = r.st, md = s.car ? cleanMods(s.md) : null, key = s.car ? `${s.car}:${s.col}:${modsKey(md)}` : '';
+    const s = r.st, md = s.car ? cleanMods(s.md) : null, sv = s.sv === 1 || s.sv === 2 ? s.sv : 0, key = s.car ? `${s.car}:${s.col}:${sv}:${modsKey(md)}` : '';
     if (key !== r.carKey) {
       this.dropCar(r);
       r.carKey = key;
@@ -420,6 +422,7 @@ export class Net {
           else if (CARS[s.car]) r.car = new Vehicle(s.car, CARS[s.car], { color: col, scene: GM.scene, plateTex: GM.M.plateTex });
         } catch { r.car = null; }
         // 物理に入れる: 自分では動かないが、当たりは本物の重さで解く（受けた力は持ち主へ送る: netsync.js）
+        if (r.car) dressCar(GM, r.car, sv, col);
         if (r.car && md) applyMods(r.car, md);
         if (r.car) { r.car.remote = true; r.car.netOwner = r; r.car.body.setKinematic(true); r.car.body.netOwnerId = r.id; GM.world.add(r.car.body); }
       }
@@ -486,6 +489,7 @@ export class Net {
           ps.lie = Number(s.lie) || 0; ps.punch = Number(s.pu) || 0;
           ps.climb = clamp(Number(s.cl) || 0, 0, 1); ps.climbH = clamp(Number(s.clh) || 1.5, 0.3, 2.6); // よじ登り
           if (s.ar && this.GM.airways) this.GM.airways.remotePlace(s.ar, ps); // 旅客機の中: 自分の画面の同じ機体に置く
+          if (s.rl && this.GM.rail) this.GM.rail.remotePlace(s.rl, ps, r.pos); // 電車の中
         }
         stepAnim(ps, dt);
         crowd.add(ps);

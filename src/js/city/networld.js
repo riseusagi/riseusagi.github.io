@@ -38,6 +38,14 @@ export function safeLook(l) {
   return o;
 }
 
+// パトカー（1）・救急車（2）の見た目を付ける。塗り替えてあれば、その色にする
+export const svcKind = (c) => (c.cop && c.cop.bar ? 1 : c.amb ? 2 : 0);
+export function dressCar(GM, c, kind, color) {
+  if (!kind || !CARS[c.type]) return;
+  try { (kind === 1 ? GM.police : GM.amb).livery(c); } catch { return; /* 形が違う */ }
+  if (num(color) && c.model.paint) { c.color = color; c.model.paint.color.setHex(color); }
+}
+
 export class NetWorld {
   constructor(net) {
     this.net = net; this.GM = net.GM;
@@ -97,8 +105,9 @@ export class NetWorld {
       if (!nr) continue;
       if (nr.d > 150 && odd && c._nsT !== undefined && now - c._nsT < 0.5) continue; // 遠い車は 1 秒に 4 回
       c._nsT = now; this.sentC.set(this.nid(c), now);
-      const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (c.cop ? 8 : 0) | (c.exploded ? 16 : 0) | ((c.heli && c.rotorK > 0.2) || (c.jet && c.thr > 0.05) ? 32 : 0)
-        | (c.health < 450 ? 64 : 0) | (c.health < 100 || c.burnT > 0 ? 128 : 0) | (c.rocketOn > 0.05 ? 256 : 0); // 煙・火・ロケットの炎
+      const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (svcKind(c) === 1 ? 8 : 0) | (c.exploded ? 16 : 0) | ((c.heli && c.rotorK > 0.2) || (c.jet && c.thr > 0.05) ? 32 : 0)
+        | (c.health < 450 ? 64 : 0) | (c.health < 100 || c.burnT > 0 ? 128 : 0) | (c.rocketOn > 0.05 ? 256 : 0) // 煙・火・ロケットの炎
+        | (c.amb ? 512 : 0) | (c.amb && c.amb.on ? 1024 : 0); // 救急車・回転灯
       const e = [this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)];
       const M = c.model; if (M && M.turret) e.push([Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, r2(M.barrel.position.z)]); // 戦車の砲塔
       if (c.mods) { if (e.length < 15) e.push(0); e.push(packMods(c.mods)); } // 改造（tuning.js）
@@ -202,7 +211,7 @@ export class NetWorld {
       else if (BOATS[x.type]) c = new Boat(x.type, x.color, GM.scene);
       else c = new Vehicle(x.type, CARS[x.type], { color: x.color, scene: GM.scene, plateTex: GM.M.plateTex, darkRims: !!CARS[x.type].geo.sporty });
     } catch { return; }
-    if (x.cop && CARS[x.type]) { try { GM.police.livery(c); } catch { /* 形が違う */ } }
+    dressCar(GM, c, x.cop ? 1 : x.f & 512 ? 2 : 0, x.color);
     c.netProxy = x; c.remote = true; c.health = 1000;
     if (GM.seen) GM.seen(x.type); // 図鑑: ほかの人が出した物も見たことになる
     if (x.md) applyMods(c, x.md);
@@ -230,6 +239,7 @@ export class NetWorld {
     c.speed = c.vf = x.vel.length();
     c.lights = !!(x.f & 1); c.brake = x.f & 2 ? 1 : 0;
     if (c.cop && c.cop.bar && !!(x.f & 4) !== !!c.cop.on) GM.police.setBar(c, !!(x.f & 4));
+    if (c.amb) { const on = !!(x.f & 1024); if (on || c.amb.on) GM.amb.setLamps(c, on, GM.time); c.amb.on = on; }
     if ((x.f & 16) && !c.exploded) {
       c.exploded = true;
       GM.effects.explode(b.pos, x.vel); GM.audio.explosion(b.pos);
@@ -307,7 +317,7 @@ export class NetWorld {
   giveCar(c, to, enter) {
     const b = c.body;
     const d = {
-      type: c.type, color: num(c.color) ? c.color : 0x888888, cop: c.cop ? 1 : 0, hp: Math.round(c.health || 1000), park: c.ai && c.ai.state === 'parked' ? 1 : 0,
+      type: c.type, color: num(c.color) ? c.color : 0x888888, cop: c.cop ? 1 : 0, amb: c.amb ? 1 : 0, hp: Math.round(c.health || 1000), park: c.ai && c.ai.state === 'parked' ? 1 : 0,
       p: [r2(b.pos.x), r2(b.pos.y), r2(b.pos.z)], q: [r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w)], v: [r1(b.v.x), r1(b.v.y), r1(b.v.z)], w: [r2(b.w.x), r2(b.w.y), r2(b.w.z)],
       tank: c.tank ? 1 : 0, cheat: c.cheat ? 1 : 0, md: packMods(c.mods) || 0,
     };
@@ -353,7 +363,7 @@ export class NetWorld {
     b.v.set(d.v[0], d.v[1], d.v[2]); b.w.set(d.w[0], d.w[1], d.w[2]);
     for (const w of c.wheels) { w.omega = b.v.length() / w.R; w.comp = w.rest * 0.5; }
     c.health = clamp(Number(d.hp) || 1000, 1, 1000);
-    if (d.cop) { try { GM.police.livery(c); } catch { /* 形が違う */ } }
+    dressCar(GM, c, d.cop ? 1 : d.amb ? 2 : 0, d.color);
     if (d.tank && c.spec.tank) c.tank = { fireT: 0, seeT: 0, sees: false, path: null, pathT: 0, recoil: 0, deadT: 0, paid: false };
     if (d.cheat) { c.owned = true; c.cheat = true; } // チートで出した車: 乗った人のものに
     c.syncVisual(1);

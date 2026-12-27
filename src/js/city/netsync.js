@@ -95,7 +95,7 @@ export class NetSync {
     const GM = this.GM, W = GM.weather;
     const m = { t, hr: r3(GM.hour), wx: [W.kind, W.target.rain, W.target.fog, W.target.cloud, r3(W.rain), r3(W.fog), r3(W.cloud)] };
     const R = GM.rail;
-    if (R && R.trains) m.tn = R.trains.map((tr) => [r2(tr.s), r2(tr.v), tr.dir, tr.j, tr.next ?? tr.j, tr.state === 'dwell' ? 1 : 0, r2(tr.t || 0)]);
+    if (R) m.tc = r3(R.netClock()); // 電車の時計
     return m;
   }
   applyWorld(m, snap) {
@@ -113,19 +113,7 @@ export class NetSync {
       if (snap || Math.abs(W.cloud - wx[6]) > 0.12) W.cloud = wx[6];
       if (snap) W.changed = true;
     }
-    const R = GM.rail;
-    if (R && R.trains && Array.isArray(m.tn) && m.tn.length === R.trains.length) {
-      R.trains.forEach((tr, i) => {
-        const e = m.tn[i];
-        if (!Array.isArray(e) || e.length < 7 || !e.every(num)) return;
-        const L = tr.L.st.length, j = clamp(e[3] | 0, 0, L - 1), nx = clamp(e[4] | 0, 0, L - 1);
-        const st = e[5] === 1 ? 'dwell' : 'run';
-        if (snap || st !== tr.state || j !== tr.j || (e[2] > 0 ? 1 : -1) !== tr.dir || Math.abs(e[0] - tr.s) > 6) {
-          tr.s = e[0]; tr.v = e[1]; tr.dir = e[2] > 0 ? 1 : -1; tr.j = j; tr.next = nx; tr.state = st; tr.t = e[6];
-          if (st === 'run') tr.door = 0;
-        } else { tr.s += (e[0] - tr.s) * 0.3; tr.v = e[1]; if (st === 'dwell') tr.t += (e[6] - tr.t) * 0.5; }
-      });
-    }
+    if (GM.rail && num(m.tc)) GM.rail.syncClock(m.tc, snap);
   }
   // ホスト: 新しく来た人に世界をまるごと送る
   welcome(peer) {
