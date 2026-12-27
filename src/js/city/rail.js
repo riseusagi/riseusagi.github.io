@@ -1,8 +1,8 @@
 // 鉄道: 高架 3 本（セントラル線・ノース線・サウス線）と地下鉄 3 本（メトロ1〜3号線）。島の端（海岸の手前）まで走り、町ごとに駅がある。駅（ホーム・階段・地下の駅）と、中を歩ける電車
 // 線路は幹線道路（a,i）の真上・真下を通る。s は道路に沿った座標
+import { CAR_L, CAR_HW, FLOOR, DOORS, DOOR_HW, carGeo, farGeo, doorGeo, carMaterials } from './traincar.js';
 import * as THREE from 'three';
 import { G, lineCenter, lineSlope, baseHeight, urban, coastDist, cellInfo, ROADS, lineClass, CURB, smoothHeightAt, heightAt, floorHooks, groundHoles, placeName, streetName } from './world.js';
-import { MeshBuilder } from './meshbuilder.js';
 import { makeStatic } from './chunks.js';
 import { hash01, clamp, smooth } from './noise.js';
 import { makePerson, randomLook, stepAnim } from './human.js';
@@ -12,9 +12,8 @@ import { planBends, planBores, railShift, boreAt, inBore } from './bores.js';
 import { signTexture } from './signs.js';
 
 const TAU = Math.PI * 2;
-const CAR_L = 20, CAR_GAP = 0.8, NCAR = 3, CAR_HW = 1.45, FLOOR = 1.1;
+const CAR_GAP = 0.8, NCAR = 3, FAR = 150; // FAR: これより遠い電車は簡単な形で描く
 const TRAIN_L = NCAR * CAR_L + (NCAR - 1) * CAR_GAP;
-const DOORS = [-6.5, 0, 6.5], DOOR_HW = 0.65;
 const TRACK = 2.2, PLAT0 = 3.75;
 const SEC = 400; // 見た目と当たり判定を作る区間の長さ
 const CENTRAL = 'セントラル';
@@ -116,37 +115,6 @@ function setupLine(L) {
   if (L.elev && L.ok) { L.roadY = (s) => roadY(L, s); planBends(L); L.yc.clear(); planBores(L, railY, frame); }
 }
 
-// ---------------------------------------------------------------- 形を作る道具
-function qf(mb, A, B, C, D, col, hx, hy, hz) {
-  const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = D[0] - A[0], vy = D[1] - A[1], vz = D[2] - A[2];
-  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-  const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-  if (nx * hx + ny * hy + nz * hz < 0) { nx = -nx; ny = -ny; nz = -nz; }
-  mb.col = col;
-  mb.face(A, B, C, D, nx, ny, nz, [0, 0, 1, 0, 1, 1, 0, 1]);
-}
-const P = (f, o, y) => [f.x + f.rx * o, y, f.z + f.rz * o];
-// 線に沿った帯状の箱（f0→f1 の区間、横 oa..ob、高さ ya..yb）。faces: t 上 b 下 l 左(oa) r 右(ob)
-function slab(mb, f0, f1, oa, ob, ya0, yb0, ya1, yb1, col, faces = 'tblr') {
-  const tx = f1.x - f0.x, tz = f1.z - f0.z;
-  if (faces.includes('t')) qf(mb, P(f0, oa, yb0), P(f0, ob, yb0), P(f1, ob, yb1), P(f1, oa, yb1), col, 0, 1, 0);
-  if (faces.includes('b')) qf(mb, P(f0, oa, ya0), P(f0, ob, ya0), P(f1, ob, ya1), P(f1, oa, ya1), col, 0, -1, 0);
-  if (faces.includes('l')) qf(mb, P(f0, oa, ya0), P(f1, oa, ya1), P(f1, oa, yb1), P(f0, oa, yb0), col, -f0.rx, 0, -f0.rz);
-  if (faces.includes('r')) qf(mb, P(f0, ob, ya0), P(f1, ob, ya1), P(f1, ob, yb1), P(f0, ob, yb0), col, f0.rx, 0, f0.rz);
-  void tx; void tz;
-}
-// 線の向きにそろえた箱（中心 o 横・s 縦の位置、半分の大きさ ho, hs）
-function obox(mb, f, o, ds, ho, hs, y0, y1, col, faces = 'tlrfk') {
-  const c = { x: f.x + f.rx * o + f.tx * ds, z: f.z + f.rz * o + f.tz * ds };
-  const Q = (a, b, y) => [c.x + f.rx * a + f.tx * b, y, c.z + f.rz * a + f.tz * b];
-  if (faces.includes('t')) qf(mb, Q(-ho, -hs, y1), Q(ho, -hs, y1), Q(ho, hs, y1), Q(-ho, hs, y1), col, 0, 1, 0);
-  if (faces.includes('b')) qf(mb, Q(-ho, -hs, y0), Q(ho, -hs, y0), Q(ho, hs, y0), Q(-ho, hs, y0), col, 0, -1, 0);
-  if (faces.includes('l')) qf(mb, Q(-ho, -hs, y0), Q(-ho, hs, y0), Q(-ho, hs, y1), Q(-ho, -hs, y1), col, -f.rx, 0, -f.rz);
-  if (faces.includes('r')) qf(mb, Q(ho, -hs, y0), Q(ho, hs, y0), Q(ho, hs, y1), Q(ho, -hs, y1), col, f.rx, 0, f.rz);
-  if (faces.includes('f')) qf(mb, Q(-ho, hs, y0), Q(ho, hs, y0), Q(ho, hs, y1), Q(-ho, hs, y1), col, f.tx, 0, f.tz);
-  if (faces.includes('k')) qf(mb, Q(-ho, -hs, y0), Q(ho, -hs, y0), Q(ho, -hs, y1), Q(-ho, -hs, y1), col, -f.tx, 0, -f.tz);
-  return c;
-}
 export function ostatic(f, o, ds, ho, hs, y0, y1, extra) {
   const cx = f.x + f.rx * o + f.tx * ds, cz = f.z + f.rz * o + f.tz * ds;
   return makeStatic(cx, (y0 + y1) / 2, cz, ho, (y1 - y0) / 2, hs, Math.atan2(f.tx, f.tz), extra);
@@ -174,105 +142,17 @@ export function stairFloor(e, s) {
   return e.gy - Math.ceil((e.sTop - s) / e.run - 1e-6) * e.rise;
 }
 
-// 自分で光る（地下・車内が夜でも見える）材質
-function selfLit(mat, u) {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uSelf = u;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSelf;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uSelf;');
-  };
-  mat.customProgramCacheKey = () => 'selflit' + mat.uuid;
-  return mat;
-}
-
-// ---------------------------------------------------------------- 電車の形（ローカル: +Z 前, +X 左, y=0 レール面）
-function buildCarGeo(L) {
-  const body = new MeshBuilder({ color: true }), glass = new MeshBuilder(), lamp = new MeshBuilder();
-  const SIL = [0.78, 0.8, 0.83], DARK = [0.18, 0.19, 0.21], IN = [0.9, 0.89, 0.84], FL = [0.42, 0.44, 0.47], ST = L.col, SEAT = L.seat;
-  const B = (x0, x1, y0, y1, z0, z1, col, f = 'tblrfk') => {
-    const fp = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 }, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
-    const Q = (a, b, y) => [fp.x + a, y, fp.z + b];
-    if (f.includes('t')) qf(body, Q(-hx, -hz, y1), Q(hx, -hz, y1), Q(hx, hz, y1), Q(-hx, hz, y1), col, 0, 1, 0);
-    if (f.includes('b')) qf(body, Q(-hx, -hz, y0), Q(hx, -hz, y0), Q(hx, hz, y0), Q(-hx, hz, y0), col, 0, -1, 0);
-    if (f.includes('l')) qf(body, Q(-hx, -hz, y0), Q(-hx, hz, y0), Q(-hx, hz, y1), Q(-hx, -hz, y1), col, -1, 0, 0);
-    if (f.includes('r')) qf(body, Q(hx, -hz, y0), Q(hx, hz, y0), Q(hx, hz, y1), Q(hx, -hz, y1), col, 1, 0, 0);
-    if (f.includes('f')) qf(body, Q(-hx, hz, y0), Q(hx, hz, y0), Q(hx, hz, y1), Q(-hx, hz, y1), col, 0, 0, 1);
-    if (f.includes('k')) qf(body, Q(-hx, -hz, y0), Q(hx, -hz, y0), Q(hx, -hz, y1), Q(-hx, -hz, y1), col, 0, 0, -1);
-  };
-  const HL = CAR_L / 2, W = CAR_HW, yF = FLOOR, ySill = yF + 0.95, yTop = yF + 1.95, yCeil = yF + 2.3, yRoof = yF + 2.65;
-  // 床下・台車
-  B(-W + 0.1, W - 0.1, 0.35, yF, -HL + 0.3, HL - 0.3, DARK, 'blrfk');
-  for (const z of [-HL + 3, HL - 3]) { B(-1.2, 1.2, 0.05, 0.75, z - 1.3, z + 1.3, [0.12, 0.12, 0.13], 'tlrfk'); for (const zz of [z - 0.9, z + 0.9]) for (const x of [-0.8, 0.8]) B(x - 0.08, x + 0.08, 0, 0.85, zz - 0.43, zz + 0.43, [0.25, 0.25, 0.26], 'lrfk'); }
-  // 床・天井・屋根
-  qf(body, [-W + 0.05, yF, -HL + 0.1], [W - 0.05, yF, -HL + 0.1], [W - 0.05, yF, HL - 0.1], [-W + 0.05, yF, HL - 0.1], FL, 0, 1, 0);
-  qf(body, [-W + 0.05, yCeil, -HL + 0.1], [W - 0.05, yCeil, -HL + 0.1], [W - 0.05, yCeil, HL - 0.1], [-W + 0.05, yCeil, HL - 0.1], IN, 0, -1, 0);
-  qf(body, [-W + 0.25, yRoof, -HL], [W - 0.25, yRoof, -HL], [W - 0.25, yRoof, HL], [-W + 0.25, yRoof, HL], SIL, 0, 1, 0);
-  for (const sx of [-1, 1]) qf(body, [sx * W, yRoof - 0.2, -HL], [sx * (W - 0.25), yRoof, -HL], [sx * (W - 0.25), yRoof, HL], [sx * W, yRoof - 0.2, HL], SIL, sx, 1, 0);
-  for (const sx of [-1, 1]) for (const lx of [0.55]) qf(lamp, [sx * lx - 0.08, yCeil - 0.02, -HL + 0.6], [sx * lx + 0.08, yCeil - 0.02, -HL + 0.6], [sx * lx + 0.08, yCeil - 0.02, HL - 0.6], [sx * lx - 0.08, yCeil - 0.02, HL - 0.6], WHITE3, 0, -1, 0);
-  // 側面: 窓とドア。sx=+1 左(閉じたまま), sx=-1 右(ホーム側で開く)
-  const segs = [[-HL + 0.15, DOORS[0] - DOOR_HW], [DOORS[0] + DOOR_HW, DOORS[1] - DOOR_HW], [DOORS[1] + DOOR_HW, DOORS[2] - DOOR_HW], [DOORS[2] + DOOR_HW, HL - 0.15]];
-  const wall = (sx, z0, z1, y0, y1, colOut) => {
-    qf(body, [sx * W, y0, z0], [sx * W, y0, z1], [sx * W, y1, z1], [sx * W, y1, z0], colOut, sx, 0, 0);
-    qf(body, [sx * (W - 0.06), y0, z0], [sx * (W - 0.06), y0, z1], [sx * (W - 0.06), y1, z1], [sx * (W - 0.06), y1, z0], IN, -sx, 0, 0);
-  };
-  for (const sx of [-1, 1]) {
-    for (const [z0, z1] of segs) {
-      wall(sx, z0, z1, 0.35, yF + 0.72, SIL);
-      wall(sx, z0, z1, yF + 0.72, yF + 0.88, ST);
-      wall(sx, z0, z1, yF + 0.88, ySill, SIL);
-      wall(sx, z0, z1, yTop, yRoof - 0.2, SIL);
-      // 窓の間の柱
-      const len = z1 - z0, nw = len > 3 ? 2 : 1, pw = 0.22;
-      const cuts = [z0, z0 + pw]; if (nw === 2) cuts.push((z0 + z1) / 2 - pw / 2, (z0 + z1) / 2 + pw / 2); cuts.push(z1 - pw, z1);
-      for (let k = 0; k < cuts.length; k += 2) wall(sx, cuts[k], cuts[k + 1], ySill, yTop, SIL);
-      for (let k = 1; k < cuts.length - 1; k += 2) qf(glass, [sx * (W - 0.02), ySill, cuts[k]], [sx * (W - 0.02), ySill, cuts[k + 1]], [sx * (W - 0.02), yTop, cuts[k + 1]], [sx * (W - 0.02), yTop, cuts[k]], WHITE3, sx, 0, 0);
-      // 座席（ロングシート）とつり革のバー
-      const sz0 = z0 + 0.25, sz1 = z1 - 0.25;
-      B(sx > 0 ? W - 0.5 : -W + 0.06, sx > 0 ? W - 0.06 : -W + 0.5, yF, yF + 0.44, sz0, sz1, SEAT, 'tlrfk');
-      B(sx > 0 ? W - 0.14 : -W + 0.06, sx > 0 ? W - 0.06 : -W + 0.14, yF + 0.44, yF + 0.95, sz0, sz1, SEAT, 'tlrfk');
-      B(sx * 0.95 - 0.02, sx * 0.95 + 0.02, yF + 1.85, yF + 1.89, sz0, sz1, [0.7, 0.72, 0.75], 'tblr');
-    }
-    // ドアの上下と、左側は閉じたドア
-    for (const dz of DOORS) {
-      wall(sx, dz - DOOR_HW, dz + DOOR_HW, 0.35, yF, SIL);
-      wall(sx, dz - DOOR_HW, dz + DOOR_HW, yTop + 0.1, yRoof - 0.2, SIL);
-      if (sx > 0) { wall(sx, dz - DOOR_HW, dz + DOOR_HW, yF, yTop + 0.1, [0.72, 0.74, 0.77]); }
-      for (const zz of [dz - DOOR_HW - 0.06, dz + DOOR_HW + 0.06]) B(sx * 1.25 - 0.025, sx * 1.25 + 0.025, yF, yCeil, zz - 0.025, zz + 0.025, [0.8, 0.82, 0.85], 'lrfk');
-    }
-  }
-  // 端: 運転台の窓（両端）と貫通扉
-  for (const sz of [-1, 1]) {
-    const z = sz * HL;
-    const endWall = (x0, x1, y0, y1, col) => {
-      qf(body, [x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], col, 0, 0, sz);
-      qf(body, [x0, y0, z - sz * 0.06], [x1, y0, z - sz * 0.06], [x1, y1, z - sz * 0.06], [x0, y1, z - sz * 0.06], IN, 0, 0, -sz);
-    };
-    endWall(-W, W, 0.35, ySill, SIL); endWall(-W, W, yTop, yRoof - 0.2, SIL);
-    endWall(-W, -0.95, ySill, yTop, SIL); endWall(0.95, W, ySill, yTop, SIL);
-    endWall(-0.95, W > 0 ? -0.9 : 0, ySill, yTop, SIL);
-    qf(glass, [-0.9, ySill, z + sz * 0.02], [0.9, ySill, z + sz * 0.02], [0.9, yTop, z + sz * 0.02], [-0.9, yTop, z + sz * 0.02], WHITE3, 0, 0, sz);
-    endWall(-W, W, yF + 0.72, yF + 0.88, ST);
-    // 前照灯・尾灯
-    for (const x of [-0.95, 0.95]) B(x - 0.12, x + 0.12, yF + 0.5, yF + 0.66, z + sz * 0.01, z + sz * 0.04, [1, 0.95, 0.75], 'tfk');
-  }
-  return { body: body.build(), glass: glass.build(), lamp: lamp.build() };
-}
-const WHITE3 = [1, 1, 1];
-
 // ---------------------------------------------------------------- 本体
 export class Rail {
   constructor(GM) {
     this.GM = GM;
     const scene = GM.scene;
-    this.uSelf = { value: 0.25 };
-    this.concrete = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 });
+    this.uSelf = { value: 0.25 }; this.uWin = { value: 0 };
     this.subs = new SubStations(this, signTexture()); // 地下の駅とトンネルの見た目
     this.elev = new ElevStations(this, this.subs); // 高架の線路と駅の見た目
-    this.trainMat = selfLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35 }), this.uSelf);
+    const CM = carMaterials(LINES, this.uSelf, this.uWin); this.trainMat = CM.body; this.lampMat = CM.lamp;
     this.glassMat = new THREE.MeshStandardMaterial({ color: 0x8fa4b4, roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
-    this.lampMat = new THREE.MeshBasicMaterial({ color: 0xfff4dc });
-    this.doorMat = new THREE.MeshStandardMaterial({ color: 0xc4c9ce, roughness: 0.35, metalness: 0.55 });
-    this.doorGeo = new THREE.BoxGeometry(0.05, 1.95, DOOR_HW);
+    this.doorGeo = doorGeo();
     GM.P.isPlayer = true;
     this.sections = new Map();
     this.trains = [];
@@ -282,8 +162,7 @@ export class Rail {
     for (const L of LINES) {
       setupLine(L);
       if (!L.ok) continue;
-      const g = buildCarGeo(L);
-      L.geo = g;
+      L.geo = [0, 1, 2].map((k) => ({ ...carGeo(L, k), far: farGeo(L, k) }));
       // 電車の本数: 1 往復にかかる時間から、どの駅でも 2 分おき（片道ずつ）に来るように決める。
       // 1 編成の 1 往復を先に走らせて記録し、その時間を n 等分した所に並べる（どれも同じ動きなので間隔はくずれない）
       const pro = { L, dir: 1, j: 0, s: L.st[0].s + TRAIN_L / 2, v: 0, state: 'dwell', t: 0, door: 0, next: 0 };
@@ -322,16 +201,17 @@ export class Rail {
     if (j === 0) tr.dir = 1; if (j === L.st.length - 1) tr.dir = -1;
     tr.s = L.st[j].s + tr.dir * TRAIN_L / 2;
     for (let k = 0; k < NCAR; k++) {
-      const grp = new THREE.Group();
-      const body = new THREE.Mesh(L.geo.body, this.trainMat); body.castShadow = true; body.receiveShadow = true;
-      const glass = new THREE.Mesh(L.geo.glass, this.glassMat); glass.renderOrder = 3;
-      const lamp = new THREE.Mesh(L.geo.lamp, this.lampMat);
-      const doors = new THREE.InstancedMesh(this.doorGeo, this.doorMat, DOORS.length * 2);
-      doors.frustumCulled = false;
-      grp.add(body, glass, lamp, doors);
+      const grp = new THREE.Group(), g = L.geo[k];
+      const body = new THREE.Mesh(g.body, this.trainMat); body.castShadow = true; body.receiveShadow = true;
+      const glass = new THREE.Mesh(g.glass, this.glassMat); glass.renderOrder = 3;
+      const lamp = new THREE.Mesh(g.lamp, this.lampMat);
+      const doors = new THREE.InstancedMesh(this.doorGeo, this.trainMat, DOORS.length * 2);
+      doors.boundingSphere = new THREE.Sphere(new THREE.Vector3(-CAR_HW, FLOOR + 1, 0), 9);
+      const far = new THREE.Mesh(g.far, this.trainMat); far.castShadow = true; far.receiveShadow = true; far.visible = false;
+      grp.add(body, glass, lamp, doors, far);
       grp.visible = false;
       scene.add(grp);
-      tr.cars.push({ grp, doors, k, s: 0, x: 0, y: 0, z: 0, yaw: 0, pas: null });
+      tr.cars.push({ grp, doors, far, close: [body, glass, doors], k, s: 0, x: 0, y: 0, z: 0, yaw: 0, pas: null });
     }
     this.setDoors(tr, 0, true);
     return tr;
@@ -343,7 +223,7 @@ export class Rail {
     for (const c of tr.cars) {
       let i = 0;
       for (const dz of DOORS) for (const sg of [-1, 1]) {
-        m.makeTranslation(-CAR_HW + 0.01, FLOOR + 0.975, dz + sg * (DOOR_HW / 2 + f * DOOR_HW * 0.95));
+        m.makeTranslation(-CAR_HW + 0.035, FLOOR, dz + sg * (DOOR_HW / 2 + f * DOOR_HW * 0.95));
         c.doors.setMatrixAt(i++, m);
       }
       c.doors.instanceMatrix.needsUpdate = true;
@@ -354,7 +234,7 @@ export class Rail {
   // ------------------------------------------------------------ 毎フレーム
   update(dt, camPos, night) {
     const GM = this.GM, P = GM.P;
-    this.uSelf.value = 0.04 + night * 0.1;
+    this.uSelf.value = 0.04 + night * 0.1; this.uWin.value = night * 0.75;
     // 電車の運行
     for (const tr of this.trains) this.runTrain(tr, dt);
     // 地下にいるか（位置で決める。死んだり捕まったりして地上へ移っても自然に戻る）
@@ -375,7 +255,7 @@ export class Rail {
         c.yaw = Math.atan2(f.tx * tr.dir, f.tz * tr.dir);
         c.s = s;
         c.grp.visible = show;
-        if (show) { c.grp.position.set(c.x, c.y, c.z); c.grp.rotation.y = c.yaw; c.grp.updateMatrixWorld(); }
+        if (show) { const fr = Math.hypot(c.x - camPos.x, c.y - camPos.y, c.z - camPos.z) > FAR; if (fr !== c.far.visible) { c.far.visible = fr; for (const m of c.close) m.visible = !fr; } c.grp.position.set(c.x, c.y, c.z); c.grp.rotation.y = c.yaw; c.grp.updateMatrixWorld(); }
       }
       if (show) this.setDoors(tr, tr.door);
     }
@@ -450,7 +330,7 @@ export class Rail {
       this.sections.set(key, this.buildSection(L, k));
     }
     const underView = !!this.under || !!(this.ride && !this.ride.tr.L.elev);
-    for (const sec of this.sections.values()) { if (sec.unders) for (const m of sec.unders) m.visible = underView; if (sec.near) for (const [m, s, r] of sec.near) m.visible = Math.hypot((sec.L.a === 1 ? cam.x : cam.z) - s, (sec.L.a === 1 ? cam.z : cam.x) - sec.L.i * G) < r; }
+    for (const sec of this.sections.values()) { if (sec.unders) for (const m of sec.unders) m.visible = underView; if (sec.near) for (const [m, s, r] of sec.near) { const d = Math.hypot((sec.L.a === 1 ? cam.x : cam.z) - s, (sec.L.a === 1 ? cam.z : cam.x) - sec.L.i * G); m.visible = r > 0 ? d < r : d >= -r; } }
   }
   addStatic(sec, s) {
     const ch = this.GM.chunks;
@@ -469,24 +349,18 @@ export class Rail {
   buildSection(L, k) {
     const sec = { L, k, keys: new Set(), meshes: [] };
     const s0 = Math.max(L.s0, k * SEC), s1 = Math.min(L.s1, (k + 1) * SEC);
-    const mb = new MeshBuilder({ color: true });
-    if (s1 > s0) { if (L.elev) this.elev.build(L, sec, s0, s1); else this.buildSub(L, sec, s0, s1, mb); }
-    if (!mb.empty) {
-      const m = new THREE.Mesh(mb.build(), this.concrete); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false;
-      m.userData.city = true; this.GM.scene.add(m); sec.meshes.push(m);
-    }
+    if (s1 > s0) { if (L.elev) this.elev.build(L, sec, s0, s1); else this.buildSub(L, sec, s0, s1); }
     return sec;
   }
   stationAt(L, s, r = 46) { for (const S of L.st) if (Math.abs(s - S.s) < r) return S; return null; }
 
   // 地下鉄: トンネル・地下の駅（見えるのは地下にいるときだけ）と地上の入口。見た目は substation.js
-  buildSub(L, sec, s0, s1, mb) {
+  buildSub(L, sec, s0, s1) {
     this.subs.build(L, sec, s0, s1);
-    for (const S of L.st) if (S.s >= s0 && S.s < s1) for (const e of entrances(L, S)) this.buildEntrance(L, S, e, sec, mb);
+    for (const S of L.st) if (S.s >= s0 && S.s < s1) { for (const e of entrances(L, S)) this.buildEntrance(L, S, e, sec); this.elev.kiosks(L, S, entrances(L, S), sec); }
   }
   // 入口: 階段まわりの当たり判定と、歩道の小屋
-  buildEntrance(L, S, e, sec, mb) {
-    const KIOSK = [0.3, 0.33, 0.36], ROOF = [0.25, 0.27, 0.3], GLASSY = [0.55, 0.6, 0.62];
+  buildEntrance(L, S, e, sec) {
     const F = (q) => frame(L, q, {}), { oc, sd, yp, gy } = e, hwS = e.hw;
     const pa = Math.min(sd * 7.9, oc - sd * hwS), pb = Math.max(sd * 7.9, oc - sd * hwS);
     for (const d of [e.d0 - 0.1, e.d1 + 0.1]) this.addStatic(sec, ostatic(F(d), (pa + pb) / 2, 0, (pb - pa) / 2, 0.1, yp - 0.3, yp + 2.4, { building: true }));
@@ -497,17 +371,12 @@ export class Rail {
     // 天井の当たり判定（ないとカメラが天井と地面のすき間に入り、穴に見えた）
     this.addStatic(sec, ostatic(F((e.sEnd + e.sOpen) / 2), oc, 0, hwS + 0.2, (e.sOpen - e.sEnd) / 2 + 0.1, gy - 0.5, gy - 0.3, { building: true }));
     this.addStatic(sec, ostatic(F(e.sEnd - 0.05), oc, 0, hwS + 0.1, 0.12, yp - 0.5, gy - 0.35, { building: true }));
-    // 地上の小屋（屋根・横の壁・奥の壁）。手前（+s）が入口
+    // 地上の小屋（横の壁・奥の壁）の当たり判定。見た目は elevated.js の kiosks。手前（+s）が入口
     const len = e.sTop - e.sOpen, fmid = F((e.sOpen + e.sTop) / 2);
     for (const ws of [-1, 1]) {
-      obox(mb, fmid, oc + ws * (hwS + 0.06), 0, 0.06, len / 2, gy, gy + 2.7, ws * sd > 0 ? KIOSK : GLASSY, 'lrtfk');
       this.addStatic(sec, ostatic(fmid, oc + ws * (hwS + 0.06), 0, 0.07, len / 2 + 0.05, yp - 0.5, gy + 2.95, { building: true }));
     }
-    obox(mb, F(e.sOpen - 0.08), oc, 0, hwS + 0.12, 0.08, gy, gy + 2.7, KIOSK, 'lrtfk');
     this.addStatic(sec, ostatic(F(e.sOpen - 0.08), oc, 0, hwS + 0.12, 0.1, gy - 0.4, gy + 2.95, { building: true }));
-    obox(mb, F((e.sOpen + e.sTop) / 2 + 0.2), oc, 0, hwS + 0.25, len / 2 + 0.45, gy + 2.7, gy + 2.95, ROOF, 'tblrfk');
-    obox(mb, F(e.sTop + 1.6), oc + sd * 0.7, 0, 0.08, 0.08, gy, gy + 3.9, [0.4, 0.4, 0.42], 'lrfk');
-    obox(mb, F(e.sTop + 1.6), oc + sd * 0.7, 0, 0.5, 0.12, gy + 3.4, gy + 4.4, L.col, 'tlrfk');
     // 人（市民）は入らない（プレイヤーと警官だけ通れる）
     this.addStatic(sec, ostatic(F(e.sTop + 0.15), oc, 0, hwS + 0.1, 0.12, gy - 0.3, gy + 2.0, { pedOnly: true }));
   }

@@ -204,7 +204,7 @@ export class Pen {
     else if (dir === 'r') this.face(mb, [[o, y - b, s - a], [o, y - b, s + a], [o, y + b, s + a], [o, y + b, s - a]], [1, 0, 0], col, uv);
     else if (dir === 'f') this.face(mb, [[o + a, y - b, s], [o - a, y - b, s], [o - a, y + b, s], [o + a, y + b, s]], [0, 0, 1], col, uv);
     else if (dir === 'k') this.face(mb, [[o - a, y - b, s], [o + a, y - b, s], [o + a, y + b, s], [o - a, y + b, s]], [0, 0, -1], col, uv);
-    else { const g = o > 0 ? 1 : -1; this.face(mb, [[o + g * b, y, s - g * -a], [o + g * b, y, s - g * a], [o - g * b, y, s - g * a], [o - g * b, y, s - g * -a]], [0, 1, 0], col, uv); }
+    else { const g = o > 0 ? 1 : -1; this.face(mb, [[o + g * b, y, s - g * a], [o + g * b, y, s + g * a], [o - g * b, y, s + g * a], [o - g * b, y, s - g * a]], [0, 1, 0], col, uv); }
   }
 }
 
@@ -392,6 +392,7 @@ export class SubStations {
     for (const [a, b] of [[e.d0, e.d0 + 0.26], [e.d1 - 0.26, e.d1]]) { const m = (a + b) / 2; p.box(H.metal, pa - 0.35, pb + 0.25, yp, yp + 1.0, a, b, [0.72, 0.74, 0.76]); for (const x of [pa - 0.1, pb]) p.box(H.glow, x - 0.1, x + 0.1, yp + 1.0, yp + 1.012, m - 0.09, m + 0.09, [0.15, 0.7, 2.0], 't'); this.rail.addStatic(sec, ostatic(frame(L, m, {}), (pa + pb) / 2 - 0.05, 0, (pb - pa) / 2 + 0.3, 0.13, yp, yp + 1.0, {})); }
     // 地上の看板
     p.box(H.paint, oc - hw - 0.2, oc + hw + 0.2, gy + 2.06, gy + 2.7, e.sTop + 0.5, e.sTop + 0.62, [0.06, 0.12, 0.24], 'f'); /* 裏は描かない（上がってくるときに視界をふさぐ） */ p.art(H.own, 'f', [oc, gy + 2.38, e.sTop + 0.625], 2.4, 0.6, CELL.gate, 0.95);
+    { const c = oc + sd * 0.7, q = e.sTop + 1.6; for (const d of [1, -1]) p.art(H.own, d > 0 ? 'f' : 'k', [c, gy + 3.39, q + d * 0.076], 1.16, 0.29, CELL.gate, 1); } // 案内の柱の駅名
     void stairFloor;
   }
   // 発車標の板（両面）を ds の位置に置く

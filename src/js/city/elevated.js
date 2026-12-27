@@ -85,6 +85,32 @@ export class ElevStations {
       this.add(sec, T, fs, own, S.s, 0); this.add(sec, F, fs, own, S.s, 260, false);
     }
   }
+  // 地下鉄の入口の小屋: 石の腰壁・ガラスと金属の枠・薄い屋根・案内の柱。駅ごとに 2 つまとめて作る（ガラスと細かい物は近くだけ、遠くはガラスの代わりに暗い板）
+  kiosks(L, S, ents, sec) {
+    const f0 = frame(L, S.s, {}), T = this.set(f0), F = this.set(f0), A = this.set(f0), at = ents[0].sTop, FR = [0.13, 0.14, 0.15], ST = [0.9, 0.89, 0.86];
+    for (const e of ents) {
+      const { oc, sd, gy, hw } = e, a = e.sOpen, b = e.sTop, w = hw + 0.13, m = (a + b) / 2, p = new Pen(L, m, oc, () => gy);
+      for (const g of [-1, 1]) {
+        const X = (u, v) => (g > 0 ? [oc + u, oc + v] : [oc - v, oc - u]);
+        p.box(T.tile, ...X(hw + 0.005, w), gy, gy + 0.42, a, b, [0.34, 0.35, 0.37], 'lrf'); p.box(T.paint, ...X(hw - 0.02, w + 0.02), gy + 0.42, gy + 0.47, a, b, ST, 'tlrf');
+        for (const s of [a + 0.05, m, b - 0.05]) p.box(T.paint, ...X(hw + 0.02, w - 0.01), gy + 0.47, gy + 2.7, s - 0.045, s + 0.045, FR, 'lrfk');
+        p.box(F.metal, ...X(hw + 0.04, w - 0.03), gy + 1.5, gy + 1.54, a, b, STEEL, 'tblr'); p.box(F.paint, ...X(hw + 0.055, hw + 0.075), gy + 1.24, gy + 1.36, a, b, L.col, 'lr'); // 手すりの高さの桟と、ガラスの帯
+        p.face(F.glass, [[oc + g * (hw + 0.065), gy + 0.47, a], [oc + g * (hw + 0.065), gy + 0.47, b], [oc + g * (hw + 0.065), gy + 2.7, b], [oc + g * (hw + 0.065), gy + 2.7, a]], [g, 0, 0], WHITE, [0, 0, 1, 0, 1, 1, 0, 1]);
+        p.box(A.paint, ...X(hw + 0.05, hw + 0.08), gy + 0.47, gy + 2.7, a, b, [0.16, 0.2, 0.23], 'lr');
+      }
+      // 奥の壁（裏に路線図と時刻表）
+      p.box(T.tile, oc - w, oc + w, gy, gy + 2.7, a - 0.16, a, [0.93, 0.92, 0.89], 'lrfk'); p.box(T.tile, oc - w - 0.01, oc + w + 0.01, gy, gy + 0.42, a - 0.17, a - 0.1, [0.34, 0.35, 0.37], 'lrk');
+      p.box(F.metal, oc - 1.02, oc + 1.02, gy + 0.98, gy + 1.94, a - 0.2, a - 0.16, STEEL, 'tblrk'); p.art(F.art, 'k', [oc - 0.31, gy + 1.46, a - 0.205], 1.3, 0.65, ART.map, 0.95); p.art(F.art, 'k', [oc + 0.67, gy + 1.46, a - 0.205], 0.62, 0.62, ART.time, 0.95);
+      // 屋根: 薄い板・ふちの帯・天井の照明
+      const r0 = a - 0.42, r1 = b + 0.6, R = w + 0.27; p.box(T.paint, oc - R, oc + R, gy + 2.7, gy + 2.9, r0, r1, [0.2, 0.21, 0.225], 'tlrfk'); p.box(T.paint, oc - R - 0.012, oc + R + 0.012, gy + 2.735, gy + 2.785, r0 - 0.012, r1 + 0.012, L.col, 'lrfk'); p.box(T.paint, oc - R, oc + R, gy + 2.7, gy + 2.71, r0, r1, [0.78, 0.78, 0.76], 'b');
+      p.box(T.paint, oc - R + 0.25, oc + R - 0.25, gy + 2.9, gy + 2.98, r0 + 0.25, r1 - 0.25, [0.32, 0.33, 0.34], 'tlrfk');
+      for (const o of [-0.7, 0.7]) p.box(F.glow, oc + o - 0.05, oc + o + 0.05, gy + 2.69, gy + 2.695, a + 0.3, b + 0.2, [1.9, 1.85, 1.75], 'b');
+      // 案内の柱（路線の色の板と駅名）
+      const q = b + 1.6, c = oc + sd * 0.7; p.box(T.paint, c - 0.06, c + 0.06, gy, gy + 3.2, q - 0.06, q + 0.06, FR, 'lrfk'); p.box(T.paint, c - 0.16, c + 0.16, gy, gy + 0.1, q - 0.16, q + 0.16, [0.3, 0.3, 0.31], 'tlrfk'); p.box(T.paint, c - 0.62, c + 0.62, gy + 3.2, gy + 3.92, q - 0.07, q + 0.07, FR);
+      for (const d of [1, -1]) p.box(T.glow, c - 0.58, c + 0.58, gy + 3.58, gy + 3.88, q - 0.075, q + 0.075, L.col.map((u) => u * 0.62), d > 0 ? 'f' : 'k');
+    }
+    this.add(sec, T, f0, null, 0, 0); this.add(sec, F, f0, null, at, 130, false); this.add(sec, A, f0, null, at, -130, false);
+  }
   // 橋げたと線路
   deck(L, p, B, sec, a, b, wide, plat) {
     const w = wide ? W : TW, seg = (b - a) / 2 + 0.05, m = (a + b) / 2, fm = frame(L, m, {}), ym = railY(L, m), R = this.rail, stat = (o, ho, h0, h1, x) => R.addStatic(sec, ostatic(fm, o, 0, ho, seg, ym + h0, ym + h1, x || {}));

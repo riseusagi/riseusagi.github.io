@@ -737,99 +737,109 @@ export class ChunkManager {
     setShop(null);
   }
 
-  // ------------------------------------------------------------ 歩道橋・展望台（形は walkways.js）
+  // ------------------------------------------------------------ 歩道橋・展望台（形は walkways.js）。材質は道路の橋と同じ
   buildWalkway(B, w) {
-    const mb = B.walk, us = 3;
-    const CON = [0.8, 0.79, 0.76], RAIL = [0.36, 0.56, 0.5], SIGN = [0.14, 0.34, 0.72], DARK = [0.32, 0.33, 0.35];
-    const ST = (x0, x1, y0, y1, z0, z1, extra) => { if (y1 - y0 < 0.02) return; B.statics.push(makeStatic((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, 0, Object.assign({ walkway: true, friction: 0.4 }, extra))); };
-    const box = (x0, x1, y0, y1, z0, z1, col, st = true) => {
+    const C = B.brC, S = B.brS, CON = [0.93, 0.92, 0.89], LOW = [0.78, 0.77, 0.74], FLOOR = [0.62, 0.61, 0.59], PT = [0.075, 0.2, 0.165], DK = PT.map((v) => v * 0.7), BAR = [0.3, 0.42, 0.38];
+    const ST = (x0, x1, y0, y1, z0, z1) => { if (y1 - y0 < 0.02) return; B.statics.push(makeStatic((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, 0, { walkway: true, friction: 0.4 })); };
+    // 箱（絵の大きさは m 単位）。f: t 上 b 下 l −x r +x k −z f +z
+    const box = (mb, x0, x1, y0, y1, z0, z1, col, f = 'tblrfk') => {
       mb.col = col;
-      mb.face([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], 0, 1, 0, [x0 / us, z0 / us, x1 / us, z0 / us, x1 / us, z1 / us, x0 / us, z1 / us]);
-      mb.face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0, [x0 / us, z0 / us, x1 / us, z0 / us, x1 / us, z1 / us, x0 / us, z1 / us]);
-      mb.face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0, [z0 / us, y0 / us, z1 / us, y0 / us, z1 / us, y1 / us, z0 / us, y1 / us]);
-      mb.face([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], 1, 0, 0, [z0 / us, y0 / us, z1 / us, y0 / us, z1 / us, y1 / us, z0 / us, y1 / us]);
-      mb.face([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], 0, 0, -1, [x0 / us, y0 / us, x1 / us, y0 / us, x1 / us, y1 / us, x0 / us, y1 / us]);
-      mb.face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1, [x0 / us, y0 / us, x1 / us, y0 / us, x1 / us, y1 / us, x0 / us, y1 / us]);
-      if (st) ST(x0, x1, y0, y1, z0, z1);
+      if (f.includes('t')) mb.face([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], 0, 1, 0, [x0, z0, x1, z0, x1, z1, x0, z1]);
+      if (f.includes('b')) mb.face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0, [x0, z0, x1, z0, x1, z1, x0, z1]);
+      if (f.includes('l')) mb.face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0, [z0, y0, z1, y0, z1, y1, z0, y1]);
+      if (f.includes('r')) mb.face([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], 1, 0, 0, [z0, y0, z1, y0, z1, y1, z0, y1]);
+      if (f.includes('k')) mb.face([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], 0, 0, -1, [x0, y0, x1, y0, x1, y1, x0, y1]);
+      if (f.includes('f')) mb.face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1, [x0, y0, x1, y0, x1, y1, x0, y1]);
     };
-    // 階段（部品 p: ax にそって ya → yb）。段・けこみ・側面・手すり、下は詰まった当たり箱
+    // 格子の手すり: 足もとの点 p → q（ななめも可）。当たり箱は別に作る
+    const fence = (p, q) => {
+      const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz); if (l < 0.15) return; const tx = dx / l, tz = dz / l, nx = -tz, nz = tx, sl = (q[1] - p[1]) / l, UV = [0, 0, 1, 0, 1, 1, 0, 1];
+      const V = (a, h, o) => [p[0] + tx * a + nx * o, p[1] + sl * a + h, p[2] + tz * a + nz * o];
+      const side = (a0, a1, h0, h1, o) => { for (const g of [1, -1]) S.face(V(a0, h0, o * g), V(a1, h0, o * g), V(a1, h1, o * g), V(a0, h1, o * g), nx * g, 0, nz * g, UV); };
+      S.col = PT; side(0, l, 1.02, 1.09, 0.035); S.face(V(0, 1.09, -0.035), V(l, 1.09, -0.035), V(l, 1.09, 0.035), V(0, 1.09, 0.035), 0, 1, 0, UV); side(0, l, 0.09, 0.13, 0.02);
+      const np = Math.max(1, Math.round(l / 2)); for (let k = 0; k <= np; k++) { const a = Math.min(l - 0.03, Math.max(0.03, l * k / np)); side(a - 0.03, a + 0.03, 0, 1.03, 0.03); for (const g of [1, -1]) S.face(V(a + g * 0.03, 0, -0.03), V(a + g * 0.03, 0, 0.03), V(a + g * 0.03, 1.03, 0.03), V(a + g * 0.03, 1.03, -0.03), tx * g, 0, tz * g, UV); }
+      S.col = BAR; const nb = Math.round(l / 0.2); for (let k = 1; k < nb; k++) { const a = l * k / nb; side(a - 0.011, a + 0.011, 0.13, 1.02, 0.008); }
+    };
+    // 階段（部品 p: ax にそって ya → yb）。低い所はコンクリートの壁、高い所は鋼のけたで支えて下があく
     const stair = (p) => {
-      const X = p.ax === 'x', L = X ? p.x1 - p.x0 : p.z1 - p.z0;
-      const n = Math.max(3, Math.ceil(Math.abs(p.yb - p.ya) / 0.18));
-      const at = (t) => p.ya + (p.yb - p.ya) * t;
-      const gLow = Math.min(p.ya, p.yb) - 0.25;
-      // 横方向の 2 辺
-      const s0 = X ? p.z0 : p.x0, s1 = X ? p.z1 : p.x1, a0 = X ? p.x0 : p.z0;
-      const P3 = (al, sd, y) => (X ? [al, y, sd] : [sd, y, al]);
-      let prevY = null;
+      const X = p.ax === 'x', L = X ? p.x1 - p.x0 : p.z1 - p.z0, n = Math.max(3, Math.ceil(Math.abs(p.yb - p.ya) / 0.18)), at = (t) => p.ya + (p.yb - p.ya) * t, gLow = Math.min(p.ya, p.yb) - 0.25;
+      const s0 = X ? p.z0 : p.x0, s1 = X ? p.z1 : p.x1, a0 = X ? p.x0 : p.z0, P3 = (al, sd, y) => (X ? [al, y, sd] : [sd, y, al]), up = p.yb > p.ya, dn = up ? -1 : 1; // dn: 下りる向き
+      const cross = (mb, l0, l1, y0, y1, nl, ny) => mb.face(P3(l0, s0, y0), P3(l1, s0, y1), P3(l1, s1, y1), P3(l0, s1, y0), X ? nl : 0, ny, X ? 0 : nl, [l0, s0, l1, s0, l1, s1, l0, s1]);
+      const flank = (mb, sd, sg, l0, l1, y00, y10, y11, y01) => mb.face(P3(l0, sd, y00), P3(l1, sd, y10), P3(l1, sd, y11), P3(l0, sd, y01), X ? 0 : sg, 0, X ? sg : 0, [l0, y00, l1, y10, l1, y11, l0, y01]);
+      const h = Math.abs(p.yb - p.ya) / n;
       for (let j = 0; j < n; j++) {
-        const t0 = j / n, t1 = (j + 1) / n, y = at((t0 + t1) / 2), l0 = a0 + L * t0, l1 = a0 + L * t1;
-        mb.col = CON;
-        mb.face(P3(l0, s0, y), P3(l1, s0, y), P3(l1, s1, y), P3(l0, s1, y), 0, 1, 0, [l0 / us, s0 / us, l1 / us, s0 / us, l1 / us, s1 / us, l0 / us, s1 / us]);
-        // けこみ（前の段との段差）
-        const yr = prevY === null ? gLow : prevY;
-        const nr = y > yr ? -1 : 1; // 上がる向きの反対を向く
-        mb.face(P3(l0, s0, yr), P3(l0, s1, yr), P3(l0, s1, y), P3(l0, s0, y), X ? nr : 0, 0, X ? 0 : nr, [s0 / us, yr / us, s1 / us, yr / us, s1 / us, y / us, s0 / us, y / us]);
-        // 側面（地面まで）
-        for (const [sd, sg] of [[s0, -1], [s1, 1]]) mb.face(P3(l0, sd, gLow), P3(l1, sd, gLow), P3(l1, sd, y), P3(l0, sd, y), X ? 0 : sg, 0, X ? sg : 0, [l0 / us, gLow / us, l1 / us, gLow / us, l1 / us, y / us, l0 / us, y / us]);
-        prevY = y;
+        const t0 = j / n, t1 = (j + 1) / n, y = at((t0 + t1) / 2), l0 = a0 + L * t0, l1 = a0 + L * t1, e = up ? l0 : l1; // e: 段の手前（低い側）のふち
+        C.col = FLOOR; cross(C, l0, l1, y, y, 0, 1); S.col = [0.6, 0.45, 0.08]; cross(S, e - dn * 0.01, e - dn * 0.055, y + 0.004, y + 0.004, 0, 1); // 踏み面とすべり止め
+        C.col = LOW; C.face(P3(e, s0, y - h * 1.6), P3(e, s1, y - h * 1.6), P3(e, s1, y), P3(e, s0, y), X ? dn : 0, 0, X ? 0 : dn, [s0, 0, s1, 0, s1, h, s0, h]); // けこみ
       }
-      // 最後の段の向こう（高い側の端は橋げた・台につながる。低い側の端だけ閉じる）
-      { const lEnd = a0 + L, yE = at(1); if (p.yb < p.ya) mb.face(P3(lEnd, s0, gLow), P3(lEnd, s1, gLow), P3(lEnd, s1, yE), P3(lEnd, s0, yE), X ? 1 : 0, 0, X ? 0 : 1, [0, 0, 1, 0, 1, 0.1, 0, 0.1]); }
-      // 手すり（両側の斜めの板、表裏）
-      mb.col = RAIL;
-      for (const sd of [s0, s1]) {
-        const A = P3(a0, sd, p.ya + 0.05), Bp = P3(a0 + L, sd, p.yb + 0.05), C = P3(a0 + L, sd, p.yb + 1.05), D = P3(a0, sd, p.ya + 1.05);
-        for (const sg of [1, -1]) mb.face(A, Bp, C, D, X ? 0 : sg, 0, X ? sg : 0, [0, 0, L / us, 0, L / us, 0.3, 0, 0.3]);
+      // 横のけた（段をかくす）と裏
+      const D = 0.4;
+      for (const [sd, g] of [[s0, -1], [s1, 1]]) {
+        S.col = PT; flank(S, sd + g * 0.02, g, a0, a0 + L, p.ya - D, p.yb - D, p.yb + 0.14, p.ya + 0.14); flank(S, sd - g * 0.02, -g, a0, a0 + L, p.ya - 0.05, p.yb - 0.05, p.yb + 0.14, p.ya + 0.14);
+        S.face(P3(a0, sd - g * 0.02, p.ya + 0.14), P3(a0 + L, sd - g * 0.02, p.yb + 0.14), P3(a0 + L, sd + g * 0.02, p.yb + 0.14), P3(a0, sd + g * 0.02, p.ya + 0.14), 0, 1, 0, [0, 0, 1, 0, 1, 1, 0, 1]);
+        fence(P3(a0, sd, p.ya + 0.12), P3(a0 + L, sd, p.yb + 0.12));
       }
-      // 当たり: 下の詰まった部分（低いところは歩いて上がれるので作らない）と手すり
+      S.col = DK; cross(S, a0, a0 + L, p.ya - D, p.yb - D, 0, -1);
+      // 低い所の壁（高さ 2.3m まで）と、まん中の柱
+      const tw = Math.min(1, 2.3 / Math.abs(p.yb - p.ya)), lo = up ? a0 : a0 + L, le = lo - dn * L * tw, yl = Math.min(p.ya, p.yb), yh = yl + Math.abs(p.yb - p.ya) * tw;
+      C.col = CON; for (const [sd, g] of [[s0 + 0.03, -1], [s1 - 0.03, 1]]) flank(C, sd, g, lo, le, gLow, gLow, yh - D + 0.05, yl); C.face(P3(le, s0 + 0.03, gLow), P3(le, s1 - 0.03, gLow), P3(le, s1 - 0.03, yh - D + 0.05), P3(le, s0 + 0.03, yh - D + 0.05), X ? -dn : 0, 0, X ? 0 : -dn, [s0, gLow, s1, gLow, s1, yh, s0, yh]);
+      C.face(P3(lo, s0, gLow), P3(lo, s1, gLow), P3(lo, s1, yl + h / 2), P3(lo, s0, yl + h / 2), X ? dn : 0, 0, X ? 0 : dn, [s0, 0, s1, 0, s1, 0.3, s0, 0.3]);
+      if (Math.abs(p.yb - p.ya) > 4) { const tc = 0.76, lc = lo - dn * L * tc, yc = yl + Math.abs(p.yb - p.ya) * tc - D, m = (s0 + s1) / 2, bx = (a, b, y0, y1, hs, col, f) => (X ? box(C, lc - a, lc + b, y0, y1, m - hs, m + hs, col, f) : box(C, m - hs, m + hs, y0, y1, lc - a, lc + b, col, f)); bx(0.18, 0.18, gLow, yc + 0.1, 0.22, CON, 'lrfk'); bx(0.24, 0.24, yc - 0.32, yc - 0.02, 0.62, CON, 'blrfk'); if (X) ST(lc - 0.18, lc + 0.18, gLow, yc, m - 0.22, m + 0.22); else ST(m - 0.22, m + 0.22, gLow, yc, lc - 0.18, lc + 0.18); }
+      // 当たり: 下の詰まった部分（低いところは歩いて上がれるので作らない。高いところは階段の厚みだけ）と手すり
       const m = 6;
       for (let j = 0; j < m; j++) {
-        const t0 = j / m, t1 = (j + 1) / m, l0 = a0 + L * t0, l1 = a0 + L * t1;
-        const lo = Math.min(at(t0), at(t1)), hi = Math.max(at(t0), at(t1));
-        if (lo - gLow > 0.7) { if (X) ST(l0, l1, gLow, lo - 0.05, s0, s1); else ST(s0, s1, gLow, lo - 0.05, l0, l1); }
-        for (const sd of [s0, s1]) { if (X) ST(l0, l1, lo + 0.05, hi + 1.05, sd - 0.06, sd + 0.06); else ST(sd - 0.06, sd + 0.06, lo + 0.05, hi + 1.05, l0, l1); }
+        const t0 = j / m, t1 = (j + 1) / m, l0 = a0 + L * t0, l1 = a0 + L * t1, lw = Math.min(at(t0), at(t1)), hi = Math.max(at(t0), at(t1));
+        if (lw - gLow > 0.7) { const y0 = lw - gLow > 2.5 ? lw - 0.5 : gLow; if (X) ST(l0, l1, y0, lw - 0.05, s0, s1); else ST(s0, s1, y0, lw - 0.05, l0, l1); }
+        for (const sd of [s0, s1]) { if (X) ST(l0, l1, lw + 0.05, hi + 1.05, sd - 0.06, sd + 0.06); else ST(sd - 0.06, sd + 0.06, lw + 0.05, hi + 1.05, l0, l1); }
       }
     };
-    // 手すりの板（まっすぐ）: 当たり箱つき
-    const rail = (x0, x1, z0, z1, y) => box(x0, x1, y, y + 1.1, z0, z1, RAIL);
+    // まっすぐな手すり: 格子と当たり箱
+    const rail = (x0, x1, z0, z1, y) => { ST(x0, x1, y, y + 1.1, z0, z1); if (x1 - x0 > z1 - z0) fence([x0, y, (z0 + z1) / 2], [x1, y, (z0 + z1) / 2]); else fence([(x0 + x1) / 2, y, z0], [(x0 + x1) / 2, y, z1]); };
     if (w.kind === 'bridge') {
-      const { a, uE, uW, vm, dh, SW, Yd } = w;
-      const R = (u0, u1, v0, v1) => (a === 0 ? [Math.min(u0, u1), Math.max(u0, u1), Math.min(v0, v1), Math.max(v0, v1)] : [Math.min(v0, v1), Math.max(v0, v1), Math.min(u0, u1), Math.max(u0, u1)]);
-      const bx = (u0, u1, y0, y1, v0, v1, col, st = true) => { const [x0, x1, z0, z1] = R(u0, u1, v0, v1); box(x0, x1, y0, y1, z0, z1, col, st); };
-      const uA = uW - SW / 2, uB = uE + SW / 2;
-      bx(uA, uB, Yd - 0.6, Yd, vm - dh, vm + dh, CON);                  // 橋げた
-      const t = 0.08;
-      bx(uA, uE - SW / 2, Yd, Yd + 1.1, vm + dh - t, vm + dh, RAIL);       // 手すり（東の階段の口をあける）
-      bx(uW + SW / 2, uB, Yd, Yd + 1.1, vm - dh, vm - dh + t, RAIL);       // 手すり（西の階段の口をあける）
-      bx(uA, uA + t, Yd, Yd + 1.1, vm - dh, vm + dh, RAIL);
-      bx(uB - t, uB, Yd, Yd + 1.1, vm - dh, vm + dh, RAIL);
+      const { a, uE, uW, vm, dh, SW, Yd } = w, R = (u0, u1, v0, v1) => (a === 0 ? [Math.min(u0, u1), Math.max(u0, u1), Math.min(v0, v1), Math.max(v0, v1)] : [Math.min(v0, v1), Math.max(v0, v1), Math.min(u0, u1), Math.max(u0, u1)]);
+      const UF = { t: 't', b: 'b', l: a ? 'k' : 'l', r: a ? 'f' : 'r', k: a ? 'l' : 'k', f: a ? 'r' : 'f' }; // l/r: 道を横切る向き, k/f: 道にそう向き
+      const bx = (mb, u0, u1, y0, y1, v0, v1, col, f = 'tblrfk') => { const [x0, x1, z0, z1] = R(u0, u1, v0, v1); box(mb, x0, x1, Yd + y0, Yd + y1, z0, z1, col, [...f].map((q) => UF[q]).join('')); };
+      const rl = (u0, u1, v0, v1) => { const [x0, x1, z0, z1] = R(u0, u1, v0, v1); rail(x0, x1, z0, z1, Yd); }, uA = uW - SW / 2, uB = uE + SW / 2;
+      // 床版と、その下の鋼のけた・横つなぎ・補剛材
+      { const [x0, x1, z0, z1] = R(uA, uB, vm - dh, vm + dh); ST(x0, x1, Yd - 0.6, Yd, z0, z1); }
+      bx(C, uA, uB, -0.18, 0, vm - dh, vm + dh, FLOOR, 't'); bx(C, uA, uB, -0.18, 0, vm - dh, vm + dh, CON, 'blrfk');
+      for (const g of [-1, 1]) {
+        const v = vm + g * (dh - 0.16); bx(S, uA + 0.1, uB - 0.1, -0.6, -0.18, v - 0.015, v + 0.015, PT, 'kflr'); bx(S, uA + 0.1, uB - 0.1, -0.62, -0.58, v - 0.12, v + 0.12, DK, 'tbkflr');
+        for (let u = uA + 1.2; u < uB - 0.4; u += 1.6) bx(S, u - 0.012, u + 0.012, -0.58, -0.18, g > 0 ? v + 0.015 : v - 0.11, g > 0 ? v + 0.11 : v - 0.015, PT, 'lrkf');
+      }
+      for (let u = uA + 1.2; u < uB - 0.4; u += 3.2) bx(S, u - 0.05, u + 0.05, -0.48, -0.32, vm - dh + 0.18, vm + dh - 0.18, DK, 'blr');
+      const t = 0.08; // 手すり（階段の口をあける）
+      rl(uA, uE - SW / 2, vm + dh - t, vm + dh); rl(uW + SW / 2, uB, vm - dh, vm - dh + t); rl(uA, uA + t, vm - dh, vm + dh); rl(uB - t, uB, vm - dh, vm + dh);
       // 道の上の看板（両面、当たりなし）
       const uc = w.uc, hw = w.hw;
-      for (const g of [1, -1]) { const v = vm + g * dh; if (a === 0) roadBoard(B.neon, uc, v, 0, g, hw - 1, Yd - 0.55, Yd + 0.35); else roadBoard(B.neon, v, uc, g, 0, hw - 1, Yd - 0.55, Yd + 0.35); }
-      // 柱（歩道の上）
+      for (const g of [1, -1]) { const v = vm + g * (dh + 0.02); if (a === 0) roadBoard(B.neon, uc, v, 0, g, hw - 1, Yd - 0.55, Yd + 0.35); else roadBoard(B.neon, v, uc, g, 0, hw - 1, Yd - 0.55, Yd + 0.35); }
+      // 橋脚（歩道の上）: 柱・はり・根元
       for (const u of [uE, uW]) {
-        const [px, , pz] = a === 0 ? [u, 0, vm] : [vm, 0, u];
-        const g = smoothHeightAt(px, pz) + CURB;
-        for (const dv of [-0.75, 0.75]) bx(u - 0.22, u + 0.22, g - 0.2, Yd - 0.6, vm + dv - 0.22, vm + dv + 0.22, DARK);
+        const [px, , pz] = a === 0 ? [u, 0, vm] : [vm, 0, u], g = smoothHeightAt(px, pz) + CURB - Yd;
+        bx(C, u - 0.26, u + 0.26, g - 0.2, -0.95, vm - 0.42, vm + 0.42, CON, 'lrkf'); bx(C, u - 0.34, u + 0.34, -0.97, -0.62, vm - dh + 0.05, vm + dh - 0.05, CON, 'tblrkf'); bx(C, u - 0.36, u + 0.36, g - 0.2, g + 0.12, vm - 0.52, vm + 0.52, LOW, 'tlrkf');
+        const [x0, x1, z0, z1] = R(u - 0.26, u + 0.26, vm - 0.42, vm + 0.42); ST(x0, x1, Yd + g - 0.2, Yd - 0.6, z0, z1);
       }
       stair(w.pieces[1]); stair(w.pieces[2]);
     } else {
       const { px, pz, hs, Y, sx, xa, zs0, zs1, g } = w;
-      box(px - hs, px + hs, Y - 0.4, Y, pz - hs, pz + hs, CON);
+      box(C, px - hs, px + hs, Y - 0.25, Y, pz - hs, pz + hs, FLOOR, 't'); box(C, px - hs, px + hs, Y - 0.25, Y, pz - hs, pz + hs, CON, 'blrfk'); ST(px - hs, px + hs, Y - 0.4, Y, pz - hs, pz + hs);
+      for (const q of [-1, 0, 1]) { box(S, px - hs + 0.1, px + hs - 0.1, Y - 0.5, Y - 0.25, pz + q * (hs - 0.4) - 0.07, pz + q * (hs - 0.4) + 0.07, PT, 'blrfk'); }
       for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
         const cxp = px + dx * (hs - 0.4), czp = pz + dz * (hs - 0.4), rxp = px + dx * (hs - 0.14), rzp = pz + dz * (hs - 0.14);
-        box(cxp - 0.25, cxp + 0.25, g - 0.2, Y - 0.4, czp - 0.25, czp + 0.25, DARK);
-        box(rxp - 0.07, rxp + 0.07, Y, Y + 2.6, rzp - 0.07, rzp + 0.07, DARK); // 屋根の柱は角に寄せる（階段の口をふさがない）
+        box(C, cxp - 0.25, cxp + 0.25, g - 0.2, Y - 0.5, czp - 0.25, czp + 0.25, CON, 'lrfk'); ST(cxp - 0.25, cxp + 0.25, g - 0.2, Y - 0.4, czp - 0.25, czp + 0.25);
+        box(S, rxp - 0.07, rxp + 0.07, Y, Y + 2.6, rzp - 0.07, rzp + 0.07, PT, 'lrfk'); ST(rxp - 0.07, rxp + 0.07, Y, Y + 2.6, rzp - 0.07, rzp + 0.07); // 屋根の柱は角に寄せる（階段の口をふさがない）
       }
-      box(px - hs - 0.3, px + hs + 0.3, Y + 2.6, Y + 2.8, pz - hs - 0.3, pz + hs + 0.3, [0.42, 0.3, 0.24], false); // 屋根
+      { // 四角すいの屋根
+        const e = hs + 0.45, y0 = Y + 2.6, y1 = Y + 3.9, TL = [0.2, 0.1, 0.065]; box(S, px - e, px + e, y0, y0 + 0.12, pz - e, pz + e, [0.12, 0.07, 0.05], 'lrfk'); box(S, px - e, px + e, y0, y0 + 0.12, pz - e, pz + e, [0.5, 0.42, 0.33], 'b');
+        const top = [px, y1, pz], q = [[-e, -e], [e, -e], [e, e], [-e, e]].map(([x, z]) => [px + x, y0 + 0.12, pz + z]), l = Math.hypot(e, y1 - y0); S.col = TL;
+        q.forEach((c, k) => { const d = q[(k + 1) % 4], n = [[0, -1], [1, 0], [0, 1], [-1, 0]][k]; S.triFace(c, d, top, n[0] * (y1 - y0) / l, e / l, n[1] * (y1 - y0) / l, [0, 0, 1, 0, 0.5, 1]); });
+      }
       const t = 0.08;
       // 手すり: 階段の口（x = xa の辺、z が zs0〜zs1）をあける
       rail(px - hs, px + hs, pz - hs, pz - hs + t, Y); rail(px - hs, px + hs, pz + hs - t, pz + hs, Y);
       const xo = px - sx * hs; // 階段のない辺
       rail(Math.min(xo, xo + sx * t), Math.max(xo, xo + sx * t), pz - hs, pz + hs, Y);
-      const za = Math.min(zs0, zs1), zb = Math.max(zs0, zs1);
-      const x1r = Math.min(xa, xa - sx * t), x2r = Math.max(xa, xa - sx * t);
+      const za = Math.min(zs0, zs1), zb = Math.max(zs0, zs1), x1r = Math.min(xa, xa - sx * t), x2r = Math.max(xa, xa - sx * t);
       if (za - (pz - hs) > 0.2) rail(x1r, x2r, pz - hs, za, Y);
       if (pz + hs - zb > 0.2) rail(x1r, x2r, zb, pz + hs, Y);
       stair(w.pieces[1]);
