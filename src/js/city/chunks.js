@@ -10,6 +10,7 @@ import { airfieldAt } from './airfield.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
+import { shopfronts, roadBoard } from './signs.js';
 import { ownedWalkways, walkwayBlocked } from './walkways.js';
 
 export const DETAIL_R = 270, DROP_R = 340, TREE_HI_R = 230;
@@ -756,8 +757,7 @@ export class ChunkManager {
       bx(uB - t, uB, Yd, Yd + 1.1, vm - dh, vm + dh, RAIL);
       // 道の上の看板（両面、当たりなし）
       const uc = w.uc, hw = w.hw;
-      bx(uc - hw + 1, uc + hw - 1, Yd - 0.55, Yd + 0.35, vm + dh, vm + dh + 0.06, SIGN, false);
-      bx(uc - hw + 1, uc + hw - 1, Yd - 0.55, Yd + 0.35, vm - dh - 0.06, vm - dh, SIGN, false);
+      for (const g of [1, -1]) { const v = vm + g * dh; if (a === 0) roadBoard(B.neon, uc, v, 0, g, hw - 1, Yd - 0.55, Yd + 0.35); else roadBoard(B.neon, v, uc, g, 0, hw - 1, Yd - 0.55, Yd + 0.35); }
       // 柱（歩道の上）
       for (const u of [uE, uW]) {
         const [px, , pz] = a === 0 ? [u, 0, vm] : [vm, 0, u];
@@ -817,6 +817,7 @@ export class ChunkManager {
       if (H > 45 && fp.hx > 9 && fp.hz > 9) {
         const ph = 9 + R() * 6;
         boxPart(B.bld, fp, yb, yb + 5.1, TILE.SHOP, null, yb + 0.6, seed, WHITE);
+        shopfronts(B, fp, yb + 4.28, yb + 5.05, ir, seed, 0.6);
         boxPart(B.bld, fp, yb + 5.1, yb + ph, R() < 0.5 ? TILE.CONCRETE : TILE.OFFICE, TILE.ROOF, yb, seed, [0.9, 0.88, 0.85], WHITE);
         this.addBuildingStatic(B, fp, yb, yb + ph);
         const ins = 2.5 + R() * 4;
@@ -835,6 +836,7 @@ export class ChunkManager {
         }
       } else {
         boxPart(B.bld, fp, yb, yb + 5.1, TILE.SHOP, null, yb + 0.6, seed, WHITE);
+        shopfronts(B, fp, yb + 4.28, yb + 5.05, ir, seed, 0.6);
         boxPart(B.bld, fp, yb + 5.1, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
         this.addBuildingStatic(B, fp, yb, yb + H);
       }
@@ -881,6 +883,7 @@ export class ChunkManager {
         const tint = [0.9 + R() * 0.12, 0.88 + R() * 0.12, 0.86 + R() * 0.12];
         if (R() < 0.7 && st !== TILE.PARKING) {
           boxPart(B.bld, fp, yb, yb + 5.1, TILE.SHOP, null, yb + 0.6, seed, WHITE);
+          shopfronts(B, fp, yb + 4.28, yb + 5.05, ir, seed, 0.8);
           boxPart(B.bld, fp, yb + 5.1, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
         } else boxPart(B.bld, fp, yb, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
         this.addBuildingStatic(B, fp, yb, yb + H);

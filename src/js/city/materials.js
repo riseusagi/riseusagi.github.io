@@ -1,5 +1,6 @@
 // 共有マテリアル（建物アトラス用シェーダー拡張を含む）
 import * as THREE from 'three';
+import { signTexture } from './signs.js';
 import { makeRoadAtlas, makeSidewalkTex, makeGroundTex, makeBuildingAtlas, makeGlowTex, makeSmokeTex, makePlateTex } from './textures.js';
 
 // 山（未開拓地）は遠くでもかすむだけで消えないようにする霧。
@@ -146,12 +147,21 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
 // 看板・ネオン（頂点カラーがそのまま光る。夜に強く）
 function makeNeon(night) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1 });
+  const sg = { value: signTexture() };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uNight = night.uNight;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor.rgb * (0.16 + uNight * 1.5);');
+    sh.uniforms.uNight = night.uNight; sh.uniforms.uSign = sg;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSg;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSg = uv;');
+    // uv.x の帯で塗り分ける（signs.js）: 100 = 光る絵柄 / 120 = 光らない絵柄 / 200 = 塗装・金属 / それ以外 = 頂点カラーで光る
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight; uniform sampler2D uSign; varying vec2 vSg; vec3 gEm;')
+      .replace('#include <color_fragment>', `{
+  vec3 a = texture2D(uSign, vec2(vSg.x - (vSg.x > 110.0 ? 120.0 : 100.0), vSg.y)).rgb;
+  if (vSg.x > 150.0) { gEm = vec3(0.0); diffuseColor.rgb *= vColor; }
+  else if (vSg.x > 50.0) { diffuseColor.rgb *= a * vColor; gEm = vSg.x > 110.0 ? a * 0.02 : a * (0.05 + uNight * 0.95); }
+  else { diffuseColor.rgb *= vColor; gEm = vColor.rgb * (0.16 + uNight * 1.5); }
+}`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = gEm;');
   };
-  m.customProgramCacheKey = () => 'neon1';
+  m.customProgramCacheKey = () => 'neon2';
   return m;
 }
 export { makeNeon };

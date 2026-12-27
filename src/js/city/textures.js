@@ -395,11 +395,25 @@ export function makeBuildingAtlas() {
     for (let bx = 0; bx < 4; bx++) {
       const x = bx * 128;
       box(x + 4, 8, 120, 80, signs[Math.floor(r() * signs.length)], props(0.4, 0.1, 0.5));
-      A.fillStyle = 'rgba(255,255,255,0.85)';
-      for (let k = 0; k < 5; k++) A.fillRect(x + 16 + k * 20 + r() * 4, 34 + r() * 8, 12, 22);
-      box(x + 8, 108, 112, 360, '#2a3540', props(0.03, 0, 1));
+      for (let k = 0; k < 7; k++) r(); // 以前の絵と乱数の並びをそろえる
+      { // 店名
+        const [a, b] = [['ミナト商店', 'MINATO STORE'], ['CAFE 灯', '自家焙煎コーヒー'], ['まるや', '雑貨・くらしの道具'], ['SALON k.', 'HAIR & MAKE']][bx];
+        A.fillStyle = '#fff'; A.textAlign = 'center'; A.textBaseline = 'middle';
+        A.font = '900 30px "Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif'; A.fillText(a, x + 64, 42, 104);
+        A.font = '700 12px "Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif'; A.fillText(b, x + 64, 70, 104);
+      }
+      box(x + 8, 108, 112, 360, '#26303a', props(0.03, 0, 1));
+      // ガラスの奥の棚と品物
+      for (let s = 0; s < 4; s++) {
+        const y = 236 + s * 58;
+        for (let k = 0; k < 5; k++) { const h = 16 + ((k * 7 + s * 5 + bx * 3) % 5) * 5; A.fillStyle = `hsl(${(k * 67 + s * 41 + bx * 90) % 360},32%,${34 + (k * s) % 3 * 7}%)`; A.fillRect(x + 14 + k * 9, y - h, 7, h); }
+        A.fillStyle = '#5a554c'; A.fillRect(x + 12, y, 48, 3);
+      }
       A.fillStyle = 'rgba(255,255,255,0.06)'; A.fillRect(x + 14, 112, 40, 350);
       box(x + 62, 108, 4, 360, '#3c3c3c', props(0.4, 0.8));
+      box(x + 72, 290, 3, 60, '#b9bcc0', props(0.3, 0.9)); // ドアの取っ手
+      box(x + 84, 200, 28, 40, ['#f2ead6', '#e8e4da', '#dfe8ee', '#f4e0dc'][bx], props(0.8, 0)); // 貼り紙
+      A.fillStyle = '#555'; for (let k = 0; k < 4; k++) A.fillRect(x + 88, 207 + k * 8, 20 - (k % 2) * 6, 3);
       box(x, 468, 128, 44, '#47433d', props(0.8, 0));
       box(x, 96, 128, 12, '#3c3c3c', props(0.4, 0.8));
       box(x, 0, 4, T, '#3c3c3c', props(0.4, 0.8));

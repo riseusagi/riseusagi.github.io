@@ -4,10 +4,10 @@ import { smoothHeightAt, CURB } from './world.js';
 import { TILE, roadU } from './textures.js';
 import { makeStatic, l2w, n2w, setTile, walls, roofTop, boxPart, gable, minGround } from './chunks.js';
 import { heliportOf, buildHeliport } from './heliport.js';
+import { fascia, sleeve, smallSign, billboard, shopfronts, gasPole, parkSign, shopSign, FSI } from './signs.js';
 
 const TAU = Math.PI * 2;
 const WHITE = [1, 1, 1];
-const NEON = [[1, 0.25, 0.6], [0.2, 0.9, 1], [1, 0.85, 0.2], [0.4, 1, 0.45], [1, 0.5, 0.15], [0.7, 0.4, 1], [1, 0.2, 0.2], [0.95, 0.95, 1]];
 const OLDC = [[0.95, 0.8, 0.66], [0.86, 0.62, 0.5], [0.96, 0.9, 0.78], [0.78, 0.7, 0.6], [0.92, 0.76, 0.6], [0.85, 0.8, 0.72], [0.98, 0.94, 0.86]];
 const AWN = [[0.6, 0.12, 0.12], [0.12, 0.35, 0.2], [0.15, 0.22, 0.45], [0.75, 0.55, 0.15], [0.3, 0.3, 0.32], [0.55, 0.2, 0.35]];
 const BOX = [[0.75, 0.2, 0.15], [0.15, 0.35, 0.6], [0.2, 0.5, 0.3], [0.85, 0.6, 0.15], [0.55, 0.55, 0.58], [0.9, 0.9, 0.88], [0.45, 0.2, 0.15], [0.2, 0.55, 0.6]];
@@ -160,6 +160,7 @@ export const DistrictMethods = {
         cbox(B.walk, { ...fp, hx: fp.hx + 0.15, hz: fp.hz + 0.15 }, yb + 4.5, yb + 4.85, [0.88, 0.84, 0.78], false);
         // マンサード屋根（ときどき）
         if (R() < 0.35) gable(B.bld, nx !== 0 ? { ...fp, hx: fp.hz, hz: fp.hx, yaw: Math.PI / 2 } : fp, yb + H + 0.45, 2.2 + R() * 1.5, 0.2, TILE.SHINGLE, st, seed, [0.32, 0.3, 0.32], tint);
+        shopfronts(B, fp, yb + 3.62, yb + 4.4, ir, seed, 0.85);
         // 日よけ
         if (R() < 0.75) {
           const col = pick(AWN, R);
@@ -170,10 +171,8 @@ export const DistrictMethods = {
         }
         // 小さな看板（突き出し）
         if (R() < 0.4) {
-          const fx = fp.x + nx * (fp.hx + 0.5) * (nx ? 1 : 0), fz = fp.z + nz * (fp.hz + 0.5) * (nz ? 1 : 0);
           const off = (R() - 0.5) * (nx === 0 ? fp.hx : fp.hz);
-          const s = nx === 0 ? { x: fx + off, z: fz, hx: 0.06, hz: 0.5, yaw: 0 } : { x: fx, z: fz + off, hx: 0.5, hz: 0.06, yaw: 0 };
-          cbox(B.neon, s, yb + 5.5, yb + 6.6, pick(NEON, R));
+          R(); smallSign(B.neon, fp.x + nx * fp.hx, fp.z + nz * fp.hz, nx, nz, nx === 0 ? off * nz : -off * nx, yb + 5.4, seed, 1.05);
         }
       }
     }
@@ -200,24 +199,22 @@ export const DistrictMethods = {
         boxPart(B.bld, fp, yb, yb + 5.1, TILE.SHOP, null, yb + 0.6, seed, WHITE);
         boxPart(B.bld, fp, yb + 5.1, yb + H, st, TILE.ROOF, yb, seed, tint, WHITE);
         this.addBuildingStatic(B, fp, yb, yb + H);
+        shopfronts(B, fp, yb + 4.28, yb + 5.05, ir, seed, 0.85);
         const along = nx === 0 ? fp.hx : fp.hz;
         const fx = fp.x + (nx ? nx * fp.hx : 0), fz = fp.z + (nz ? nz * fp.hz : 0);
         // 1 階の上の横長看板
-        const hb = nx === 0 ? { x: fx, z: fz + nz * 0.15, hx: along * 0.9, hz: 0.12, yaw: 0 } : { x: fx + nx * 0.15, z: fz, hx: 0.12, hz: along * 0.9, yaw: 0 };
-        cbox(B.neon, hb, yb + 5.2, yb + 6.4, pick(NEON, R));
+        R(); const nf = along > 5.6 ? 2 : 1; // 間口が広ければ 2 軒ぶん
+        for (let k = 0; k < nf; k++) { const t = nf === 1 ? 0 : (k ? 0.46 : -0.46) * along; fascia(B.neon, fx + nz * t, fz - nx * t, nx, nz, nf === 1 ? along * 0.9 : along * 0.44, yb + 5.25, yb + 6.4, shopSign((seed * 7.31 + k * 0.37) % 1)); }
         // 縦長の袖看板
         const ns = 1 + Math.floor(R() * 2);
         for (let k = 0; k < ns; k++) {
           const off = (k === 0 ? -0.7 : 0.7) * along;
           const top = Math.min(yb + H - 1, yb + 8 + R() * 10);
-          const s = nx === 0 ? { x: fx + off, z: fz + nz * 0.8, hx: 0.12, hz: 0.6, yaw: 0 } : { x: fx + nx * 0.8, z: fz + off, hx: 0.6, hz: 0.12, yaw: 0 };
-          cbox(B.neon, s, yb + 6.8, top, pick(NEON, R));
+          R(); sleeve(B.neon, fx, fz, nx, nz, off, yb + 6.8, top, seed + k * 3.3);
         }
         // 屋上の大看板
         if (R() < 0.45 && along > 5) {
-          const bb = nx === 0 ? { x: fp.x, z: fz - nz * 1.5, hx: along * 0.8, hz: 0.2, yaw: 0 } : { x: fx - nx * 1.5, z: fp.z, hx: 0.2, hz: along * 0.8, yaw: 0 };
-          cbox(B.walk, { ...bb, hx: nx === 0 ? 0.15 : 0.15, hz: 0.15, x: bb.x, z: bb.z }, yb + H, yb + H + 2, [0.3, 0.3, 0.32]);
-          cbox(B.neon, bb, yb + H + 2, yb + H + 6 + R() * 2, pick(NEON, R));
+          const hb = 4 + R() * 2; R(); billboard(B.neon, fx, fz, nx, nz, along * 0.92, yb + H, hb, seed);
         }
       }
     }
@@ -505,7 +502,7 @@ export const DistrictMethods = {
       cbox(B.walk, bal, y - 0.15, y + 0.05, [0.95, 0.95, 0.93]);
       cbox(B.walk, along === 'x' ? { ...bal, z: bal.z + 0.65, hz: 0.05 } : { ...bal, x: bal.x + 0.65, hx: 0.05 }, y + 0.05, y + 1.0, [0.55, 0.75, 0.85]);
     }
-    cbox(B.neon, along === 'x' ? { x: fp.x, z: fp.z - 7.1, hx: 6, hz: 0.1, yaw: 0 } : { x: fp.x - 7.1, z: fp.z, hx: 0.1, hz: 6, yaw: 0 }, yb + Hh - 3, yb + Hh - 0.5, [0.3, 0.9, 1], false);
+    fascia(B.neon, along === 'x' ? fp.x : fp.x - 7, along === 'x' ? fp.z - 7 : fp.z, along === 'x' ? 0 : -1, along === 'x' ? -1 : 0, 7, yb + Hh - 3, yb + Hh - 0.7, FSI.hotel);
     // プールとパラソル
     const px = along === 'x' ? cxm : ir.x0 + 34, pz = along === 'x' ? ir.z0 + 34 : czm;
     paint(B, px - 12, pz - 6, px + 12, pz + 6, [0.93, 0.9, 0.84], 0.03);
@@ -535,7 +532,7 @@ export const DistrictMethods = {
     const box = (t, d, ht, hd) => { const p = at(t, d); return fx === 0 ? { x: p[0], z: p[1], hx: ht, hz: hd, yaw: 0 } : { x: p[0], z: p[1], hx: hd, hz: ht, yaw: 0 }; };
     const rect = (t0, d0, t1, d1) => { const a = at(t0, d0), c = at(t1, d1); return [Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.max(a[0], c[0]), Math.max(a[1], c[1])]; };
     const lot = (t0, d0, t1, d1) => { const r = rect(t0, d0, t1, d1); parkingLot(B, r[0], r[1], r[2], r[3], fx === 0 ? 'x' : 'z'); };
-    const sign = (t, d, y0, y1, half, col, top = false) => cbox(B.neon, box(t, d, half, 0.12), y0, y1, col, top);
+    const sign = (t, d, y0, y1, half, i) => { const p = at(t, d + 0.12); fascia(B.neon, p[0], p[1], fx, fz, half, y0, y1, i, { dep: 0.24 }); };
     switch (f) {
       case 'gas': {
         lot(-fw / 2 + 1, 1, fw / 2 - 1, fd - 1);
@@ -556,10 +553,10 @@ export const DistrictMethods = {
         }
         const shop = box(0, 31, 8, 5), ys = minGround(shop, CURB) - 0.3;
         boxPart(B.bld, shop, ys, ys + 4.4, TILE.SHOP, TILE.ROOF, ys + 0.1, seed, WHITE, WHITE); this.addBuildingStatic(B, shop, ys, ys + 4.4);
-        sign(0, 25.9, ys + 4.4, ys + 5.3, 7, brand, true);
+        sign(0, 25.9, ys + 4.4, ys + 5.3, 7, FSI.gas);
         const pole = box(fw / 2 - 4, 3, 0.25, 0.25); const yp = gy(pole.x, pole.z);
-        cbox(B.walk, pole, yp, yp + 9, [0.6, 0.6, 0.6]);
-        cbox(B.neon, box(fw / 2 - 4, 3, 1.6, 0.3), yp + 6.5, yp + 10, brand);
+        cbox(B.walk, pole, yp, yp + 6.75, [0.6, 0.6, 0.6]);
+        { const p = at(fw / 2 - 4, 3); gasPole(B.neon, p[0], p[1], fx, fz, yp + 6.8); }
         return true;
       }
       case 'school': {
@@ -608,8 +605,7 @@ export const DistrictMethods = {
         boxPart(B.bld, st, yb, yb + 4.5, TILE.SHOP, null, yb, seed, WHITE);
         boxPart(B.bld, st, yb + 4.5, yb + 7.5, TILE.CONCRETE, TILE.ROOF, yb, seed, [0.93, 0.92, 0.88], [0.6, 0.6, 0.6]);
         this.addBuildingStatic(B, st, yb, yb + 7.5);
-        const col = pick([[0.95, 0.2, 0.2], [0.1, 0.6, 0.3], [1, 0.55, 0.1], [0.2, 0.4, 0.9]], R);
-        sign(0, fd - 36.2, yb + 4.8, yb + 7.2, 9, col);
+        R(); sign(0, fd - 36.2, yb + 4.95, yb + 7.2, 9, FSI.super);
         cbox(B.walk, box(0, fd - 37.5, Math.min(fw / 2 - 4, 28) - 2, 1.5), yb + 4.2, yb + 4.5, [0.9, 0.9, 0.88]);
         lot(-fw / 2 + 1, 1, fw / 2 - 1, fd - 37);
         return true;
@@ -621,7 +617,7 @@ export const DistrictMethods = {
         } else {
           const g = box(0, fd / 2, fw / 2 - 4, fd / 2 - 4), yb = minGround(g, CURB) - 0.3, lv = 3 + Math.floor(R() * 4);
           this.bx(B, g, yb, yb + lv * 3, TILE.PARKING, TILE.CONCRETE, [0.92, 0.9, 0.86], [0.55, 0.55, 0.55], seed);
-          sign(0, 3.9, yb + 4, yb + 6, 1.2, [0.2, 0.45, 1]);
+          { const p = at(0, 4); parkSign(B.neon, p[0], p[1], fx, fz, yb + 4, yb + 6); }
         }
         return true;
       }
@@ -629,7 +625,7 @@ export const DistrictMethods = {
         const pol = f === 'police';
         const m = box(0, 14, Math.min(fw / 2 - 6, 22), 9), yb = minGround(m, CURB) - 0.4;
         this.bx(B, m, yb, yb + (pol ? 13 : 9), pol ? TILE.OFFICE : TILE.BRICK, TILE.ROOF, pol ? [0.85, 0.88, 0.95] : [1, 0.9, 0.85], [0.6, 0.6, 0.6], seed);
-        sign(0, 4.9, yb + 3.4, yb + 4.4, Math.min(fw / 2 - 6, 22) - 1, pol ? [0.15, 0.35, 1] : [1, 0.15, 0.1]);
+        sign(0, 4.9, yb + 3.4, yb + 4.4, Math.min(fw / 2 - 6, 22) - 1, pol ? FSI.police : FSI.fire);
         if (!pol) {
           for (const t of [-8, 0, 8]) boxPart(B.bld, box(t, 4.94, 3, 0.06), yb + 0.4, yb + 4.6 - 1.4, TILE.METAL, null, yb, seed, [0.85, 0.12, 0.1]);
           const tw = box(fw / 2 - 12, 22, 2.5, 2.5); this.bx(B, tw, yb, yb + 18, TILE.BRICK, TILE.ROOF, [1, 0.9, 0.85], null, seed);
@@ -647,8 +643,8 @@ export const DistrictMethods = {
         boxPart(B.bld, m, yb + 5.1, yb + 13, TILE.CONCRETE, TILE.ROOF, yb, seed, [0.95, 0.92, 0.86], [0.7, 0.7, 0.7]);
         this.addBuildingStatic(B, m, yb, yb + 13);
         const at2 = box(0, 15.5, 8, 4); this.bx(B, at2, yb, yb + 15, TILE.GLASS, TILE.ROOF, [0.85, 0.95, 1], WHITE, seed);
-        sign(0, 11.3, yb + 11, yb + 13.5, 7, pick(NEON, R));
-        for (let k = 0; k < 4; k++) sign((k - 1.5) * fw * 0.2, 15.9 + 0.2, yb + 5.4, yb + 6.6, 3, pick(NEON, R));
+        R(); sign(0, 11.3, yb + 11, yb + 13.3, 7, FSI.mall);
+        for (let k = 0; k < 4; k++) sign((k - 1.5) * fw * 0.2, 15.9 + 0.2, yb + 5.4, yb + 6.4, 3, [9, 15, 11, 14][(k + Math.floor(seed)) % 4]), R();
         return true;
       }
       case 'stadium': {
