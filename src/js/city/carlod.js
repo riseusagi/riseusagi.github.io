@@ -112,7 +112,7 @@ export class CarLOD {
     im.setColorAt(0, _c.set(1, 1, 1));
     const lamp = new THREE.InstancedMesh(lg, this.lampMat, this.cap);
     lamp.count = 0; lamp.frustumCulled = false;
-    this.scene.add(im); this.scene.add(lamp);
+    im.userData.city = lamp.userData.city = true; this.scene.add(im); this.scene.add(lamp);
     // モデルは形を取るためだけ
     model.paint.dispose(); model.headMat.dispose(); model.tailMat.dispose(); model.revMat.dispose();
     t = { im, lamp };

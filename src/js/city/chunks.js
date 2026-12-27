@@ -362,7 +362,7 @@ export class ChunkManager {
     }
     if (this.onBase) this.onBase(ch.cx, ch.cz, B.statics); // 遠くの街（farcity.js）が本物の建物の形を覚える
     ch.base = grp;
-    this.scene.add(grp);
+    grp.userData.city = true; this.scene.add(grp);
     this.occInfo(ch, B, grp);
     if (this.onLoaded) this.onLoaded(ch);
   }
@@ -1416,7 +1416,7 @@ export class ChunkManager {
     // オンライン: ほかの人が壊した物は、読みこんだときから壊れている
     if (this.isBroken) { const ob = this.onBreak; this.onBreak = null; for (const s of statics) if (this.isBroken(s)) this.breakStatic(s); this.onBreak = ob; }
     ch.props = grp;
-    this.scene.add(grp);
+    grp.userData.city = true; this.scene.add(grp);
     this.propsY(ch);
   }
 

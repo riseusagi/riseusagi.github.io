@@ -126,6 +126,8 @@ export class Crowd {
     this.parts = []; this.addPart = P; this.worn = new Map();
     P('head', sph(16, 12), skin, 1, true, sph(9, 6));
     const capLo = (r, h) => new THREE.CapsuleGeometry(r, h, 2, 8);
+    // もともとの髪型（ショート・ロング・キャップ）はこの形のまま変えない（じゅうゲーマース2 の指定）
+    P('hair', new THREE.SphereGeometry(1, 16, 10, 0, TAU, 0, Math.PI * 0.56), hairM, 1, true, new THREE.SphereGeometry(1, 9, 5, 0, TAU, 0, Math.PI * 0.56));
     P('hairLong', cap(0.5, 1, 10), hairM, 1, true, capLo(0.5, 1));
     P('neck', new THREE.CylinderGeometry(1, 1, 1, 10), skin);
     P('torso', cap(0.5, 1, 14), cloth, 1, true, capLo(0.5, 1));
@@ -142,6 +144,8 @@ export class Crowd {
     L2('shin', cloth, 0.056, 0.037, 0.42, 0.015, 0.28);
     const shoeLo = new THREE.CapsuleGeometry(0.5, 1, 2, 6); shoeLo.rotateX(Math.PI / 2);
     P('shoe', shoeG, shoe, 2, true, shoeLo);
+    const capTop = new THREE.CylinderGeometry(1, 1, 1, 14); capTop.translate(0, 0.5, 0); P('capT', capTop, cloth);
+    const brim = new THREE.CylinderGeometry(1, 1, 1, 14, 1, false, -Math.PI / 2, Math.PI); brim.scale(1, 1, 1.4); P('capB', brim, cloth);
     P('jkArm', upperG, cloth, 2, true, upperLo);
     P('gun', gunG, gunM, 3, false); // 銃は 1 人 3 個まで（スナイパーのスコープ・ロケットの筒）
     // 小物（スマホ・紙袋・傘の柄）と傘
@@ -481,7 +485,8 @@ export class Crowd {
       if (hair !== 2) this.put(this.wear('under'), hd, 0, hy, 0, 1, s, 1, L.hairC);
       tail(); this.put(this.wear('hat'), hd, 0, hy, 0, 1, s, 1, L.hatC ?? 0x2a2a30);
     } else if (hat === 3) this.put(this.wear('helmet'), hd, 0, hy, 0, 1, s, 1, L.hatC ?? 0xd8262a);
-    else if (hair === 3) { this.put(this.wear('under'), hd, 0, hy, 0, 1, s, 1, L.hairC); this.put(this.wear('cap'), hd, 0, hy, 0, 1, s, 1, L.capC); }
+    else if (hair === 3) { this.put(this.capT, hd, 0, 0.13 * s, -0.004, 0.105, 0.085, 0.112, L.capC); this.put(this.capB, hd, 0, 0.135 * s, 0.07, 0.105, 0.012, 0.09, L.capC); }
+    else if (hair < 2) { this.put(this.hair, hd, 0, 0.106 * s, -0.012, 0.102, 0.13 * s, 0.116, L.hairC); if (hair === 1) this.put(this.hairLong, hd, 0, 0.0, -0.07, 0.19, 0.12 * s, 0.07, L.hairC); }
     else if (hair !== 2 && HAIR_NAMES[hair]) this.put(this.wear('h' + hair), hd, 0, hy, 0, 1, s, 1, L.hairC);
     const gl = L.glass | 0;
     if (gl && GLASS_NAMES[gl]) { this.put(this.wear('f' + gl), hd, 0, hy, 0, 1, s, 1, gl > 2 ? 0xc9a24a : 0x17171a); if (!this._lo || gl === 2 || gl === 4) this.put(this.wear('l' + gl), hd, 0, hy, 0, 1, s, 1, gl === 2 ? 0x14161a : gl === 4 ? 0x5a4632 : 0xcfe2ee); }

@@ -143,7 +143,7 @@ if (off < -12.0) discard;`);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     this.mesh.visible = false;
-    scene.add(this.mesh);
+    this.mesh.userData.city = true; scene.add(this.mesh);
     this.cur = -1; this.job = null;
   }
   // 海岸線の距離テクスチャを裏で作り直す（1 フレームに budget ms まで）

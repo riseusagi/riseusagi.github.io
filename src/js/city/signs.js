@@ -184,8 +184,10 @@ export function parkSign(mb, x, z, nx, nz, y0, y1) { const F = frame(x, z, nx, n
 // 歩道橋の横断幕がわりの標示板
 export function roadBoard(mb, x, z, nx, nz, half, y0, y1) { fascia(mb, x, z, nx, nz, half, y0, y1, FSI.road, { dep: 0.05, dim: true, col: ALU }); }
 
+let shared = null; // 街と地下鉄で 1 枚を使い回す
 export function signTexture() {
-  const t = new THREE.Texture(); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter;
+  if (shared) return shared;
+  const t = shared = new THREE.Texture(); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter;
   const cv = document.createElement('canvas'); cv.width = cv.height = 4; const g = cv.getContext('2d'); g.fillStyle = '#777'; g.fillRect(0, 0, 4, 4); t.image = cv; t.needsUpdate = true;
   const im = new Image();
   im.onload = () => {

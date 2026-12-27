@@ -36,7 +36,7 @@ export class FarLand {
       const m = new THREE.Mesh(g, mat);
       m.frustumCulled = false; m.visible = false; m.matrixAutoUpdate = false; m.renderOrder = 1; // チャンクのあとに描く
       m.receiveShadow = false; m.castShadow = false;
-      scene.add(m);
+      m.userData.city = true; scene.add(m);
       return { g, m, H: new Float32Array((N + 3) * (N + 3)), cx: 0, cz: 0 };
     });
     this.cur = -1; this.job = null;

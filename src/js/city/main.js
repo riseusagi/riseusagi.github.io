@@ -248,7 +248,7 @@ void main(){
   const sky = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), skyMat);
   sky.scale.setScalar(100); sky.frustumCulled = false; sky.renderOrder = 999;
   sky.onBeforeRender = (r, sc, cam) => { skyU.uCam.value.copy(cam.position); };
-  scene.add(sky);
+  sky.userData.city = true; scene.add(sky);
   const envScene = new THREE.Scene();
   const envSky = new THREE.Mesh(sky.geometry, skyMat); envSky.scale.setScalar(50); envScene.add(envSky);
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -2664,8 +2664,11 @@ void main(){
     shopView();
     // 建物の中: 遠くは壁で見えないので、描く距離を短くして軽く
     { const f = GM.inside ? 90 : camFar0; if (camera.far !== f) { camera.far = f; camera.updateProjectionMatrix(); } }
+    const hid = started ? rail.hideCity(GM.focusPos().y) : null, sunI = sun.intensity, shA = renderer.shadowMap.autoUpdate; // 地下: 街と太陽の影を描かない
+    if (hid) { sun.intensity = 0; renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false; }
     ssr.begin();
     if (Q.bloom || Q.msaa || Q.ssr || cine.enabled) composer.render(); else renderer.render(scene, camera);
+    if (hid) { for (const c of hid) c.visible = true; sun.intensity = sunI; renderer.shadowMap.autoUpdate = shA; }
   }
   function titleCam(dt) {
     // タイトル: 街の上をゆっくり回る

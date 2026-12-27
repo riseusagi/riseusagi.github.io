@@ -65,9 +65,7 @@ const jag = (a, n, h) => h * (Math.abs(((a * n / TAU + 100.25) % 1) * 2 - 1) - 0
 const spike = (a, phi, len, r, la = 0, lp = 0) => { const b = on(a, phi, -0.004), m = on(a + la * 0.5, phi + lp * 0.5, len * 0.6), t = on(a + la, phi + lp, len); return lock([b, m, t], (f) => r * (1 - f) ** 0.8 + 0.0008, { seg: 5, rad: 6 }); };
 
 const HAIR = {
-  // ショート・ロング（街の人も使うので、遠くの人用の粗い形もある）
-  0: (lo) => shell({ N: lo ? 14 : 56, R: lo ? 5 : 16, n: lo ? 0 : 15, g: 0.0016, sw: 1.8, edge: (u, a) => mixT(LINE, u) + (lo ? 0 : 0.006 * Math.sin(a * 5 + 0.6) * (u < 0.27 ? 1 : 0) + jag(a, 21, 0.004)), th: (a, f, u) => 0.009 + 0.012 * Math.sin(PI * Math.min(1, f * 0.9)) - 0.003 * f }),
-  1: (lo) => shell({ N: lo ? 18 : 72, R: lo ? 7 : 26, drop: 0.95, flare: 0.03, n: lo ? 0 : 23, g: 0.0014, sw: 0.8, edge: (u, a) => mixT([[0, 0.06], [0.13, 0.05], [0.24, 0.012], [0.33, -0.06], [0.42, -0.15], [1, -0.185]], u) + (!lo && u > 0.35 ? jag(a, 23, 0.007) : 0), th: (a, f, u) => 0.011 + 0.008 * Math.sin(PI * Math.min(1, f * 0.9)) + 0.003 * u }),
+  // 0 ショート・1 ロング・2 ボウズ・3 キャップは もとの形のまま human.js で描く
   // 七三分け: 分け目から左右へ流す
   4: () => merge([[shell({ edge: (u, a) => mixT(LINE, u) - (a > -0.5 && a < 1 ? 0.014 * Math.sin((a + 0.5) / 1.5 * PI) : 0), n: 15, g: 0.0014, sw: 2.6, th: (a, f, u) => { const x = Math.sin(a) * Math.sin(f * 1.7), z = Math.cos(a) * Math.sin(f * 1.7); return 0.009 + 0.021 * sst(-0.42, -0.2, x) * sst(-0.7, 0.3, z) * (1 - sst(0.75, 1, f)) + 0.006 * (1 - f) - 0.007 * Math.exp(-(((x + 0.42) / 0.07) ** 2)) * sst(-0.3, 0.1, z) - 0.005 * f * u; } })]]),
   // ツンツン
@@ -148,14 +146,6 @@ const helmet = (lo) => { const N = lo ? 16 : 56, e = (u) => mixT([[0, 0.05], [0.
   const vis = []; const M = lo ? 6 : 24, pos = [], idx = []; for (let i = 0; i <= 5; i++) for (let j = 0; j <= M; j++) { const a = (j / M - 0.5) * 2.4, y = 0.062 - i / 5 * (0.11 - 0.045 * (a / 1.2) ** 2), k = Math.sqrt(1 - (y / 0.2) ** 2); pos.push(Math.sin(a) * (RX + 0.037) * k, y, Math.cos(a) * (RZ + 0.04) * k + 0.004); } for (let i = 0; i < 5; i++) for (let j = 0; j < M; j++) { const a = i * (M + 1) + j, b = a + M + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); vis.push([g, 0.035]);
   return merge([[shell({ ...B, R: lo ? 6 : 18, edge: e, c: [1, 1], inner: 0.03, th: (a, f, u) => 0.034 + 0.004 * u })], [shell({ ...B, R: 3, top: (u) => e(u) + 0.007, edge: (u) => e(u) - 0.004, c: [0.1, 0.1], inner: 0.03, th: () => 0.0385 })], ...vis, ...[1, -1].map((s) => [new THREE.CylinderGeometry(0.013, 0.015, 0.009, lo ? 6 : 16), 0.12, at(s * 0.128, 0.022, 0.026, 0, 0, s * PI / 2)])]); };
-const cap = (lo) => { const N = lo ? 16 : 60, e = (u) => mixT([[0, 0.043], [0.5, 0.03], [1, 0.012]], u), W = lo ? 6 : 20, D = lo ? 2 : 6, pos = [], idx = [];
-  for (const t of [0, 1]) for (let i = 0; i <= D; i++) for (let j = 0; j <= W; j++) { const q = j / W * 2 - 1, a = q * 0.98, f = i / D, o = f * 0.078 * Math.sqrt(Math.max(0, 1 - Math.abs(q) ** 3)), x = Math.sin(a) * (RX + 0.012), z = Math.cos(a) * (RZ + 0.012) + o; pos.push(x * (1 + 0.03 * f), 0.047 - 10 * x * x * f * 0.35 - 0.02 * f * f - 1.2 * x * x - t * 0.003, z); }
-  const n = (W + 1) * (D + 1); for (const t of [0, 1]) for (let i = 0; i < D; i++) for (let j = 0; j < W; j++) { const a = t * n + i * (W + 1) + j, b = a + W + 1; t ? idx.push(a, a + 1, b, a + 1, b + 1, b) : idx.push(a, b, a + 1, a + 1, b, b + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const top = shell({ N, R: lo ? 6 : 14, edge: e, c: [1, 1], inner: 0.012, th: (a, f, u) => 0.013 + 0.012 * Math.sin(PI * Math.min(1, f * 0.9)) * (1 - 0.4 * u) }), c = top.attributes.color; // 6 枚はぎの縫い目
-  if (!lo) for (let i = 0; i < c.count; i++) if ((i % N) % 10 === 0) c.setXYZ(i, 0.6, 0.6, 0.6);
-  return merge([[top], [g, 0.88], [shell({ N, R: 1, top: (u) => e(u) + 0.004, edge: (u) => e(u) - 0.001, c: [0.6, 0.6], inner: 0.008, th: () => 0.0145 })], [new THREE.SphereGeometry(0.007, 8, 5), 0.8, at(0, 0.134, 0, 0, 0, 0, 1, 0.6, 1)]]); };
-
 // ---- 上着: 前をあけた身ごろ・えり・すそ（胸の骨から。w・s は使うときに掛ける）
 function jacket(lo) {
   const S = lo ? 12 : 36, gap = 0.36, P = [[0.128, 0.028], [0.147, 0.0], [0.153, 0.012], [0.178, 0.07], [0.196, 0.17], [0.199, 0.26], [0.193, 0.33], [0.172, 0.385], [0.13, 0.415], [0.07, 0.436]];
@@ -187,12 +177,12 @@ const mats = new Map();
 const mat = (k) => { let m = mats.get(k); if (m) return m;
   const O = { hair: { roughness: 0.58, side: THREE.DoubleSide }, cloth: { roughness: 0.9, side: THREE.DoubleSide }, frame: { roughness: 0.28, metalness: 0.55 }, helm: { roughness: 0.16, metalness: 0.25, side: THREE.DoubleSide }, shade: { roughness: 0.06, metalness: 0.55 }, clear: { roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.26, depthWrite: false } }[k];
   mats.set(k, m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, ...O })); return m; };
-const GEAR = { knit: [knit, 'cloth'], hat: [hat, 'cloth'], helmet: [helmet, 'helm'], cap: [cap, 'cloth'], jacket: [jacket, 'cloth'], pack: [pack, 'cloth'] };
+const GEAR = { knit: [knit, 'cloth'], hat: [hat, 'cloth'], helmet: [helmet, 'helm'], jacket: [jacket, 'cloth'], pack: [pack, 'cloth'] };
 // key: 'h4'… 髪型、'f1'… メガネのふち、'l1'… レンズ、GEAR の名前。戻り値: { geo, lo（遠くの人用。なければ null）, mat, shadow }
 export function wearDef(key) {
   const n = +key.slice(1);
   if (key === 'under') return { geo: under(false), lo: under(true), mat: mat('hair'), shadow: false };
-  if (key[0] === 'h' && HAIR[n]) return { geo: HAIR[n](), lo: n < 2 ? HAIR[n](true) : null, mat: mat('hair'), shadow: true };
+  if (key[0] === 'h' && HAIR[n]) return { geo: HAIR[n](), lo: null, mat: mat('hair'), shadow: true };
   if (key[0] === 'f' && LENS[n]) return { geo: glassFrame(n), lo: glassFrame(n, true), mat: mat('frame'), shadow: false };
   if (key[0] === 'l' && LENS[n]) return { geo: glassLens(n), lo: null, mat: mat(n === 2 || n === 4 ? 'shade' : 'clear'), shadow: false };
   const G = GEAR[key]; return { geo: G[0](false), lo: G[0](true), mat: mat(G[1]), shadow: true };

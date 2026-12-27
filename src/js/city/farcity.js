@@ -223,7 +223,7 @@ if (abs(vFN.y) < 0.5) {
       const m = this.buildTile(tx, tz);
       const old = this.tiles.get(best);
       if (old) { this.scene.remove(old.mesh); old.mesh.geometry.dispose(); }
-      this.scene.add(m);
+      m.userData.city = true; this.scene.add(m);
       this.tiles.set(best, { mesh: m, ver: this.ver.get(best) || 0 });
     }
   }
