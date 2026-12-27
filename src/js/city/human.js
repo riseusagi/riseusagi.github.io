@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from './noise.js';
 import { initRag, stepRag, ragBones } from './ragdoll.js';
+import { wearDef, HAIR_NAMES, GLASS_NAMES, LONG_HAIR } from './wear.js';
 import { COSTUMES, costumeGeo, costumeMat, dress, jawY, holeK, AKU_TOP, isGhost, LEGGED, legCloth } from './costumes.js';
 
 const TAU = Math.PI * 2;
@@ -32,7 +33,7 @@ export function randomLook(r = Math.random) {
     capC: pick([0x1e1e22, 0x8a1e22, 0x2a3d66, 0xe8e8e8, 0x3d6b4a], r),
     jacket: r() < 0.3,
     // 小物（ときどき）
-    glass: r() < 0.14 ? (r() < 0.5 ? 1 : 2) : 0,
+    glass: r() < 0.14 ? 1 + Math.floor(r() * 4) : 0,
     hat: r() < 0.07 ? (r() < 0.6 ? 1 : 2) : 0, hatC: pick([0x2a2a30, 0x6a2a2a, 0x2a3d66, 0xc9a66b, 0xe8e8e8], r),
     jk: r() < 0.18 ? 1 : 0, jkC: pick([0x1e1e22, 0x3a3a40, 0x4a3a2a, 0x2a3d66, 0x5a6a4a, 0x8a1e22], r),
     pack: r() < 0.1 ? 1 : 0, packC: pick([0x2a4a8a, 0x1e1e22, 0x8a1e22, 0x3d6b4a], r),
@@ -105,10 +106,7 @@ export class Crowd {
     const skin = mat(0.62), cloth = mat(0.88), hairM = mat(0.7), shoe = mat(0.55), gunM = mat(0.45, 0.6);
     const cap = (r, h, rs = 12) => new THREE.CapsuleGeometry(r, h, 4, rs);
     const sph = (ws, hs) => new THREE.SphereGeometry(1, ws, hs);
-    const hairCap = new THREE.SphereGeometry(1, 16, 10, 0, TAU, 0, Math.PI * 0.56);
     const shoeG = new THREE.CapsuleGeometry(0.5, 1, 4, 10); shoeG.rotateX(Math.PI / 2);
-    const capTop = new THREE.CylinderGeometry(1, 1, 1, 14); capTop.translate(0, 0.5, 0);
-    const brim = new THREE.CylinderGeometry(1, 1, 1, 14, 1, false, -Math.PI / 2, Math.PI); brim.scale(1, 1, 1.4);
     const gunG = new THREE.BoxGeometry(1, 1, 1);
     // lo: 離れた人に使う簡単な形（三角形が 1/4 くらい）
     const P = (name, geo, m, per = 1, shadow = true, lo = null) => {
@@ -125,10 +123,9 @@ export class Crowd {
       if (lo) im.userData.lo = P(null, lo, m, per, shadow);
       return im;
     };
-    this.parts = [];
+    this.parts = []; this.addPart = P; this.worn = new Map();
     P('head', sph(16, 12), skin, 1, true, sph(9, 6));
-    const hairLo = new THREE.SphereGeometry(1, 9, 5, 0, TAU, 0, Math.PI * 0.56), capLo = (r, h) => new THREE.CapsuleGeometry(r, h, 2, 8);
-    P('hair', hairCap, hairM, 1, true, hairLo);
+    const capLo = (r, h) => new THREE.CapsuleGeometry(r, h, 2, 8);
     P('hairLong', cap(0.5, 1, 10), hairM, 1, true, capLo(0.5, 1));
     P('neck', new THREE.CylinderGeometry(1, 1, 1, 10), skin);
     P('torso', cap(0.5, 1, 14), cloth, 1, true, capLo(0.5, 1));
@@ -145,18 +142,7 @@ export class Crowd {
     L2('shin', cloth, 0.056, 0.037, 0.42, 0.015, 0.28);
     const shoeLo = new THREE.CapsuleGeometry(0.5, 1, 2, 6); shoeLo.rotateX(Math.PI / 2);
     P('shoe', shoeG, shoe, 2, true, shoeLo);
-    P('capT', capTop, cloth);
-    P('capB', brim, cloth);
-    // 着せ替えの小物（服屋）: メガネ・帽子・上着・リュック。使う人がいないときは 0 個で描かない
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    P('glassF', box, mat(0.2, 0.5), 2, false);
-    P('knit', hairCap, cloth);
-    P('hatTop', capTop, cloth);
-    P('hatBrim', new THREE.CylinderGeometry(1, 1, 1, 18), cloth);
-    P('helm', hairCap, mat(0.15, 0.3));
-    P('jkTorso', cap(0.5, 1, 14), cloth, 1, true, capLo(0.5, 1));
     P('jkArm', upperG, cloth, 2, true, upperLo);
-    P('pack', box, cloth);
     P('gun', gunG, gunM, 3, false); // 銃は 1 人 3 個まで（スナイパーのスコープ・ロケットの筒）
     // 小物（スマホ・紙袋・傘の柄）と傘
     P('item', gunG, mat(0.7), 3, false);
@@ -193,6 +179,13 @@ export class Crowd {
     im.setColorAt(im.count, _c.setHex(col));
     im.count++;
     if (this._rec) this._rec.push(im, _w.clone(), col);
+  }
+  // 服屋の髪型・小物（wear.js）。使ったときに作る
+  wear(k) {
+    let im = this.worn.get(k); if (im) return im;
+    const D = wearDef(k); im = this.addPart(null, D.geo, D.mat, 1, D.shadow, D.lo);
+    for (const m of [im, im.userData.lo]) if (m) m.position.set(this.ox, this.oy, this.oz);
+    this.worn.set(k, im); return im;
   }
   // ---- コスチューム（costumes.js の部品の表）。使う形だけ、使ったときに作る
   cosMesh(g, m) {
@@ -481,39 +474,28 @@ export class Crowd {
     this.put(this.torso, ch, 0, 0.22 * s, 0, (L.fem ? 0.33 : 0.37) * w, 0.2 * s, (L.fem ? 0.2 : 0.22) * w, shirt);
     this.put(this.neck, ch, 0, 0.44 * s, 0.005, 0.048, 0.09 * s, 0.05, skin);
     if (!(p.look.cos && COSTUMES[p.look.cos] && COSTUMES[p.look.cos].nohead)) this.put(this.head, hd, 0, 0.1 * s, 0, 0.093, 0.118 * s, 0.105, skin);
-    const hat = L.hat | 0;
-    if (hat === 1) { // ニット帽
-      this.put(this.knit, hd, 0, 0.118 * s, -0.006, 0.108, 0.145 * s, 0.12, L.hatC ?? 0x2a2a30);
-      if (L.hair === 1) this.put(this.hairLong, hd, 0, 0.0, -0.07, 0.19, 0.12 * s, 0.07, L.hairC);
-    } else if (hat === 2) { // ハット
-      if (L.hair === 1) this.put(this.hairLong, hd, 0, 0.0, -0.07, 0.19, 0.12 * s, 0.07, L.hairC);
-      if (L.hair !== 2) this.put(this.hair, hd, 0, 0.1 * s, -0.012, 0.1, 0.11 * s, 0.114, L.hairC);
-      this.put(this.hatTop, hd, 0, 0.17 * s, -0.004, 0.092, 0.1, 0.1, L.hatC ?? 0x2a2a30);
-      this.put(this.hatBrim, hd, 0, 0.175 * s, -0.004, 0.19, 0.012, 0.2, L.hatC ?? 0x2a2a30);
-    } else if (hat === 3) { // ヘルメット
-      this.put(this.helm, hd, 0, 0.1 * s, -0.004, 0.128, 0.16 * s, 0.14, L.hatC ?? 0xd8262a);
-    } else if (L.hair === 3) {
-      this.put(this.capT, hd, 0, 0.13 * s, -0.004, 0.105, 0.085, 0.112, L.capC);
-      this.put(this.capB, hd, 0, 0.135 * s, 0.07, 0.105, 0.012, 0.09, L.capC);
-    } else if (L.hair !== 2) {
-      this.put(this.hair, hd, 0, 0.106 * s, -0.012, 0.102, 0.13 * s, 0.116, L.hairC);
-      if (L.hair === 1) this.put(this.hairLong, hd, 0, 0.0, -0.07, 0.19, 0.12 * s, 0.07, L.hairC);
-    }
-    // メガネ（1: ふつう 2: サングラス）
-    if (L.glass) {
-      this.put(this.glassF, hd, 0, 0.118 * s, 0.098, 0.17, L.glass === 2 ? 0.045 : 0.038, 0.012, L.glass === 2 ? 0x0c0c0e : 0xb8d4e8);
-      this.put(this.glassF, hd, 0, 0.14 * s, 0.1, 0.18, 0.01, 0.014, 0x18181a);
-    }
-    // 上着（シャツの上に羽織る。前は少し開ける）
+    // 髪・帽子・メガネ・上着・リュック（形は wear.js）
+    const hat = L.hat | 0, hair = L.hair | 0, hy = 0.1 * s, tail = () => { if (LONG_HAIR.has(hair)) this.put(this.hairLong, hd, 0, 0.0, -0.07, 0.19, 0.12 * s, 0.07, L.hairC); };
+    if (hat === 1) { this.put(this.wear('knit'), hd, 0, hy, 0, 1, s, 1, L.hatC ?? 0x2a2a30); tail(); }
+    else if (hat === 2) {
+      if (hair !== 2) this.put(this.wear('under'), hd, 0, hy, 0, 1, s, 1, L.hairC);
+      tail(); this.put(this.wear('hat'), hd, 0, hy, 0, 1, s, 1, L.hatC ?? 0x2a2a30);
+    } else if (hat === 3) this.put(this.wear('helmet'), hd, 0, hy, 0, 1, s, 1, L.hatC ?? 0xd8262a);
+    else if (hair === 3) { this.put(this.wear('under'), hd, 0, hy, 0, 1, s, 1, L.hairC); this.put(this.wear('cap'), hd, 0, hy, 0, 1, s, 1, L.capC); }
+    else if (hair !== 2 && HAIR_NAMES[hair]) this.put(this.wear('h' + hair), hd, 0, hy, 0, 1, s, 1, L.hairC);
+    const gl = L.glass | 0;
+    if (gl && GLASS_NAMES[gl]) { this.put(this.wear('f' + gl), hd, 0, hy, 0, 1, s, 1, gl > 2 ? 0xc9a24a : 0x17171a); if (!this._lo || gl === 2 || gl === 4) this.put(this.wear('l' + gl), hd, 0, hy, 0, 1, s, 1, gl === 2 ? 0x14161a : gl === 4 ? 0x5a4632 : 0xcfe2ee); }
     if (L.jk) {
-      this.put(this.jkTorso, ch, 0, 0.22 * s, -0.004, (L.fem ? 0.35 : 0.395) * w, 0.21 * s, (L.fem ? 0.215 : 0.235) * w, L.jkC ?? 0x2a2a30);
-      for (const mi of [4, 6]) this.put(this.jkArm, M[mi], 0, 0, 0, (L.fem ? 0.88 : 1) * 1.16, s * 1.01, (L.fem ? 0.88 : 1) * 1.16, L.jkC ?? 0x2a2a30);
+      this.put(this.wear('jacket'), ch, 0, 0, 0, (L.fem ? 0.9 : 1) * w, s, (L.fem ? 0.93 : 1) * w, L.jkC ?? 0x2a2a30);
     }
-    // リュック
-    if (L.pack) this.put(this.pack, ch, 0, 0.24 * s, -0.17 * w, 0.27 * w, 0.34 * s, 0.13, L.packC ?? 0x2a4a8a);
-    const armCol = L.sleeve ? shirt : skin;
+    if (L.pack) this.put(this.wear('pack'), ch, 0, 0, 0, w, s, w, L.packC ?? 0x2a4a8a);
+    const jc = L.jk ? L.jkC ?? 0x2a2a30 : 0, armCol = L.sleeve ? shirt : skin;
     const af = L.fem ? 0.88 : 1;
     for (const [mi] of [[4], [6]]) {
+      if (L.jk) { // 上着の長いそで（肩・ひじ・手首まで）
+        this.put(this.jkArm, M[mi], 0, 0, 0, af * 1.24, s * 1.01, af * 1.24, jc); this.put(this.fore, M[mi + 1], 0, 0.004, 0, af * 1.21, s, af * 1.21, jc);
+        this.put(this.hand, M[mi + 1], 0, -0.29 * s, 0.005, 0.042, 0.07, 0.03, skin); continue;
+      }
       this.put(L.sleeve ? this.upper : this.upperS, M[mi], 0, 0, 0, af, s, af, armCol);
       if (!L.sleeve) this.put(this.sleeve, M[mi], 0, 0, 0, af, s, af, shirt); // 半そで
       this.put(this.fore, M[mi + 1], 0, 0, 0, af, s, af, armCol);

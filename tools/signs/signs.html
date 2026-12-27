@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>看板の絵柄集を作る</title>
-<!-- GTA の看板アトラス（4096x3584）。左上: 屋上の大看板 12 枚（1024x341）、右上: 袖看板 16・店の横長看板 27・小看板 16・立て看板 18、下: 面白広告 12 枚、いちばん下: 小ネタ（横長 12・立て看板 16・小看板 16）。
+<!-- GTA の看板アトラス（4096x4096）。左上: 屋上の大看板 12 枚（1024x341）、右上: 袖看板 16・店の横長看板 27・小看板 16・立て看板 18、下: 面白広告 12 枚、その下: 小ネタ（横長 12・立て看板 16・小看板 16）、いちばん下: 入れる店 7 種類。
      並びは src/js/city/signs.js の CELL と同じ。店名・商品はすべて架空。写真は photo/（ゲーム内で撮影） -->
-<style>body{background:#444;margin:0}canvas{width:100%}</style><canvas id=c width=4096 height=3584></canvas>
+<style>body{background:#444;margin:0}canvas{width:100%}</style><canvas id=c width=4096 height=4096></canvas>
 <script type=module>
 const c=document.getElementById('c'),X=c.getContext('2d');
 const SA='"Noto Sans JP",sans-serif',SE='"Noto Serif JP",serif',RE='"Reggae One",sans-serif',EN='"Chakra Petch",sans-serif',GE='Georgia,serif';
@@ -114,6 +114,30 @@ FN.forEach((f,i)=>cell((i%4)*1024,2048+((i/4)|0)*341,1024,341,(w,h)=>{f(w,h);age
 .forEach((e,i)=>abDraw(e,i,i*96,3296));
 [['押すな','#d8261c','#fff',SA],['？','#2f7d5b','#fff',SA],['猫','#f0a24a','#3a2210',SE],['右の店','#1657c0','#fff',SA],['左の店','#fff','#1657c0',SA],['済','#fff','#c0140f',SE],['寝てます','#182250','#ffeeb0',SA],['昼','#ffd400','#222',SE],['空腹','#c0140f','#ffe06a',RE],['出番','#111','#7fe6ff',SA],['99%','#0c0d14','#38e07a',EN],['後で','#e9dcc0','#4a2a14',SE],['普通','#ddd','#444',SE],['裏','#3a1466','#ffe57a',SE],['404','#fff','#222',EN],['看板','#1d8fd0','#fff',SA]]
 .forEach((e,i)=>ssDraw(e,i*128,3440));
+// ------------------------------------------------ 入れる店（places.js の SHOPS と同じ順）: 横長 816x256・正方形 256・立て看板
+const IC={
+ gun(s,c){X.fillStyle=c;X.beginPath();X.moveTo(-s,-s*.5);X.lineTo(s*.95,-s*.5);X.lineTo(s*.95,-s*.12);X.lineTo(s*.1,-s*.12);X.lineTo(s*.02,s*.22);X.lineTo(-s*.32,s*.22);X.lineTo(-s*.46,s*.86);X.lineTo(-s*.98,s*.86);X.lineTo(-s*.76,-s*.08);X.lineTo(-s,-s*.16);X.fill();X.strokeStyle=c;X.lineWidth=s*.07;X.beginPath();X.arc(-s*.1,s*.06,s*.2,-.6,2.6);X.stroke();X.fillRect(s*.72,-s*.62,s*.1,s*.14);X.fillRect(-s*.92,-s*.62,s*.16,s*.14);X.fillStyle='rgba(0,0,0,.35)';for(let k=0;k<4;k++)X.fillRect(-s*.86+k*s*.09,-s*.44,s*.04,s*.24);X.fillRect(-s*.1,-s*.32,s,s*.03)},
+ cloth(s,c){X.fillStyle=c;X.beginPath();X.moveTo(-s*.34,-s*.62);X.quadraticCurveTo(0,-s*.34,s*.34,-s*.62);X.lineTo(s*.98,-s*.3);X.lineTo(s*.76,s*.14);X.lineTo(s*.52,s*.02);X.lineTo(s*.52,s*.86);X.lineTo(-s*.52,s*.86);X.lineTo(-s*.52,s*.02);X.lineTo(-s*.76,s*.14);X.lineTo(-s*.98,-s*.3);X.fill();X.strokeStyle=c;X.lineWidth=s*.07;X.beginPath();X.arc(0,-s*.86,s*.12,2.6,7.2);X.lineTo(0,-s*.6);X.stroke()},
+ food(s){const y=k=>k*s;rr(-s*.9,y(.38),s*1.8,s*.36,[s*.08,s*.08,s*.26,s*.26],'#d08a35');rr(-s*.96,y(.14),s*1.92,s*.24,s*.12,'#4a2110');X.fillStyle='#ffd34d';X.beginPath();X.moveTo(-s*.96,y(.08));X.lineTo(s*.96,y(.08));X.lineTo(s*.5,y(.34));X.lineTo(s*.1,y(.14));X.lineTo(-s*.4,y(.32));X.fill();rr(-s*.86,y(-.06),s*1.72,s*.14,s*.05,'#d8301c');rr(-s*.98,y(-.18),s*1.96,s*.14,s*.07,'#7cb83a');X.fillStyle=lg(0,-s*.85,0,-s*.15,'#f6bd6c','#cf8431');X.beginPath();X.moveTo(-s*.92,y(-.18));X.bezierCurveTo(-s*.95,y(-1.02),s*.95,y(-1.02),s*.92,y(-.18));X.fill();X.fillStyle='#fff3cf';for(const [a,b] of [[-.5,-.45],[-.2,-.62],[.12,-.5],[.42,-.58],[.6,-.36],[-.66,-.3]]){X.beginPath();X.ellipse(a*s,b*s,s*.06,s*.035,.4,0,7);X.fill()}},
+ garage(s,c){X.save();X.rotate(-.78);X.fillStyle=c;rr(-s*.15,-s*.6,s*.3,s*1.3,s*.05,c);X.beginPath();X.arc(0,-s*.72,s*.38,-.98,4.12);X.lineTo(-s*.14,-s*.7);X.lineTo(s*.14,-s*.7);X.fill();disc(0,s*.74,s*.27,c);disc(0,s*.74,s*.12,'rgba(0,0,0,.5)');X.restore();X.save();X.rotate(.78);rr(-s*.07,-s*.2,s*.14,s*1.05,s*.05,'#ffb52a');rr(-s*.4,-s*.86,s*.8,s*.3,s*.06,'#e8eef4');X.strokeStyle='#ffb52a';X.lineWidth=s*.08;X.beginPath();X.moveTo(s*.42,-s*.7);X.lineTo(s*.56,-s*.7);X.lineTo(s*.56,-s*.36);X.lineTo(0,-s*.36);X.lineTo(0,-s*.1);X.stroke();X.restore()},
+ dealer(s,c){X.fillStyle=c;X.beginPath();X.moveTo(-s,s*.3);X.lineTo(-s*.98,-s*.02);X.quadraticCurveTo(-s*.72,-s*.12,-s*.52,-s*.16);X.quadraticCurveTo(-s*.2,-s*.56,s*.2,-s*.54);X.quadraticCurveTo(s*.5,-s*.5,s*.68,-s*.14);X.quadraticCurveTo(s,-s*.1,s,s*.3);X.fill();X.fillStyle='rgba(0,0,0,.6)';X.beginPath();X.moveTo(-s*.38,-s*.16);X.quadraticCurveTo(-s*.14,-s*.44,s*.1,-s*.44);X.lineTo(s*.1,-s*.16);X.fill();X.beginPath();X.moveTo(s*.17,-s*.44);X.quadraticCurveTo(s*.4,-s*.4,s*.52,-s*.16);X.lineTo(s*.17,-s*.16);X.fill();for(const k of [-.58,.58]){disc(k*s,s*.3,s*.24,'#0c0e10');disc(k*s,s*.3,s*.14,'#cfd5da');disc(k*s,s*.3,s*.05,'#0c0e10')}X.fillStyle='#ffe27a';X.fillRect(-s*.97,s*.0,s*.14,s*.08)},
+ hospital(s,c){rr(-s*.26,-s*.8,s*.52,s*1.6,s*.06,c);rr(-s*.8,-s*.26,s*1.6,s*.52,s*.06,c)},
+ home(s,c){X.fillStyle=c;X.beginPath();X.moveTo(-s,-s*.02);X.lineTo(0,-s*.88);X.lineTo(s,-s*.02);X.lineTo(s*.8,s*.12);X.lineTo(0,-s*.58);X.lineTo(-s*.8,s*.12);X.fill();X.beginPath();X.moveTo(-s*.68,s*.14);X.lineTo(0,-s*.45);X.lineTo(s*.68,s*.14);X.lineTo(s*.68,s*.82);X.lineTo(-s*.68,s*.82);X.fill();rr(-s*.17,s*.26,s*.34,s*.56,s*.04,'#6d3f1d');disc(s*.09,s*.56,s*.04,'#ffd76a')}};
+const icon=(k,x,y,s,c)=>{X.save();X.translate(x,y);X.shadowColor='rgba(0,0,0,.35)';X.shadowBlur=8;X.shadowOffsetY=4;IC[k](s,c);X.restore()};
+[['gun','ガンショップ','IRON SIGHT','銃・弾薬・防具','#15171a','#30363c','#ff6a3a','#fff',RE,['弾、','忘れてます',['帰る前に','ご確認を'],1]],
+ ['cloth','服屋','STYLE BOX','トップス・スーツ・帽子','#f7e3ee','#f3b8d6','#b0246e','#4a1030',SE,['似合う','かも',['着てから','悩もう'],0,'#b0246e','#fff']],
+ ['food','ダイナー','HUNGRY ROUTE','ハンバーガー・ステーキ','#8e1410','#c9281c','#ffd23f','#fff',RE,['本日の','おすすめ',['ハンバーガー','昨日もです'],1]],
+ ['garage','修理・塗装','なおし屋モータース','改造も承ります','#0e2f5c','#1b5fae','#ffb52a','#fff',SA,['へこみ','直します',['車のみ','心は専門外'],0,'#1b5fae','#fff']],
+ ['dealer','車屋','カーランド大通り','各種そろえて即日納車','#0d4a2b','#189455','#ffe14d','#fff',SA,['試乗','できます',['返して','くださいね'],0,'#189455','#fff']],
+ ['hospital','病院','中央総合クリニック','救急 24 時間','#eef6fa','#cfe6f1','#0f7fae','#123a52',SA,['お大事に','どうぞ',['またのお越しは','なくて結構'],0,'#fff','#0f7fae']],
+ ['home','セーフハウス','メゾン・ただいま','入居者専用','#3a2a1e','#6a4a30','#a4ffcf','#fff6e6',SE,['おかえり','なさい',['クローゼット','整理しました'],1]]]
+.forEach(([k,n,b,t,c0,c1,ac,fg,ft,ab],i)=>{
+ const wt=ft===RE?400:900,ic=k==='food'?'#fff':ac;
+ cell(i<5?i*816:(i-5)*816,i<5?3584:3840,816,256,(w,h)=>{box(0,0,w,h,lg(0,0,0,h,c1,c0));X.fillStyle='rgba(255,255,255,.05)';for(let x=-200;x<w;x+=44){X.beginPath();X.moveTo(x,h);X.lineTo(x+190,0);X.lineTo(x+206,0);X.lineTo(x+16,h);X.fill()}
+  box(0,h-20,w,8,ac);X.strokeStyle=ac;X.lineWidth=5;X.strokeRect(9,9,w-18,h-18);icon(k,128,116,84,ic);
+  T(n,250,92,112,{f:ft,w:wt,c:fg,max:530,sh:'rgba(0,0,0,.4)',sb:10,sy:4});T(b,254,182,38,{f:/^[A-Z ]+$/.test(b)?EN:SA,w:700,c:ac,max:270});T(t,784,184,27,{w:700,c:fg,a:'right',max:240});age(w,h,.5)});
+ cell(1632+i*256,3840,256,256,(w,h)=>{box(0,0,w,h,lg(0,0,0,h,c1,c0));X.strokeStyle=ac;X.lineWidth=9;X.strokeRect(14,14,w-28,h-28);icon(k,128,104,68,ic);T({garage:'修理',home:'自宅',food:'食事',gun:'銃'}[k]??n,128,208,50,{f:ft,w:wt,c:fg,a:'center',max:204});age(w,h,.5)});
+ abDraw(ab,i,3424+i*96,3840)});
 document.title='ok';
 window.save=async(n='signs')=>{const b=await new Promise(r=>c.toBlob(r,'image/webp',.8));await fetch('/'+n,{method:'POST',body:b});return b.size};
 </script>

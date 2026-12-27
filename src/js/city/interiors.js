@@ -213,7 +213,12 @@ export class Interiors {
     if (R) {
       if (P.car || P.mech || P.pass || P.pos.y < IN_Y - 6) { this.cur = null; GM.inside = false; }
       else if (!P.dead) {
-        const [lx, lz] = this.toLocal(R, P.pos.x, P.pos.z);
+        let [lx, lz] = this.toLocal(R, P.pos.x, P.pos.z);
+        // 念のため: 壁や天井を抜けてしまったら部屋の中へ戻す
+        if (Math.abs(lx) > R.w / 2 || lz < 0 || lz > R.d || P.pos.y > IN_Y + H - 0.5) {
+          lx = Math.max(0.4 - R.w / 2, Math.min(R.w / 2 - 0.4, lx)); lz = Math.max(0.4, Math.min(R.d - 0.4, lz));
+          this.local(R, lx, Math.min(P.pos.y, IN_Y + H - 1.9), lz, P.pos); if (P.vel.y > 0) P.vel.y = 0;
+        }
         let best = 1e9;
         for (const sp of R.spots) { const d = Math.hypot(lx - sp.x, lz - sp.z); if (d < sp.r && d < best) { best = d; this.near = sp; } }
         // 追われたまま中にいると、警察が踏みこんでくる

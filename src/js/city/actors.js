@@ -107,8 +107,8 @@ export function moveHuman(chunks, h, dt, cars) {
   v.y -= 9.81 * dt;
   p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
   let floor = floorAt(p.x, p.z, p.y);
-  const tf = floor, yb = p.y;
-  chunks.queryStatics(p.x - r - 0.05, yb - 0.4, p.z - r - 0.05, p.x + r + 0.05, yb + 1.75, p.z + r + 0.05, (s) => {
+  const tf = floor, yb = p.y, y0 = yb - v.y * dt, look = h.look || (h.person && h.person.look), tall = 1.78 * ((look && look.s) || 1); let ceil = Infinity;
+  chunks.queryStatics(p.x - r - 0.05, yb - 0.4, p.z - r - 0.05, p.x + r + 0.05, yb + Math.max(1.75, tall), p.z + r + 0.05, (s) => {
     if (s.pedOnly && (h.isPlayer || h.role === 'cop')) return; // 地下鉄の入口: 市民だけ止める
     const a0 = s.ax[0], a2 = s.ax[2];
     const dx = p.x - s.c.x, dz = p.z - s.c.z;
@@ -121,12 +121,16 @@ export function moveHuman(chunks, h, dt, cars) {
     const cx = lx < -hx ? -hx : lx > hx ? hx : lx, cz = lz < -hz ? -hz : lz > hz ? hz : lz;
     let ex = lx - cx, ez = lz - cz, d2 = ex * ex + ez * ez, push;
     if (d2 >= r * r) return;
+    // 頭の上にある物（天井・ひさし）: 横へ押し出さず、頭を止める（横へ押すと部屋の外まで飛ばされていた）
+    const under = s.minY - y0;
+    if (under > Math.min(1.7, tall - 0.08) || (d2 < 1e-8 && under > 0.9)) { if (s.minY < ceil) ceil = s.minY; return; }
     if (d2 > 1e-8) { const d = Math.sqrt(d2); ex /= d; ez /= d; push = r - d; }
     else { const px = hx - Math.abs(lx), pz = hz - Math.abs(lz); if (px < pz) { ex = Math.sign(lx) || 1; ez = 0; push = px + r; } else { ex = 0; ez = Math.sign(lz) || 1; push = pz + r; } }
     const wx = ex * a0.x + ez * a2.x, wz = ex * a0.z + ez * a2.z;
     p.x += wx * push; p.z += wz * push;
     const vn = v.x * wx + v.z * wz; if (vn < 0) { v.x -= vn * wx; v.z -= vn * wz; }
   });
+  if (v.y > 0 && p.y + tall > ceil) { p.y = Math.min(p.y, Math.max(ceil - tall, tf)); v.y = 0; }
   HIT.car = null; HIT.speed = 0;
   let roofCar = null, roofTop = -Infinity;
   if (cars) for (const c of cars) {

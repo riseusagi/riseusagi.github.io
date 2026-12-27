@@ -10,7 +10,7 @@ import { airfieldAt } from './airfield.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
-import { shopfronts, roadBoard } from './signs.js';
+import { shopfronts, roadBoard, setShop, shopSigns } from './signs.js';
 import { ownedWalkways, walkwayBlocked } from './walkways.js';
 
 export const DETAIL_R = 270, DROP_R = 340, TREE_HI_R = 230;
@@ -669,6 +669,7 @@ export class ChunkManager {
     if (b.cN) curb(b.x0, b.z1, b.x1, b.z1, 0, 1);
 
     const ir = { x0: b.x0 + (b.W ? sw : 0) + 0.5, x1: b.x1 - (b.E ? sw : 0) - 0.5, z0: b.z0 + (b.S ? sw : 0) + 0.5, z1: b.z1 - (b.N ? sw : 0) - 0.5 };
+    const shop = this.shopOf ? this.shopOf(info.cx, info.cz) : null; setShop(shop); // 入れる店の看板（signs.js）
     if (info.park) this.park(ch, info, B, ir);
     else if (info.fac && this.facility(ch, info, B, ir)) { /* 施設 */ }
     else switch (info.dist) {
@@ -686,6 +687,8 @@ export class ChunkManager {
         else if (info.type === 2) this.midrise(ch, info, B, ir);
         else this.suburb(ch, info, B, ir);
     }
+    if (shop) shopSigns(B, shop, b, makeStatic);
+    setShop(null);
   }
 
   // ------------------------------------------------------------ 歩道橋・展望台（形は walkways.js）

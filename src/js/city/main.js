@@ -276,6 +276,7 @@ void main(){
   let edgeToastT = 0;
   const PROPS = createPropGeos();
   const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius, propVis: Q.propVis, treeHiR: Q.treeHiR, detailVis: Q.detailVis });
+  chunks.shopOf = (cx, cz) => { const h = homePlace(); return h && h.cx === cx && h.cz === cz ? h : shopAt(cx, cz); };
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
   const farCity = new FarCity(scene); // 遠くの街を箱で（LOD）
   chunks.onBase = (cx, cz, st) => farCity.record(cx, cz, st);

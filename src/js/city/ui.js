@@ -1,4 +1,5 @@
 // 画面: HUD（お金・体力・手配度・時計・ミニマップ・武器・速度・仕事）、スマホ（地図・仕事・車・設定）、店の画面
+import { HAIR_NAMES, GLASS_NAMES } from './wear.js';
 import { COSTUMES, EFFECTS } from './costumes.js';
 import { VOICE_FX, safeVfx } from './voicefx.js';
 import { FISH_KINDS } from './leisure.js';
@@ -692,7 +693,7 @@ export class UI {
     let body = '';
     if (tab === 'color') body = `<h4>シャツ</h4>${pal('shirt', SHIRTS)}<h4>ズボン</h4>${pal('pants', PANTS)}<h4>くつ</h4>${pal('shoes', SHOES)}
       <h4>そで</h4>${seg('sleeve', [[1, '長そで'], [0, '半そで']])}`;
-    else if (tab === 'hair') body = `<h4>髪型</h4>${seg('hair', [[0, 'ショート'], [1, 'ロング'], [2, 'ボウズ'], [3, 'キャップ']])}
+    else if (tab === 'hair') body = `<h4>髪型</h4>${seg('hair', HAIR_NAMES.map((t, i) => [i, t]))}
       <h4>髪の色</h4>${pal('hairC', HAIRS)}${L.hair === 3 ? `<h4>キャップの色</h4>${pal('capC', ACC)}` : ''}<h4>肌</h4>${pal('skin', SKINS)}
       <h4>体つき</h4>${seg('fem', [[0, 'がっしり'], [1, 'ほっそり']])}
       <h4>身長</h4><input type="range" data-r="s" min="0.85" max="1.15" step="0.01" value="${L.s}">
@@ -706,7 +707,7 @@ export class UI {
       <h4>声の高さ<small data-vpo>${V.p > 0 ? '+' : ''}${V.p}</small></h4><input type="range" data-vp min="-12" max="12" step="1" value="${V.p}">
       <h4>エフェクトの強さ<small data-vwo>${V.w}%</small></h4><input type="range" data-vw min="10" max="100" step="5" value="${V.w}" ${V.k ? '' : 'disabled'}>
       <h4>エフェクト</h4><div class="oc-seg">${b('', 'なし')}</div>${VOICE_FX.map(([t, F]) => `<h4>${t}</h4><div class="oc-seg">${F.map(([k, n]) => b(k, n)).join('')}</div>`).join('')}`;
-    } else body = `<h4>メガネ</h4>${seg('glass', [[0, 'なし'], [1, 'メガネ'], [2, 'サングラス']])}
+    } else body = `<h4>メガネ</h4>${seg('glass', GLASS_NAMES.map((t, i) => [i, t]))}
       <h4>帽子</h4>${seg('hat', [[0, 'なし'], [1, 'ニット帽'], [2, 'ハット'], [3, 'ヘルメット']])}${L.hat ? pal('hatC', ACC) : ''}
       <h4>上着</h4>${seg('jk', [[0, 'なし'], [1, 'ジャケット']])}${L.jk ? pal('jkC', ACC) : ''}
       <h4>リュック</h4>${seg('pack', [[0, 'なし'], [1, 'あり']])}${L.pack ? pal('packC', ACC) : ''}`;
