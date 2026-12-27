@@ -1,7 +1,7 @@
 // 人: 当たり判定つきの移動、歩道を歩く人・逃げる人・警官・ギャング、落ちたお金
 import { inBore } from './bores.js';
 import * as THREE from 'three';
-import { G, cellInfo, heightAt, floorAt, groundInfo, nodeSignalized, signalState } from './world.js';
+import { G, cellInfo, heightAt, floorAt, groundInfo, nodeSignalized, signalState, walkBlocks } from './world.js';
 import { clamp, damp } from './noise.js';
 import { makePerson, randomLook, copLook, stepAnim } from './human.js';
 import { topAt, botAt } from './chunks.js';
@@ -212,6 +212,17 @@ function routePoint(R, k, t, off, out) {
   out.z = A[1] + (B[1] - A[1]) * t + INWARD[k][1] * off;
   return out;
 }
+// 歩道をふさぐ物（駅の入口・階段）の横を通るときの、道の内がわへのずれ。じゃまがなければ off のまま
+function passOff(R, k, t, d, off) {
+  const A = R.C[k], B = R.C[(k + 1) & 3], dx = B[0] - A[0], dz = B[1] - A[1], l = Math.hypot(dx, dz) || 1, ux = dx / l * d, uz = dz / l * d, I = INWARD[k], x = A[0] + dx * t, z = A[1] + dz * t;
+  for (const o of walkBlocks.values()) {
+    const rx = o.x - x, rz = o.z - z; if (rx > 40 || rx < -40 || rz > 40 || rz < -40) continue;
+    const al = rx * ux + rz * uz, la = rx * I[0] + rz * I[1], along = Math.abs(o.tx * ux + o.tz * uz) > 0.7, hl = along ? o.hs : o.ho, hw = along ? o.ho : o.hs;
+    if (al < -hl - 0.8 || al > hl + 4.5 || la > hw + 3 || la < -hw - 3) continue;
+    off = Math.max(off, la + hw + 0.45);
+  }
+  return off;
+}
 function sideLen(R, k) { const A = R.C[k], B = R.C[(k + 1) & 3]; return Math.hypot(B[0] - A[0], B[1] - A[1]) || 1; }
 // いまの場所にいちばん近い歩道
 export function nearestRoute(x, z) {
@@ -315,7 +326,7 @@ export class Peds {
       const x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
       const nr = nearestRoute(x, z);
       if (!nr) continue;
-      const q = routePoint(nr.R, nr.k, nr.t, 0, { x: 0, z: 0 });
+      const q = routePoint(nr.R, nr.k, nr.t, passOff(nr.R, nr.k, nr.t, 1, 0), { x: 0, z: 0 });
       const dd = Math.hypot(q.x - px, q.z - pz);
       if (dd < 32) continue;
       if (this.avoid && this.avoid(q.x, q.z, 50)) continue; // オンラインのほかの人の目の前には出さない
@@ -540,7 +551,12 @@ export class Peds {
             if (R.has[pk]) { p.k = pk; p.t = 1; } else { p.d = 1; p.t = 0; }
           }
         }
-        routePoint(R, p.k, clamp(p.t + p.d * 1.2 / L, 0, 1), p.off, _b);
+        if (near) { // 物に引っかかって道のりだけ先へ進まないように。進めないときは引き返す
+          const A = R.C[p.k], B = R.C[(p.k + 1) & 3], at = ((p.pos.x - A[0]) * (B[0] - A[0]) + (p.pos.z - A[1]) * (B[1] - A[1])) / (L * L);
+          if ((p.t - at) * p.d * L > 1.5) { p.t = clamp(at + p.d * 1.5 / L, 0, 1); p.jamT = (p.jamT || 0) + dt; if (p.jamT > 2.5) { p.jamT = 0; p.d = -p.d; p.t = clamp(at, 0, 1); p.off = (Math.random() - 0.5) * R.sw * 0.5; } }
+          else if (p.jamT) p.jamT = Math.max(0, p.jamT - dt * 2);
+        }
+        routePoint(R, p.k, clamp(p.t + p.d * 1.2 / L, 0, 1), passOff(R, p.k, clamp(p.t, 0, 1), p.d, p.off), _b);
         want = _b; spd = p.speed;
         // 車がこちらに来たらよける: ぶつかる 0.25〜0.55 秒前まで気にしない（4 割の人とスマホを見ている人は気づかない）。よけるのは横へ数歩
         if (!p.blind && !p.phoneOn) for (const c of cars) {

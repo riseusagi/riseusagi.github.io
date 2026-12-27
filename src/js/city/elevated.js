@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { MeshBuilder } from './meshbuilder.js';
 import { hash01 } from './noise.js';
-import { frame, railY, ostatic, tiltStatic } from './rail.js';
+import { frame, railY, ostatic, tiltStatic, blockWalk } from './rail.js';
 import { Pen, ART, CELL, drawStation, surface, noise } from './substation.js';
 import { boreAt, bendAt, railShift, BLOCK } from './bores.js';
 import { roadQuery, lineOffset, heightAt, smoothHeightAt, CURB, ROADS, lineClass } from './world.js';
@@ -267,21 +267,23 @@ export class ElevStations {
   }
   // 歩道からの階段（solid の段・壁・踊り場の当たり判定もここ）
   stairs(L, S, sd, T, F, sec) {
-    const R = this.rail, oc = sd * (ROADS[lineClass(L.i)].hw + 1.4), sw = 0.9, s2 = S.s + 24, s3 = S.s + 26.4, yT = railY(L, s2) + FL, fb = frame(L, S.s + 11, {}), yB = smoothHeightAt(fb.x + fb.rx * oc, fb.z + fb.rz * oc) + CURB;
+    const R = this.rail, oc = sd * (ROADS[lineClass(L.i)].hw + 1.4), sw = 0.9, s2 = S.s + 24, s3 = S.s + 26.4, yT = railY(L, s2) + FL, gr = (q) => { const f = frame(L, q, {}); return smoothHeightAt(f.x + f.rx * oc, f.z + f.rz * oc) + CURB; };
+    let yB = gr(S.s + 11); for (let k = 0; k < 8; k++) yB = gr(s2 - Math.ceil((yT - yB) / 0.24) * 0.3 - 0.2); // 坂では上り口の所の歩道の高さに合わせる
+    const fb = frame(L, s2 - Math.ceil((yT - yB) / 0.24) * 0.3 - 1, {}), low = (a, b) => Math.min(yB, gr(a), gr((a + b) / 2), gr(b)) - 0.3; // low: 壁や柱の下の端（地面の中まで）
     const n = Math.ceil((yT - yB) / 0.24), rise = (yT - yB) / n, run = 0.3, s1 = s2 - n * run, line = (s) => (s <= s1 ? yB : s >= s2 ? yT : yB + (s - s1) / run * rise), p = new Pen(L, s1, oc, line), X = (u, v) => (sd > 0 ? [u, v] : [-v, -u]), i = sd > 0 ? 0 : 1, CANOPY = 2.95;
     const st = (s, o, ho, hs, y0, y1, x = {}) => R.addStatic(sec, ostatic(frame(L, s, {}), o, 0, ho, hs, y0, y1, x));
-    for (let q = 0; q < n; q++) { const a = s1 + q * run, b = a + run, y = yB + (q + 1) * rise; p.box(T.floor, oc - sw, oc + sw, y - rise, y, a, b, [0.95, 0.94, 0.92], 't'); p.box(T.floor, oc - sw, oc + sw, y - rise, y, a, b, [0.72, 0.71, 0.7], 'k'); p.box(F.paint, oc - sw, oc + sw, y, y + 0.004, a + 0.01, a + 0.055, [0.78, 0.6, 0.12], 't'); st(a + run / 2, oc, sw, run / 2 + 0.01, yB - 0.3, y); }
+    for (let q = 0; q < n; q++) { const a = s1 + q * run, b = a + run, y = yB + (q + 1) * rise; p.box(T.floor, oc - sw, oc + sw, y - rise, y, a, b, [0.95, 0.94, 0.92], 't'); p.box(T.floor, oc - sw, oc + sw, y - rise, y, a, b, [0.72, 0.71, 0.7], 'k'); p.box(F.paint, oc - sw, oc + sw, y, y + 0.004, a + 0.01, a + 0.055, [0.78, 0.6, 0.12], 't'); st(a + run / 2, oc, sw, run / 2 + 0.01, low(a, b), y); }
     p.box(F.tac, oc - sw, oc + sw, yB, yB + 0.012, s1 - 0.36, s1 - 0.06, WHITE, 't'); p.box(F.tac, oc - sw, oc + sw, yT, yT + 0.008, s2 + 0.06, s2 + 0.36, WHITE, 't');
     // 横の壁・手すり・屋根（かたむきに沿わせる）
     const cut = [s1]; for (let q = s1 + 2.4; q < s2 - 0.5; q += 2.4) cut.push(q); cut.push(s2, s3);
     const post = L.col.map((q) => 0.1 + q * 0.32);
     for (let k = 0; k + 1 < cut.length; k++) {
-      const a = cut[k], b = cut[k + 1], la = line(a), lb = line(b), flat = a >= s2 - 0.01, sl = (lb - la) / (b - a), nl = Math.hypot(1, sl);
+      const a = cut[k], b = cut[k + 1], g0 = low(a, a), g1 = low(b, b), la = line(a), lb = line(b), flat = a >= s2 - 0.01, sl = (lb - la) / (b - a), nl = Math.hypot(1, sl);
       const quad = (mb, x, nx, y0, y1, col) => p.face(mb, [[x, la + y0, a], [x, lb + y0, b], [x, lb + y1, b], [x, la + y1, a]], [nx, 0, 0], col, [a, la + y0 - yB, b, lb + y0 - yB, b, lb + y1 - yB, a, la + y1 - yB]);
       for (const g of [-1, 1]) {
         if (flat && g === -sd) continue; // 踊り場のホーム側はあける
         const i0 = oc + g * sw, o1 = oc + g * (sw + 0.12);
-        if (!flat) p.face(T.tile, [[o1, yB - 0.3, a], [o1, yB - 0.3, b], [o1, lb - 0.12, b], [o1, la - 0.12, a]], [g, 0, 0], [0.9, 0.89, 0.85], [a, -0.3, b, -0.3, b, lb - yB - 0.12, a, la - yB - 0.12]);
+        if (!flat) p.face(T.tile, [[o1, g0, a], [o1, g1, b], [o1, lb - 0.12, b], [o1, la - 0.12, a]], [g, 0, 0], [0.9, 0.89, 0.85], [a, g0 - yB, b, g1 - yB, b, lb - yB - 0.12, a, la - yB - 0.12]);
         quad(T.paint, o1 + g * 0.01, g, -0.4, 0.12, [0.3, 0.32, 0.34]); quad(T.paint, o1, g, 0.12, 1.02, CREAM); quad(T.paint, o1 + g * 0.005, g, 0.74, 0.88, L.col); quad(T.paint, i0, -g, 0, 1.02, CREAM); quad(T.paint, i0 - g * 0.005, -g, 0, 0.16, [0.2, 0.2, 0.21]);
         p.face(T.metal, [[i0, la + 1.02, a], [i0, lb + 1.02, b], [o1, lb + 1.02, b], [o1, la + 1.02, a]], [0, 1, 0], STEEL, [0, 0, 1, 0, 1, 1, 0, 1]);
         for (const y of [0.62, 0.86]) { quad(F.metal, i0 - g * 0.09, -g, y, y + 0.045, STEEL); p.face(F.metal, [[i0 - g * 0.09, la + y + 0.045, a], [i0 - g * 0.09, lb + y + 0.045, b], [i0 - g * 0.045, lb + y + 0.045, b], [i0 - g * 0.045, la + y + 0.045, a]], [0, 1, 0], STEEL, [0, 0, 1, 0, 1, 1, 0, 1]); }
@@ -294,13 +296,14 @@ export class ElevStations {
       R.addStatic(sec, tiltStatic(frame(L, (a + b) / 2, {}), (u + v) / 2, 0, (v - u) / 2, (b - a) / 2, (la + lb) / 2 + CANOPY + 0.09, 0.12, 0, -sl));
       const m = (a + b) / 2, y = (s) => line(s) + CANOPY - 0.05; p.face(F.glow, [[oc - 0.07, y(m - 0.6), m - 0.6], [oc + 0.07, y(m - 0.6), m - 0.6], [oc + 0.07, y(m + 0.6), m + 0.6], [oc - 0.07, y(m + 0.6), m + 0.6]], [0, -1, 0], WHITE, [0, 0, 1, 0, 1, 1, 0, 1]);
     }
+    st(s1 - 0.14, oc, sw + 0.1, 0.1, yB - 0.4, yB + 2, { pedOnly: true }); blockWalk(L.id + ':' + S.k + ':' + sd, L, oc, s1 - 0.3, s3, sw + 0.14); // 歩いている人は上がらずに横を通る
     // 上り口の看板と門
     p.box(T.paint, oc - 1.2, oc + 1.2, yB + 2.3, yB + 3.07, s1 - 0.12, s1, [0.06, 0.12, 0.24], 'tlrkb'); p.art(T.own, 'k', [oc, yB + 2.69, s1 - 0.125], 2.4, 0.6, CELL.gate, 1);
     for (const g of [-1, 1]) p.box(T.paint, oc + g * (sw + 0.06) - 0.06, oc + g * (sw + 0.06) + 0.06, yB - 0.2, yB + 2.4, s1 - 0.12, s1, post, 'lrfk');
     // 踊り場
     const ia = W - 0.02, ob = Math.abs(oc) + sw, mid = sd * (ia + ob) / 2, hw = (ob - ia) / 2, inr = Math.abs(oc) - sw;
-    p.box(T.floor, ...X(ia, ob), yT - 0.4, yT, s2, s3, WHITE, 't'); p.box(T.conc, ...X(ia, ob + 0.12), yT - 0.5, yT - 0.02, s2, s3 + 0.1, CON, 'blrfk'); p.box(T.tile, oc - sw - 0.12, oc + sw + 0.12, yB - 0.3, yT - 0.4, s2 - 0.02, s2 + 0.02, [0.9, 0.89, 0.85], 'f');
-    p.box(T.conc, oc - 0.28, oc + 0.28, yB - 0.4, yT - 0.5, s2 + 1.2, s2 + 1.76, CON, 'lrfk'); st(s2 + 1.48, oc, 0.28, 0.28, yB - 0.4, yT - 0.4, { building: true });
+    p.box(T.floor, ...X(ia, ob), yT - 0.4, yT, s2, s3, WHITE, 't'); p.box(T.conc, ...X(ia, ob + 0.12), yT - 0.5, yT - 0.02, s2, s3 + 0.1, CON, 'blrfk'); p.box(T.tile, oc - sw - 0.12, oc + sw + 0.12, low(s2, s2), yT - 0.4, s2 - 0.02, s2 + 0.02, [0.9, 0.89, 0.85], 'f');
+    p.box(T.conc, oc - 0.28, oc + 0.28, low(s2 + 1.2, s2 + 1.76) - 0.1, yT - 0.5, s2 + 1.2, s2 + 1.76, CON, 'lrfk'); st(s2 + 1.48, oc, 0.28, 0.28, low(s2 + 1.2, s2 + 1.76) - 0.1, yT - 0.4, { building: true });
     for (const [a, u, v] of [[s3, ia, ob + 0.12], [s2 - 0.1, ia, inr]]) if (v - u > 0.05) { p.box(T.paint, ...X(u, v), yT, yT + 1.02, a, a + 0.1, CREAM, 'tlrfk'); p.box(T.paint, ...X(u, v), yT + 0.74, yT + 0.88, a - 0.005, a + 0.105, L.col, 'fk'); p.box(T.glass, ...X(u, v), yT + 1.02, yT + CANOPY - 0.35, a + 0.04, a + 0.06, WHITE, 'k'); st(a + 0.05, sd * (u + v) / 2, (v - u) / 2, 0.1, yT - 0.3, yT + 2.4, { barrier: true }); }
     for (const n2 of [-1, 1]) p.box(T.paint, ...X(W + 0.05, Math.abs(oc) + 1.2), yT + CANOPY - 0.08, yT + CANOPY + 0.12, n2 > 0 ? s3 : s2 - 0.05, n2 > 0 ? s3 + 0.06 : s2, L.col, n2 > 0 ? 'f' : 'k');
     st((s2 + s3) / 2, mid, hw, 1.2, yT - 0.4, yT); st((s2 + s3) / 2, sd * (ob + 0.06), 0.1, 1.2, yT - 0.3, yT + 2.4, { barrier: true });

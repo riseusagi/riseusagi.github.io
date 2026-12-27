@@ -2,7 +2,7 @@
 // 線路は幹線道路（a,i）の真上・真下を通る。s は道路に沿った座標
 import { CAR_L, CAR_HW, FLOOR, DOORS, DOOR_HW, carGeo, farGeo, doorGeo, carMaterials } from './traincar.js';
 import * as THREE from 'three';
-import { G, lineCenter, lineSlope, roadHeight, urban, coastDist, cellInfo, ROADS, lineClass, CURB, smoothHeightAt, heightAt, floorHooks, groundHoles, placeName, streetName } from './world.js';
+import { G, lineCenter, lineSlope, roadHeight, urban, coastDist, cellInfo, ROADS, lineClass, CURB, smoothHeightAt, heightAt, floorHooks, groundHoles, walkBlocks, placeName, streetName } from './world.js';
 import { makeStatic, shaped } from './chunks.js';
 import { hash01, clamp, smooth } from './noise.js';
 import { makePerson, randomLook, stepAnim } from './human.js';
@@ -13,6 +13,7 @@ import { signTexture } from './signs.js';
 
 const TAU = Math.PI * 2;
 const CAR_GAP = 0.8, NCAR = 3, FAR = 150; // FAR: これより遠い電車は簡単な形で描く
+const BOGIE = 7; // 車両のまん中から台車まで
 const TRAIN_L = NCAR * CAR_L + (NCAR - 1) * CAR_GAP;
 const TRACK = 2.2, PLAT0 = 3.75;
 const SEC = 400; // 見た目と当たり判定を作る区間の長さ
@@ -46,15 +47,35 @@ export function railY(L, s) {
   const k = Math.floor(s / 10), t = s / 10 - k;
   return railYk(L, k) * (1 - t) + railYk(L, k + 1) * t;
 }
+// 道に沿ったもとの高さ（前後 90m でならす）
+function baseY(L, ss) {
+  let sum = 0, w = 0;
+  for (const d of [-90, -60, -30, 0, 30, 60, 90]) { const ww = 1 - Math.abs(d) / 120; sum += roadY(L, ss + d) * ww; w += ww; }
+  const v = sum / w + (L.elev ? 9.5 : -13);
+  return L.elev ? Math.max(v, roadY(L, ss) + 8.2) : v;
+}
+// 線路の高さ。坂は grade まで（高架は谷で高い橋に、地下は山で深くなる）、駅のあいだは水平
+const FLAT = 50, REACH = 70, grade = (L) => (L.elev ? 0.085 : 0.12);
+function needY(L, k) { // その場所だけで見た高さ（高架は道の上 8.2m、地下は道の下 8.5m を守る）
+  let v = L.yn.get(k);
+  if (v === undefined) { v = baseY(L, k * 10); if (!L.elev) v = Math.min(v, roadY(L, k * 10) - 8.5); L.yn.set(k, v); }
+  return v;
+}
+function easeY(L, k) { // まわりの高い所（地下は低い所）から坂でつないだ高さ
+  const g = L.elev ? 1 : -1, gr = grade(L); let v = needY(L, k) * g;
+  for (let j = 1; j <= REACH; j++) v = Math.max(v, needY(L, k - j) * g - j * 10 * gr, needY(L, k + j) * g - j * 10 * gr);
+  return v * g;
+}
+function stationY(L, S) {
+  if (S.y === undefined) { const g = L.elev ? 1 : -1; let v = -1e9; for (let d = -FLAT; d <= FLAT; d += 10) v = Math.max(v, easeY(L, Math.round((S.s + d) / 10)) * g); S.y = v * g; }
+  return S.y;
+}
 function railYk(L, k) {
   let v = L.yc.get(k);
   if (v === undefined) {
-    const ss = k * 10;
-    let sum = 0, w = 0;
-    for (const d of [-90, -60, -30, 0, 30, 60, 90]) { const ww = 1 - Math.abs(d) / 120; sum += roadY(L, ss + d) * ww; w += ww; }
-    v = sum / w + (L.elev ? 9.5 : -13);
-    if (L.elev) v = Math.max(v, roadY(L, ss) + 8.2);
-    L.yc.set(k, v);
+    const g = L.elev ? 1 : -1, gr = grade(L); v = easeY(L, k) * g;
+    for (const S of L.st || []) { const d = Math.abs(k * 10 - S.s) - FLAT; if (d < 500) v = Math.max(v, stationY(L, S) * g - Math.max(0, d) * gr); }
+    v *= g; L.yc.set(k, v);
   }
   return v;
 }
@@ -63,7 +84,7 @@ export function sideCells(L, k) { return L.a === 1 ? [cellInfo(k, L.i - 1), cell
 
 const USED_NAMES = new Set();
 function setupLine(L) {
-  L.yc = new Map();
+  L.yc = new Map(); L.yn = new Map();
   // 海岸の手前まで進んで、そこまでで最後に町だったところが終点（町と町のあいだは駅なしで走る）
   const scan = (sg) => {
     let last = 0;
@@ -78,6 +99,8 @@ function setupLine(L) {
   // 駅: 中央（2 つの線の乗りかえ駅）から外へ約 900m ごと。両側に歩道のある街区があるところ
   const k0 = Math.ceil(sA / G) + 1, k1 = Math.floor(sB / G) - 2;
   const valid = (k) => { if (k < k0 || k > k1) return false; const [c0, c1] = sideCells(L, k); return c0.block && c1.block && !c0.park && !c1.park && c0.type >= 1 && c1.type >= 1; };
+  // 道の高低差。駅は水平なので、急な坂の街区はさける
+  const rough = (k) => { let a = 1e9, b = -1e9; for (let d = -FLAT; d <= FLAT; d += 10) { const y = roadY(L, k * G + G / 2 + d); a = Math.min(a, y); b = Math.max(b, y); } return b - a; };
   let kc = null;
   for (let d = 0; d < 260 && kc === null; d++) for (const k of d ? [d, -d] : [0]) if (valid(k)) { kc = k; break; }
   const ks = [];
@@ -88,7 +111,7 @@ function setupLine(L) {
       for (;;) {
         const step = 8 + Math.floor(hash01(k, L.id, 71) * 3);
         let nk = null;
-        for (let d = 0; d < 4; d++) { const c = k + sg * (step + d); if (valid(c)) { nk = c; break; } }
+        let best = 9; for (let d = 0; d < 6; d++) { const c = k + sg * (step + d); if (!valid(c)) continue; const r = rough(c); if (r < best) { best = r; nk = c; } if (r < 4) break; }
         if (nk === null) { if ((sg > 0 ? k + sg * step : k + sg * step) > k1 || k + sg * step < k0) break; k += sg * step; continue; }
         ks.push(nk); k = nk;
       }
@@ -112,7 +135,7 @@ function setupLine(L) {
   L.st = st;
   L.s0 = st.length ? st[0].s - 140 : 0; L.s1 = st.length ? st[st.length - 1].s + 140 : 0;
   L.ok = st.length >= 2;
-  if (L.elev && L.ok) { L.roadY = (s) => roadY(L, s); planBends(L); L.yc.clear(); planBores(L, railY, frame); }
+  if (L.elev && L.ok) { L.roadY = (s) => roadY(L, s); planBends(L); L.yc.clear(); L.yn.clear(); planBores(L, railY, frame); }
 }
 
 // 厚さ t のかたむいた板。yt: 上の面のまん中の高さ、kx・kz: 横・線路の向きに 1m 進むと下がる量
@@ -125,6 +148,7 @@ export function ostatic(f, o, ds, ho, hs, y0, y1, extra) {
   return makeStatic(cx, (y0 + y1) / 2, cz, ho, (y1 - y0) / 2, hs, Math.atan2(f.tx, f.tz), extra);
 }
 
+export function blockWalk(key, L, o, a, b, ho) { const f = frame(L, (a + b) / 2, {}); walkBlocks.set(key, { x: f.x + f.rx * o, z: f.z + f.rz * o, tx: f.tx, tz: f.tz, hs: (b - a) / 2, ho }); }
 // 地下鉄の入口（歩道から階段でホームの横の通路へ）。片側に 1 つずつ
 const STEP_RUN = 0.3;
 export function entrances(L, S) {
@@ -195,6 +219,7 @@ export class Rail {
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
       }
       groundHoles.push({ x0, x1, z0, z1 });
+      blockWalk(L1.id + ':' + S.k + ':' + e.sd, L1, e.oc, e.sOpen - 0.4, e.sTop + 0.4, e.hw + 0.15);
     }
     // 地下の床
     floorHooks.push((x, z, y) => this.underFloor(x, z, y));
@@ -214,9 +239,9 @@ export class Rail {
       doors.boundingSphere = new THREE.Sphere(new THREE.Vector3(-CAR_HW, FLOOR + 1, 0), 9);
       const far = new THREE.Mesh(g.far, this.trainMat); far.castShadow = true; far.receiveShadow = true; far.visible = false;
       grp.add(body, glass, lamp, doors, far);
-      grp.visible = false;
+      grp.visible = false; grp.matrixAutoUpdate = false; // 行列は update() で直に入れる（坂のせん断があるため）
       scene.add(grp);
-      tr.cars.push({ grp, doors, far, close: [body, glass, doors], k, s: 0, x: 0, y: 0, z: 0, yaw: 0, pas: null });
+      tr.cars.push({ grp, doors, far, close: [body, glass, doors], k, s: 0, x: 0, y: 0, z: 0, yaw: 0, gr: 0, pas: null });
     }
     this.setDoors(tr, 0, true);
     return tr;
@@ -256,11 +281,16 @@ export class Rail {
         const s = this.carCenterS(tr, c.k);
         const f = frame(tr.L, s, {});
         const o = tr.dir * TRACK;
-        c.x = f.x + f.rx * o; c.z = f.z + f.rz * o; c.y = railY(tr.L, s);
+        c.x = f.x + f.rx * o; c.z = f.z + f.rz * o; const h = tr.dir * BOGIE, yf = railY(tr.L, s + h), yb = railY(tr.L, s - h);
+        c.y = (yf + yb) / 2; c.gr = (yf - yb) / (2 * BOGIE); // 前後の台車が線路にのる高さと、前へ 1m 進むごとの上がり（坂）
         c.yaw = Math.atan2(f.tx * tr.dir, f.tz * tr.dir);
         c.s = s;
         c.grp.visible = show;
-        if (show) { const fr = Math.hypot(c.x - camPos.x, c.y - camPos.y, c.z - camPos.z) > FAR; if (fr !== c.far.visible) { c.far.visible = fr; for (const m of c.close) m.visible = !fr; } c.grp.position.set(c.x, c.y, c.z); c.grp.rotation.y = c.yaw; c.grp.updateMatrixWorld(); }
+        if (show) { const fr = Math.hypot(c.x - camPos.x, c.y - camPos.y, c.z - camPos.z) > FAR; if (fr !== c.far.visible) { c.far.visible = fr; for (const m of c.close) m.visible = !fr; } 
+          // 坂では床をホームと同じ傾きにする。ドアや柱は垂直のまま（ホームも同じ作り）なので、どこでも床の高さがそろう
+          const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+          c.grp.matrix.set(cs, 0, sn, c.x, 0, 1, c.gr, c.y, -sn, 0, cs, c.z, 0, 0, 0, 1); c.grp.updateMatrixWorld(true);
+        }
       }
       if (show) this.setDoors(tr, tr.door);
     }
@@ -443,7 +473,7 @@ export class Rail {
       let lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
       lx = clamp(lx, -CAR_HW + 0.25, CAR_HW - 0.25); lz = clamp(lz, -CAR_L / 2 + 0.3, CAR_L / 2 - 0.3);
       p.x = c.x + lx * cs + lz * sn; p.z = c.z - lx * sn + lz * cs;
-      p.y = clamp(p.y, c.y + FLOOR + 0.4, c.y + FLOOR + 2.15);
+      { const y = c.y + FLOOR + c.gr * lz; p.y = clamp(p.y, y + 0.4, y + 2.15); }
       return true;
     }
     if (this.under && this.under.e) {
@@ -479,10 +509,9 @@ export class Rail {
       for (const c of tr.cars) {
         const dx = P.pos.x - c.x, dz = P.pos.z - c.z;
         if (dx * dx + dz * dz > 225) continue;
-        const ly = P.pos.y - c.y;
-        if (ly < -0.6 || ly > 3.9) continue;
         const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
-        const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+        const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs, ly = P.pos.y - c.y - c.gr * lz;
+        if (ly < -0.6 || ly > 3.9) continue;
         if (Math.abs(lz) > CAR_L / 2 + 0.2 || Math.abs(lx) > CAR_HW + 0.25) continue;
         // 開いたドアから入る
         const door = DOORS.find((d) => Math.abs(lz - d) < DOOR_HW - 0.1);
@@ -531,7 +560,7 @@ export class Rail {
     // 降りる（ホーム側のドアが開いているとき）
     if (inDoor !== undefined && tr.door > 0.85 && r.lx < -1.42) {
       const lx = -CAR_HW - 0.45, wx = c.x + lx * cs + r.lz * sn, wz = c.z - lx * sn + r.lz * cs;
-      P.pos.set(wx, c.y + FLOOR + 0.05, wz); P.vel.set(0, 0, 0); P.yaw = r.lyaw + c.yaw; P.onGround = true;
+      P.pos.set(wx, c.y + FLOOR + c.gr * r.lz + 0.05, wz); P.vel.set(0, 0, 0); P.yaw = r.lyaw + c.yaw; P.onGround = true;
       this.ride = null; this.prompt = null;
       GM.toast(`${tr.L.st[tr.j].name}駅で降りた`, 2);
       return false;
@@ -551,7 +580,7 @@ export class Rail {
   placeRider() {
     const r = this.ride, P = this.GM.P, c = r.tr.cars[r.k];
     const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
-    P.pos.set(c.x + r.lx * cs + r.lz * sn, c.y + FLOOR, c.z - r.lx * sn + r.lz * cs);
+    P.pos.set(c.x + r.lx * cs + r.lz * sn, c.y + FLOOR + c.gr * r.lz, c.z - r.lx * sn + r.lz * cs);
     P.yaw = r.lyaw + c.yaw;
     P.vel.set(0, 0, 0); P.onGround = true;
     // 体の見た目も同じ所へ（電車が動いたあとにもう一度置くので、ずれるとガクガクして見えた）
@@ -570,7 +599,7 @@ export class Rail {
   // 乗客の今の位置（車両のローカル → ワールド）
   pasPos(c, p, out) {
     const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
-    out.x = c.x + p.lx * cs + p.lz * sn; out.z = c.z - p.lx * sn + p.lz * cs; out.y = c.y + FLOOR;
+    out.x = c.x + p.lx * cs + p.lz * sn; out.z = c.z - p.lx * sn + p.lz * cs; out.y = c.y + FLOOR + c.gr * p.lz;
     return out;
   }
   // 乗客を殴る・撃つ: 倒れる（体力が尽きたら起きない）、同じ車両の人は手を上げる

@@ -361,6 +361,8 @@ export const floorHooks = [];
 export const groundHooks = [];
 // 地面（街区の歩道・広場）をあける四角（地下鉄の入口など）。{ x0, x1, z0, z1 }
 export const groundHoles = [];
+// 歩道をふさぐ物（駅の入口・階段）。歩く人が横を通る。{ x, z, tx, tz 線の向き, hs 長さの半分, ho 幅の半分 }
+export const walkBlocks = new Map();
 // 山の地面を削るもの（鉄道の切り通し: bores.js）。(x, z, h) → 高さ
 export const terrainCuts = [];
 export function cellInfo(cx, cz) {
