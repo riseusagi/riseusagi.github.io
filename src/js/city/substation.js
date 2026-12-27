@@ -15,7 +15,7 @@ const STEEL = [0.62, 0.64, 0.66], DARK = [0.1, 0.105, 0.11], WHITE = [1, 1, 1];
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function finish(t, m) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / m[0], 1 / m[1]); return t; }
 // fn(x, y, o): o = [r, g, b, 高さ, ラフネス]（色は 0〜255、残りは 0〜1）。m: 絵 1 枚の大きさ（m）
-function surface(w, h, m, bump, fn) {
+export function surface(w, h, m, bump, fn) {
   const c = canvas(w, h), r = canvas(w, h), cx = c.getContext('2d'), rx = r.getContext('2d'), ci = cx.createImageData(w, h), ri = rx.createImageData(w, h), H = new Float32Array(w * h), o = [0, 0, 0, 0, 0];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     fn(x, y, o); const i = y * w + x, j = i * 4;
@@ -26,7 +26,7 @@ function surface(w, h, m, bump, fn) {
   const map = new THREE.CanvasTexture(c), rough = new THREE.CanvasTexture(r), touch = matchMedia('(pointer: coarse)').matches; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; rough.anisotropy = 4;
   return { map: finish(map, m), roughnessMap: finish(rough, m), ...(touch ? {} : { normalMap: finish(normalTex(H, w, h, bump), m) }) }; // スマホは凹凸の絵を使わない（軽量化）
 }
-function noise(size, period, seed) { // つなぎ目のないノイズ
+export function noise(size, period, seed) { // つなぎ目のないノイズ
   const r = rng(seed), g = new Float32Array(period * period).map(() => r()), sm = (t) => t * t * (3 - 2 * t);
   return (x, y) => { const fx = x / size * period, fy = y / size * period, ix = Math.floor(fx), iy = Math.floor(fy), tx = sm(fx - ix), ty = sm(fy - iy), a = (i, j) => g[((j % period) + period) % period * period + ((i % period) + period) % period]; return (a(ix, iy) * (1 - tx) + a(ix + 1, iy) * tx) * (1 - ty) + (a(ix, iy + 1) * (1 - tx) + a(ix + 1, iy + 1) * tx) * ty; };
 }
@@ -120,7 +120,7 @@ function lit(mat) {
 }
 
 // ---------------------------------------------------------------- 共通の絵（自販機・券売機・路線図など）
-const ART = { vendA: [0, 0, 256, 512], vendB: [256, 0, 256, 512], door: [512, 0, 256, 512], hyd: [768, 0, 256, 256], bin: [768, 256, 256, 256], ticket: [0, 512, 512, 512], map: [512, 512, 512, 256], time: [512, 768, 256, 256], queue: [768, 768, 256, 128], no: [768, 896, 256, 128] };
+export const ART = { vendA: [0, 0, 256, 512], vendB: [256, 0, 256, 512], door: [512, 0, 256, 512], hyd: [768, 0, 256, 256], bin: [768, 256, 256, 256], ticket: [0, 512, 512, 512], map: [512, 512, 512, 256], time: [512, 768, 256, 256], queue: [768, 768, 256, 128], no: [768, 896, 256, 128] };
 function drawArt() {
   const c = canvas(1024, 1024), x = c.getContext('2d'), r = rng(351), B = (col, a, b, w, h, rr = 0) => { x.fillStyle = col; x.beginPath(); x.roundRect(a, b, w, h, rr); x.fill(); }, T = (s, a, b, px, col, al = 'center', w = 1e3) => { x.fillStyle = col; x.textAlign = al; x.font = `bold ${px}px ${JP}`; x.fillText(s, a, b, w); };
   x.textBaseline = 'middle';
@@ -149,13 +149,13 @@ function drawArt() {
 }
 
 // 駅ごとの絵: 駅名標（2 方向）・のりば案内・出口・柱の駅名・入口の看板
-const CELL = { name: (i) => [0, i * 256, 1024, 256], plat: (i) => [0, 512 + i * 128, 1024, 128], exit: (i) => [i * 512, 768, 512, 128], col: [0, 896, 512, 128], gate: [512, 896, 512, 128] };
-const lineNo = (L) => ({ 1: 1, 4: 2, 5: 3 })[L.id] || 1, code = (S) => String(S.j + 1).padStart(2, '0');
+export const CELL = { name: (i) => [0, i * 256, 1024, 256], plat: (i) => [0, 512 + i * 128, 1024, 128], exit: (i) => [i * 512, 768, 512, 128], col: [0, 896, 512, 128], gate: [512, 896, 512, 128] };
+const lineNo = (L) => ({ 0: 'C', 1: 'M1', 2: 'N', 3: 'S', 4: 'M2', 5: 'M3' })[L.id], code = (S) => String(S.j + 1).padStart(2, '0');
 const terminal = (L, S, sd) => { const T = sd > 0 ? L.st[L.st.length - 1] : L.st[0]; return T === S ? null : T.name; };
-function drawStation(L, S) {
+export function drawStation(L, S) {
   const c = canvas(1024, 1024), x = c.getContext('2d'), n = lineNo(L), T = (s, a, b, px, col, al = 'center', w = 1e3, wt = 'bold') => { x.fillStyle = col; x.textAlign = al; x.font = `${wt} ${px}px ${JP}`; x.fillText(s, a, b, w); };
   x.textBaseline = 'middle';
-  const badge = (a, b, R, num) => { x.fillStyle = '#fff'; x.beginPath(); x.arc(a, b, R, 0, 7); x.fill(); x.lineWidth = R * 0.24; x.strokeStyle = L.hex; x.beginPath(); x.arc(a, b, R * 0.86, 0, 7); x.stroke(); T('M' + n, a, num ? b - R * 0.3 : b, R * (num ? 0.62 : 0.8), '#222'); if (num) T(num, a, b + R * 0.32, R * 0.66, '#222'); };
+  const badge = (a, b, R, num) => { x.fillStyle = '#fff'; x.beginPath(); x.arc(a, b, R, 0, 7); x.fill(); x.lineWidth = R * 0.24; x.strokeStyle = L.hex; x.beginPath(); x.arc(a, b, R * 0.86, 0, 7); x.stroke(); T(n, a, num ? b - R * 0.3 : b, R * (num ? 0.62 : 0.8), '#222'); if (num) T(num, a, b + R * 0.32, R * 0.66, '#222'); };
   [1, -1].forEach((sd, i) => {
     const y = i * 256, nx = L.st[S.j + sd], pv = L.st[S.j - sd];
     x.fillStyle = '#fbfbf8'; x.fillRect(0, y, 1024, 256); x.fillStyle = L.hex; x.fillRect(0, y + 168, 1024, 40); if (nx) { x.beginPath(); x.moveTo(6, y + 188); x.lineTo(46, y + 152); x.lineTo(46, y + 224); x.fill(); }
@@ -167,20 +167,20 @@ function drawStation(L, S) {
     x.fillStyle = '#f5c518'; x.fillRect(i * 512, 768, 512, 128); T('出口', i * 512 + 128, 834, 70, '#15171a'); T('Exit', i * 512 + 262, 846, 34, '#15171a'); T(String(i + 1), i * 512 + 350, 834, 82, '#15171a'); T('↑', i * 512 + 442, 830, 84, '#15171a');
   });
   x.fillStyle = '#fbfbf8'; x.fillRect(0, 896, 512, 128); x.fillStyle = L.hex; x.fillRect(0, 1004, 512, 20); badge(66, 950, 46, code(S)); T(S.name, 310, 952, 62, '#16181a', 'center', 370);
-  x.fillStyle = '#14305c'; x.fillRect(512, 896, 512, 128); x.fillStyle = L.hex; x.fillRect(512, 1010, 512, 14); badge(572, 952, 42); T(`${S.name}駅`, 640, 938, 50, '#fff', 'left', 360); T(`地下鉄 ${L.name}`, 640, 984, 26, '#cfe0ff', 'left', 360);
+  x.fillStyle = '#14305c'; x.fillRect(512, 896, 512, 128); x.fillStyle = L.hex; x.fillRect(512, 1010, 512, 14); badge(572, 952, 42); T(`${S.name}駅`, 640, 938, 50, '#fff', 'left', 360); T(`${L.elev ? '高架鉄道' : '地下鉄'} ${L.name}`, 640, 984, 26, '#cfe0ff', 'left', 360);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 // ---------------------------------------------------------------- 形を作る道具
-class Pen {
+export class Pen {
   // org: aL の s の原点、oc: aL の横の原点、ref: 床の線（階段。あれば高さは実際の値で書く）
   constructor(L, org, oc = 0, ref = null) { this.L = L; this.org = org; this.oc = oc; this.ref = ref; this.fc = new Map(); }
   f(s) { let f = this.fc.get(s); if (!f) { f = frame(this.L, s, {}); f.y = railY(this.L, s); f.th = Math.atan2(f.tx, f.tz); this.fc.set(s, f); } return f; }
   // 4 点 [o, h, s] の面。n = [横, 上, 線に沿って]
   face(mb, P, n, col, uv) {
     const id = [], X = [];
-    P.forEach(([o, h, s], i) => { const f = this.f(s), y = this.ref ? h : f.y + h, x = f.x + f.rx * o, z = f.z + f.rz * o; mb.col = col; mb.ex = [o - this.oc, y - (this.ref ? this.ref(s) : f.y), s - this.org, f.th + (this.ref ? 10 : 0)]; X.push([x, y, z]); id.push(mb.v(x, y, z, f.rx * n[0] + f.tx * n[2], n[1], f.rz * n[0] + f.tz * n[2], uv[i * 2], uv[i * 2 + 1])); });
-    const [a, b, c] = X, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], f = this.f(P[0][2]), nx = f.rx * n[0] + f.tx * n[2], nz = f.rz * n[0] + f.tz * n[2];
+    P.forEach(([o, h, s], i) => { const f = this.f(s), y = this.ref ? h : f.y + h, x = f.x + f.rx * o, z = f.z + f.rz * o; mb.col = col; mb.ex = this.tun ? [o, h, Math.min(s - this.tun[0], this.tun[1] - s), f.th + 20] : [o - this.oc, y - (this.ref ? this.ref(s) : f.y), s - this.org, f.th + (this.ref ? 10 : 0)]; X.push([x, y, z]); id.push(mb.v(x, y, z, f.rx * n[0] + f.tx * n[2], n[1], f.rz * n[0] + f.tz * n[2], uv[i * 2], uv[i * 2 + 1])); });
+    const [a, b, c, d] = X, ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2], vx = d[0] - b[0], vy = d[1] - b[1], vz = d[2] - b[2], /* 対角線で向きを決める（3 角につぶれた面でも裏返らない） */ f = this.f(P[0][2]), nx = f.rx * n[0] + f.tx * n[2], nz = f.rz * n[0] + f.tz * n[2];
     if ((uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * nz >= 0) mb.quad(id[0], id[1], id[2], id[3]); else mb.quad(id[0], id[3], id[2], id[1]);
   }
   // 箱。長いものは 5m ごとに分けて線の曲がりに沿わせる。uv は m 単位（k で拡大）
@@ -220,9 +220,16 @@ export class SubStations {
     const B = (map) => new THREE.MeshBasicMaterial({ map, vertexColors: true, fog: false });
     // 素材の絵は 1 枚ずつ間をあけて作り、できたものから差しかえる（始まるときに止まらないように）
     const dot = (r, g, b, srgb) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; }, touch = matchMedia('(pointer: coarse)').matches, jobs = [];
-    const T = (k, make) => { const m = S(k, { map: dot(k, k, k, true), roughnessMap: dot(255, 160, 0), ...(touch ? {} : { normalMap: dot(128, 128, 255) }) }); jobs.push([m, make]); return m; };
-    const next = () => { const j = jobs.shift(); if (!j) return; const o = j[1](); for (const q in o) { j[0][q].dispose(); j[0][q] = o[q]; } setTimeout(next, 120); }; setTimeout(next, 60);
-    return this.mats = { tile: T(222, makeTile), floor: T(166, makeFloor), conc: T(140, makeConc), track: T(90, makeTrack), tac: T(200, makeTactile), metal: S('m', { roughness: 0.32, metalness: 0.35 }), paint: S('m', { roughness: 0.6 }), glow: new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), art: B(at), ads: B(this.signTex), own: null };
+    this.skins = {}; // 名前 → { k 仮の明るさ, ms 使っている材質, o できた絵 }
+    this.skin = (name, mk, make, k = 190) => {
+      const q = this.skins[name] ||= { k, ms: [], o: null }, m = mk(q.o || { map: dot(q.k, q.k, q.k, true), roughnessMap: dot(255, 160, 0), ...(touch ? {} : { normalMap: dot(128, 128, 255) }) });
+      if (!q.o) q.ms.push(m);
+      if (make) { jobs.push([q, make]); if (jobs.length === 1) setTimeout(next, 60); }
+      return m;
+    };
+    const T = (name, k, make) => this.skin(name, (o) => S(k, o), make, k);
+    const next = () => { const [q, make] = jobs[0]; q.o = make(); for (const m of q.ms) for (const n in q.o) { m[n].dispose(); m[n] = q.o[n]; } q.ms = []; jobs.shift(); if (jobs.length) setTimeout(next, 120); };
+    return this.mats = { tile: T('tile', 222, makeTile), floor: T('floor', 166, makeFloor), conc: T('conc', 140, makeConc), track: T('track', 90, makeTrack), tac: T('tac', 200, makeTactile), metal: S('m', { roughness: 0.32, metalness: 0.35 }), paint: S('m', { roughness: 0.6 }), glow: new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), art: B(at), ads: B(this.signTex), own: null };
   }
   set() { const o = {}; for (const n of NAMES) o[n] = new MeshBuilder({ color: true, extra: 'aL', extraSize: 4 }); return o; }
   // 1 区間（s0〜s1）
@@ -247,7 +254,7 @@ export class SubStations {
     for (const n of only || NAMES) {
       const b = B[n]; if (b.empty || b.done) continue; b.done = true;
       const m = new THREE.Mesh(b.build(), n === 'own' ? own : M[n]); m.position.set(f0.x, 0, f0.z); m.updateMatrix(); m.matrixAutoUpdate = false; m.receiveShadow = !under; m.castShadow = false;
-      this.rail.GM.scene.add(m); sec.meshes.push(m); if (under) (sec.unders ||= []).push(m); else if (n !== 'own') (sec.stairs ||= []).push([m, at]); // 階段は近くだけ
+      this.rail.GM.scene.add(m); sec.meshes.push(m); if (under) (sec.unders ||= []).push(m); else if (n !== 'own') (sec.near ||= []).push([m, at, 130]); // 階段は近くだけ
     }
   }
   // 壁・天井・床・線路と、その当たり判定
@@ -340,12 +347,7 @@ export class SubStations {
       for (const [ds, d] of [[11, 'k'], [24.8, 'f'], [-12, 'k']]) { hang(ds, 1.6, 0.4, 6.6); p.art(U.own, d, [sd * 6.6, 3.86, s + ds + (d === 'f' ? 0.072 : -0.072)], 1.6, 0.4, CELL.exit(i), 1.05); }
       p.box(U.paint, ...X(W - 0.13, W), 3.44, 3.98, s + 16.4, s + 18.6, [0.07, 0.075, 0.08], inn + 'tbfk'); p.art(U.own, inn, [on(0.132), 3.71, s + 17.5], 2.16, 0.54, CELL.exit(i), 1.1); // 出入り口の上
       for (const ds of [-30, 0, 30]) { p.box(U.paint, sd * 7.3 - 0.09, sd * 7.3 + 0.09, CEIL - 0.12, CEIL, s + ds - 0.09, s + ds + 0.09, [0.85, 0.85, 0.84], 'blrfk'); p.box(U.paint, sd * 7.3 - 0.05, sd * 7.3 + 0.05, CEIL - 0.19, CEIL - 0.12, s + ds - 0.05, s + ds + 0.05, DARK, 'blrfk'); }
-      const bd = { L, S, sd, i, sec, cv: canvas(768, 128), t: 0 }; bd.tex = new THREE.CanvasTexture(bd.cv); bd.tex.colorSpace = THREE.SRGBColorSpace; bd.mat = new THREE.MeshBasicMaterial({ map: bd.tex, fog: false });
-      for (const ds of [-10, 3.5]) {
-        hang(ds, 2.9, 0.48); const f = frame(L, s + ds, {}), y = railY(L, s + ds) + 3.86;
-        for (const g of [-1, 1]) { const m = new THREE.Mesh(this.bdGeo ||= new THREE.PlaneGeometry(2.86, 0.477), bd.mat); m.position.set(f.x + f.rx * sd * 5.6 + f.tx * 0.075 * g, y, f.z + f.rz * sd * 5.6 + f.tz * 0.075 * g); m.rotation.y = Math.atan2(f.tx * g, f.tz * g); m.updateMatrix(); m.matrixAutoUpdate = false; m.visible = false; R.GM.scene.add(m); (sec.boardM ||= []).push(m); (sec.unders ||= []).push(m); }
-      }
-      this.boards.push(bd); (sec.boards ||= []).push(bd);
+      this.board(L, S, sd, sec, [-10, 3.5], 5.6, 3.86, (ds) => hang(ds, 2.9, 0.48));
       // ホームの端: 壁・係員の扉・柵
       for (const e of [-1, 1]) {
         const c = s + e * HALF, d = e > 0 ? 'k' : 'f', lo = e > 0 ? c : c - 0.3, q = s + e * 43.6;
@@ -365,14 +367,14 @@ export class SubStations {
     for (let q = 0; q < e.n; q++) { const b = e.sTop - q * e.run, a = b - e.run, y = gy - (q + 1) * e.rise; p.box(H.floor, oc - hw, oc + hw, y - e.rise, y, a, b, [0.92, 0.91, 0.89], 't'); if (q < e.n) p.box(H.floor, oc - hw, oc + hw, y, y + e.rise, b, b + 0.01, [0.62, 0.61, 0.6], 'k'); p.box(H.paint, oc - hw, oc + hw, y, y + 0.004, a + 0.015, a + 0.06, [0.78, 0.6, 0.12], 't'); }
     p.box(H.floor, oc - hw, oc + hw, yp - 0.1, yp, e.sEnd, e.sBot, WHITE, 't'); p.box(H.tac, oc - hw, oc + hw, yp - 0.1, yp + 0.005, e.sBot - 0.32, e.sBot - 0.02, WHITE, 't'); p.box(H.tac, oc - hw, oc + hw, gy - 0.1, gy + 0.012, e.sTop + 0.05, e.sTop + 0.35, WHITE, 't');
     // 壁と天井（階段と同じかたむき）
-    const cut = [e.sEnd, e.d0, e.d1, e.sBot]; for (let q = e.sBot + 1.5; q < e.sOpen - 0.4; q += 1.5) cut.push(q); cut.push(e.sOpen, e.sTop);
+    const cut = [e.sEnd, e.d0, e.d1, e.sBot]; for (let q = e.sBot + 1.5; q < e.sOpen - 0.4; q += 1.5) cut.push(q); const sW = e.sTop - 0.84 / e.rise * e.run; cut.push(e.sOpen, sW, e.sTop); // sW: 腰の板の上の端が地面に届く所（ここから上に白いタイルはない）
     const outer = oc + sd * hw, inner = oc - sd * hw, tint = L.col.map((q) => 0.32 + q * 0.4);
     for (let k = 0; k + 1 < cut.length; k++) {
       const a = cut[k], b = cut[k + 1], open = a >= e.sOpen - 0.01, ta = open ? gy : top(a), tb = open ? gy : top(b), la = line(a), lb = line(b);
       for (const [o, n] of [[outer, -sd], [inner, sd]]) {
         const strip = (mb, y0, y1, col, d = 0) => { const Y = (s, l, t, v) => (v === 'top' ? t : l + v); const q0 = Y(a, la, ta, y0), q1 = Y(b, lb, tb, y0), r0 = Y(a, la, ta, y1), r1 = Y(b, lb, tb, y1), x = o + n * d; p.face(mb, [[x, q0, a], [x, q1, b], [x, r1, b], [x, r0, a]], [n, 0, 0], col, [a, q0 - yp, b, q1 - yp, b, r1 - yp, a, r0 - yp]); };
         const door = o === inner && a >= e.d0 - 0.01 && b <= e.d1 + 0.01; if (door) { strip(H.tile, 2.3, 'top', [0.95, 0.94, 0.91]); continue; }
-        strip(H.paint, -0.35, 0.14, [0.14, 0.145, 0.15]); strip(H.tile, 0.14, 0.84, tint); strip(H.tile, 0.84, 'top', [0.95, 0.94, 0.91]);
+        strip(H.paint, -0.35, 0.14, [0.14, 0.145, 0.15]); strip(H.tile, 0.14, 0.84, tint); if (a < sW - 0.01) strip(H.tile, 0.84, 'top', [0.95, 0.94, 0.91]);
         if (a >= e.sBot - 0.01) { // 手すり
           for (const y of [0.62, 0.86]) for (const [u, v, w] of [[0.05, 0.05, 1], [0.05, 0.09, 0], [0.09, 0.05, -1]]) { const x0 = o + n * (w === 0 ? 0.05 : w > 0 ? 0.095 : 0.05), x1 = o + n * 0.095; if (w === 1) p.face(H.metal, [[x0, la + y, a], [x0, lb + y, b], [x0, lb + y + 0.045, b], [x0, la + y + 0.045, a]], [n, 0, 0], STEEL, [0, 0, 1, 0, 1, 1, 0, 1]); else p.face(H.metal, [[x0, la + y + (w ? 0 : 0.045), a], [x0, lb + y + (w ? 0 : 0.045), b], [x1, lb + y + (w ? 0 : 0.045), b], [x1, la + y + (w ? 0 : 0.045), a]], [0, w ? -1 : 1, 0], STEEL, [0, 0, 1, 0, 1, 1, 0, 1]); void u; void v; }
           p.box(H.metal, Math.min(o, o + n * 0.09), Math.max(o, o + n * 0.09), la + 0.6, la + 0.9, a + 0.02, a + 0.05, STEEL, 'lrfk');
@@ -392,6 +394,18 @@ export class SubStations {
     p.box(H.paint, oc - hw - 0.2, oc + hw + 0.2, gy + 2.06, gy + 2.7, e.sTop + 0.5, e.sTop + 0.62, [0.06, 0.12, 0.24], 'f'); /* 裏は描かない（上がってくるときに視界をふさぐ） */ p.art(H.own, 'f', [oc, gy + 2.38, e.sTop + 0.625], 2.4, 0.6, CELL.gate, 0.95);
     void stairFloor;
   }
+  // 発車標の板（両面）を ds の位置に置く
+  board(L, S, sd, sec, at, o, h, hang, k = 1) {
+    const bd = { L, S, sd, i: sd > 0 ? 0 : 1, cv: canvas(768, 128), t: 0 }; bd.tex = new THREE.CanvasTexture(bd.cv); bd.tex.colorSpace = THREE.SRGBColorSpace; bd.mat = new THREE.MeshBasicMaterial({ map: bd.tex, fog: false });
+    for (const ds of at) {
+      hang(ds); const s = S.s + ds, f = frame(L, s, {}), y = railY(L, s) + h;
+      for (const g of [-1, 1]) {
+        const m = new THREE.Mesh(this.bdGeo ||= new THREE.PlaneGeometry(2.86, 0.477), bd.mat); m.scale.set(k, k, 1); m.position.set(f.x + f.rx * sd * o + f.tx * 0.075 * g, y, f.z + f.rz * sd * o + f.tz * 0.075 * g); m.rotation.y = Math.atan2(f.tx * g, f.tz * g); m.updateMatrix(); m.matrixAutoUpdate = false; m.visible = false; this.rail.GM.scene.add(m);
+        (sec.boardM ||= []).push(m); if (L.elev) { m.userData.city = true; (sec.near ||= []).push([m, S.s, 140]); } else (sec.unders ||= []).push(m);
+      }
+    }
+    this.boards.push(bd); (sec.boards ||= []).push(bd);
+  }
   // 発車標: 次と、その次の電車
   drawBoard(b) {
     const { L, S, sd } = b, x = b.cv.getContext('2d'), stop = S.s + sd * 31.8 - sd * 0.8, A = [];
@@ -404,8 +418,7 @@ export class SubStations {
   }
   update(dt, cam, underView, open) {
     this.black.visible = underView && !open; if (this.black.visible) this.black.position.copy(cam);
-    if (!underView) return;
-    for (const b of this.boards) { b.t -= dt; if (b.t > 0 || Math.abs(b.S.s - (b.L.a ? cam.x : cam.z)) > 120) continue; b.t = 1; this.drawBoard(b); }
+    for (const b of this.boards) { if (!b.L.elev !== underView) continue; b.t -= dt; if (b.t > 0 || Math.abs(b.S.s - (b.L.a ? cam.x : cam.z)) > 160 || Math.abs((b.L.a ? cam.z : cam.x) - b.L.i * 100) > 200) continue; b.t = 1; this.drawBoard(b); }
   }
   dispose(sec) {
     if (sec.own) for (const m of sec.own) { m.map.dispose(); m.dispose(); }

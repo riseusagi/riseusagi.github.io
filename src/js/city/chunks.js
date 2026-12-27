@@ -5,8 +5,9 @@ import {
   groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, clearing, signalState, heightAt,
   waterAt, shoreLevel, coastDist, pondAt, blobR, SEA_Y, BEACH_W,
 } from './world.js';
-import { hashi, rng, smooth, clamp, simplex2 } from './noise.js';
+import { hashi, hash01, rng, smooth, clamp, simplex2 } from './noise.js';
 import { airfieldAt } from './airfield.js';
+import { boreHole, railClear } from './bores.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
@@ -322,7 +323,7 @@ export class ChunkManager {
     const mk = (o) => { const b = new MeshBuilder(o); b.ox = x0; b.oz = z0; return b; };
     const B = {
       road: mk(), mark: mk(), walk: mk({ color: true }), ground: mk({ color: true, extra: 'wild', extraSize: 1 }),
-      bld: mk({ color: true, extra: 'atile' }), water: mk({ extra: 'wd', extraSize: 1 }), neon: mk({ color: true }),
+      bld: mk({ color: true, extra: 'atile' }), water: mk({ extra: 'wd', extraSize: 1 }), neon: mk({ color: true }), brC: mk({ color: true }), brS: mk({ color: true }),
       trees: { dec0: [], dec1: [], con0: [], con1: [], bush: [] },
       statics: [], R: rng(hashi(cx, cz, 1234)),
     };
@@ -337,6 +338,7 @@ export class ChunkManager {
     const mk1 = this.addMesh(grp, B.mark, this.M.roadMark, { normals: true }); if (mk1) ch.details.push(mk1);
     ch.mWalk = this.addMesh(grp, B.walk, this.M.walk, { cast: false });
     this.addMesh(grp, B.ground, this.M.ground);
+    if (!B.brC.empty) { const bm = this.bridgeMats(); this.addMesh(grp, B.brC, bm.conc, { cast: true }); this.addMesh(grp, B.brS, bm.steel, { cast: true }); }
     ch.mBld = this.addMesh(grp, B.bld, this.M.building, { cast: true });
     ch.mNeon = this.addMesh(grp, B.neon, this.M.neon, { cast: false });
     // 壊せる建物（wreck.js）。屋上ヘリポートのビルは中を歩けるので壊れない
@@ -538,38 +540,81 @@ export class ChunkManager {
       if (lo < y - 1.4) any = true;
     }
     if (!any) return;
-    const w = B.walk, T = 1.25, PH = 0.95, PW = 0.32;
-    const isB = (t) => t >= 0 && t < n && under[t] < deck[t] - 1.4;
-    let lastPier = -99, sAcc = 0;
+    // 鋼のけた（I 型）を並べた橋: コンクリートの床版と壁高欄・鋼の手すり・横つなぎ・支承・橋脚・橋台・伸縮継ぎ目
+    const C = B.brC, S = B.brS, PW = 0.32, SL = -0.38, GB = -1.5, isB = (t) => t >= 0 && t < n && under[t] < deck[t] - 1.4, on = (t) => (isB(t) || isB(t + 1)) && (isB(t - 1) || isB(t) || isB(t + 2));
+    const CON = [0.93, 0.92, 0.89], PAINTS = [[0.1, 0.19, 0.17], [0.13, 0.19, 0.25], [0.15, 0.065, 0.035], [0.27, 0.29, 0.29]], PT = PAINTS[Math.floor(hash01(Math.round(rows[0][0] / 600), Math.round(rows[0][1] / 600), 733) * 4)], DK = PT.map((v) => v * 0.72), STEEL = [0.62, 0.64, 0.65];
+    const ng = Math.max(3, Math.round((hw * 2 - 2) / 2.6) + 1), gir = Array.from({ length: ng }, (_, k) => -(hw - 1.1) + (hw - 1.1) * 2 * k / (ng - 1));
+    const acc = [0]; for (let t = 1; t < n; t++) acc.push(acc[t - 1] + Math.hypot(rows[t][0] - rows[t - 1][0], rows[t][1] - rows[t - 1][1]));
+    const V = (t, o, h, d = 0) => { const [x, z, rx, rz] = rows[t]; return [x + rx * o + rz * d, deck[t] + h, z + rz * o - rx * d]; }; // d: 線に沿って
+    // t〜t+1 の間に、横断面の線分 (o0,h0)-(o1,h1) を引きのばす。u 横向き・v 上向きの法線
+    const strip = (mb, t, o0, h0, o1, h1, u, v, col) => { const [, , rx, rz] = rows[t], l = Math.hypot(o1 - o0, h1 - h0), a = acc[t], b = acc[t + 1]; mb.col = col; mb.face(V(t, o0, h0), V(t + 1, o0, h0), V(t + 1, o1, h1), V(t, o1, h1), rx * u, v, rz * u, [a, h0, b, h0, b, h0 + l, a, h0 + l]); };
+    // t の位置に置く箱（横 o0〜o1・高さ h0〜h1・線に沿って d0〜d1）
+    const box = (mb, t, o0, o1, h0, h1, d0, d1, col, faces = 'tblrfk') => {
+      const [, , rx, rz] = rows[t], P = (o, h, d) => V(t, o, h, d), f = (A, Bp, Cp, D, nx, ny, nz, w, h) => mb.face(A, Bp, Cp, D, nx, ny, nz, [0, 0, w, 0, w, h, 0, h]); mb.col = col;
+      if (faces.includes('t')) f(P(o0, h1, d0), P(o1, h1, d0), P(o1, h1, d1), P(o0, h1, d1), 0, 1, 0, o1 - o0, d1 - d0);
+      if (faces.includes('b')) f(P(o0, h0, d0), P(o1, h0, d0), P(o1, h0, d1), P(o0, h0, d1), 0, -1, 0, o1 - o0, d1 - d0);
+      if (faces.includes('l')) f(P(o0, h0, d0), P(o0, h0, d1), P(o0, h1, d1), P(o0, h1, d0), -rx, 0, -rz, d1 - d0, h1 - h0);
+      if (faces.includes('r')) f(P(o1, h0, d0), P(o1, h0, d1), P(o1, h1, d1), P(o1, h1, d0), rx, 0, rz, d1 - d0, h1 - h0);
+      if (faces.includes('f')) f(P(o0, h0, d1), P(o1, h0, d1), P(o1, h1, d1), P(o0, h1, d1), rz, 0, -rx, o1 - o0, h1 - h0);
+      if (faces.includes('k')) f(P(o0, h0, d0), P(o1, h0, d0), P(o1, h1, d0), P(o0, h1, d0), -rz, 0, rx, o1 - o0, h1 - h0);
+    };
+    const joint = (t) => { box(S, t, -hw + PW, hw - PW, 0, 0.012, -0.14, 0.14, [0.09, 0.09, 0.095], 't'); for (const d of [-0.17, 0.14]) box(S, t, -hw + PW, hw - PW, 0, 0.016, d, d + 0.03, [0.4, 0.4, 0.4], 't'); };
+    let lastPier = -99;
     for (let t = 0; t < n - 1; t++) {
-      const [x0, z0, rx0, rz0] = rows[t], [x1, z1, rx1, rz1] = rows[t + 1];
-      const seg = Math.hypot(x1 - x0, z1 - z0);
-      sAcc += seg;
-      if (!(isB(t) || isB(t + 1)) || !(isB(t - 1) || isB(t) || isB(t + 2))) continue;
-      const y0 = deck[t], y1 = deck[t + 1];
-      w.col = [0.74, 0.73, 0.7];
+      if (!on(t)) continue;
+      const [x0, z0, rx0, rz0] = rows[t], [x1, z1, rx1, rz1] = rows[t + 1], seg = acc[t + 1] - acc[t], y0 = deck[t], y1 = deck[t + 1];
       for (const sd of [-1, 1]) {
-        const e0 = [x0 + rx0 * hw * sd, z0 + rz0 * hw * sd], e1 = [x1 + rx1 * hw * sd, z1 + rz1 * hw * sd];
-        const i0 = [x0 + rx0 * (hw - PW) * sd, z0 + rz0 * (hw - PW) * sd], i1 = [x1 + rx1 * (hw - PW) * sd, z1 + rz1 * (hw - PW) * sd];
-        const nx = rx0 * sd, nz = rz0 * sd;
-        // 桁の側面（外側）と欄干
-        w.face([e0[0], y0 - T, e0[1]], [e1[0], y1 - T, e1[1]], [e1[0], y1 + PH, e1[1]], [e0[0], y0 + PH, e0[1]], nx, 0, nz, [0, 0, seg / 3, 0, seg / 3, 0.4, 0, 0.4]);
-        w.face([i0[0], y0, i0[1]], [i1[0], y1, i1[1]], [i1[0], y1 + PH, i1[1]], [i0[0], y0 + PH, i0[1]], -nx, 0, -nz, [0, 0, seg / 3, 0, seg / 3, 0.2, 0, 0.2]);
-        w.face([i0[0], y0 + PH, i0[1]], [i1[0], y1 + PH, i1[1]], [e1[0], y1 + PH, e1[1]], [e0[0], y0 + PH, e0[1]], 0, 1, 0, [0, 0, seg / 3, 0, seg / 3, 0.05, 0, 0.05]);
-        const mx = (e0[0] + e1[0] + i0[0] + i1[0]) / 4, mz = (e0[1] + e1[1] + i0[1] + i1[1]) / 4;
+        const o = sd * hw, i = sd * (hw - PW);
+        // 壁高欄（内側は下が広い）と床版のふち
+        strip(C, t, o, SL, o, 0.72, sd, 0, CON); strip(C, t, i, 0, i + sd * 0.07, 0.2, -sd, 0.35, [0.86, 0.85, 0.82]); strip(C, t, i + sd * 0.07, 0.2, o - sd * 0.17, 0.72, -sd, 0.12, CON); strip(C, t, o - sd * 0.17, 0.72, o, 0.72, 0, 1, [1, 0.99, 0.96]);
+        strip(C, t, o, SL, sd * (hw - 1.1), SL - 0.14, 0, -1, [0.72, 0.71, 0.69]);
+        // 鋼の手すり
+        for (const [a, b, u, v] of [[-0.04, 0.95, -1, 0], [0.04, 0.95, 1, 0]]) strip(S, t, o - sd * 0.09 + a, b, o - sd * 0.09 + a, b + 0.08, u, v, STEEL);
+        strip(S, t, o - sd * 0.09 - 0.04, 1.03, o - sd * 0.09 + 0.04, 1.03, 0, 1, STEEL);
+        for (let d = 0; d < seg - 0.5; d += seg / Math.max(1, Math.round(seg / 2))) box(S, t, o - sd * 0.09 - 0.03, o - sd * 0.09 + 0.03, 0.72, 0.96, d - 0.03, d + 0.03, STEEL, 'lrfk');
+        const mx = (x0 + rx0 * (o + i) / 2 + x1 + rx1 * (o + i) / 2) / 2, mz = (z0 + rz0 * (o + i) / 2 + z1 + rz1 * (o + i) / 2) / 2;
         B.statics.push(makeStatic(mx, (y0 + y1) / 2 + 0.5, mz, PW / 2, 0.6, seg / 2 + 0.05, Math.atan2(x1 - x0, z1 - z0), { barrier: true, friction: 0.3 }));
       }
-      // 裏
-      w.col = [0.55, 0.55, 0.53];
-      w.face([x0 - rx0 * hw, y0 - T, z0 - rz0 * hw], [x1 - rx1 * hw, y1 - T, z1 - rz1 * hw], [x1 + rx1 * hw, y1 - T, z1 + rz1 * hw], [x0 + rx0 * hw, y0 - T, z0 + rz0 * hw], 0, -1, 0, [0, 0, 1, 0, 1, 1, 0, 1]);
-      // 橋脚
-      if (isB(t) && sAcc - lastPier > 26 && under[t] < deck[t] - 3) {
-        lastPier = sAcc;
-        const yaw = Math.atan2(rx0, rz0);
-        const fp = { x: x0, z: z0, hx: Math.min(hw * 0.75, 5), hz: 0.8, yaw };
-        boxPart(B.bld, fp, under[t] - 2.5, y0 - T, TILE.CONCRETE, null, under[t], 3, [0.72, 0.71, 0.68]);
-        this.addBuildingStatic(B, fp, under[t] - 2.5, y0 - T);
+      strip(C, t, -(hw - 1.1), SL - 0.14, hw - 1.1, SL - 0.14, 0, -1, [0.68, 0.67, 0.65]); // 床版の裏
+      gir.forEach((g, k) => { // けた
+        strip(S, t, g - 0.02, GB, g - 0.02, SL - 0.14, -1, 0, PT); strip(S, t, g + 0.02, GB, g + 0.02, SL - 0.14, 1, 0, PT);
+        strip(S, t, g - 0.22, GB, g + 0.22, GB, 0, -1, DK); strip(S, t, g - 0.22, GB + 0.04, g + 0.22, GB + 0.04, 0, 1, PT); strip(S, t, g - 0.22, GB, g - 0.22, GB + 0.04, -1, 0, PT); strip(S, t, g + 0.22, GB, g + 0.22, GB + 0.04, 1, 0, PT);
+        if (!k || k === ng - 1) for (const d of [0, seg / 2]) box(S, t, k ? g + 0.02 : g - 0.18, k ? g + 0.18 : g - 0.02, GB + 0.04, SL - 0.14, d - 0.015, d + 0.015, PT, 'lrfk'); // 補剛材
+        if (k) { box(S, t, gir[k - 1] + 0.02, g - 0.02, GB + 0.25, GB + 0.4, -0.05, 0.05, DK, 'bfk'); box(S, t, gir[k - 1] + 0.02, g - 0.02, SL - 0.45, SL - 0.3, -0.05, 0.05, DK, 'bfk'); }
+      });
+      // 橋台（橋のはし）
+      for (const [q, e] of [[t, -1], [t + 1, 1]]) if (!on(e < 0 ? t - 1 : t + 1)) { const lo = Math.min(under[q], deck[q] - 1.6) - 2 - deck[q]; box(C, q, -hw - 0.1, hw + 0.1, lo, GB - 0.12, e < 0 ? -0.2 : -1.2, e < 0 ? 1.2 : 0.2, CON, 'tlrfk'); box(C, q, -hw - 0.1, hw + 0.1, GB - 0.2, SL, e < 0 ? -0.2 : -0.1, e < 0 ? 0.1 : 0.2, CON, 'lrfk'); joint(q); }
+      // 橋脚: 張り出しばりと柱、けたの下の支承
+      if (isB(t) && acc[t] - lastPier > 26 && under[t] < deck[t] - 3) {
+        lastPier = acc[t]; const lo = under[t] - 2.5 - deck[t], ph = Math.min(hw * 0.75, 5), top = GB - 0.16, ce = hw - 0.6, k = Math.min(1.5, Math.max(0.5, top - lo - 2.6));
+        for (const g of gir) box(S, t, g - 0.25, g + 0.25, top, GB, -0.25, 0.25, [0.16, 0.16, 0.17], 'lrfk');
+        box(C, t, -ce, ce, top - 0.6, top, -0.95, 0.95, CON, 'tlrfk'); // はり
+        for (const sd of [-1, 1]) for (const d of [-0.95, 0.95]) { const [, , rx, rz] = rows[t]; C.col = CON; C.face(V(t, 0, top - 0.6, d), V(t, sd * ce, top - 0.6, d), V(t, sd * ph * 0.62, top - 0.6 - k, d), V(t, 0, top - 0.6 - k, d), rz * d, 0, -rx * d, [0, k, ce, k, ph * 0.62, 0, 0, 0]); }
+        for (const sd of [-1, 1]) { const [, , rx, rz] = rows[t], u = sd * k, v = -(ce - ph * 0.62), l = Math.hypot(u, v); C.col = [0.78, 0.77, 0.74]; C.face(V(t, sd * ce, top - 0.6, -0.95), V(t, sd * ce, top - 0.6, 0.95), V(t, sd * ph * 0.62, top - 0.6 - k, 0.95), V(t, sd * ph * 0.62, top - 0.6 - k, -0.95), rx * u / l, v / l, rz * u / l, [0, 0, 1.9, 0, 1.9, l, 0, l]); }
+        box(C, t, -ph * 0.62, ph * 0.62, lo, top - 0.6 - k, -0.8, 0.8, CON, 'lrfk'); box(C, t, -ph * 0.62 - 0.35, ph * 0.62 + 0.35, lo, under[t] + 0.35 - deck[t], -1.15, 1.15, [0.7, 0.69, 0.66], 'tlrfk'); // 柱と、水ぎわの根固め
+        this.addBuildingStatic(B, { x: x0, z: z0, hx: ph, hz: 0.8, yaw: Math.atan2(rx0, rz0) }, under[t] - 2.5, y0 - 1.25);
       }
+    }
+  }
+  // 橋の上の交差点: 厚い床版・4 本の柱・道のない側の壁高欄
+  bridgeNode(B, x, z, X0, X1, Z0, Z1, A) {
+    const Y = (px, pz) => baseHeight(px, pz, urban(px, pz)) + 0.03, low = (px, pz) => { let h = smoothHeightAt(px, pz, true); const w = waterAt(px, pz); if (w) h = Math.min(h, w.level); return h; };
+    const c = [[X0, Z0], [X1, Z0], [X1, Z1], [X0, Z1]], y = c.map(([a, b]) => Y(a, b)), lo = Math.min(...c.map(([a, b]) => low(a, b)), low(x, z)), yc = Y(x, z);
+    if (lo > yc - 1.4) return;
+    const C = B.brC, S = B.brS, T = 1.5, CON = [0.93, 0.92, 0.89], nrm = [[0, -1], [1, 0], [0, 1], [-1, 0]], arm = [A.S, A.E, A.N, A.W];
+    for (let k = 0; k < 4; k++) {
+      const j = (k + 1) % 4, a = c[k], b = c[j], [nx, nz] = nrm[k], L = Math.hypot(b[0] - a[0], b[1] - a[1]), P = (q, h, d) => [q ? b[0] - nx * d : a[0] - nx * d, (q ? y[j] : y[k]) + h, q ? b[1] - nz * d : a[1] - nz * d], F = (mb, h0, h1, d, g, col) => { mb.col = col; mb.face(P(0, h0, d), P(1, h0, d), P(1, h1, d), P(0, h1, d), nx * g, 0, nz * g, [0, h0, L, h0, L, h1, 0, h1]); }, H = (mb, h, d0, d1, g, col) => { mb.col = col; mb.face(P(0, h, d0), P(1, h, d0), P(1, h, d1), P(0, h, d1), 0, g, 0, [0, 0, L, 0, L, d1 - d0, 0, d1 - d0]); };
+      F(C, -T, arm[k] ? -0.02 : 0.72, 0, 1, CON); if (arm[k]) continue;
+      F(C, 0, 0.72, 0.28, -1, CON); H(C, 0.72, 0, 0.28, 1, [1, 0.99, 0.96]);
+      for (const [d, g] of [[0.05, 1], [0.13, -1]]) F(S, 0.95, 1.03, d, g, [0.62, 0.64, 0.65]); H(S, 1.03, 0.05, 0.13, 1, [0.62, 0.64, 0.65]);
+      B.statics.push(makeStatic((a[0] + b[0]) / 2 - nx * 0.16, (y[k] + y[j]) / 2 + 0.5, (a[1] + b[1]) / 2 - nz * 0.16, 0.16, 0.6, L / 2, Math.atan2(b[0] - a[0], b[1] - a[1]), { barrier: true, friction: 0.3 }));
+    }
+    C.col = [0.72, 0.71, 0.69]; C.face(...c.map(([a, b], k) => [a, y[k] - T, b]), 0, -1, 0, [X0, Z0, X1, Z0, X1, Z1, X0, Z1]);
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const px = x + u * (X1 - X0) * 0.32, pz = z + v * (Z1 - Z0) * 0.32, g = low(px, pz); if (g > yc - 2) continue;
+      const box = (h, y0, y1, col) => { C.col = col; for (const [nx, nz] of nrm) { const q = (e, yy) => [px + nx * h + nz * h * e, yy, pz + nz * h + nx * h * e]; C.face(q(-1, y0), q(1, y0), q(1, y1), q(-1, y1), nx, 0, nz, [0, y0, h * 2, y0, h * 2, y1, 0, y1]); } };
+      box(0.6, g - 2.5, yc - T + 0.2, CON); box(0.95, yc - T - 0.45, yc - T + 0.2, [0.85, 0.84, 0.81]); C.face([px - 0.95, yc - T - 0.45, pz - 0.95], [px + 0.95, yc - T - 0.45, pz - 0.95], [px + 0.95, yc - T - 0.45, pz + 0.95], [px - 0.95, yc - T - 0.45, pz + 0.95], 0, -1, 0, [0, 0, 2, 0, 2, 2, 0, 2]);
+      this.addBuildingStatic(B, { x: px, z: pz, hx: 0.6, hz: 0.6, yaw: 0 }, g - 2.5, yc - 1.4);
     }
   }
   intersection(B, cx, cz) {
@@ -584,9 +629,10 @@ export class ChunkManager {
       const A = base + j * (n + 1) + i;
       mb.quad(A, A + n + 1, A + n + 2, A + 1);
     }
+    const A = nodeArms(cx, cz);
+    this.bridgeNode(B, cx * G, cz * G, X0, X1, Z0, Z1, A);
     const u = urban(cx * G, cz * G);
     if (u < 0.36) return;
-    const A = nodeArms(cx, cz);
     const mk = B.mark;
     const strip = (xa, xb, za, zb, alongX, col, uRep) => {
       // alongX: 縞（u方向）が x に沿う
@@ -1079,6 +1125,7 @@ export class ChunkManager {
     }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       if (air && airHidden(x0 + i * st, z0 + j * st, x0 + (i + 1) * st, z0 + (j + 1) * st)) continue;
+      if (wc > 0 && boreHole(x0 + i * st, z0 + j * st, x0 + (i + 1) * st, z0 + (j + 1) * st)) continue; // 鉄道トンネルの口
       const A = base + j * (N + 1) + i;
       mb.quad(A, A + N + 1, A + N + 2, A + 1);
     }
@@ -1132,6 +1179,7 @@ export class ChunkManager {
       if (bad) continue;
       const q = roadQuery(x, z, 12);
       if (q && q.perp - q.hw < 4.5) continue;
+      if (wc > 0 && railClear(x, z)) continue; // 線路ぎわ
       if (!dry(x, z)) continue;
       if (dens < 0.25 && R() < 0.5) {
         B.trees.bush.push({ x, y: smoothHeightAt(x, z) - 0.1, z, s: 0.9 + R() * 0.8, yaw: R() * 6, r: 0.9 + R() * 0.2, g: 1, b: 0.9 });
@@ -1149,6 +1197,7 @@ export class ChunkManager {
       const x = x0 + 4 + R() * (G - 8), z = z0 + 4 + R() * (G - 8);
       const q = roadQuery(x, z, 14);
       if (q && q.perp - q.hw < 6) continue;
+      if (railClear(x, z, 10)) continue;
       const wq = waterAt(x, z); if (wq && wq.level - smoothHeightAt(x, z) > 0.8) continue;
       let bad = false;
       for (const [ex, ez, er] of excl) if ((x - ex) ** 2 + (z - ez) ** 2 < er * er) { bad = true; break; }

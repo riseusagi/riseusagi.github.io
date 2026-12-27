@@ -361,6 +361,8 @@ export const floorHooks = [];
 export const groundHooks = [];
 // 地面（街区の歩道・広場）をあける四角（地下鉄の入口など）。{ x0, x1, z0, z1 }
 export const groundHoles = [];
+// 山の地面を削るもの（鉄道の切り通し: bores.js）。(x, z, h) → 高さ
+export const terrainCuts = [];
 export function cellInfo(cx, cz) {
   const key = (cx + 1e6) * 2e6 + (cz + 1e6);
   let c = cellCache.get(key);
@@ -417,7 +419,7 @@ function surfH(x, z, u, mask, mm = 0, onRoad = false) {
   let h = baseHeight(x, z, u);
   if (mask > 0 && x * x + z * z > (COAST_IN - 300) ** 2) { const cd = coastDist(x, z); if (cd < 800) mask *= smooth(BEACH_W + 20, 800, cd); }
   if (mask > 0) h += detailHeight(x, z) * mask;
-  if (mm > 0) h += mountainHeight(x, z, mm);
+  if (mm > 0) { h += mountainHeight(x, z, mm); if (!onRoad) for (let i = 0; i < terrainCuts.length; i++) h = terrainCuts[i](x, z, h); }
   if (u < 0.32) h = carve(x, z, h, onRoad);
   else if (u > 0.3) h = carvePond(x, z, h);
   // 空港: 土地は平らに、まわり AF_M m で元の地形へなじませる

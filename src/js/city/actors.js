@@ -1,4 +1,5 @@
 // 人: 当たり判定つきの移動、歩道を歩く人・逃げる人・警官・ギャング、落ちたお金
+import { inBore } from './bores.js';
 import * as THREE from 'three';
 import { G, cellInfo, heightAt, floorAt, groundInfo, nodeSignalized, signalState } from './world.js';
 import { clamp, damp } from './noise.js';
@@ -187,7 +188,7 @@ export function moveHuman(chunks, h, dt, cars) {
   // 急な山の斜面: 登れずにずり落ちる
   if (h.onGround && floor === tf) {
     const g = groundInfo(p.x, p.z, true);
-    if (g.ny < 0.74) {
+    if (g.ny < 0.74 && !inBore(p.x, p.z, p.y, 1)) { // 鉄道トンネルの中は上の山の斜面を見ない
       const k = clamp((0.74 - g.ny) / 0.2, 0, 1), l = Math.hypot(g.nx, g.nz) || 1, dx = g.nx / l, dz = g.nz / l;
       const up = -(v.x * dx + v.z * dz);
       if (up > 0) { v.x += up * dx * k; v.z += up * dz * k; p.x += up * dx * k * dt; p.z += up * dz * k * dt; }

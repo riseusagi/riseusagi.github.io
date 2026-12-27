@@ -31,6 +31,7 @@ import { Radio } from './radio.js';
 import { clamp, damp, smooth, lerp } from './noise.js';
 import { Leisure } from './leisure.js';
 import { Rail } from './rail.js';
+import { inBore } from './bores.js';
 import { Airways } from './airport.js';
 import { Sharks } from './sharks.js';
 import { Rides } from './rides.js';
@@ -338,6 +339,7 @@ void main(){
   GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats, amb.list, rides ? rides.list : []); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
   const leisure = (GM.leisure = new Leisure(GM, world));
   const rail = (GM.rail = new Rail(GM));
+  { let bm = null; chunks.bridgeMats = () => (bm ||= rail.elev.roadBridge()); } // 道路の橋のコンクリートと鋼
   const airways = (GM.airways = new Airways(GM)); // 空港と旅客機（airport.js）
   const sharks = (GM.sharks = new Sharks(GM)); // 沖のサメ（sharks.js）
   rides = GM.rides = new Rides(GM, world, chunks);
@@ -2511,7 +2513,7 @@ void main(){
     updateCamera(dt);
     camera.updateMatrixWorld(); _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     // 隠れて見えない物を描かない: 建物と地面で地平線を作り、チャンク・車・人を調べる（影を落とすかもしれない物は残す）
-    const occOn = CS.opt.occ !== '0';
+    const occOn = CS.opt.occ !== '0' && !inBore(camera.position.x, camera.position.z, camera.position.y, 4); // 山のトンネルの中では地面が隠す計算が合わない
     if (occOn) {
       // 画面に映る方角（下を向くほど左右に広がる。45 度より下を向いたら全方位）
       camera.getWorldDirection(_cd);
