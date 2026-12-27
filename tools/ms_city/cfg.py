@@ -3,8 +3,8 @@ C={}
 def base(cx,cz,j,top,sole,h,**k): return dict(cx=cx,cz=cz,j=j,top=top,sole=sole,h=h,**k)
 C['nu']=base(-.1,-.1,dict(waist=(0,2.2,-.1),body=(0,2.32,-.1),head=(0,2.84,-.15),arm=(.44,2.72,-.12),elbow=(.6,2.33,-.18),hand=(.76,1.86,-.42),leg=(.22,1.86,-.12),knee=(.42,1.3,-.16),foot=(.68,.24,-.1)),3.22,-.143,22,
  ov=[('funnel',lambda c,l,h,n,o:n==20 and h[1]-l[1]>1.2 and c[0]<-.28 and c[1]>3.2),('gun',lambda c,l,h,n,o:c[0]>.55 and c[2]<-.35 and l[1]<1.72 and h[2]<-.3 and c[1]<2.0 and h[1]-l[1]>.12 and l[2]<-.62),
-     ('shield',lambda c,l,h,n,o:c[0]<-.78 and h[1]-l[1]>1.2 and c[2]<.2),('shield',lambda c,l,h,n,o:c[0]<-.86 and c[2]<.1 and c[1]>.8 and h[1]<3.3),
-     ('funnel',lambda c,l,h,n,o:c[0]<-.28 and (c[2]>.27 or c[1]>3.2) and h[1]>1.45),('bazooka',lambda c,l,h,n,o:abs(c[0]+.1)<.25 and c[2]>.25 and c[1]<2.15 and l[1]<2.05),
+     ('gun',lambda c,l,h,n,o:c[0]>.65 and c[2]<-.6 and 1<c[1]<1.55),('shield',lambda c,l,h,n,o:c[0]<-.78 and h[1]-l[1]>1.2 and c[2]<.2),('shield',lambda c,l,h,n,o:c[0]<-.86 and c[2]<.1 and c[1]>.8 and h[1]<3.3),
+     ('funnel',lambda c,l,h,n,o:c[0]<-.28 and (c[2]>.27 or c[1]>3.2) and h[1]>1.45),('bazooka',lambda c,l,h,n,o:(abs(c[0]+.1)<.25 and c[2]>.25 and c[1]<2.15 and l[1]<2.05) or (abs(c[0]+.1)<.05 and c[2]>.27)),
      ('body',lambda c,l,h,n,o:c[2]>.12 and c[1]>2.2)])
 C['xi']=base(0,.002,dict(waist=(0,.0635,.002),body=(0,.066,.002),head=(0,.0808,.001),arm=(.0185,.0782,.002),elbow=(.0222,.0685,.0),hand=(.0228,.0555,-.005),leg=(.0068,.0545,.003),knee=(.0085,.0375,.003),foot=(.0125,.0118,.006)),.0893,.0003,26,
  ov=[('gun',lambda c,l,h,n,o:c[0]>.018 and c[2]<-.011 and .02<c[1]<.064),('head',lambda c,l,h,n,o:abs(c[0])<.0068 and c[1]>.0822 and c[2]<.009),('shield',lambda c,l,h,n,o:c[0]<-.0322),

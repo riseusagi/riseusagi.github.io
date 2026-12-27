@@ -75,7 +75,7 @@ else:
         if b in used:
             o={'gun':P['handR'][1],'shield':P['elbowL'][1],'armsL':P['elbowL'][1],'armsR':P['elbowR'][1],'clawL':P['elbowL'][1],'clawR':P['elbowR'][1]}.get(b)
             if o is None:
-                x=V[lab==b].reshape(-1,3); o=pos(b); o=np.array([o[0],x[:,1].max() if b.startswith('boost') else P['body'][1][1]+.2*H*.7,x[:,2].min()]) if b!='bazooka' else pos(b)
+                x=V[lab==b].reshape(-1,3); o=pos(b); o=np.array([o[0],x[:,1].max() if b.startswith('boost') else P['body'][1][1]+.2*H*.7,x[:,2].min()]) if b!='bazooka' else P['body'][1]+np.array([0,-2.9,3.05])/(h/(top-sole))+[0,0,c['cz']-P['body'][1][2]] # 握りの所を軸にする
             P[b]=(par[b],o)
     if k=='acguy': # 別に置いてある「爪を出した手」を腕の先へ
         for sn,s in SIDE:

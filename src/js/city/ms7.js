@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { groundInfo, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { Mech } from './mech.js';
-import { aimAssist, leadAim } from './aimassist.js';
+import { aimAssist, leadAim, lockAlive } from './aimassist.js';
 import { MS_INFO, loadMsAsset, buildMs, morphMs, clawMs } from './msmodel.js';
 import { clipPose, packClip, unpackClip } from './msclip.js';
 
@@ -18,10 +18,10 @@ const RIFLE = (p, phi, o) => ({ t: 'beam', arm: 'R', phi, b: ['gun'], p: [p], sp
 export const MS = {
   nu: {
     hp: 8000, guard: 10000, walk: 13, boost: 76, air: 30, up: 40, fly: true, cap: 34000, jets: [['body', 1.3, 2, 3], ['body', -1.3, 2, 3]],
-    main: RIFLE([2.2, -7.3, -4.6], -1.16), sub: { t: 'baz', arm: '', b: ['bazooka'], p: [[0, -3.3, 0]], sp: 170, r: 11, dmg: 3000, cd: 1.5, pow: 1.6 },
-    saber: 2600, r: 'ファンネル', on: 20, cd: 18,
-    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック バズーカ・E サーベル・R フィン・ファンネル（撃つと攻撃・撃たない間は攻撃をバリアで防ぐ）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 バズーカ・サーベル・ファンネル（撃つと攻撃・撃たない間は攻撃をバリアで防ぐ）',
+    main: RIFLE([2.2, -7.3, -4.6], -1.16), sub: { t: 'baz', arm: '', b: ['bazooka'], p: [[0, -5.6, 0]], sp: 170, r: 11, dmg: 3000, cd: 1.5, pow: 1.6 },
+    saber: 2600, r: 'ファンネル', on: Infinity, cd: 18,
+    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック バズーカ・E サーベル・R フィン・ファンネル（敵に照準を合わせて R でロックオンすると、その敵を撃ち続ける・何もない方へ R で解除してバリア・R 長押しで戻す）・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 バズーカ・サーベル・ファンネル（敵に照準を合わせて押すとロックオンして撃ち続ける・何もない方へ押すと解除してバリア・長押しで戻す）',
   },
   sinanju: {
     hp: 7600, guard: 9000, walk: 14, boost: 98, air: 34, up: 46, fly: true, cap: 34000, agile: 1.3, jets: [['wingL', 0, 0.5, 3], ['wingR', 0, 0.5, 3], ['body', 0, 1.5, 3.5]],
@@ -91,7 +91,8 @@ export function applyMs(M, k, x, pos, dt) {
     if (M.tfv > 0) { _a.set(0, WRC, 0).applyQuaternion(M.root.quaternion); M.root.position.x -= _a.x * M.tfv; M.root.position.z -= _a.z * M.tfv; }
     if (dt >= 0) clipPose(M, unpackClip(M, x, dt), dt);
   } else if (k === 'nu') {
-    const g = B.bazooka, p = g.userData.p0, w = x[0]; g.position.set(p.x + (2.1 - p.x) * w, p.y + (3.9 - p.y) * w, p.z + (-0.6 - p.z) * w);
+    const g = B.bazooka, p = g.userData.p0, w = x[0]; g.position.set(p.x + (4 - p.x) * Math.min(1, w * 1.5), p.y + (4.7 - p.y) * w + Math.sin(w * Math.PI) * 2.5, p.z + (-3.3 - p.z) * w); // 背中から右肩へ
+    B.gun.visible = w < 0.3 && !B.saber.visible; // かつぐ間はライフルをしまい、右手でバズーカを握る
     const n = x.length > 30 ? 6 : 0; // ファンネル 6 基: 位置 3 ＋ 向き 3
     if (n && !M.fn) { M.fn = []; M.ex ||= []; for (let i = 0; i < 6; i++) { const b = B['fn' + i], f = new THREE.Group(), s = b.children.find((o) => o.isMesh), m = new THREE.Mesh(s.geometry, s.material); m.castShadow = true; f.add(m); M.root.parent.add(f); M.ex.push(f); M.fn.push(f); f.position.copy(b.getWorldPosition(_a)); } }
     if (M.fn) M.fn.forEach((f, i) => {
@@ -182,7 +183,7 @@ export class Ms extends Mech {
       GM.toast(this.name + ' がこわれた！', 3);
     }
   }
-  stopAll() { this.spOn = false; this.fnOut = null; this.wire = null; this.gf = null; this.pslash = null; this.salvo = null; this.wr = false; this.ram = null; this.jobs.length = 0; if (this.m) this.arms(false); }
+  stopAll() { this.spOn = false; this.fnOut = null; this.fnLock = null; if (this.mark) this.mark.visible = false; this.wire = null; this.gf = null; this.pslash = null; this.salvo = null; this.wr = false; this.ram = null; this.jobs.length = 0; if (this.m) this.arms(false); }
   arms(on) { const B = this.m.bones; if (B.saber) { B.saber.visible = on; if (B.gun) B.gun.visible = !on; } }
   board() { this.pilot = true; this.empty = false; this.leave = false; this.state = 'walk'; this.fireT = this.subT = 0.2; this.vel.set(0, 0, 0); this.stopAll(); this.GM.audio.servo(this.pos, 1.5); this.GM.audio.boost(this.pos, 0.8); }
   unboard() { this.pilot = false; this.empty = true; this.ctl = null; this.stopAll(); }
@@ -191,6 +192,7 @@ export class Ms extends Mech {
     if (S.guard && !this.lite) L.push(`盾 ${this.guardOff > 0 ? '×' : Math.round(this.guardE * 100) + '%'}`);
     if (S.fly) L.push(`上昇 ${Math.round(this.boostE * 100)}%`);
     if (S.tf) L.push(this.wr ? `ウェイブライダー　${Math.round(this.vel.length() * 3.6)} km/h` : '変形 OK');
+    else if (this.msk === 'nu' && this.spOn) L.push(this.fnLock ? `ファンネル 攻撃中 ${Math.round(this.fnLock.pos.distanceTo(this.pos))}m` : `ファンネル バリア ${Math.round(this.fnHp / 90)}%`);
     else if (S.r) L.push(`${S.r} ${this.lite ? `装備が戻るまで ${Math.ceil((1 - this.spE) * S.cd)} 秒` : this.spOn ? `残り ${Math.ceil(this.spE * S.on)} 秒` : this.spE >= 0.99 ? 'OK' : `あと ${Math.ceil((1 - this.spE) * S.cd)} 秒`}`);
     return L.join('　');
   }
@@ -273,14 +275,35 @@ export class Ms extends Mech {
     const GM = this.GM, k = this.msk, S = this.S; if (!S.r) return;
     if (S.tf) { this.morph(); return; }
     if (k === 'gouf' && this.wire) { this.unhook(); return; }
+    if (k === 'nu' && this.spOn) { this.fnAim(); return; }
     if (this.spOn) { if (S.on) this.spOn = false; return; }
     if (this.lite) { GM.toast('装備はもう捨てた', 1.4); return; }
     if (this.spE < 0.99) { if (k !== 'gouf') GM.toast(`${S.r}まで あと ${Math.ceil((1 - this.spE) * S.cd)} 秒`, 1.4); return; }
-    if (k === 'nu') { this.spOn = true; this.fnHp = 9000; GM.audio.boost(this.pos, 1.2); GM.ui.big('フィン・ファンネル', '', '', 1.4); }
+    if (k === 'nu') { this.spOn = true; if (!(this.fnHp > 0)) this.fnHp = 9000; GM.audio.boost(this.pos, 1.2); GM.ui.big('フィン・ファンネル', '', '', 1.4); this.fnAim(true); }
     else if (k === 'sinanju') { this.spOn = true; GM.audio.boost(this.pos, 1.8); GM.camShake(0.5); this.spark(_a.set(this.pos.x, this.pos.y + 14, this.pos.z), 50, 50, [6, 0.8, 0.6], 1.2, 0.5); }
     else if (k === 'xi' || k === 'fau') { this.spE = 0; this.salvo = { t: 0, n: 0, f: k === 'xi' ? this.hunt() : this.foes(900, 0.9) }; GM.audio.servo(this.pos, 1.6); }
     else if (k === 'god') { this.spE = 0; this.gf = { t: 0 }; GM.audio.servo(this.pos, 2); GM.audio.boost(this.pos, 1.2); }
     else if (k === 'gouf') this.hook();
+  }
+  // ν: 照準の先の敵をロックオンする。何もない所なら解除してバリアへ（first: 飛ばした瞬間）
+  fnAim(first) {
+    const GM = this.GM, t = aimAssist(this, 1200, this.height * 0.72, true);
+    if (t && this.fnLock && t.o === this.fnLock.o) return;
+    if (t) { this.fnLock = t; this.fnScan = 0.3; GM.audio.servo(this.pos, 2); GM.toast('ロックオン', 1); if (this.fnOut) this.fnOut.forEach((f, i) => { f.t = Math.max(f.t, i * 0.12); }); }
+    else if (this.fnLock) { this.fnLock = null; GM.toast('ロックオン解除（バリア）', 1.2); }
+    else if (!first) GM.toast('目標なし（敵に照準を合わせよう）', 1.2);
+  }
+  // ロックオンの目印（自分の画面だけ）
+  fnMark() {
+    const t = this.spOn && this.pilot ? this.fnLock : null; if (!t) { if (this.mark) this.mark.visible = false; return; }
+    if (!this.mark) {
+      const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 128; g.lineCap = 'round';
+      for (const [col, w] of [['rgba(0,0,0,0.8)', 17], ['#ff1208', 10]]) { g.strokeStyle = col; g.lineWidth = w; for (let i = 0; i < 4; i++) { g.save(); g.translate(64, 64); g.rotate(i * Math.PI / 2); g.beginPath(); g.moveTo(-52, -26); g.lineTo(-52, -52); g.lineTo(-26, -52); g.stroke(); g.restore(); } }
+      const T = new THREE.CanvasTexture(c); T.colorSpace = THREE.SRGBColorSpace;
+      this.mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: T, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, sizeAttenuation: false })); this.mark.renderOrder = 999; this.GM.scene.add(this.mark);
+    }
+    const d = Math.max(1, this.mark.position.set(t.pos.x, t.pos.y + t.up, t.pos.z).distanceTo(this.GM.aimRay.o)), z = t.o.isRaf ? 44 : t.o.isMech || t.o.isDom || t.o.isMs || t.o.isF91 ? 24 : 6; // 相手を囲む大きさ（遠くでも小さくなりすぎない）
+    this.mark.visible = true; this.mark.scale.setScalar(clamp(z / d, 0.055, 0.6)); this.mark.material.rotation = Math.sin(this.t * 3) * 0.06;
   }
   // ---- 変形（Ζ）
   morph() {
@@ -344,16 +367,16 @@ export class Ms extends Mech {
       if (q.n >= N && q.t > (fa ? 2.5 : 1.3)) { this.salvo = null; if (fa) this.purge(); }
     } else this.salvoAim = 0;
     if (this.gf) this.finger(dt);
-    // ν: ファンネル。撃っている間（と、その後 2.5 秒）は攻撃、撃たないと集まってバリアを張る
+    // ν: ファンネル。ロックオンした相手を囲んで撃ち続け、ロックオンしていない間は集まってバリアを張る。時間の制限はない
     if (k === 'nu') {
       if (this.spOn) {
-        if (!this.fnOut) { this.m.root.updateMatrixWorld(true); this.fnOut = []; for (let i = 0; i < 6; i++) { const p = B['fn' + i].getWorldPosition(new V()); this.fnOut.push({ p, d: new V(0, 1, 0), v: new V((i - 2.5) * 6, 24, 0), t: 0.4 + i * 0.18 }); } this.fnAtk = 0; }
-        if (C.fire) this.fnAtk = 2.5; else this.fnAtk = Math.max(0, this.fnAtk - dt);
-        this.fnScan = (this.fnScan || 0) - dt; if (this.fnScan <= 0) { this.fnScan = 0.4; this.fnT = this.foes(500, 0.8); }
-        const T = (this.fnT || []).filter(Ms.alive); this.fnMode = this.fnAtk > 0 && T.length ? 1 : 0;
+        if (!this.fnOut) { this.m.root.updateMatrixWorld(true); this.fnOut = []; for (let i = 0; i < 6; i++) { const p = B['fn' + i].getWorldPosition(new V()); this.fnOut.push({ p, d: new V(0, 1, 0), v: new V((i - 2.5) * 6, 24, 0), t: 0.4 + i * 0.18 }); } this.fnAge = 0; }
+        this.fnScan = (this.fnScan || 0) - dt; if (this.fnScan <= 0) { this.fnScan = 0.3; if (this.fnLock && !lockAlive(this, this.fnLock, 1600)) { const o = this.fnLock.o; this.fnLock = null; GM.toast(o.dead || o.exploded || o.down || o.state === 'dead' ? '目標を撃破' : '目標を見失った', 1.4); } }
+        if (C.maxH) { this.fnHold = (this.fnHold || 0) + dt; if (this.fnHold > 0.6 && this.fnAge > 0.8) { this.spOn = false; this.fnHold = -9; GM.toast('フィン・ファンネルを戻した', 1.4); } } else this.fnHold = 0; // 長押しで背中へ戻す
+        this.fnAge = (this.fnAge || 0) + dt; const K = this.fnLock, far = K && K.o.isRaf ? 17 : 26; this.fnMode = K ? 1 : 0; // ラフレシアは I フィールドの内側へもぐりこんで撃つ
         this.fnOut.forEach((f, i) => {
-          const a = i / 6 * 6.283 + this.t * (this.fnMode ? 0.9 : 1.6), t = this.fnMode ? T[i % Math.min(3, T.length)] : null;
-          if (t) _a.set(t.pos.x + Math.cos(a) * 26, t.pos.y + t.up + 8 + Math.sin(a * 1.7) * 9, t.pos.z + Math.sin(a) * 26); else if (i < 4) B.barrier.localToWorld(_a.copy(this.m.tetra[i])); else _a.set(this.pos.x + Math.cos(this.yaw) * (i === 4 ? 10 : -10), this.pos.y + 13, this.pos.z - Math.sin(this.yaw) * (i === 4 ? 10 : -10)); // 守り: 4 基は四面体の頂点、残りの 2 基は機体の両わき
+          const a = i / 6 * 6.283 + this.t * (this.fnMode ? 0.9 : 1.6), t = K;
+          if (t) _a.set(t.pos.x + Math.cos(a) * far, t.pos.y + t.up + 8 + Math.sin(a * 1.7) * 9, t.pos.z + Math.sin(a) * far); else if (i < 4) B.barrier.localToWorld(_a.copy(this.m.tetra[i])); else _a.set(this.pos.x + Math.cos(this.yaw) * (i === 4 ? 10 : -10), this.pos.y + 13, this.pos.z - Math.sin(this.yaw) * (i === 4 ? 10 : -10)); // 守り: 4 基は四面体の頂点、残りの 2 基は機体の両わき
           _b.copy(_a).sub(f.p); const l = _b.length(), sp = Math.min(130, l * 4); _b.multiplyScalar(sp / (l || 1)); if (!t) _b.add(this.vel); f.v.lerp(_b, 1 - Math.exp(-6 * dt)); f.p.addScaledVector(f.v, dt);
           const gh = groundInfo(f.p.x, f.p.z, false).h + 3; if (f.p.y < gh) f.p.y = gh;
           if (t) _c.set(t.pos.x, t.pos.y + t.up, t.pos.z).sub(f.p).normalize(); else if (i < 4) { _c.copy(f.p); _c.x -= this.pos.x; _c.y -= this.pos.y + 10; _c.z -= this.pos.z; _c.normalize(); } else _c.set(Math.sin(this.yaw), 0.2, Math.cos(this.yaw)).normalize();
@@ -361,7 +384,8 @@ export class Ms extends Mech {
           if (t && f.t <= 0 && l < 40) { f.t = 1.1 + Math.random() * 0.4; const mz = f.p.clone().addScaledVector(f.d, 7); this.shell(mz, 260, { beam: true, r: 5, dmg: 480, snd: 'beam' }, _c.set(t.pos.x, t.pos.y + t.up, t.pos.z).addScaledVector(t.vel || ZERO, f.p.distanceTo(t.pos) / 260).sub(mz).normalize().clone()); GM.audio.beam(mz); }
           if (Math.random() < 0.6) GM.effects.glow.emit(f.p.x - f.d.x * 5, f.p.y - f.d.y * 5, f.p.z - f.d.z * 5, -f.v.x * 0.1, -f.v.y * 0.1, -f.v.z * 0.1, 0.14, 1, 0.2, 2.4, 3.6, 6, 1, 1, 0);
         });
-      } else this.fnOut = null;
+      } else { this.fnOut = null; this.fnLock = null; }
+      this.fnMark(); if (this.fnHp > 0 && !(this.barT > 0)) this.fnHp = Math.min(9000, this.fnHp + 500 * dt); // 受けていない間、バリアの力は戻る
       this.barT = Math.max(0, (this.barT || 0) - dt); const g = B.barrier, in4 = !!this.fnOut && this.fnMode === 0 && this.fnOut.every((f, i) => i > 3 || f.p.distanceToSquared(g.localToWorld(_a.copy(this.m.tetra[i]))) < 100), on = in4 && this.barT > 0; this.barOK = in4; g.visible = on; if (on) { const f = Math.min(1, this.barT / 0.6); this.m.barMat.opacity = 0.05 * f + Math.max(0, this.barT - 0.5) * 0.4; this.m.barLine.opacity = 0.75 * f; } // 膜が見えるのは攻撃を受けたときだけ（防ぐ力はいつもある）
     }
     if (k === 'sinanju' && this.spOn && this.speed > 20) for (let i = 0; i < 4; i++) GM.effects.glow.emit(this.pos.x + (Math.random() - 0.5) * 6, this.pos.y + 3 + Math.random() * 18, this.pos.z + (Math.random() - 0.5) * 6, this.vel.x * 0.2, this.vel.y * 0.2, this.vel.z * 0.2, 0.55, 1.7, 0.2, 6, 0.6, 0.4, 0.8, 1, 0); // 赤い光の尾
@@ -600,6 +624,7 @@ export class Ms extends Mech {
     if (Q.swim && !aR && !Q.m) { ax = 2.6; az = 0.15; ex = 0; bx = 2.6; bz = -0.15; fx = 0; if (this.speed < 6) { ax = bx = 0.5; } }
     if (limp) { ax = bx = 0.1; az = 0.3; bz = -0.3; ex = fx = 0.1; }
     const hk = this.holdK || 0; if (hk > 0.05 && !limp) { const ha = (1.35 + 1.4 * (this.holdUp || 0)) * hk - back, he = 0.25 + (this.squatK || 0) * 0.8; ax = bx = ha; az = 0.12; bz = -0.12; ex = fx = he; ay = 0; put('head', 0.45 * (this.holdUp || 0) * hk, 0, 0); } // 倒れるビルを両手で支える
+    if (this.msk === 'nu' && this.subK > 0 && !sl && !limp && hk < 0.05) { const q = this.subK; ax += (0.09 - ax) * q; ay += (0.33 - ay) * q; az += (0.09 - az) * q; ex += (2.3 - ex) * q; } // バズーカの握り
     put('armR1', ax, ay, az, fast); put('elbowR', ex, 0, 0, fast); put('armL1', bx, by2, bz, fast); put('elbowL', fx, 0, 0, fast);
     if (S.sword) put('gun', sl ? sx + 1.45 : aR ? 0 : this.run ? 0.5 : 0, 0, 0, 40); else if (B.saber) put('saber', sx, 0, 0, 40);
     if (this.msk === 'nu') put('bazooka', this.subK * (Math.PI / 2 + pitch - back), 0, 0, 30);
@@ -607,6 +632,6 @@ export class Ms extends Mech {
     if (B.wingL) for (const [n, q] of [['wingL', -1], ['wingR', 1]]) put(n, this.msk === 'xi' && Q.boost ? 0.35 : 0, q * -(Q.air || Q.boost ? 0.22 : 0), 0, 6);
     if (this.fnOut) put('barrier', 0, this.t * 0.25, 0, 99);
   }
-  dispose() { this.gone = true; this.ready = false; for (const q of this.deb) this.GM.scene.remove(q.g); this.deb.length = 0; if (this.m) { disposeMs(this.GM.scene, this.m); this.m = null; } }
+  dispose() { if (this.mark) { this.GM.scene.remove(this.mark); this.mark.material.map.dispose(); this.mark.material.dispose(); this.mark = null; } this.gone = true; this.ready = false; for (const q of this.deb) this.GM.scene.remove(q.g); this.deb.length = 0; if (this.m) { disposeMs(this.GM.scene, this.m); this.m = null; } }
 }
 const ZERO = new V();

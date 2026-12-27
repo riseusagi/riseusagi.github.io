@@ -1236,7 +1236,7 @@ void main(){
     C.up = can && (k('Space') || !!(tb.jump && tb.jump.on));
     C.fire = can && (ms.l || !!(tb.fire && tb.fire.on));
     C.aiming = can && (ms.r || (touch && !!P.touchAim));
-    C.slash = can && pressed.has('KeyE'); C.max = can && pressed.has('KeyR');
+    C.slash = can && pressed.has('KeyE'); C.max = can && pressed.has('KeyR'); C.maxH = can && (k('KeyR') || !!(tb.maxm && tb.maxm.on));
     if (m.isRaf) {
       C.down = can && (k('ShiftLeft', 'ShiftRight') || !!(tb.wpn && tb.wpn.on));
       C.beam = can && (ms.r || !!(tb.aim && tb.aim.on)); C.aiming = C.beam;
