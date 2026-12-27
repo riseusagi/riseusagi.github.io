@@ -46,7 +46,7 @@ import { Police } from './police.js';
 import { Raf } from './raf.js';
 import { F91 } from './f91.js';
 import { Ms, MS } from './ms7.js';
-import { MS_INFO } from './msmodel.js';
+import { MS_INFO, msCredit } from './msmodel.js';
 import { Places, shopAt, homePlace } from './places.js';
 import { UI } from './ui.js';
 import { applyMods, applyFinish, cleanMods, syncGlow, packMods } from './tuning.js';
@@ -724,7 +724,7 @@ void main(){
     camS.shake = Math.max(camS.shake, clamp(1.2 - p.distanceTo(camera.position) / 45, 0, 1.2));
   };
   // ---------------------------------------------------------------- チートコード（一時停止メニューから入力）
-  GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: 0, peace: false, fast: false, punch: false, rainbow: false, bakudan: false, boyon: false, fuwa: false, jet: false, teage: false, carjump: false };
+  GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: 0, peace: false, fast: false, punch: false, rainbow: false, bakudan: false, boyon: false, fuwa: false, jet: false, teage: false, carjump: false, hml: false };
   // チートでしか出せないおもちゃ・乗り物（toys.js・funcars.js）
   const toys = GM.toys = new Toys(GM, {
     makeCar: (type, x, z, yaw) => { try { const c = makeCar(type, CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, yaw, 0); traffic.adopt(c); return c; } catch { return null; } },
@@ -738,7 +738,7 @@ void main(){
     if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
     for (const m of police.mechs) if (m.msk === k && !m.pilot) m.gone = true;
     const s = beside(18), m = new Ms(GM, k, s.x, s.z), I = MS_INFO[k]; m.yaw = s.yaw + Math.PI;
-    police.mechs.push(m); ui.big(I.name, `3D モデル: ${I.by}（CC BY 4.0・改変）`, '', 3.5);
+    police.mechs.push(m); ui.big(I.name, msCredit(I), '', 3.5);
     return `${I.name} が降りてくる`;
   };
   const beside = (d) => {
@@ -890,6 +890,7 @@ void main(){
     },
     // 追加の 7 機（ms7.js）
     RX93NU: () => callMs('nu'), MSN06S: () => callMs('sinanju'), RX105XI: () => callMs('xi'), GF13017NJ2: () => callMs('god'), MS07B3: () => callMs('gouf'), RX0FULLARMOR: () => callMs('fau'), MSM04: () => callMs('acguy'), MSZ006: () => callMs('zeta'),
+    HAIPAAMEGA: () => { const r = toggle('hml', `Ζガンダムにハイパー・メガ・ランチャーを装備 ON（${touch ? '構えて攻撃' : '右クリックで構えて左クリック'}）`, 'ハイパー・メガ・ランチャーを外した OFF'); if (GM.cheats.hml) ui.big('ハイパー・メガ・ランチャー', `3D モデル: ${MS_INFO.zeta.wp.by}（CC BY 4.0・改変）`, '', 3.5); return r; },
     UFO: () => { const s = beside(P.car ? 14 : 12); rides.add('ufo', s.x, s.z, s.yaw); return touch ? 'UFO が出てきた（砲撃ボタンで牽引ビーム）' : 'UFO が出てきた（左クリックで牽引ビーム）'; },
     // ---- 置く物（目の前に。オンラインならみんなの画面にも）
     JANPUDAI: () => { toys.cast('ramp', P.car ? 14 : 6); return 'ジャンプ台を置いた'; },

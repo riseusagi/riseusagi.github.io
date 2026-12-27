@@ -1,5 +1,6 @@
 // 追加の MS 7 機のモデル（読み込みと組み立て）。元のモデルはどれも CC BY 4.0（作者は MS_INFO）。骨への割り当て・軽量化・大きさ・形式を変更
 // 単位 m・足の裏が原点・骨の中は -Z が前（F91 と同じ）
+import { initClips } from './msclip.js';
 import * as THREE from 'three';
 import { msFog } from './materials.js';
 
@@ -12,19 +13,20 @@ export const MS_INFO = {
   gouf: { name: 'グフカスタム', h: 18.2, by: 'Ryanwill679', url: SK + 'bbde710f82294133950139d80a32875f' },
   fau: { name: 'フルアーマー・ユニコーン', h: 19.7, by: 'JUSTGAME', url: SK + 'e1f5ecac3fb248edb3fca1e321d60e86' },
   acguy: { name: 'アッガイ', h: 19.2, by: 'JUSTGAME', url: SK + '9dec0ae9c174437abd4afd4b68635729' },
-  zeta: { name: 'Ζガンダム', h: 19.85, by: 'Kanin Pungeen（artoriusmodel）', url: SK + '4c040c9c150844fa829ee7c8cf30172d' },
+  zeta: { name: 'Ζガンダム', h: 19.85, by: '零出M子(LH/M.S.M.C)様', wp: { n: 'ハイパー・メガ・ランチャー', by: 'Kanin Pungeen', url: SK + '4c040c9c150844fa829ee7c8cf30172d' } },
 };
+export const msCredit = (I) => I.wp ? `3D モデル: ${I.by}／${I.wp.n}:${I.wp.by}（CC BY 4.0・改変）` : `3D モデル: ${I.by}（CC BY 4.0・改変）`;
 const cache = {};
 export function loadMsAsset(k) {
   if (cache[k]) return cache[k];
   const base = new URL('./assets/', import.meta.url);
   const p = cache[k] = Promise.all([
-    fetch(new URL(`ms_${k}.bin?v=4`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
-    new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=4`, base).href),
+    fetch(new URL(`ms_${k}.bin?v=5`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+    new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=5`, base).href),
   ]).then(([buf, tex]) => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8;
     const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n;
-    if (head.parts) return { k, h: head.h, bones: head.bones, tex, geo: [], ...unpack(head, buf, at) };
+    if (head.parts) return { anim: head.anim && { ...head.anim, d: new Int16Array(buf, at + head.anim.o) }, k, h: head.h, bones: head.bones, tex, geo: [], ...unpack(head, buf, at) };
     const geo = head.geo.map((g) => {
       const q = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer(new Float32Array(buf, at + g.o, g.v * 8), 8);
       q.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); q.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); q.setAttribute('uv', new THREE.InterleavedBufferAttribute(ib, 2, 6));
@@ -46,11 +48,11 @@ function unpack(head, buf, at) {
     return { b: g.b, p: Float32Array.from(a, (e, i) => g.lo[i % 3] + e / 65535 * g.e), n: Float32Array.from(b, (e) => (e - 127) / 127), u: Float32Array.from(c, (e) => e / 65535), x: new Uint16Array(buf, at + g.x, g.i), k: new Float32Array(buf, at + g.k, T * 7) };
   });
   const by = {}; for (const e of parts) (by[e.b] ||= []).push(e);
-  const wr = parts.map((e) => { // 変形しきった姿
+  const wr = (L) => L.map((e) => { // 変形しきった姿
     const o = (T - 1) * 7, k = e.k, p = new Float32Array(e.p.length), n = new Float32Array(p.length); q.set(k[o + 3], k[o + 4], k[o + 5], k[o + 6]); m.compose(v.set(k[o] + O[e.b][0], k[o + 1] + O[e.b][1], k[o + 2] + O[e.b][2]), q, one);
     for (let i = 0; i < p.length; i += 3) { v.fromArray(e.p, i).applyMatrix4(m).toArray(p, i); v.fromArray(e.n, i).applyQuaternion(q).toArray(n, i); } return { ...e, p, n };
   });
-  return { T, stand: Object.entries(by).map(([b, L]) => ({ b, q: join(L) })), parts: parts.map((e) => ({ b: e.b, k: e.k, q: mk(e.p, e.n, e.u, e.x) })), wr: join(wr) };
+  return { T, stand: Object.entries(by).map(([b, L]) => ({ b, q: join(L) })), parts: parts.map((e) => ({ b: e.b, k: e.k, q: mk(e.p, e.n, e.u, e.x) })), wr: join(wr(parts.filter((e) => e.b !== 'hml'))), wh: join(wr(parts.filter((e) => e.b === 'hml'))) };
 }
 const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion();
 // 変形: x 0 立ち姿 〜 1 ウェイブライダー
@@ -75,7 +77,7 @@ export function buildMs(A) {
   const M = { root, model, bones, mat, mats: [mat, glow], scale: 1 }, k = A.k, z = A.h / 18;
   if (A.parts) {
     const add = (b, q) => { const m = new THREE.Mesh(q, mat); m.castShadow = m.receiveShadow = true; bones[b].add(m); return m; };
-    M.tf = { x: -1, T: A.T, stand: A.stand.map((g) => add(g.b, g.q)), parts: A.parts.map((g) => ({ o: add(g.b, g.q), k: g.k })), wr: add('root', A.wr) }; morphMs(M, 0);
+    M.tf = { x: -1, T: A.T, stand: A.stand.map((g) => add(g.b, g.q)), parts: A.parts.map((g) => ({ o: add(g.b, g.q), k: g.k })), wr: add('root', A.wr), wh: add('root', A.wh) }; M.tf.wh.visible = false; initClips(M, A.anim); morphMs(M, 0);
   }
   if (k === 'acguy') { // 爪は収納式: 手のビーム砲だけ残し、6 本の爪を分けて腕の中へ引き込めるようにする
     M.claws = ['L', 'R'].map((s) => {
@@ -91,7 +93,7 @@ export function buildMs(A) {
   }
   const part = (n, p, x, y, w, rx = 0) => { const g = bones[n] = new THREE.Group(); g.name = n; g.rotation.order = 'ZYX'; g.position.set(x, y, w); g.rotation.x = rx; g.userData.rest = g.rotation.clone(); g.userData.p0 = g.position.clone(); bones[p].add(g); g.visible = false; return g; };
   if (k !== 'gouf' && k !== 'acguy') { // ビームサーベル（右手の中。ふだんは出さない）
-    const c = { sinanju: [0xffe0ec, 0xff3a78], xi: [0xffe0f4, 0xff4ac0], fau: [0xffe0ec, 0xff4a7a], god: [0xe0ffe8, 0x3cf07a] }[k] || [0xd8ffe0, 0x16f04a], sb = part('saber', 'handR', 0.1, -0.9 * z, -0.4 * z, -1.45);
+    const c = { sinanju: [0xffe0ec, 0xff3a78], xi: [0xffe0f4, 0xff4ac0], fau: [0xffe0ec, 0xff4a7a], god: [0xe0ffe8, 0x3cf07a] }[k] || [0xd8ffe0, 0x16f04a], sb = part('saber', bones.x_handR2 ? 'x_handR2' : 'handR', 0.1, -0.9 * z, -0.4 * z, -1.45);
     const cyl = (r, l, m, y) => { const q = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.8 * z, r * z, l * z, 10), m); q.position.y = y * z; sb.add(q); };
     cyl(0.15, 1.5, new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.5 }), 0);
     cyl(0.1, 10, new THREE.MeshBasicMaterial({ color: c[0], toneMapped: false }), 5.7);

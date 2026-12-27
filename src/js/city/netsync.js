@@ -364,6 +364,7 @@ export class NetSync {
       const mv = m._mv || (m._mv = new Set());
       const b = [], hv = [];
       list.forEach((g, i) => {
+        if (M.clip) { if (!g.visible) hv.push(i); return; } // 元のアニメーションを持つ機体は、動きの名前と時刻だけを送る（net()）
         const rs = g.userData.rest, r = g.rotation;
         if (!mv.has(i) && (Math.abs(r.x - rs.x) > 0.003 || Math.abs(r.y - rs.y) > 0.003 || Math.abs(r.z - rs.z) > 0.003)) mv.add(i);
         if (mv.has(i)) b.push(i, r3(r.x), r3(r.y), r3(r.z));
@@ -440,7 +441,7 @@ export class NetSync {
     if (!M) return;
     M.root.position.set(x.pos.x, x.pos.y + x.dy, x.pos.z);
     M.root.quaternion.slerp(x.tq, k);
-    for (const [i, r] of x.bt) {
+    if (!M.clip) for (const [i, r] of x.bt) {
       const g = M.list[i]; if (!g) continue;
       g.rotation.x += wrapA(r[0] - g.rotation.x) * k; g.rotation.y += wrapA(r[1] - g.rotation.y) * k; g.rotation.z += wrapA(r[2] - g.rotation.z) * k;
     }
