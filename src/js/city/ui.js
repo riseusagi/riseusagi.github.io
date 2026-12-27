@@ -34,6 +34,7 @@ import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
 import { RIDES } from './aircraft.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
 import { applyMods, applyFinish, MOD_DEF, SHOP, PAINT_ROWS, FINISH_ROW, modCost, randomLook, packMods, cleanPlate, stance, settle } from './tuning.js';
+import { MECH_NAME, mechKey } from './msreg.js';
 import { openModelBook, bookCount } from './modelbook.js';
 
 const ROAD_COL = ['#d7dbe2', '#b3bac4', '#8a929d', '#68707b'];
@@ -561,7 +562,9 @@ export class UI {
     const GM = this.GM, CS = GM.CS, P = GM.P;
     body.innerHTML = `<p class="oc-note">登録した車は、どこにいても呼べます（¥200）。車屋で買うか、セーフハウス・修理工場で乗っている車を登録できます</p>
       <div class="oc-list">${CS.cars.map((c, i) => `<div class="oc-item row"><i class="sw" style="background:#${c.color.toString(16).padStart(6, '0')}"></i><b>${CARS[c.type]?.name || RIDES[c.type]?.name || c.type}</b><button type="button" data-call="${i}">呼ぶ</button><button type="button" class="ghost" data-del="${i}">手放す</button></div>`).join('') || '<p class="oc-note">まだ車がありません</p>'}</div>
-      ${P.car ? '' : ''}`;
+      ${(CS.ms || []).length ? `<h4>モビルスーツ　<small>1 回 ${yen(1000)}</small></h4><div class="oc-list">${CS.ms.map((o, i) => `<div class="oc-item row"><i class="sw" style="background:#5a6fff"></i><b>${MECH_NAME(o.k)}</b><button type="button" data-mcall="${i}">呼ぶ</button><button type="button" class="ghost" data-mdel="${i}">手放す</button></div>`).join('')}</div>` : ''}`;
+    body.querySelectorAll('[data-mcall]').forEach((b) => { b.onclick = () => { this.close(); GM.callMech(Number(b.dataset.mcall)); }; });
+    body.querySelectorAll('[data-mdel]').forEach((b) => { b.onclick = () => { const [o] = CS.ms.splice(Number(b.dataset.mdel), 1); for (const m of GM.police.mechs) if (m.reg === o) m.reg = null; GM.save(); this.openPhone('cars'); }; });
     body.querySelectorAll('[data-call]').forEach((b) => { b.onclick = () => { this.close(); GM.callCar(Number(b.dataset.call)); }; });
     body.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { CS.cars.splice(Number(b.dataset.del), 1); GM.save(); this.openPhone('cars'); }; });
   }
@@ -638,7 +641,7 @@ export class UI {
     else if (s.kind === 'food') this.simpleShop('ダイナー', 'ハンバーガーからステーキまで。体力が回復します', [
       ['ハンバーガー', 60, '体力 +30', () => GM.heal(30)], ['ステーキ定食', 180, '体力 +70', () => GM.heal(70)], ['フルコース', 420, '体力 全回復＋最大値 +10（150 まで）', () => { GM.CS.maxHp = Math.min(150, (GM.CS.maxHp || 100) + 10); GM.P.maxHp = GM.CS.maxHp; GM.heal(999); }]]);
     else if (s.kind === 'hospital') this.simpleShop('病院', '傷の手当て', [['治療', 200, '体力 全回復', () => GM.heal(999)]]);
-    else if (s.kind === 'garage') this.garage();
+    else if (s.kind === 'garage') { if (GM.P.mech) this.msGarage(); else this.garage(); }
     else if (s.kind === 'dealer') this.dealer(s);
     else if (s.kind === 'home') this.home();
     if (s.kind === 'food' || s.kind === 'cloth') this.robButton(s);
@@ -853,6 +856,34 @@ export class UI {
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pd) zoom(pd / d); pd = d; }
     };
     const zoom = (k) => { const C = GM.shopCar, L = car.spec.geo.L; if (C) C.dist = Math.max(L * 0.75, Math.min(L * 3, C.dist * k)); };
+    e.onpointerup = e.onpointercancel = (ev) => { pts.delete(ev.pointerId); pd = 0; };
+    e.onwheel = (ev) => { if (ev.target === e) { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.1 : 1 / 1.1); } };
+  }
+  // MS の修理・登録
+  msGarage() {
+    const GM = this.GM, m = GM.P.mech;
+    if (!m || m.dead || !m.m) { this.close(); return; }
+    const k = mechKey(m), mx = m.maxHp || 4200, hurt = Math.max(0, 1 - m.hp / mx), fix = hurt > 0.001 || m.purged ? 500 + Math.round(hurt * 450) * 10 : 0;
+    const wanted = GM.police.level > 0 && (GM.police.mechMode || GM.police.zeon);
+    this._revert = null; // 開き直しても、見ている向きはそのまま
+    const e = this.open(`<h3>MS の修理・登録</h3><p class="oc-note">${MECH_NAME(k)}　耐久 ${Math.ceil((1 - hurt) * 100)}%</p>
+      <div class="oc-gbody"><div class="oc-list"><button type="button" class="oc-item buy" data-fix ${fix && !wanted ? '' : 'disabled'}><b>修理</b><span>${wanted ? 'モビルスーツに追われているあいだは直せない' : fix ? '耐久を全回復。シールドや装備も元に戻す' : '傷んでいるところはない'}</span><em>${yen(fix)}</em></button>
+      <button type="button" class="oc-item buy" data-reg ${m.reg ? 'disabled' : ''}><b>${m.reg ? '登録済み' : 'この機体を登録'}</b><span>${m.reg ? 'スマホの「車」から呼べます' : 'スマホの「車」からいつでも呼べる（最大 8 機）'}</span><em>${yen(0)}</em></button></div></div>
+      <div class="oc-gfoot"><span class="oc-wallet">${yen(GM.CS.money)}</span></div>`, 'shop garage' + (this.box.clientHeight > this.box.clientWidth * 0.9 ? ' port' : '') + (this.box.clientHeight < 560 ? ' low' : ''));
+    if (!GM.shopMech) GM.shopMech = GM.mechShopView(m);
+    this._revert = () => { GM.shopMech = null; };
+    e.querySelector('[data-fix]').onclick = () => { if (GM.P.mech === m && !m.dead && GM.spend(fix)) { GM.repairMech(m); GM.save(); this.msGarage(); } };
+    e.querySelector('[data-reg]').onclick = () => { if (!m.reg) GM.registerMech(m); this.msGarage(); };
+    // 機体のまわりを見る: 外側をドラッグで回す、ホイール・2 本指で寄る
+    const pts = new Map(); let pd = 0;
+    const zoom = (f) => { const C = GM.shopMech; if (C) C.zoom = Math.max(0.45, Math.min(1.5, C.zoom * f)); };
+    e.onpointerdown = (ev) => { if (ev.target !== e) return; pts.set(ev.pointerId, [ev.clientX, ev.clientY]); pd = 0; try { e.setPointerCapture(ev.pointerId); } catch { /* もう離れた */ } };
+    e.onpointermove = (ev) => {
+      const o = pts.get(ev.pointerId), C = GM.shopMech; if (!o || !C) return;
+      if (pts.size === 1) { C.yaw -= (ev.clientX - o[0]) * 0.008; C.pitch = Math.max(-0.3, Math.min(1.3, C.pitch + (ev.clientY - o[1]) * 0.006)); }
+      o[0] = ev.clientX; o[1] = ev.clientY;
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pd) zoom(pd / d); pd = d; }
+    };
     e.onpointerup = e.onpointercancel = (ev) => { pts.delete(ev.pointerId); pd = 0; };
     e.onwheel = (ev) => { if (ev.target === e) { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.1 : 1 / 1.1); } };
   }

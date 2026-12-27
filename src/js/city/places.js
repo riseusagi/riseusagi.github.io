@@ -179,6 +179,8 @@ export class Places {
         const d = Math.hypot(s.x - fp.x, s.z - fp.z);
         if (s.car ? (P.car && d < 4.2 && P.car.speed < 3) : (!P.car && d < 1.6)) { this.here = s; break; }
       }
+      // 修理・塗装は MS に乗ったままでも（地面の近くで、ほぼ止まっているとき）
+      if (!this.here && P.mech && P.mech.pilot && !P.mech.dead && fp.y - heightAt(fp.x, fp.z) < 9) { const v = P.mech.vel; if (!v || v.x * v.x + v.z * v.z < 36) for (const s of this.near) if (s.kind === 'garage' && Math.hypot(s.x - fp.x, s.z - fp.z) < 15) { this.here = s; break; } }
       // 車屋は歩きでも車でも
       if (!this.here && P.car) for (const s of this.near) if (s.kind === 'dealer' && Math.hypot(s.x - fp.x, s.z - fp.z) < 5 && P.car.speed < 2) { this.here = s; break; }
     }

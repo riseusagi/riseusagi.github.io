@@ -30,6 +30,12 @@ function cbox(mb, fp, y0, y1, col, top = true) {
     mb.face(P[0], P[1], P[2], P[3], 0, 1, 0, [0, 0, fp.hx / 1.5, 0, fp.hx / 1.5, fp.hz / 1.5, 0, fp.hz / 1.5]);
   }
 }
+// 頭の上に張り出す物（屋根・ベランダ・ひさし）: 下から見える底の面もつける
+function slab(mb, fp, y0, y1, col) {
+  cbox(mb, fp, y0, y1, col);
+  const u = fp.hx / 1.5, v = fp.hz / 1.5;
+  mb.face(l2w(fp, -fp.hx, y0, -fp.hz), l2w(fp, fp.hx, y0, -fp.hz), l2w(fp, fp.hx, y0, fp.hz), l2w(fp, -fp.hx, y0, fp.hz), 0, -1, 0, [0, 0, u, 0, u, v, 0, v]);
+}
 // アスファルト（道路アトラスの無地の列。12m ごとに繰り返す）
 function asphalt(B, xa, za, xb, zb, dy = 0.03) {
   const mb = B.road, nx = Math.max(1, Math.ceil((xb - xa) / 12)), nz = Math.max(1, Math.ceil((zb - za) / 12));
@@ -170,7 +176,7 @@ export const DistrictMethods = {
           const along = nx === 0 ? fp.hx : fp.hz;
           const fx = fp.x + nx * (nx ? fp.hx : 0), fz = fp.z + nz * (nz ? fp.hz : 0);
           const a = nx === 0 ? { x: fx, z: fz + nz * 0.7, hx: along * 0.85, hz: 0.7, yaw: 0 } : { x: fx + nx * 0.7, z: fz, hx: 0.7, hz: along * 0.85, yaw: 0 };
-          cbox(B.walk, a, yb + 3.15, yb + 3.4, col);
+          slab(B.walk, a, yb + 3.15, yb + 3.4, col);
         }
         // 小さな看板（突き出し）
         if (R() < 0.4) {
@@ -283,7 +289,7 @@ export const DistrictMethods = {
         }
         // 配管
         const pp = { x: (f2.x + f2.hx + tx) / 2, z: fp.z, hx: Math.abs(tx - f2.x - f2.hx) / 2 + 0.5, hz: 0.25, yaw: 0 };
-        cbox(B.walk, pp, yb + 4, yb + 4.5, [0.6, 0.55, 0.3]); this.deco(B, pp, yb + 4, yb + 4.5);
+        slab(B.walk, pp, yb + 4, yb + 4.5, [0.6, 0.55, 0.3]); this.deco(B, pp, yb + 4, yb + 4.5);
       } else {
         // 資材置き場（コンテナ・パレット）
         const n = 4 + Math.floor(R() * 6);
@@ -369,7 +375,7 @@ export const DistrictMethods = {
       for (let f = 1; f < floors; f++) {
         const y = yb + 0.6 + f * 2.9;
         const bal = along === 'x' ? { x: fp.x, z: fp.z - depth / 2 - 0.6, hx: len / 2 - 0.3, hz: 0.6, yaw: 0 } : { x: fp.x - depth / 2 - 0.6, z: fp.z, hx: 0.6, hz: len / 2 - 0.3, yaw: 0 };
-        cbox(B.walk, bal, y - 0.15, y + 0.05, [0.82, 0.82, 0.8]); this.deco(B, bal, y - 0.15, y + 0.05);
+        slab(B.walk, bal, y - 0.15, y + 0.05, [0.82, 0.82, 0.8]); this.deco(B, bal, y - 0.15, y + 0.05);
         const rail = along === 'x' ? { ...bal, z: bal.z - 0.55, hz: 0.05 } : { ...bal, x: bal.x - 0.55, hx: 0.05 };
         cbox(B.walk, rail, y + 0.05, y + 1.0, [tint[0] * 0.85, tint[1] * 0.85, tint[2] * 0.85], true); this.deco(B, rail, y + 0.05, y + 1.0);
       }
@@ -411,7 +417,7 @@ export const DistrictMethods = {
         this.bx(B, fp, yb, yb + 3.6, TILE.WHITE, TILE.ROOF, [1, 0.99, 0.97], [0.85, 0.85, 0.85], seed);
         const up = { ...fp, x: fp.x + fp.hx * 0.25, hx: fp.hx * 0.7, z: fp.z + front * 1.2 };
         this.bx(B, up, yb + 3.6, yb + 7, TILE.GLASS, TILE.ROOF, [0.9, 0.95, 1], [0.85, 0.85, 0.85], seed);
-        cbox(B.walk, { ...up, hx: up.hx + 0.8, hz: up.hz + 0.8 }, yb + 7, yb + 7.3, [0.95, 0.95, 0.94]); this.deco(B, { ...up, hx: up.hx + 0.8, hz: up.hz + 0.8 }, yb + 7, yb + 7.3);
+        slab(B.walk, { ...up, hx: up.hx + 0.8, hz: up.hz + 0.8 }, yb + 7, yb + 7.3, [0.95, 0.95, 0.94]); this.deco(B, { ...up, hx: up.hx + 0.8, hz: up.hz + 0.8 }, yb + 7, yb + 7.3);
       } else {
         // 洋館: しっくい壁＋大きな切妻
         const tint = pick(OLDC, R);
@@ -419,7 +425,7 @@ export const DistrictMethods = {
         gable(B.bld, fp, yb + 6.8, fp.hz * 0.6, 0.6, TILE.SHINGLE, TILE.STUCCO, seed, [0.4, 0.25, 0.2], tint);
         this.addBuildingStatic(B, fp, yb, yb + 6.8); this.roof(B, fp, yb + 6.8, fp.hz * 0.6, 0.6);
         for (const sx of [-0.6, 0.6]) { const q = { x: fp.x + sx * 1.6, z: fp.z + front * (fp.hz + 1.4), hx: 0.25, hz: 0.25, yaw: 0 }; cbox(B.walk, q, yb, yb + 6.4, [0.96, 0.95, 0.92]); this.deco(B, q, yb, yb + 6.4); }
-        const cnp = { x: fp.x, z: fp.z + front * (fp.hz + 1.2), hx: 2.4, hz: 1.4, yaw: 0 }; cbox(B.walk, cnp, yb + 6.4, yb + 6.8, [0.96, 0.95, 0.92]); this.deco(B, cnp, yb + 6.4, yb + 6.8);
+        const cnp = { x: fp.x, z: fp.z + front * (fp.hz + 1.2), hx: 2.4, hz: 1.4, yaw: 0 }; slab(B.walk, cnp, yb + 6.4, yb + 6.8, [0.96, 0.95, 0.92]); this.deco(B, cnp, yb + 6.4, yb + 6.8);
       }
       // プール（家の裏）
       const pz = fp.z - front * (fp.hz + 6);
@@ -483,7 +489,7 @@ export const DistrictMethods = {
       const p = sd.ax === 'x' ? [a, sd.fixed + sd.dir * 0.4] : [sd.fixed + sd.dir * 0.4, a];
       const y = gy(p[0], p[1]);
       cbox(B.walk, { x: p[0], z: p[1], hx: 0.14, hz: 0.14, yaw: 0 }, y, y + 9, [0.55, 0.53, 0.5]);
-      cbox(B.walk, { x: p[0], z: p[1], hx: sd.ax === 'x' ? 0.06 : 0.9, hz: sd.ax === 'x' ? 0.9 : 0.06, yaw: 0 }, y + 8.2, y + 8.35, [0.4, 0.38, 0.35]);
+      slab(B.walk, { x: p[0], z: p[1], hx: sd.ax === 'x' ? 0.06 : 0.9, hz: sd.ax === 'x' ? 0.9 : 0.06, yaw: 0 }, y + 8.2, y + 8.35, [0.4, 0.38, 0.35]);
       B.statics.push(makeStatic(p[0], y + 4.5, p[1], 0.15, 4.5, 0.15, 0, { friction: 0.4 }));
     }
   },
@@ -506,7 +512,7 @@ export const DistrictMethods = {
       const y = yb + 4.6 + f * 3.1;
       const bal = along === 'x' ? { x: fp.x, z: fp.z + 7.7, hx: len / 2 - 0.4, hz: 0.7, yaw: 0 } : { x: fp.x + 7.7, z: fp.z, hx: 0.7, hz: len / 2 - 0.4, yaw: 0 };
       const rl = along === 'x' ? { ...bal, z: bal.z + 0.65, hz: 0.05 } : { ...bal, x: bal.x + 0.65, hx: 0.05 };
-      cbox(B.walk, bal, y - 0.15, y + 0.05, [0.95, 0.95, 0.93]); this.deco(B, bal, y - 0.15, y + 0.05);
+      slab(B.walk, bal, y - 0.15, y + 0.05, [0.95, 0.95, 0.93]); this.deco(B, bal, y - 0.15, y + 0.05);
       cbox(B.walk, rl, y + 0.05, y + 1.0, [0.55, 0.75, 0.85]); this.deco(B, rl, y + 0.05, y + 1.0);
     }
     fascia(B.neon, along === 'x' ? fp.x : fp.x - 7, along === 'x' ? fp.z - 7 : fp.z, along === 'x' ? 0 : -1, along === 'x' ? -1 : 0, 7, yb + Hh - 3, yb + Hh - 0.7, FSI.hotel);
@@ -519,7 +525,7 @@ export const DistrictMethods = {
       const y = gy(ux, uz);
       cbox(B.walk, { x: ux, z: uz, hx: 0.04, hz: 0.04, yaw: 0 }, y, y + 2.2, [0.9, 0.9, 0.9]); this.deco(B, { x: ux, z: uz, hx: 0.06, hz: 0.06 }, y, y + 2.2, { building: false });
       const pq = { x: ux, z: uz, hx: 1.2, hz: 1.2, yaw: R() }; this.deco(B, pq, y + 2.2, y + 2.35, { building: false });
-      cbox(B.walk, pq, y + 2.2, y + 2.35, pick([[0.95, 0.3, 0.3], [0.2, 0.5, 0.9], [1, 0.85, 0.3], [0.95, 0.95, 0.95]], R));
+      slab(B.walk, pq, y + 2.2, y + 2.35, pick([[0.95, 0.3, 0.3], [0.2, 0.5, 0.9], [1, 0.85, 0.3], [0.95, 0.95, 0.95]], R));
     }
     for (let k = 0; k < 10; k++) this.tree(B, ir.x0 + 2 + R() * (W - 4), ir.z1 - 2 - R() * 14, 0.7 + R() * 0.4, false);
   },
@@ -551,7 +557,7 @@ export const DistrictMethods = {
           cbox(B.walk, p, yb, yb + 5.2, [0.92, 0.92, 0.9]); B.statics.push(makeStatic(p.x, yb + 2.6, p.z, 0.25, 2.6, 0.25, 0, { building: true }));
         }
         const brand = pick([[0.9, 0.15, 0.12], [0.1, 0.55, 0.3], [0.15, 0.35, 0.85], [1, 0.6, 0.1]], R);
-        cbox(B.walk, cp, yb + 5.2, yb + 5.6, [0.95, 0.95, 0.95]); this.deco(B, cp, yb + 5.2, yb + 6.2);
+        slab(B.walk, cp, yb + 5.2, yb + 6.18, [0.95, 0.95, 0.95]); this.deco(B, cp, yb + 5.2, yb + 6.2);
         cbox(B.neon, { ...cp, hx: cp.hx + 0.05, hz: cp.hz + 0.05 }, yb + 5.6, yb + 6.2, brand, false);
         for (const t of [-4, 4]) {
           const isl = box(t, 14, 0.7, 3.2), y = minGround(isl, CURB);
@@ -588,7 +594,7 @@ export const DistrictMethods = {
           stripe(B, r[0] + 3, r[1] + 3, r[2] - 3, r[1] + 3.12, 0.06); stripe(B, r[0] + 3, r[3] - 3.12, r[2] - 3, r[3] - 3, 0.06);
           stripe(B, r[0] + 3, r[1] + 3, r[0] + 3.12, r[3] - 3, 0.06); stripe(B, r[2] - 3.12, r[1] + 3, r[2] - 3, r[3] - 3, 0.06);
           const gx = (r[0] + r[2]) / 2;
-          for (const gz of [r[1] + 5, r[3] - 5]) { const y = gy(gx, gz); cbox(B.walk, { x: gx, z: gz, hx: 2.5, hz: 0.06, yaw: 0 }, y + 2.3, y + 2.42, [0.95, 0.95, 0.95]); for (const s of [-2.5, 2.5]) cbox(B.walk, { x: gx + s, z: gz, hx: 0.06, hz: 0.06, yaw: 0 }, y, y + 2.42, [0.95, 0.95, 0.95]); }
+          for (const gz of [r[1] + 5, r[3] - 5]) { const y = gy(gx, gz); slab(B.walk, { x: gx, z: gz, hx: 2.5, hz: 0.06, yaw: 0 }, y + 2.3, y + 2.42, [0.95, 0.95, 0.95]); for (const s of [-2.5, 2.5]) cbox(B.walk, { x: gx + s, z: gz, hx: 0.06, hz: 0.06, yaw: 0 }, y, y + 2.42, [0.95, 0.95, 0.95]); }
           this.fence(B, r[0], r[3] + 1, r[2], r[3] + 1, 2.2); this.fence(B, r[2] + 1, r[1], r[2] + 1, r[3], 2.2);
         }
         for (let k = 0; k < 5; k++) { const p = at(-fw / 2 + 3 + R() * (fw - 6), 2 + R() * 2); this.tree(B, p[0], p[1], 0.8, false); }
@@ -605,7 +611,7 @@ export const DistrictMethods = {
         this.roof(B, tw, yb + 20, 7, 0, true);
         pyramid(B.bld, tw, yb + 20, 7, TILE.SHINGLE, seed, [0.3, 0.32, 0.36]);
         cbox(B.walk, { ...tw, hx: 0.12, hz: 0.12 }, yb + 27, yb + 30, [0.85, 0.75, 0.4]);
-        cbox(B.walk, fx === 0 ? { ...tw, hx: 0.8, hz: 0.12 } : { ...tw, hx: 0.12, hz: 0.8 }, yb + 28.6, yb + 28.9, [0.85, 0.75, 0.4]);
+        slab(B.walk, fx === 0 ? { ...tw, hx: 0.8, hz: 0.12 } : { ...tw, hx: 0.12, hz: 0.8 }, yb + 28.6, yb + 28.9, [0.85, 0.75, 0.4]);
         lot(-fw / 2 + 2, 38, fw / 2 - 2, Math.min(fd - 2, 60));
         for (let k = 0; k < 8; k++) { const p = at(-fw / 2 + 3 + R() * (fw - 6), 3 + R() * 30); if (Math.abs(p[0] - nave.x) > nave.hx + 3 || Math.abs(p[1] - nave.z) > nave.hz + 3) this.tree(B, p[0], p[1], 0.8 + R() * 0.3, R() < 0.4); }
         return true;
@@ -616,7 +622,7 @@ export const DistrictMethods = {
         boxPart(B.bld, st, yb + 4.5, yb + 7.5, TILE.CONCRETE, TILE.ROOF, yb, seed, [0.93, 0.92, 0.88], [0.6, 0.6, 0.6]);
         this.addBuildingStatic(B, st, yb, yb + 7.5);
         R(); sign(0, fd - 36.2, yb + 4.95, yb + 7.2, 9, FSI.super);
-        cbox(B.walk, box(0, fd - 37.5, Math.min(fw / 2 - 4, 28) - 2, 1.5), yb + 4.2, yb + 4.5, [0.9, 0.9, 0.88]); this.deco(B, box(0, fd - 37.5, Math.min(fw / 2 - 4, 28) - 2, 1.5), yb + 4.2, yb + 4.5);
+        slab(B.walk, box(0, fd - 37.5, Math.min(fw / 2 - 4, 28) - 2, 1.5), yb + 4.2, yb + 4.5, [0.9, 0.9, 0.88]); this.deco(B, box(0, fd - 37.5, Math.min(fw / 2 - 4, 28) - 2, 1.5), yb + 4.2, yb + 4.5);
         lot(-fw / 2 + 1, 1, fw / 2 - 1, fd - 37);
         return true;
       }
@@ -673,7 +679,7 @@ export const DistrictMethods = {
         for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
           const p = { x: c.x + sx * (hx - 1), z: c.z + sz * (hz - 1), hx: 0.4, hz: 0.4, yaw: 0 };
           cbox(B.walk, p, yb, yb + 30, [0.6, 0.6, 0.62]); B.statics.push(makeStatic(p.x, yb + 15, p.z, 0.4, 15, 0.4, 0, { building: true }));
-          cbox(B.neon, { ...p, hx: 2.2, hz: 2.2, yaw: Math.PI / 4 }, yb + 30, yb + 32, [1, 1, 0.92]); this.deco(B, { ...p, hx: 2.2, hz: 2.2, yaw: Math.PI / 4 }, yb + 30, yb + 32);
+          slab(B.neon, { ...p, hx: 2.2, hz: 2.2, yaw: Math.PI / 4 }, yb + 30, yb + 32, [1, 1, 0.92]); this.deco(B, { ...p, hx: 2.2, hz: 2.2, yaw: Math.PI / 4 }, yb + 30, yb + 32);
         }
         return true;
       }

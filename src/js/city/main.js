@@ -48,6 +48,8 @@ import { Raf } from './raf.js';
 import { F91 } from './f91.js';
 import { Ms, MS } from './ms7.js';
 import { MS_INFO, msCredit } from './msmodel.js';
+import { MECH_NAME, mechKey, mechH, cleanMsList } from './msreg.js';
+import { Mech } from './mech.js';
 import { Places, shopAt, homePlace } from './places.js';
 import { UI } from './ui.js';
 import { applyMods, applyFinish, cleanMods, syncGlow, packMods } from './tuning.js';
@@ -67,7 +69,7 @@ async function boot() {
   const DEF_LOOK = { s: 1, w: 1.03, fem: false, skin: SKINS[1], hairC: 0x2a1d14, shirt: 0x2a3d66, pants: 0x1e2430, shoes: 0x1a1a1a, hair: 0, sleeve: 0, capC: 0x1e1e22, jacket: false };
   const CS = (S.city = Object.assign({ money: 0, jobs: 0 }, S.city || {}));
   if (CS.v !== 2) { CS.v = 2; CS.money = Math.max(500, CS.money || 0); CS.guns = {}; CS.armor = 0; CS.cars = []; CS.hour = 9; CS.at = null; delete CS.found; delete CS.stunts; delete CS.dayT; }
-  delete CS.pk; delete CS.builds; CS.guns ||= {}; CS.cars ||= []; CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
+  delete CS.pk; delete CS.builds; CS.guns ||= {}; CS.cars ||= []; if (CS.ms) CS.ms = cleanMsList(CS.ms); CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
   // 画質はスマホと PC で別々に覚える（スマホは軽い設定から）
   const QK = touch ? 'qT' : 'quality';
   // 初めて遊ぶとき: 性能の低い PC（4 コア以下かメモリ 4GB 以下）は「低」から
@@ -549,6 +551,25 @@ void main(){
     CS.cars.push(o);
     c.owned = true; c.reg = o; // 改造・塗装したら登録の中身も変える（ui.js の garage）
     ui.toast(`${(CARS[c.type] || c.spec).name} を登録した`, 2); save();
+  };
+  // MS の修理・登録・呼び出し（店の画面は ui.js の msGarage）。登録は車とは別に 8 機まで
+  GM.repairMech = (m) => { m.hp = m.maxHp = m.maxHp || 4200; m.healed = true; if (m.isMs) { m.guardE = 1; m.guardOff = 0; if (m.purged) m.spE = 1; } if (m.isF91) { m.guard = 1; m.guardOff = 0; } ui.toast('修理した', 1.5); };
+  GM.registerMech = (m) => {
+    const L = CS.ms ||= [];
+    if (L.length >= 8) { ui.toast('登録できるのは 8 機まで（スマホで手放せます）', 2.5); return; }
+    const o = { k: mechKey(m) };
+    L.push(o); m.reg = o; ui.toast(`${MECH_NAME(o.k)} を登録した`, 2); save();
+  };
+  GM.callMech = (i) => {
+    const o = (CS.ms || [])[i]; if (!o) return;
+    if (P.car || P.mech || P.pass || P.dead || GM.inside || rail.ride || rail.under || airways.ride) { ui.toast('外を歩いているときに呼べる', 2); return; }
+    if (police.level > 0) { ui.toast('追われているときは呼べない', 2); return; }
+    if (!GM.spend(1000)) return;
+    for (const m of police.mechs) if (m.reg === o && !m.pilot) m.gone = true; // 前に呼んだ同じ機体は片づける
+    const s = beside(o.k === 'raf' ? 26 : 18), m = o.k === 'raf' ? new Raf(GM, s.x, s.z) : o.k === 'f91' ? new F91(GM, s.x, s.z) : o.k === 'gm' ? new Mech(GM, s.x, s.z) : new Ms(GM, o.k, s.x, s.z);
+    m.yaw = s.yaw + Math.PI; m.empty = true; m.healed = true; m.own = true; m.reg = o;
+    police.mechs.push(m);
+    const I = MS_INFO[o.k]; ui.big(MECH_NAME(o.k), I ? msCredit(I) : o.k === 'f91' ? '3D モデル: JUSTGAME（CC BY 4.0・改変）' : '', '', 3.5);
   };
   // 道の上の、見えにくい場所に車を出す
   function roadSpawnNear(minD, maxD) {
@@ -1209,7 +1230,7 @@ void main(){
     m.board(); P.mech = m;
     P.aim = false; P.reloadT = 0; P.crouch = false; P.swim = false; P.ragT = 0;
     camS.init = false; camS.yaw = m.yaw; camS.pitch = 0.12;
-    police.stoleMech();
+    if (!m.own) police.stoleMech(); // 登録して呼んだ自分の機体は、盗んだことにならない
     doorSound();
   }
   function exitMech(force, destroyed) {
@@ -1241,7 +1262,7 @@ void main(){
     C.up = can && (k('Space') || !!(tb.jump && tb.jump.on));
     C.fire = can && (ms.l || !!(tb.fire && tb.fire.on));
     C.aiming = can && (ms.r || (touch && !!P.touchAim));
-    C.slash = can && pressed.has('KeyE'); C.max = can && pressed.has('KeyR'); C.maxH = can && (k('KeyR') || !!(tb.maxm && tb.maxm.on));
+    C.slash = can && pressed.has('KeyE') && !places.here; C.max = can && pressed.has('KeyR'); C.maxH = can && (k('KeyR') || !!(tb.maxm && tb.maxm.on));
     if (m.isRaf) {
       C.down = can && (k('ShiftLeft', 'ShiftRight') || !!(tb.wpn && tb.wpn.on));
       C.beam = can && (ms.r || !!(tb.aim && tb.aim.on)); C.aiming = C.beam;
@@ -2304,7 +2325,7 @@ void main(){
     // 一時停止: ひとりのときは世界を止める。オンラインのときは止めない（メニュー・スマホを開いているあいだも世界は動き、
     // 自分は操作できないだけ。キーとクリックは GM.paused で受けつけない）
     const netRun = started && net.on;
-    if (GM.paused && !netRun) { if (!started) { realT += dt; titleCam(dt); render(); } else { net.update(dt); if (GM.shopMe && !net.on) { crowd.begin(camera.position); if (!P.car) crowd.add(P.person); interiors.draw(crowd, dt); crowd.end(); } if (GM.shopCar || GM.shopMe) { if (Q.shadowEvery) renderer.shadowMap.needsUpdate = true; render(); } } return; } // スマホを開いていてもオンラインはつないだまま
+    if (GM.paused && !netRun) { if (!started) { realT += dt; titleCam(dt); render(); } else { net.update(dt); if (GM.shopMe && !net.on) { crowd.begin(camera.position); if (!P.car) crowd.add(P.person); interiors.draw(crowd, dt); crowd.end(); } if (GM.shopCar || GM.shopMe || GM.shopMech) { if (Q.shadowEvery) renderer.shadowMap.needsUpdate = true; render(); } } return; } // スマホを開いていてもオンラインはつないだまま
     if (GM.paused && audio.userPaused) audio.suspend(false); // 一時停止中にオンラインを始めた
     realT += dt;
     if (!GM.cheats.clock) GM.hour = (GM.hour + dt / 60 * (GM.cheats.fast ? 10 : 1) * (net.on ? net.cfg.time : 1)) % 24; // オンラインはサーバー設定の時間の進み
@@ -2341,7 +2362,7 @@ void main(){
     const inRail = !P.car && !P.mech && !P.pass && (!!rail.ride || !!rail.under || !!airways.ride);
     const rp = !P.car && !P.mech && !P.pass && !P.dead ? rail.prompt || airways.prompt : null;
     // 車で入る店（修理・塗装、車屋）は乗ったまま。places.here が歩き／車を見分けている
-    const here = inRail || P.mech || P.pass || interiors.cur ? null : places.here;
+    const here = inRail || P.pass || interiors.cur ? null : places.here;
     interiors.update(dt, net.on ? net.world.remotes() : null);
     const fish = !here && !P.dead && !inRail && !P.mech && !P.pass && (leisure.busy || !!leisure.fishSpot());
     // ジムの修理: 乗り捨てたジムの足もとで E（スマホは「修理」）を長押しすると、とてもゆっくり直る
@@ -2369,7 +2390,7 @@ void main(){
     const inTxt = !P.dead && interiors.cur ? interiors.prompt(touch) : null;
     { const hv = P.dead ? null : P.mech || P.car; if (helpV !== hv || (hv && hv.exploded)) { helpV = hv; ui.help(hv ? rideHelp() : ''); } }
     if (interiors.cur && !P.dead) ui.prompt(inTxt); // 建物の中: 外の車・ジムなどは出さない
-    else ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」長押し' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm ? pm.isRaf ? `ラフレシア 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　高度 ${Math.max(0, Math.round(pm.pos.y - heightAt(pm.pos.x, pm.pos.z)))}m　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm.isMs ? `${pm.name} 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　${pm.status()}　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm.isF91 ? `F91 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　シールド ${pm.guardOff > 0 ? '×' : Math.round(pm.guard * 100) + '%'}　最大稼働 ${pm.maxOn ? '残り ' + Math.ceil(pm.maxE * 20) + ' 秒' : pm.maxE >= 0.99 ? 'OK' : Math.round(pm.maxE * 100) + '%'}　${touch ? '「降りる」長押し' : 'F'}: 降りる` : `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」長押し' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}${WALK_IN.has(here.kind) && !P.car ? 'に入る' : ''}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ${nm.name || 'ジム'}に乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ${rj.name || 'ジム'}を修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
+    else ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」長押し' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm && here ? `${touch ? '「入る」' : 'E'}: 修理（${pm.name || 'ジム'} 耐久 ${Math.max(0, Math.ceil(pm.hp / (pm.maxHp || 4200) * 100))}%）　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm ? pm.isRaf ? `ラフレシア 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　高度 ${Math.max(0, Math.round(pm.pos.y - heightAt(pm.pos.x, pm.pos.z)))}m　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm.isMs ? `${pm.name} 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　${pm.status()}　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm.isF91 ? `F91 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　シールド ${pm.guardOff > 0 ? '×' : Math.round(pm.guard * 100) + '%'}　最大稼働 ${pm.maxOn ? '残り ' + Math.ceil(pm.maxE * 20) + ' 秒' : pm.maxE >= 0.99 ? 'OK' : Math.round(pm.maxE * 100) + '%'}　${touch ? '「降りる」長押し' : 'F'}: 降りる` : `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　上昇 ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」長押し' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}${WALK_IN.has(here.kind) && !P.car ? 'に入る' : ''}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ${nm.name || 'ジム'}に乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ${rj.name || 'ジム'}を修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
     if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('nitro', !!(P.car && P.car.nitroMax)); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.btns.classList.toggle('ride', !!(rail.ride || airways.ride)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = inAct ? interiors.btnLabel() : rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rp.label || (rail.ride && rail.ride.sit ? '立つ' : '座る')) : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; { const rf = !!(P.mech && P.mech.isRaf); tb.btns.classList.toggle('raf', rf); tb.btns.classList.toggle('mech', !!P.mech); const S7 = P.mech && P.mech.isMs ? P.mech.S : null, f9 = !!(P.mech && P.mech.isF91); tb.btns.classList.toggle('f91', f9 || !!(S7 && S7.r)); tb.btns.classList.toggle('msd', f9 || !!(S7 && (S7.fly || S7.swim))); if (f9 || (S7 && S7.r)) tb.btns.querySelector('[data-b="maxm"]').textContent = f9 ? '最大稼働' : S7.rb || S7.r; tb.btns.querySelector('[data-b="wpn"]').textContent = rf ? '下降' : S7 && P.mech.wr ? '体当たり' : S7 && S7.claw ? '爪' : S7 && !S7.fly ? '剣' : P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="fire"]').textContent = rf ? '触手' : '攻撃'; tb.btns.querySelector('[data-b="aim"]').textContent = rf ? 'ビーム' : '構え'; } tb.btns.querySelector('[data-b="jump"]').textContent = P.mech && !(P.mech.isMs && P.mech.S.jump) ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (interiors.cur && interiors.near && pressed.has('KeyE')) { if (interiors.near.act !== 'exit' && interiors.near.act !== 'tv' && interiors.near.act !== 'fridge') unlock(); interiors.act(); }
@@ -2647,6 +2668,16 @@ void main(){
   }
   let dbgView = null; // 開発用の自由カメラ（localhost の __city.view から）
   let dbgDrive = null; // 開発用の運転入力
+  // MS の店で最初に見る向き: 正面に近くて、建物にさえぎられない所
+  GM.mechShopView = (m) => {
+    const H = mechH(m), y = m.pos.y + H * 0.5, d = H * 1.75, w = { m, yaw: 0.45, pitch: 0.04, zoom: 1 }; let bs = -9;
+    for (const p of [0.04, 0.3, 0.55, 0.8]) for (const a of [0.45, -0.45, 0, 0.8, -0.8, 1.2, -1.2, 1.7, -1.7, 2.3, -2.3, 3.14]) {
+      const c = Math.cos(p) * d, x = m.pos.x + Math.sin(m.yaw + a) * c, z = m.pos.z + Math.cos(m.yaw + a) * c, Y = y + Math.sin(p) * d;
+      let s = -Math.abs(a) * 0.12 - p * 0.5; for (const h of [0.1, 0.5, 0.95]) s += Math.min(1, chunks.segmentHit(m.pos.x, m.pos.y + H * h, m.pos.z, x, Y, z)); // 足もと・胴・頭が見えるか
+      if (s > bs) { bs = s; w.yaw = a; w.pitch = p; }
+    }
+    return w;
+  };
   // 修理・改造の店: 車のまわりから見る（画面の車が店のパネルに隠れないように、絵をずらす）
   function shopView() {
     const w = renderer.domElement.width, h = renderer.domElement.height, me = GM.shopMe;
@@ -2660,6 +2691,18 @@ void main(){
       camera.setViewOffset(w, h, port ? 0 : w * 0.22, port ? h * 0.27 : 0, w, h); camera.updateMatrixWorld();
       return;
     }
+    const Z = GM.shopMech;
+    if (Z && ui.isOpen && P.mech === Z.m) { // MS: 全身が入るところから見る
+      const m = Z.m, H = mechH(m), port = h > w * 0.9, yaw = m.yaw + Z.yaw, d = H * Z.zoom * (port ? 2.1 : 1.75);
+      _l.set(m.pos.x, m.pos.y + H * 0.5, m.pos.z);
+      _p.set(_l.x + Math.sin(yaw) * Math.cos(Z.pitch) * d, _l.y + Math.sin(Z.pitch) * d, _l.z + Math.cos(yaw) * Math.cos(Z.pitch) * d);
+      const t = chunks.segmentHit(_l.x, _l.y, _l.z, _p.x, _p.y, _p.z); if (t < 1) _p.lerpVectors(_l, _p, Math.max(0.3, t - 0.05));
+      _p.y = Math.max(_p.y, heightAt(_p.x, _p.z) + 0.6);
+      camera.position.copy(_p); camera.lookAt(_l); if (camera.fov !== 45) camera.fov = 45;
+      camera.setViewOffset(w, h, port ? 0 : w * 0.22, port ? h * 0.27 : 0, w, h); camera.updateMatrixWorld();
+      return;
+    }
+    GM.shopMech = null;
     const C = GM.shopCar;
     if (!C || !ui.isOpen || P.car !== C.car) { GM.shopCar = null; if (camera.view && camera.view.enabled) camera.clearViewOffset(); return; }
     const g = C.car.spec.geo, gp = C.car.model.group.position, yaw = C.yaw + Math.atan2(C.car.body.ax[2].x, C.car.body.ax[2].z), port = h > w * 0.9;
