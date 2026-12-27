@@ -8,7 +8,7 @@ import { makeStatic, setTile } from './chunks.js';
 
 export const STORY = 4;                 // 1 階の高さ
 export const LEVELS = 4;                // 中の階の数（屋上は LEVELS 階の床）
-const BW = 26, BD = 22, SB = 7, T = 0.3; // 幅（正面）・奥行き・道からの下がり・壁の厚さ
+export const BW = 26, BD = 22, SB = 7, T = 0.3; // 幅（正面）・奥行き・道からの下がり・壁の厚さ
 const LF = STORY / 0.55;                 // 階段 1 本の長さ
 const UA = BW / 2 - T - 2.2 - LF, UB = UA + LF; // 階段の横の範囲（左右に 2.2m の踊り場）
 const LANE_A = [BD - T - 1.5, BD - T], WALL_C = [BD - T - 1.65, BD - T - 1.5], LANE_B = [BD - T - 3.15, BD - T - 1.65], WALL_S = [BD - T - 3.3, BD - T - 3.15];
@@ -111,16 +111,18 @@ export function buildHeliport(cm, B, hp) {
   const R = B.R, mb = B.walk, us = 3;
   const { map, y0, roofY } = hp;
   const ST = (r, ya, yb) => { if (yb - ya < 0.02) return; B.statics.push(makeStatic((r.x0 + r.x1) / 2, (ya + yb) / 2, (r.z0 + r.z1) / 2, (r.x1 - r.x0) / 2, (yb - ya) / 2, (r.z1 - r.z0) / 2, 0, { building: true, heliport: true })); };
-  // 箱（ローカルの範囲で）。faces: 描く面（既定は全部）
+  // ビルの外側の面は描かない: 外壁の絵（facade）が 1cm 手前に重なるので、遠くから見るとちらついていた
+  const OUT = hp.rect(-BW / 2, BW / 2, 0, BD), on = (a, b, y) => Math.abs(a - b) < 1e-4 && y < roofY + 1.11; // 屋上の階段室は絵が無いので描く
+  // 箱（ローカルの範囲で）
   const box = (u0, u1, ya, yb, d0, d1, col, st = true, m = mb) => {
     const r = hp.rect(u0, u1, d0, d1), { x0, x1, z0, z1 } = r;
     m.col = col;
     m.face([x0, yb, z0], [x1, yb, z0], [x1, yb, z1], [x0, yb, z1], 0, 1, 0, [x0 / us, z0 / us, x1 / us, z0 / us, x1 / us, z1 / us, x0 / us, z1 / us]);
     m.face([x0, ya, z0], [x1, ya, z0], [x1, ya, z1], [x0, ya, z1], 0, -1, 0, [x0 / us, z0 / us, x1 / us, z0 / us, x1 / us, z1 / us, x0 / us, z1 / us]);
-    m.face([x0, ya, z0], [x0, ya, z1], [x0, yb, z1], [x0, yb, z0], -1, 0, 0, [z0 / us, ya / us, z1 / us, ya / us, z1 / us, yb / us, z0 / us, yb / us]);
-    m.face([x1, ya, z0], [x1, ya, z1], [x1, yb, z1], [x1, yb, z0], 1, 0, 0, [z0 / us, ya / us, z1 / us, ya / us, z1 / us, yb / us, z0 / us, yb / us]);
-    m.face([x0, ya, z0], [x1, ya, z0], [x1, yb, z0], [x0, yb, z0], 0, 0, -1, [x0 / us, ya / us, x1 / us, ya / us, x1 / us, yb / us, x0 / us, yb / us]);
-    m.face([x0, ya, z1], [x1, ya, z1], [x1, yb, z1], [x0, yb, z1], 0, 0, 1, [x0 / us, ya / us, x1 / us, ya / us, x1 / us, yb / us, x0 / us, yb / us]);
+    if (!on(x0, OUT.x0, yb)) m.face([x0, ya, z0], [x0, ya, z1], [x0, yb, z1], [x0, yb, z0], -1, 0, 0, [z0 / us, ya / us, z1 / us, ya / us, z1 / us, yb / us, z0 / us, yb / us]);
+    if (!on(x1, OUT.x1, yb)) m.face([x1, ya, z0], [x1, ya, z1], [x1, yb, z1], [x1, yb, z0], 1, 0, 0, [z0 / us, ya / us, z1 / us, ya / us, z1 / us, yb / us, z0 / us, yb / us]);
+    if (!on(z0, OUT.z0, yb)) m.face([x0, ya, z0], [x1, ya, z0], [x1, yb, z0], [x0, yb, z0], 0, 0, -1, [x0 / us, ya / us, x1 / us, ya / us, x1 / us, yb / us, x0 / us, yb / us]);
+    if (!on(z1, OUT.z1, yb)) m.face([x0, ya, z1], [x1, ya, z1], [x1, yb, z1], [x0, yb, z1], 0, 0, 1, [x0 / us, ya / us, x1 / us, ya / us, x1 / us, yb / us, x0 / us, yb / us]);
     if (st) ST(r, ya, yb);
   };
   // 床・天井の板（上は床の色、下は天井、まわりの縁）
@@ -132,10 +134,10 @@ export function buildHeliport(cm, B, hp) {
     mb.col = CEIL;
     mb.face([x0, ya, z0], [x1, ya, z0], [x1, ya, z1], [x0, ya, z1], 0, -1, 0, [0, 0, 1, 0, 1, 1, 0, 1]);
     mb.col = [0.7, 0.7, 0.68];
-    mb.face([x0, ya, z0], [x0, ya, z1], [x0, y, z1], [x0, y, z0], -1, 0, 0, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
-    mb.face([x1, ya, z0], [x1, ya, z1], [x1, y, z1], [x1, y, z0], 1, 0, 0, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
-    mb.face([x0, ya, z0], [x1, ya, z0], [x1, y, z0], [x0, y, z0], 0, 0, -1, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
-    mb.face([x0, ya, z1], [x1, ya, z1], [x1, y, z1], [x0, y, z1], 0, 0, 1, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
+    if (!on(x0, OUT.x0, y)) mb.face([x0, ya, z0], [x0, ya, z1], [x0, y, z1], [x0, y, z0], -1, 0, 0, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
+    if (!on(x1, OUT.x1, y)) mb.face([x1, ya, z0], [x1, ya, z1], [x1, y, z1], [x1, y, z0], 1, 0, 0, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
+    if (!on(z0, OUT.z0, y)) mb.face([x0, ya, z0], [x1, ya, z0], [x1, y, z0], [x0, y, z0], 0, 0, -1, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
+    if (!on(z1, OUT.z1, y)) mb.face([x0, ya, z1], [x1, ya, z1], [x1, y, z1], [x0, y, z1], 0, 0, 1, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
     ST(r, ya, y);
   };
   // 外壁の外の面（窓のタイル）。side: 'front' | 'back' | 'left' | 'right'

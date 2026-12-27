@@ -150,7 +150,7 @@ export function shopSigns(B, s, b, makeStatic) {
   // 入口の正面にある壁
   let best = null;
   for (const w of B.statics) {
-    if (!w.building || w.maxY < y + 5.75 || w.minY > y + 3) continue;
+    if (!w.building || w.deco || w.maxY < y + 5.75 || w.minY > y + 3) continue;
     const face = fx ? (fx > 0 ? w.maxX : w.minX) : (fz > 0 ? w.maxZ : w.minZ), d = (at0 - face) * sg, lo = fx ? w.minZ : w.minX, hi = fx ? w.maxZ : w.maxX;
     if (d < -0.6 || d > 6 || Math.min(hi, lat + 3) - Math.max(lo, lat - 3) < 2.6 || hi - lo < 4.6) continue;
     if (!best || d < best.d) best = { d, face, lo, hi };

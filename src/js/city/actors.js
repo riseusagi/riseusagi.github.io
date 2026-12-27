@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G, cellInfo, heightAt, floorAt, groundInfo, nodeSignalized, signalState } from './world.js';
 import { clamp, damp } from './noise.js';
 import { makePerson, randomLook, copLook, stepAnim } from './human.js';
+import { topAt, botAt } from './chunks.js';
 import { walkwayStep } from './walkways.js';
 
 const V = THREE.Vector3;
@@ -114,17 +115,17 @@ export function moveHuman(chunks, h, dt, cars) {
     const a0 = s.ax[0], a2 = s.ax[2];
     const dx = p.x - s.c.x, dz = p.z - s.c.z;
     const lx = dx * a0.x + dz * a0.z, lz = dx * a2.x + dz * a2.z;
-    const hx = s.h[0], hz = s.h[2], top = s.maxY;
-    if (top - yb < 0.5) { // ひざより低い: 乗れる
+    const hx = s.h[0], hz = s.h[2], cx = lx < -hx ? -hx : lx > hx ? hx : lx, cz = lz < -hz ? -hz : lz > hz ? hz : lz, top = topAt(s, cx, cz), bot = botAt(s, cx, cz), tilted = s.slope || s.tilt;
+    if (yb + tall < bot - 0.3) return;
+    if (top - yb < 0.5 || (tilted && y0 > top - 0.2)) { // ひざより低い: 乗れる
       if (Math.abs(lx) < hx + r * 0.5 && Math.abs(lz) < hz + r * 0.5 && top > floor) floor = top;
       return;
     }
-    const cx = lx < -hx ? -hx : lx > hx ? hx : lx, cz = lz < -hz ? -hz : lz > hz ? hz : lz;
     let ex = lx - cx, ez = lz - cz, d2 = ex * ex + ez * ez, push;
     if (d2 >= r * r) return;
     // 頭の上にある物（天井・ひさし）: 横へ押し出さず、頭を止める（横へ押すと部屋の外まで飛ばされていた）
-    const under = s.minY - y0;
-    if (under > Math.min(1.7, tall - 0.08) || (d2 < 1e-8 && under > 0.9)) { if (s.minY < ceil) ceil = s.minY; return; }
+    const under = bot - y0;
+    if (under > Math.min(1.7, tall - 0.08) || (d2 < 1e-8 && under > 0.9)) { if (bot < ceil) ceil = bot; return; }
     if (d2 > 1e-8) { const d = Math.sqrt(d2); ex /= d; ez /= d; push = r - d; }
     else { const px = hx - Math.abs(lx), pz = hz - Math.abs(lz); if (px < pz) { ex = Math.sign(lx) || 1; ez = 0; push = px + r; } else { ex = 0; ez = Math.sign(lz) || 1; push = pz + r; } }
     const wx = ex * a0.x + ez * a2.x, wz = ex * a0.z + ez * a2.z;

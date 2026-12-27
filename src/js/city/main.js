@@ -16,7 +16,7 @@ import { CLOUD_GLSL, cloudTextures, cloudDefines, cloudShadeAt } from './clouds.
 import { Sea, makeWaterMaterial } from './sea.js';
 import { CarLOD } from './carlod.js';
 import { createPropGeos, createTreeGeos } from './props.js';
-import { ChunkManager } from './chunks.js';
+import { ChunkManager, topAtW } from './chunks.js';
 import { Wreck } from './wreck.js';
 import { World, boxBox } from './physics.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
@@ -165,7 +165,10 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
   scene.updateMatrixWorld = function (force) {
     if (this.matrixAutoUpdate) this.updateMatrix();
     this.matrixWorld.copy(this.matrix); this.matrixWorldNeedsUpdate = false;
-    for (const c of this.children) if (c.visible || force) c.updateMatrixWorld(true);
+    for (const c of this.children) if (c.visible || force) {
+      if (c.userData.still) { if (c.userData.still === c.children.length && !force) continue; c.userData.still = c.children.length || true; } // 動かない物（街の区画）は 1 回だけ
+      c.updateMatrixWorld(true);
+    }
   };
   scene.fog = new THREE.Fog(0xa0b4c8, 150, 600);
   const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 3400);
@@ -324,14 +327,14 @@ void main(){
   GM.mechFloor = (x, z, r = 2.5, y = null) => { // y: 今の高さ（倒れたビルの塊の上に立てる）
     let h = heightAt(x, z);
     if (y !== null && chunks.movers.length) h = Math.max(h, wreck.floorAt(x, z, y));
-    chunks.queryStatics(x - r, -1e4, z - r, x + r, 1e4, z + r, (st) => { if (st.building && st.maxY > h && inStatic(st, x, z, r)) h = st.maxY; }); // 斜めの建物（空港）は、囲む四角ではなく本当の向きの箱で見る
+    chunks.queryStatics(x - r, -1e4, z - r, x + r, 1e4, z + r, (st) => { if (!st.building || st.maxY <= h || (st.deco && Math.min(st.h[0], st.h[2]) < 2 && !st.slope) || !inStatic(st, x, z, r)) return; const t = topAtW(st, x, z); if (t > h) h = t; }); // 斜めの建物（空港）は、囲む四角ではなく本当の向きの箱で見る
     return h;
   };
   GM.mechEject = (destroyed) => exitMech(true, destroyed);
   // 真下（±1m）の建物の上面で y より低いうちいちばん高いもの（屋上のヘリ用）。なければ -1e9
   GM.roofAt = (x, z, y) => {
     let h = -1e9;
-    chunks.queryStatics(x - 1, -1e4, z - 1, x + 1, y, z + 1, (st) => { if (st.building && st.maxY <= y && st.maxY > h && inStatic(st, x, z, 1)) h = st.maxY; });
+    chunks.queryStatics(x - 1, -1e4, z - 1, x + 1, y, z + 1, (st) => { if (!st.building || st.maxY <= h || !inStatic(st, x, z, 1)) return; const t = topAtW(st, x, z); if (t <= y && t > h) h = t; });
     return h;
   };
   const boats = (GM.boats = []);
@@ -1291,7 +1294,7 @@ void main(){
     }
   }
   // 隠れて見えない物を描かない（occlusion.js）。影の範囲に入る物は影を落とすので残す
-  const hz = new Horizon(), _sf = new THREE.Frustum(), _sb = new THREE.Box3();
+  const hz = new Horizon(), _sf = new THREE.Frustum(), _vf = new THREE.Frustum(), _sb = new THREE.Box3();
   let shadowKeep = false;
   function keepShadow(x0, x1, y0, y1, z0, z1) {
     if (!shadowKeep) return false;
@@ -2010,21 +2013,23 @@ void main(){
       let top = -Infinity, tall = false;
       chunks.queryStatics(qx - 0.02, y0 + 0.45, qz - 0.02, qx + 0.02, y0 + 2.6, qz + 0.02, (s) => {
         if (s.pedOnly || !inStatic(s, qx, qz, 0)) return;
-        if (s.maxY > y0 + 2.45) tall = true; else if (s.maxY > top) top = s.maxY;
+        const t = topAtW(s, qx, qz); if (t < y0 + 0.45) return;
+        if (t > y0 + 2.45) tall = true; else if (t > top) top = t;
       });
       if (tall) return null;
       if (top < y0 + 0.5) continue;
       // 上がった先（段の角から 45cm 奥）: 足場がある・頭の上があいている
       const lx = qx + fx * 0.45, lz = qz + fz * 0.45;
-      let ground = false, blocked = false;
+      let ground = false, blocked = false, up = top; // up: 上がった先の高さ（ななめの屋根は少し上）
       chunks.queryStatics(lx - 0.35, top - 0.2, lz - 0.35, lx + 0.35, top + 1.8, lz + 0.35, (s) => {
         if (s.pedOnly) return;
-        if (s.maxY <= top + 0.12) { if (s.maxY > top - 0.12 && inStatic(s, lx, lz, -0.05)) ground = true; return; }
+        const t = topAtW(s, lx, lz);
+        if (t <= top + (s.slope || s.tilt ? 0.6 : 0.12)) { if (t > top - 0.12 && inStatic(s, lx, lz, -0.05)) { ground = true; if (t > up) up = t; } return; }
         if (s.minY < top + 1.8 && inStatic(s, lx, lz, 0.3)) blocked = true;
       });
       if (!ground && Math.abs(floorAt(lx, lz, top + 0.3) - top) < 0.12) ground = true;
       if (!ground || blocked) return null;
-      return { yaw, wx: qx - fx * 0.34, wz: qz - fz * 0.34, lx, lz, top };
+      return { yaw, wx: qx - fx * 0.34, wz: qz - fz * 0.34, lx, lz, top: up };
     }
     return null;
   }
@@ -2539,12 +2544,17 @@ void main(){
       // impD: まとめて描きはじめる距離（画質ごと）。その手前 15m から細かい部品を外す
       const iD = Q.impD, imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.special && !c.spec.tank && d2 > (c._imp ? (iD - 10) * (iD - 10) : iD * iD) && carLod.add(c);
       c.setImpostor(!!imp);
-      if (!imp) { c.setLod(d2 > (iD - 15) * (iD - 15)); c.setTireShadow(d2 < 28 * 28); }
+      if (!imp) {
+        c.setLod(d2 > (iD - 15) * (iD - 15));
+        // 影は車種ごとの軽い形でまとめて描く（自分の車・改造車・特別な乗り物は本物の形で）
+        const px = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.special && !c.spec.tank && !c.mods && carLod.shadow(c);
+        c.setShadow(!px); if (!px) c.setTireShadow(d2 < 28 * 28);
+      }
     }
     carLod.end();
     updateSky(dt, realT);
     updateRain(dt);
-    crowd.begin(camera.position, Math.tan(31 * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360));
+    crowd.begin(camera.position, Math.tan(31 * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360), Q.shadow ? Q.shadowR * 1.5 : 0, fp);
     if (!P.car && !P.mech && !P.pass) {
       if (!GM.scoped) crowd.add(P.person);
       // 死んでいる: カメラは崩れた体（骨盤）を追う
@@ -2661,11 +2671,28 @@ void main(){
     camera.position.copy(_p); camera.lookAt(_l); if (camera.fov !== 50) camera.fov = 50;
     camera.setViewOffset(w, h, port ? 0 : w * 0.22, port ? h * 0.27 : 0, w, h); camera.updateMatrixWorld();
   }
+  // いちばん近い描画距離: 0.1m のままだと奥行きの精度が足りず、遠くの建物の重なった面がちらつく（800m 先で約 40cm）。
+  // 近くに何も無いときだけ遠ざける（空の上 1m、地上 0.3m）。壁ぎわ・車内・建物の中・電車の中は 0.1m のまま
+  let nearHit = false;
+  const nearHitCb = () => { nearHit = true; };
+  function camNear() {
+    if (GM.inside) return 0.1;
+    const c = camera.position, fp = GM.focusPos(), hi = c.y - heightAt(c.x, c.z), k = hi > 14 ? 3 : 1;
+    if (!GM.scoped && !dbgView && c.distanceToSquared(fp) < (hi > 14 ? 25 : 6.25)) return 0.1;
+    nearHit = false; chunks.queryStatics(c.x - k, c.y - k, c.z - k, c.x + k, c.y + k, c.z + k, nearHitCb);
+    return nearHit || rail.ride || rail.under || airways.ride ? 0.1 : hi > 14 ? 1 : 0.3;
+  }
   function render() {
     if (dbgView) { camera.position.set(dbgView[0], dbgView[1], dbgView[2]); camera.lookAt(dbgView[3], dbgView[4], dbgView[5]); camera.updateMatrixWorld(); sky.position.copy(camera.position); }
     shopView();
     // 建物の中: 遠くは壁で見えないので、描く距離を短くして軽く
-    { const f = GM.inside ? 90 : camFar0; if (camera.far !== f) { camera.far = f; camera.updateProjectionMatrix(); } }
+    { const f = GM.inside ? 90 : camFar0, n = camNear(); if (camera.far !== f || camera.near !== n) { camera.far = f; camera.near = n; camera.updateProjectionMatrix(); } }
+    { // 小物: 見えている区画の分をまとめる（隠す前に）
+      const sc = sun.shadow.camera;
+      _vf.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      if (sun.castShadow) _sf.setFromProjectionMatrix(_pv.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse));
+      chunks.pool.pack(chunks.chunks, camera.position, _vf, sun.castShadow ? _sf : null);
+    }
     const hid = started ? rail.hideCity(GM.focusPos().y) : null, sunI = sun.intensity, shA = renderer.shadowMap.autoUpdate; // 地下: 街と太陽の影を描かない
     if (hid) { sun.intensity = 0; renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false; }
     ssr.begin();

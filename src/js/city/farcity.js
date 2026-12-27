@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { G, cellInfo, heightAt, waterAt } from './world.js';
 import { rng, hashi, smooth } from './noise.js';
+import { heliportOf, BW, BD } from './heliport.js';
 
 const TILE = 8; // 1 区画のセル数（8 × 100m）
 const PAL = {
@@ -89,7 +90,7 @@ if (abs(vFN.y) < 0.5) {
   record(cx, cz, statics, hurt = false) {
     const L = [];
     for (const s of statics) {
-      if (!s.building || s.h[0] < 1.5 || s.h[2] < 1.5 || s.h[1] * 2 < 3) continue;
+      if (!s.building || s.deco || s.h[0] < 1.5 || s.h[2] < 1.5 || s.h[1] * 2 < 3) continue;
       const yaw = Math.atan2(s.ax[2].x, s.ax[2].z);
       L.push([s.c.x, s.c.z, s.h[0], s.h[2], yaw, s.minY, s.maxY]);
     }
@@ -112,6 +113,9 @@ if (abs(vFN.y) < 0.5) {
     const real = this.cache.get(this.key(cx, cz));
     const colOf = () => { const c = pal[Math.floor(R() * pal.length)], t = 0.9 + R() * 0.2; return [c[0] * t, c[1] * t, c[2] * t]; };
     if (real && real.hurt && !real.length) return; // 全部崩れた
+    // ヘリポートのビル: 当たり箱がうすい壁ばかりで覚えられないので、本物と同じ場所・大きさの箱を出す
+    const hp = info.fac === 'heliport' && !(real && real.hurt) ? heliportOf(cx, cz) : null;
+    if (hp) { const r = hp.rect(-BW / 2, BW / 2, 0, BD); out.push({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, hx: (r.x1 - r.x0) / 2, hz: (r.z1 - r.z0) / 2, yaw: 0, y0: hp.gmin - 0.6, y1: hp.roofY + 1.1, col: colOf(), seed: R() * 100 }); return; }
     if (real && real.length) {
       // 重なっている箱は同じ色・同じ窓にする（同じ面どうしが前後を取りあっても見た目が変わらない＝ちらつかない）
       const grp = real.map((_, i) => i), root = (i) => (grp[i] === i ? i : (grp[i] = root(grp[i])));

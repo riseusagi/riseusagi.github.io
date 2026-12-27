@@ -233,6 +233,7 @@ function kAlong(body, r, nx, ny, nz) {
   return body.invMass + nx * ex + ny * ey + nz * ez;
 }
 
+const _one = [null];
 export class World {
   constructor({ ground, queryStatics }) {
     this.bodies = [];
@@ -428,8 +429,8 @@ export class World {
       if (s.breakable && this.onBreak) {
         if (this.onBreak(s, b, sp)) return;
       }
-      for (const sh of b.shapes) {
-        const n = boxBox(sh.wc, b.ax, sh.h, s.c, s.ax, s.h);
+      for (const sh of b.shapes) for (const q of s.pcs || (_one[0] = s, _one)) { // pcs: 屋根など、箱でない形
+        const n = boxBox(sh.wc, b.ax, sh.h, q.c, q.ax, q.h);
         for (let k = 0; k < n; k++) {
           const c = this.contact();
           c.a = b; c.p.copy(BB.pts[k]); c.n.set(BB.nx, BB.ny, BB.nz); c.depth = BB.depth[k];

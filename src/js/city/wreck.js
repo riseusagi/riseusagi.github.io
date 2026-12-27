@@ -201,6 +201,8 @@ export class Wreck {
     W.held = null; W.held = this.support(W, true); // もともと宙にある物（看板など）は落とさない
     X.W.set(c, W);
     for (const Q of W.G) Q.s.dead = true;
+    // 屋根・屋上の設備・柱の当たりは、建物が壊れたらなくす（残った部分はマスの箱で作り直す）
+    for (const d of ch.decos || []) if (!d.dead && W.G.some(({ s }) => { const x = d.c.x - s.c.x, z = d.c.z - s.c.z; return Math.abs(x * s.ax[0].x + z * s.ax[0].z) < s.h[0] + 2 && Math.abs(x * s.ax[2].x + z * s.ax[2].z) < s.h[2] + 2; })) d.dead = true;
     return W;
   }
   each(Q, f) { const [a, b, c] = Q.n; let q = 0; for (let j = 0; j < b; j++) for (let k = 0; k < c; k++) for (let i = 0; i < a; i++, q++) f(i, j, k, Q.off + q, q); }
@@ -431,7 +433,7 @@ export class Wreck {
     for (const m of W.meshes) { ch.base.remove(m); m.geometry.dispose(); }
     const { B } = this.shape(W, () => true, ch.cx * 100, ch.cz * 100, { rubble: !W.falling }), M = this.M;
     W.meshes = [[B[0], M.building, true], [B[1], M.neon, false], [B[2], M.walk, true]].map(([b, m, c]) => this.chunks.addMesh(ch.base, b, m, { cast: c })).filter(Boolean);
-    for (const m of W.meshes) m.updateMatrixWorld(true);
+    for (const m of W.meshes) m.updateMatrixWorld(true); ch.base.userData.still = true;
     // 当たり箱: 残ったマスを大きな箱にまとめる
     for (const s of W.sts) s.dead = true;
     if (W.sts.length) for (const l of ch.index.b) { let n = 0; for (const s of l) if (!s.wk || !s.dead) l[n++] = s; l.length = n; }

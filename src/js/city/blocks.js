@@ -35,8 +35,8 @@ export class BlockWorld extends World {
       c.p.set(F.hp.x + F.ax.x * F.wd * 0.35 * s, F.hp.y, F.hp.z + F.ax.z * F.wd * 0.35 * s);
     }
     this.queryStatics(b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, (s) => {
-      for (const sh of b.shapes) {
-        const n = boxBox(sh.wc, b.ax, sh.h, s.c, s.ax, s.h); if (!n) continue;
+      for (const sh of b.shapes) for (const part of s.pcs || [s]) {
+        const n = boxBox(sh.wc, b.ax, sh.h, part.c, part.ax, part.h); if (!n) continue;
         let vn = 0, kb = 0;
         for (let k = 0; k < n; k++) { const p = BB.pts[k]; b.velAt(p.x, p.y, p.z, _v); const u = _v.x * BB.nx + _v.y * BB.ny + _v.z * BB.nz; if (u < vn) { vn = u; kb = k; } }
         const hard = vn < -4.5; // 強くぶつかった: 相手の建物がくだけて、勢いの一部だけを受け止める

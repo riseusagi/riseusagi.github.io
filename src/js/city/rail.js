@@ -2,8 +2,8 @@
 // 線路は幹線道路（a,i）の真上・真下を通る。s は道路に沿った座標
 import { CAR_L, CAR_HW, FLOOR, DOORS, DOOR_HW, carGeo, farGeo, doorGeo, carMaterials } from './traincar.js';
 import * as THREE from 'three';
-import { G, lineCenter, lineSlope, baseHeight, urban, coastDist, cellInfo, ROADS, lineClass, CURB, smoothHeightAt, heightAt, floorHooks, groundHoles, placeName, streetName } from './world.js';
-import { makeStatic } from './chunks.js';
+import { G, lineCenter, lineSlope, roadHeight, urban, coastDist, cellInfo, ROADS, lineClass, CURB, smoothHeightAt, heightAt, floorHooks, groundHoles, placeName, streetName } from './world.js';
+import { makeStatic, shaped } from './chunks.js';
 import { hash01, clamp, smooth } from './noise.js';
 import { makePerson, randomLook, stepAnim } from './human.js';
 import { SubStations } from './substation.js';
@@ -40,7 +40,7 @@ export function frame(L, s, o = _f) {
   o.rx = -o.tz; o.rz = o.tx; // +s へ進むときの右
   return o;
 }
-function roadY(L, s) { const f = frame(L, s, {}); return baseHeight(f.x, f.z, urban(f.x, f.z)) + 0.03; }
+function roadY(L, s) { const f = frame(L, s, {}); return roadHeight(f.x, f.z) + 0.03; }
 // レールの上面の高さ（道路の高さをならして、高架なら上・地下なら下）
 export function railY(L, s) {
   const k = Math.floor(s / 10), t = s / 10 - k;
@@ -115,6 +115,11 @@ function setupLine(L) {
   if (L.elev && L.ok) { L.roadY = (s) => roadY(L, s); planBends(L); L.yc.clear(); planBores(L, railY, frame); }
 }
 
+// 厚さ t のかたむいた板。yt: 上の面のまん中の高さ、kx・kz: 横・線路の向きに 1m 進むと下がる量
+export function tiltStatic(f, o, ds, ho, hs, yt, t, kx, kz) {
+  const e = Math.abs(kx) * ho + Math.abs(kz) * hs, s = ostatic(f, o, ds, ho, hs, yt - t - e, yt + e, { building: true });
+  s.c.y = yt - t / 2; s.h[1] = t / 2 + e; s.tilt = { kx: -kx, kz, t }; return shaped(s);
+}
 export function ostatic(f, o, ds, ho, hs, y0, y1, extra) {
   const cx = f.x + f.rx * o + f.tx * ds, cz = f.z + f.rz * o + f.tz * ds;
   return makeStatic(cx, (y0 + y1) / 2, cz, ho, (y1 - y0) / 2, hs, Math.atan2(f.tx, f.tz), extra);

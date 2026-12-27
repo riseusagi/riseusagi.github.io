@@ -99,6 +99,10 @@ function limbGeo(r0, r1, len, bulge, at = 0.35, seg = 12, N = 6, M = 10) {
   return new THREE.LatheGeometry(pts, seg);
 }
 
+// 遠くの人と影に使う 1 つの形: 6 角の丸い棒。部品の大きさに合わせて伸ばす（1 部品 36 面）
+const BLOB = new THREE.LatheGeometry([[0, -1], [0.44, -0.84], [0.52, 0], [0.44, 0.84], [0, 1]].map((p) => new THREE.Vector2(...p)), 6);
+const FAR = 42; // これより遠い人は全身を BLOB だけで描く（1 回の描画で全員）
+
 export class Crowd {
   constructor(scene, max = 110) {
     this.max = max; this.scene = scene; this.cos = new Map(); this.cmat = new Map(); this.ghosts = []; this.gim = new Map(); this._rec = null;
@@ -114,16 +118,23 @@ export class Crowd {
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.setColorAt(0, _c.set(0xffffff));
       im.instanceColor.setUsage(THREE.DynamicDrawUsage);
-      im.castShadow = shadow; im.receiveShadow = true;
+      im.userData.sh = shadow; im.castShadow = shadow && (this._own !== false || name === 'umb'); im.receiveShadow = true; // 影は下の sh がまとめて落とす（傘だけは本物の形）
       im.frustumCulled = false;
       im.count = 0;
       scene.add(im);
       if (name) this[name] = im;
       this.parts.push(im);
       if (lo) im.userData.lo = P(null, lo, m, per, shadow);
+      // fit: BLOB をこの部品の大きさに合わせる位置と倍率
+      if (name !== 'umb') { geo.computeBoundingBox(); const b = geo.boundingBox, f = im.userData.fit = { c: b.getCenter(new THREE.Vector3()), s: b.getSize(new THREE.Vector3()) }; f.s.y /= 2; if (lo) im.userData.lo.userData.fit = f; }
       return im;
     };
     this.parts = []; this.addPart = P; this.worn = new Map();
+    // far: 遠くの人（全部品まとめて）、sh: 人の影（画面には出さず、影の地図にだけ描く）
+    const blob = (m, n) => { const im = new THREE.InstancedMesh(BLOB, m, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.count = 0; im.visible = false; scene.add(im); return im; };
+    this.far = blob(mat(0.8), max * 20); this.far.setColorAt(0, _c.set(0xffffff)); this.far.instanceColor.setUsage(THREE.DynamicDrawUsage); this.far.receiveShadow = true;
+    const sh = this.sh = blob(skin, max * 20); sh.castShadow = true; this.shN = 0;
+    sh.onBeforeShadow = () => { sh.count = this.shN; }; sh.onAfterShadow = () => { sh.count = 0; };
     P('head', sph(16, 12), skin, 1, true, sph(9, 6));
     const capLo = (r, h) => new THREE.CapsuleGeometry(r, h, 2, 8);
     // もともとの髪型（ショート・ロング・キャップ）はこの形のまま変えない（じゅうゲーマース2 の指定）
@@ -158,13 +169,22 @@ export class Crowd {
   }
   // o: 描く原点（カメラの近く）。行列は原点からの位置で持つ（島の端のような遠い所でも float32 の丸めでガタガタしない）
   // zoom: 望遠の倍率（スコープでは遠くの人も細かい形で描く）
-  begin(o, zoom = 1) {
+  // shR: 影を描く広さ（at のまわり）。0 なら人の影をまとめない
+  begin(o, zoom = 1, shR = 0, at = null) {
+    this._lod3 = (FAR * Math.max(1, zoom)) ** 2; this._shR2 = shR * shR; this._at = at; this.far.count = 0; this.shN = 0; this._far = this._shOn = false;
+    const own = !(shR > 0); if (own !== this._own) { this._own = own; for (const im of this.parts) if (im.userData.sh && im.userData.fit) im.castShadow = own; }
     this._rec = null; this._cam = o || null; this._lod2 = (17 * Math.max(1, zoom)) ** 2; this._lo = false;
     if (o) { this.ox = Math.round(o.x / 16) * 16; this.oy = Math.round(o.y / 16) * 16; this.oz = Math.round(o.z / 16) * 16; }
     for (const im of this.parts) { im.count = 0; im.position.set(this.ox, this.oy, this.oz); }
+    for (const im of [this.far, this.sh]) im.position.set(this.ox, this.oy, this.oz);
   }
   end() {
     this.drawGhosts();
+    this.far.visible = this.far.count > 0; this.sh.visible = this.shN > 0;
+    for (const [im, n] of [[this.far, this.far.count], [this.sh, this.shN]]) if (n) {
+      const a = im.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, n * 16); a.needsUpdate = true;
+      if (im.instanceColor) { const c = im.instanceColor; c.clearUpdateRanges(); c.addUpdateRange(0, n * 3); c.needsUpdate = true; }
+    }
     // 使った分だけ GPU に送る。0 個の部品は描かない
     for (const im of this.parts) {
       im.visible = im.count > 0;
@@ -174,6 +194,14 @@ export class Crowd {
     }
   }
   put(im, m, ox, oy, oz, sx, sy, sz, col) {
+    const f = im.userData.fit;
+    if (f && (this._far || (this._shOn && im.userData.sh))) {
+      _l.compose(_v.set(ox + sx * f.c.x, oy + sy * f.c.y, oz + sz * f.c.z), IDQ, _s.set(sx * f.s.x, sy * f.s.y, sz * f.s.z));
+      _w.multiplyMatrices(m, _l);
+      const e = _w.elements; e[12] -= this.ox; e[13] -= this.oy; e[14] -= this.oz;
+      if (this._shOn && im.userData.sh && this.shN < this.sh.instanceMatrix.count) this.sh.setMatrixAt(this.shN++, _w);
+      if (this._far) { const F = this.far; if (F.count < F.instanceMatrix.count) { F.setMatrixAt(F.count, _w); F.setColorAt(F.count++, _c.setHex(col)); } return; }
+    }
     if (this._lo && im.userData.lo) im = im.userData.lo;
     if (im.count >= im.instanceMatrix.count) return;
     _l.compose(_v.set(ox, oy, oz), IDQ, _s.set(sx, sy, sz));
@@ -271,7 +299,12 @@ export class Crowd {
 
   // 1 人分の部品を書き込む。base を渡すと（車の座席など）その行列の中に置く
   add(p, base = null) {
-    { const c = this._cam; if (c) { const e = base && base.elements, x = e ? e[12] : p.x, y = e ? e[13] : p.y, z = e ? e[14] : p.z; this._lo = (x - c.x) ** 2 + (y - c.y) ** 2 + (z - c.z) ** 2 > this._lod2; } else this._lo = false; }
+    {
+      const c = this._cam, e = base && base.elements, x = e ? e[12] : p.x, y = e ? e[13] : p.y, z = e ? e[14] : p.z;
+      const d2 = c ? (x - c.x) ** 2 + (y - c.y) ** 2 + (z - c.z) ** 2 : 0, a = this._at;
+      this._lo = d2 > this._lod2; this._far = d2 > this._lod3 && !p.look.cos;
+      this._shOn = this._shR2 > 0 && !!a && (x - a.x) ** 2 + (z - a.z) ** 2 < this._shR2;
+    }
     const L = p.look.cos ? dress(p.look) : p.look, s = L.s, w = L.w;
     this._rec = null; if ((!base || p.bike) && !p.rag && !(p.lie > 0) && isGhost(p.look.fx)) this.ghostStart(p, p.look.fx);
     const sp = p.speed, run = smooth(RUN0, RUN1, sp), moving = clamp(sp / 1.1, 0, 1), walk = 1 - run;

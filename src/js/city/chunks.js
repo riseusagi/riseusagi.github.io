@@ -1,8 +1,9 @@
 // チャンク（100m 四方）の生成・読み込み・破棄。道路・街区・建物・地形・木・小物・当たり判定
+import { PropPool } from './proppool.js';
 import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
-  groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, urban, roadQuery, fieldType, forestDensity, clearing, signalState, heightAt,
+  groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, roadHeight, urban, roadQuery, fieldType, forestDensity, clearing, signalState, heightAt,
   waterAt, shoreLevel, coastDist, pondAt, blobR, SEA_Y, BEACH_W,
 } from './world.js';
 import { hashi, hash01, rng, smooth, clamp, simplex2 } from './noise.js';
@@ -29,6 +30,40 @@ export function makeStatic(cx, cy, cz, hx, hy, hz, yaw, extra) {
     dead: false, stamp: 0, breakable: false, friction: 0.35,
   }, extra || null);
 }
+
+// ---- 箱のほかの形
+// slope: [kx, kz] 切妻・四角すいの屋根。上の面は maxY − max(kx·|lx|, kz·|lz|)
+// tilt: { kx, kz, t } 厚さ t のかたむいた板。上の面は c.y + t/2 − kx·lx − kz·lz
+export function topAt(s, lx, lz) {
+  if (s.slope) return s.maxY - Math.max(s.slope[0] * Math.abs(lx), s.slope[1] * Math.abs(lz));
+  if (s.tilt) return s.c.y + s.tilt.t / 2 - s.tilt.kx * lx - s.tilt.kz * lz;
+  return s.maxY;
+}
+export function botAt(s, lx, lz) { return s.tilt ? topAt(s, lx, lz) - s.tilt.t : s.minY; }
+const cl = (v, h) => (v < -h ? -h : v > h ? h : v);
+// ワールドの点の真下（真上）の上の面。外側の点は、いちばん近いふちで見る
+export function topAtW(s, x, z) {
+  if (!s.slope && !s.tilt) return s.maxY;
+  const dx = x - s.c.x, dz = z - s.c.z;
+  return topAt(s, cl(dx * s.ax[0].x + dz * s.ax[0].z, s.h[0]), cl(dx * s.ax[2].x + dz * s.ax[2].z, s.h[2]));
+}
+// 車・倒れるビル（箱どうしの物理）用: 屋根を、かたむいた板と中の箱に分ける
+function slabs(s) {
+  const X = s.ax[0], Z = s.ax[2], L = [];
+  const plate = (lx, lz, y, hx, hz, kx, kz, t) => { // 中心（ローカル）・水平の半分の大きさ・かたむき。y は上の面の中心
+    const a = new THREE.Vector3(X.x, -kx, X.z), b = new THREE.Vector3(Z.x, -kz, Z.z), la = a.length(), lb = b.length(); a.divideScalar(la); b.divideScalar(lb);
+    const n = new THREE.Vector3().crossVectors(b, a).normalize(); // 上向き
+    L.push({ c: new THREE.Vector3(s.c.x + X.x * lx + Z.x * lz - n.x * t / 2, y - n.y * t / 2, s.c.z + X.z * lx + Z.z * lz - n.z * t / 2), ax: [a, n, b], h: [hx * la, t / 2, hz * lb] });
+  };
+  if (s.tilt) { const T = s.tilt; plate(0, 0, s.c.y + T.t / 2, s.h[0], s.h[2], T.kx, T.kz, T.t); return L; }
+  const [kx, kz] = s.slope, [hx, , hz] = s.h, H = s.maxY - s.minY;
+  if (!kx) for (const g of [1, -1]) plate(0, g * hz / 2, s.maxY - kz * hz / 2, hx, hz / 2, 0, g * kz, Math.min(0.5, H * 0.4));
+  // 中の箱（切妻は 1 段、四角すいは 4 段）
+  const n = kx ? 4 : 1;
+  for (let i = 0; i < n; i++) { const f = kx ? (i + 0.5) / n : 0.5, y0 = kx ? s.minY + H * i / n : s.minY, y1 = kx ? s.minY + H * (i + 1) / n : s.minY + H * 0.5; L.push({ c: new THREE.Vector3(s.c.x, (y0 + y1) / 2, s.c.z), ax: s.ax, h: [kx ? hx * (1 - f) : hx, (y1 - y0) / 2, hz * (1 - f)] }); }
+  return L;
+}
+export function shaped(s) { s.pcs = slabs(s); return s; }
 
 const _mv = { building: true, c: null, ax: null, h: null };
 class StaticIndex {
@@ -130,6 +165,7 @@ export class ChunkManager {
   constructor(scene, M, geos, opts = {}) {
     this.scene = scene; this.M = M; this.P = geos.props; this.T = geos.trees;
     this.chunks = new Map();
+    this.pool = new PropPool(scene); // 小物をまとめて描く
     this.radius = opts.radius || 620;
     this.stamp = 1;
     this.signalChunks = new Set();
@@ -232,8 +268,7 @@ export class ChunkManager {
   dropProps(ch) {
     for (const st of this.broken) if (st.chunk === ch) this.broken.delete(st);
     if (!ch.props) return;
-    this.scene.remove(ch.props);
-    ch.props.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.userData.own) o.geometry.dispose(); });
+    this.pool.drop(ch); ch.lensMeshes = null;
     ch.props = null; ch.pindex = null; ch.signals = [];
     this.signalChunks.delete(ch);
   }
@@ -275,6 +310,17 @@ export class ChunkManager {
         let ta = (-h - o) / d, tb = (h - o) / d;
         if (ta > tb) { const t = ta; ta = tb; tb = t; }
         if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
+        if (t0 > t1) return;
+      }
+      if (s.slope || s.tilt) { // ななめの面で切る: f(t) = 点の高さ − 上の面 ≤ pad
+        const X = s.ax[0], Z = s.ax[2], lx = ox * X.x + oz * X.z, lz = ox * Z.x + oz * Z.z, vx = dx * X.x + dz * X.z, vz = dx * Z.x + dz * Z.z;
+        const plane = (kx, kz, y, g) => { // g·(高さ − (y − kx·lx − kz·lz)) ≤ pad
+          const a = g * (ay - y + kx * lx + kz * lz) - pad, b = g * (dy + kx * vx + kz * vz);
+          if (Math.abs(b) < 1e-9) { if (a > 0) t0 = 2; return; }
+          const t = -a / b; if (b > 0) { if (t < t1) t1 = t; } else if (t > t0) t0 = t;
+        };
+        if (s.tilt) { const T = s.tilt; plane(T.kx, T.kz, s.c.y + T.t / 2, 1); plane(T.kx, T.kz, s.c.y - T.t / 2, -1); }
+        else { const [kx, kz] = s.slope; plane(0, kz, s.maxY, 1); plane(0, -kz, s.maxY, 1); if (kx) { plane(kx, 0, s.maxY, 1); plane(-kx, 0, s.maxY, 1); } }
         if (t0 > t1) return;
       }
       if (t0 < best) best = t0;
@@ -342,8 +388,8 @@ export class ChunkManager {
     ch.mBld = this.addMesh(grp, B.bld, this.M.building, { cast: true });
     ch.mNeon = this.addMesh(grp, B.neon, this.M.neon, { cast: false });
     // 壊せる建物（wreck.js）。屋上ヘリポートのビルは中を歩けるので壊れない
-    const own = (s) => s.building && s.c.x > x0 && s.c.x < x0 + G && s.c.z > z0 && s.c.z < z0 + G;
-    ch.blds = B.statics.filter((s) => own(s) && !s.heliport); ch.bldsX = B.statics.filter((s) => s.building && (s.heliport || !own(s)));
+    const own = (s) => s.building && !s.deco && s.c.x > x0 && s.c.x < x0 + G && s.c.z > z0 && s.c.z < z0 + G;
+    ch.blds = B.statics.filter((s) => own(s) && !s.heliport); ch.bldsX = B.statics.filter((s) => s.building && !s.deco && (s.heliport || !own(s))); ch.decos = B.statics.filter((s) => s.deco);
     if (this.M.water) { const wm = this.addMesh(grp, B.water, this.M.water, { receive: false }); if (wm) wm.renderOrder = 2; }
     const T = this.T, t = B.trees, FM = B.wild ? this.M.foliageWild : this.M.foliage;
     const push = (m) => { if (m) ch.treeMeshes.push(m); };
@@ -364,7 +410,7 @@ export class ChunkManager {
     }
     if (this.onBase) this.onBase(ch.cx, ch.cz, B.statics); // 遠くの街（farcity.js）が本物の建物の形を覚える
     ch.base = grp;
-    grp.userData.city = true; this.scene.add(grp);
+    grp.userData.city = grp.userData.still = true; this.scene.add(grp);
     this.occInfo(ch, B, grp);
     if (this.onLoaded) this.onLoaded(ch);
   }
@@ -383,7 +429,7 @@ export class ChunkManager {
     // 建物: 当たり箱を少し小さく（見た目より大きくならないように）
     const occ = [];
     for (const st of B.statics) {
-      if (!st.building || st.h[0] < 2 || st.h[2] < 2 || st.maxY - st.minY < 3.5) continue;
+      if (!st.building || st.deco || st.h[0] < 2 || st.h[2] < 2 || st.maxY - st.minY < 3.5) continue;
       const hx = st.h[0] - 0.4, hz = st.h[2] - 0.4, a = st.ax[0], c = st.ax[2];
       const xs = new Float32Array(4), zs = new Float32Array(4);
       [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, w], k) => { xs[k] = st.c.x + a.x * hx * u + c.x * hz * w; zs[k] = st.c.z + a.z * hx * u + c.z * hz * w; });
@@ -407,7 +453,7 @@ export class ChunkManager {
   // 小物のまとまりの高さの範囲
   propsY(ch) {
     let y0 = ch.ymin, y1 = ch.ymax;
-    for (const o of ch.props.children) { if (!o.isInstancedMesh) continue; o.computeBoundingBox(); if (o.boundingBox.min.y < y0) y0 = o.boundingBox.min.y; if (o.boundingBox.max.y > y1) y1 = o.boundingBox.max.y; }
+    for (const l of ch.plists || []) { if (l.y0 < y0) y0 = l.y0; if (l.y1 > y1) y1 = l.y1; }
     ch.pymin = y0 - 0.5; ch.pymax = y1 + 0.5;
   }
   // 地平線を作る（近くの建物と地面）→ チャンクごとに隠れているか。keep(box) が true のもの（影を落とすかもしれない）は隠さない
@@ -479,7 +525,7 @@ export class ChunkManager {
       for (let c = 0; c < cols; c++) {
         const f = c / (cols - 1), o = -hw + 2 * hw * f;
         const x = cxw + rx * o, z = czw + rz * o;
-        mb.v(x, baseHeight(x, z, urban(x, z)) + 0.03, z, 0, 1, 0, roadU(cls, f), s / ROAD_V_M);
+        mb.v(x, roadHeight(x, z) + 0.03, z, 0, 1, 0, roadU(cls, f), s / ROAD_V_M);
       }
     }
     for (let t = 0; t < n; t++) for (let c = 0; c < cols - 1; c++) {
@@ -505,7 +551,7 @@ export class ChunkManager {
       }
       for (let t = 0; t <= nm; t++) {
         const [x, z, rx, rz] = mrows[t];
-        const y = baseHeight(x, z, urban(x, z));
+        const y = roadHeight(x, z);
         const cur = { L: [x - rx * hb, y, z - rz * hb], R: [x + rx * hb, y, z + rz * hb], LT: [x - rx * hb * 0.5, y + ht, z - rz * hb * 0.5], RT: [x + rx * hb * 0.5, y + ht, z + rz * hb * 0.5], x, z, y };
         if (prev) {
           const s = (t - 1) * 2;
@@ -520,7 +566,7 @@ export class ChunkManager {
       }
       // 端の面
       for (const e of [mrows[0], mrows[nm]]) {
-        const [x, z, rx, rz] = e; const y = baseHeight(x, z, urban(x, z));
+        const [x, z, rx, rz] = e; const y = roadHeight(x, z);
         const dirS = e === mrows[0] ? -1 : 1;
         w.face([x - rx * hb, y, z - rz * hb], [x + rx * hb, y, z + rz * hb], [x + rx * hb * 0.5, y + ht, z + rz * hb * 0.5], [x - rx * hb * 0.5, y + ht, z - rz * hb * 0.5], rz * dirS * 0 + (a === 0 ? 0 : dirS), 0, a === 0 ? dirS : 0, [0, 0, 1, 0, 1, 0.3, 0, 0.3]);
       }
@@ -533,7 +579,7 @@ export class ChunkManager {
     let any = false;
     for (let t = 0; t < n; t++) {
       const [x, z] = rows[t];
-      const y = baseHeight(x, z, urban(x, z)) + 0.03;
+      const y = roadHeight(x, z) + 0.03;
       let lo = smoothHeightAt(x, z, true);
       const w = waterAt(x, z); if (w) lo = Math.min(lo, w.level);
       deck.push(y); under.push(lo);
@@ -598,7 +644,7 @@ export class ChunkManager {
   }
   // 橋の上の交差点: 厚い床版・4 本の柱・道のない側の壁高欄
   bridgeNode(B, x, z, X0, X1, Z0, Z1, A) {
-    const Y = (px, pz) => baseHeight(px, pz, urban(px, pz)) + 0.03, low = (px, pz) => { let h = smoothHeightAt(px, pz, true); const w = waterAt(px, pz); if (w) h = Math.min(h, w.level); return h; };
+    const Y = (px, pz) => roadHeight(px, pz) + 0.03, low = (px, pz) => { let h = smoothHeightAt(px, pz, true); const w = waterAt(px, pz); if (w) h = Math.min(h, w.level); return h; };
     const c = [[X0, Z0], [X1, Z0], [X1, Z1], [X0, Z1]], y = c.map(([a, b]) => Y(a, b)), lo = Math.min(...c.map(([a, b]) => low(a, b)), low(x, z)), yc = Y(x, z);
     if (lo > yc - 1.4) return;
     const C = B.brC, S = B.brS, T = 1.5, CON = [0.93, 0.92, 0.89], nrm = [[0, -1], [1, 0], [0, 1], [-1, 0]], arm = [A.S, A.E, A.N, A.W];
@@ -623,7 +669,7 @@ export class ChunkManager {
     const mb = B.road, n = 4, base = mb.count;
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
       const x = X0 + (X1 - X0) * i / n, z = Z0 + (Z1 - Z0) * j / n;
-      mb.v(x, baseHeight(x, z, urban(x, z)) + 0.03, z, 0, 1, 0, roadU('plain', i / n), z / ROAD_V_M);
+      mb.v(x, roadHeight(x, z) + 0.03, z, 0, 1, 0, roadU('plain', i / n), z / ROAD_V_M);
     }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const A = base + j * (n + 1) + i;
@@ -641,7 +687,7 @@ export class ChunkManager {
         const f = i / nn;
         const x = alongX ? xa + (xb - xa) * f : xa + (xb - xa) * j;
         const z = alongX ? za + (zb - za) * j : za + (zb - za) * f;
-        mk.v(x, baseHeight(x, z, urban(x, z)) + 0.045, z, 0, 1, 0, col === 'stop' ? roadU('stop', 0.5) : roadU(col, f), j * 0.999 + 0.0005);
+        mk.v(x, roadHeight(x, z) + 0.045, z, 0, 1, 0, col === 'stop' ? roadU('stop', 0.5) : roadU(col, f), j * 0.999 + 0.0005);
       }
       for (let i = 0; i < nn; i++) {
         const a0 = b0 + i, b1 = b0 + i + 1, c1 = b0 + nn + 2 + i, d0 = b0 + nn + 1 + i;
@@ -659,11 +705,18 @@ export class ChunkManager {
     if (A.W) { strip(X0 - 3.6, X0 - 0.6, Z0, Z1, false, 'zebra'); strip(X0 - 4.35, X0 - 3.9, cz * G + H.median, cz * G + hwH - H.edge, false, 'stop'); }
   }
 
+  // 12m のマスでは地面の形を追えない街区か（川・湖の岸、空港のふち）
+  rough(b, u) {
+    if (u > 0.36 && !airfieldAt((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 330)) return false;
+    const n = 8, sx = (b.x1 - b.x0) / n, sz = (b.z1 - b.z0) / n, H = (i, j) => smoothHeightAt(b.x0 + i * sx, b.z0 + j * sz);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (Math.abs(H(i + 0.5, j + 0.5) - (H(i, j) + H(i + 1, j) + H(i, j + 1) + H(i + 1, j + 1)) / 4) > 0.1) return true;
+    return false;
+  }
   // ------------------------------------------------------------ 街区
   buildBlock(ch, info, B) {
     const b = info.block, R = B.R;
     const pond = info.park ? pondAt(ch.cx, ch.cz) : null;
-    const gs = pond ? 2.5 : 12;
+    const gs = pond ? 1.8 : this.rough(b, info.u) ? 2.5 : 12;
     const grid = (a0, a1, s0, s1) => {
       const L = [a0]; if (s0) L.push(a0 + s0);
       const i0 = a0 + s0, i1 = a1 - s1, n = Math.max(1, Math.round((i1 - i0) / gs));
@@ -693,7 +746,7 @@ export class ChunkManager {
       if (inWalk || !info.lawn) { mb = B.walk; mb.col = inWalk ? WHITE : plaza; us = 3; }
       else {
         mb = B.ground; mb.col = lawnCol; us = 8;
-        if (pond) { const g = hgt(mx, mz); if (g < pond.L + 0.25) mb.col = g < pond.L - 0.1 ? [0.24, 0.23, 0.18] : [0.42, 0.4, 0.32]; }
+        if (pond && Math.hypot(mx - pond.x, mz - pond.z) < blobR(pond, Math.atan2(mz - pond.z, mx - pond.x)) * 1.12 + 0.6) { const g = hgt(mx, mz); if (g < pond.L + 0.4) mb.col = g < pond.L - 0.1 ? [0.24, 0.23, 0.18] : [0.42, 0.4, 0.32]; }
       }
       mb.face([xa, hgt(xa, za), za], [xb, hgt(xb, za), za], [xb, hgt(xb, zb), zb], [xa, hgt(xa, zb), zb], 0, 1, 0,
         [xa / us, za / us, xb / us, za / us, xb / us, zb / us, xa / us, zb / us]);
@@ -830,7 +883,8 @@ export class ChunkManager {
         box(S, rxp - 0.07, rxp + 0.07, Y, Y + 2.6, rzp - 0.07, rzp + 0.07, PT, 'lrfk'); ST(rxp - 0.07, rxp + 0.07, Y, Y + 2.6, rzp - 0.07, rzp + 0.07); // 屋根の柱は角に寄せる（階段の口をふさがない）
       }
       { // 四角すいの屋根
-        const e = hs + 0.45, y0 = Y + 2.6, y1 = Y + 3.9, TL = [0.2, 0.1, 0.065]; box(S, px - e, px + e, y0, y0 + 0.12, pz - e, pz + e, [0.12, 0.07, 0.05], 'lrfk'); box(S, px - e, px + e, y0, y0 + 0.12, pz - e, pz + e, [0.5, 0.42, 0.33], 'b');
+        const e = hs + 0.45, y0 = Y + 2.6, y1 = Y + 3.9; this.roof(B, { x: px, z: pz, hx: e, hz: e, yaw: 0 }, y0 + 0.12, y1 - y0 - 0.12, 0, true);
+        const TL = [0.2, 0.1, 0.065]; box(S, px - e, px + e, y0, y0 + 0.12, pz - e, pz + e, [0.12, 0.07, 0.05], 'lrfk'); box(S, px - e, px + e, y0, y0 + 0.12, pz - e, pz + e, [0.5, 0.42, 0.33], 'b');
         const top = [px, y1, pz], q = [[-e, -e], [e, -e], [e, e], [-e, e]].map(([x, z]) => [px + x, y0 + 0.12, pz + z]), l = Math.hypot(e, y1 - y0); S.col = TL;
         q.forEach((c, k) => { const d = q[(k + 1) % 4], n = [[0, -1], [1, 0], [0, 1], [-1, 0]][k]; S.triFace(c, d, top, n[0] * (y1 - y0) / l, e / l, n[1] * (y1 - y0) / l, [0, 0, 1, 0, 0.5, 1]); });
       }
@@ -848,6 +902,22 @@ export class ChunkManager {
 
   addBuildingStatic(B, fp, y0, y1) {
     B.statics.push(makeStatic(fp.x, (y0 + y1) / 2, fp.z, fp.hx, (y1 - y0) / 2, fp.hz, fp.yaw, { building: true }));
+  }
+  // 屋上の設備・柱・ひさしなどの小さな部分。建物の本体（壊れ方・遠くの箱・隠れ判定）には数えない
+  deco(B, fp, y0, y1, extra) {
+    if (y1 - y0 < 0.02) return null;
+    const s = makeStatic(fp.x, (y0 + y1) / 2, fp.z, fp.hx, (y1 - y0) / 2, fp.hz, fp.yaw || 0, { building: true, deco: true, ...extra });
+    B.statics.push(s); return s;
+  }
+  // gable()・pyramid() と同じ形の屋根
+  roof(B, fp, y1, rise, oh, pyr = false) {
+    const kz = rise / fp.hz, y0 = y1 - oh * kz;
+    shaped(this.deco(B, { ...fp, hx: fp.hx + oh, hz: fp.hz + oh }, y0, y1 + rise, { slope: [pyr ? rise / fp.hx : 0, kz] }));
+  }
+  // 円柱（タンク・煙突）: 向きを変えた細長い箱を重ねて、ほぼ丸にする
+  round(B, x, z, r, y0, y1) {
+    const n = r > 2 ? 6 : 4, a = Math.PI / n / 2, R = r * 1.01;
+    for (let k = 0; k < n; k++) this.deco(B, { x, z, hx: R * Math.cos(a), hz: R * Math.sin(a), yaw: k * Math.PI / n }, y0, y1);
   }
 
   downtown(ch, info, B, ir) {
@@ -904,11 +974,13 @@ export class ChunkManager {
       for (let k = 0; k < nm; k++) {
         const s = { x: top.x + (R() - 0.5) * top.hx, z: top.z + (R() - 0.5) * top.hz, hx: 1.5 + R() * 2.5, hz: 1.5 + R() * 2.5, yaw: 0 };
         s.hx = Math.min(s.hx, top.hx * 0.45); s.hz = Math.min(s.hz, top.hz * 0.45);
-        boxPart(B.bld, s, topY, topY + 2 + R() * 3, TILE.MECH, TILE.ROOF, topY, seed, [0.9, 0.9, 0.92], WHITE);
+        const ym = topY + 2 + R() * 3;
+        boxPart(B.bld, s, topY, ym, TILE.MECH, TILE.ROOF, topY, seed, [0.9, 0.9, 0.92], WHITE); this.deco(B, s, topY, ym);
       }
       if (H > 140 && R() < 0.5) {
         const a = { x: top.x, z: top.z, hx: 0.4, hz: 0.4, yaw: 0 };
-        boxPart(B.bld, a, topY, topY + 12 + R() * 25, TILE.METAL, TILE.METAL, topY, seed, [0.4, 0.4, 0.42]);
+        const ya = topY + 12 + R() * 25;
+        boxPart(B.bld, a, topY, ya, TILE.METAL, TILE.METAL, topY, seed, [0.4, 0.4, 0.42]); this.deco(B, a, topY, ya);
       }
     }
   }
@@ -948,7 +1020,7 @@ export class ChunkManager {
         this.addBuildingStatic(B, fp, yb, yb + H);
         if (R() < 0.4) {
           const s = { x: fp.x + (R() - 0.5) * fp.hx, z: fp.z + (R() - 0.5) * fp.hz, hx: Math.min(2, fp.hx * 0.4), hz: Math.min(2, fp.hz * 0.4), yaw: 0 };
-          boxPart(B.bld, s, yb + H, yb + H + 2.2, TILE.MECH, TILE.ROOF, yb, seed, WHITE, WHITE);
+          boxPart(B.bld, s, yb + H, yb + H + 2.2, TILE.MECH, TILE.ROOF, yb, seed, WHITE, WHITE); this.deco(B, s, yb + H, yb + H + 2.2);
         }
       }
     }
@@ -1021,7 +1093,8 @@ export class ChunkManager {
     const rt = ROOFC[Math.floor(R() * ROOFC.length)];
     const seed = R() * 100;
     walls(B.bld, fp, yb, yb + wallH, wt, yb + 0.5 - (floors === 1 ? 0 : 0), seed, tint);
-    gable(B.bld, fp, yb + wallH, fp.hz * (0.55 + R() * 0.25), 0.45, TILE.SHINGLE, wt, seed, rt, tint);
+    const rise = fp.hz * (0.55 + R() * 0.25); this.roof(B, fp, yb + wallH, rise, 0.45);
+    gable(B.bld, fp, yb + wallH, rise, 0.45, TILE.SHINGLE, wt, seed, rt, tint);
     this.addBuildingStatic(B, fp, yb, yb + wallH);
     // 玄関ドア
     const door = { ...fp, hx: 0.55, hz: 0.08 };
@@ -1040,6 +1113,7 @@ export class ChunkManager {
     if (R() < 0.35) {
       const cp = l2w(fp, -fp.hx * 0.6, 0, -fp.hz * 0.3);
       boxPart(B.bld, { x: cp[0], z: cp[2], hx: 0.45, hz: 0.45, yaw: fp.yaw }, yb + wallH, yb + wallH + fp.hz * 0.8 + 1.2, TILE.HBRICK, TILE.ROOF, yb, seed, WHITE, [0.3, 0.3, 0.3]);
+      this.deco(B, { x: cp[0], z: cp[2], hx: 0.45, hz: 0.45, yaw: fp.yaw }, yb + wallH, yb + wallH + fp.hz * 0.8 + 1.2);
     }
   }
 
@@ -1062,7 +1136,7 @@ export class ChunkManager {
       wm.ex[0] = 1.2; wm.e[wm.e.length - 1] = 1.3;
       const ring = [];
       for (let k = 0; k < n; k++) {
-        const a = k / n * Math.PI * 2, r = blobR(pond, a) * 1.06;
+        const a = k / n * Math.PI * 2, r = blobR(pond, a) * 1.16;
         const x = pond.x + Math.cos(a) * r, z = pond.z + Math.sin(a) * r;
         wm.ex[0] = pond.L - (smoothHeightAt(x, z) + CURB);
         ring.push(wm.v(x, pond.L, z, 0, 1, 0, 0, 0));
@@ -1088,7 +1162,7 @@ export class ChunkManager {
     const wt = { x: cx, z: cz, hx: 3.6, hz: 3.6, yaw: 0 };
     roofTop(B.bld, wt, yb + 0.62, TILE.GLASS, 3, [0.4, 0.55, 0.6]);
     boxPart(B.bld, { x: cx, z: cz, hx: 0.5, hz: 0.5, yaw: 0 }, yb + 0.6, yb + 2.2, TILE.CONCRETE, TILE.CONCRETE, yb, 1, [0.85, 0.84, 0.8]);
-    this.addBuildingStatic(B, f, yb - 0.3, yb + 0.6);
+    this.addBuildingStatic(B, f, yb - 0.3, yb + 0.6); this.deco(B, { x: cx, z: cz, hx: 0.5, hz: 0.5 }, yb + 0.6, yb + 2.2);
     const n = 14 + Math.floor(R() * 10);
     for (let k = 0; k < n; k++) {
       const x = ir.x0 + 2 + R() * (ir.x1 - ir.x0 - 4), z = ir.z0 + 2 + R() * (ir.z1 - ir.z0 - 4);
@@ -1159,7 +1233,7 @@ export class ChunkManager {
           const red = R() < 0.6;
           walls(B.bld, barn, yb, yb + 6.5, TILE.METAL, yb, 5, red ? [0.62, 0.16, 0.12] : [0.6, 0.62, 0.62]);
           gable(B.bld, barn, yb + 6.5, 3.5, 0.4, TILE.METAL, TILE.METAL, 5, [0.35, 0.35, 0.36], red ? [0.62, 0.16, 0.12] : [0.6, 0.62, 0.62]);
-          this.addBuildingStatic(B, barn, yb, yb + 6.5);
+          this.addBuildingStatic(B, barn, yb, yb + 6.5); this.roof(B, barn, yb + 6.5, 3.5, 0.4);
           excl.push([fx, fz, 26], [bp[0], bp[2], 16]);
         }
       }
@@ -1448,34 +1522,33 @@ export class ChunkManager {
       if (A.E) add(X - hwV - o, Z - hwH - o, -Math.PI / 2, 1);
     }
 
-    const grp = new THREE.Group();
-    grp.position.set(x0, 0, z0); grp.updateMatrix(); grp.matrixAutoUpdate = false;
-    const M = this.M;
-    this.addInstances(grp, P.lamp.geo, M.prop, L.lamp);
-    this.addInstances(grp, P.lamp.bulb, M.bulb, L.lamp, { cast: false });
-    this.addInstances(grp, P.signal.geo, M.prop, L.signal);
+    // 描くのは proppool.js（見えているチャンクの分を種類ごとにまとめる）。grp は「見えているか」だけを持つ
+    const grp = { visible: true }, M = this.M;
+    const put = (geo, mat, list, o) => this.pool.add(ch, x0, z0, geo, mat, list, o);
+    put(P.lamp.geo, M.prop, L.lamp);
+    put(P.lamp.bulb, M.bulb, L.lamp, { cast: false });
+    put(P.signal.geo, M.prop, L.signal);
     ch.lensMeshes = null;
     if (L.lensR.length) {
       ch.lensMeshes = [
-        this.addInstances(grp, P.lensR, M.lens, L.lensR, { cast: false, receive: false, color: true }),
-        this.addInstances(grp, P.lensY, M.lens, L.lensY, { cast: false, receive: false, color: true }),
-        this.addInstances(grp, P.lensG, M.lens, L.lensG, { cast: false, receive: false, color: true }),
+        put(P.lensR, M.lens, L.lensR, { cast: false, receive: false, color: true }),
+        put(P.lensY, M.lens, L.lensY, { cast: false, receive: false, color: true }),
+        put(P.lensG, M.lens, L.lensG, { cast: false, receive: false, color: true }),
       ];
       this.signalChunks.add(ch);
     }
-    for (const k of ['hydrant', 'trash', 'bench', 'mailbox', 'pole']) this.addInstances(grp, P[k].geo, M.prop, L[k]);
-    this.addInstances(grp, P.streetTree.geo, M.foliage, L.streetTree);
+    for (const k of ['hydrant', 'trash', 'bench', 'mailbox', 'pole']) put(P[k].geo, M.prop, L[k]);
+    put(P.streetTree.geo, M.foliage, L.streetTree);
     if (L.pool.length) {
       const pg = this.poolGeo || (this.poolGeo = new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2));
-      this.addInstances(grp, pg, M.pool, L.pool, { cast: false, receive: false });
-      this.addInstances(grp, pg, M.poolWalk, L.poolWalk, { cast: false, receive: false });
+      put(pg, M.pool, L.pool, { cast: false, receive: false });
+      put(pg, M.poolWalk, L.poolWalk, { cast: false, receive: false });
     }
     ch.pindex = new StaticIndex(x0, z0);
     for (const s of statics) ch.pindex.add(s);
     // オンライン: ほかの人が壊した物は、読みこんだときから壊れている
     if (this.isBroken) { const ob = this.onBreak; this.onBreak = null; for (const s of statics) if (this.isBroken(s)) this.breakStatic(s); this.onBreak = ob; }
     ch.props = grp;
-    grp.userData.city = true; this.scene.add(grp);
     this.propsY(ch);
   }
 

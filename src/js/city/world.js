@@ -422,11 +422,15 @@ function surfH(x, z, u, mask, mm = 0, onRoad = false) {
   if (mm > 0) { h += mountainHeight(x, z, mm); if (!onRoad) for (let i = 0; i < terrainCuts.length; i++) h = terrainCuts[i](x, z, h); }
   if (u < 0.32) h = carve(x, z, h, onRoad);
   else if (u > 0.3) h = carvePond(x, z, h);
-  // 空港: 土地は平らに、まわり AF_M m で元の地形へなじませる
-  const aq = airfieldAt(x, z);
-  if (aq) h = aq.d <= 0 ? aq.af.H : aq.af.H + (h - aq.af.H) * smooth(0, AF_M, aq.d);
-  return h;
+  return airBlend(x, z, h);
 }
+// 空港: 土地は平らに、まわり AF_M m で元の地形へなじませる
+function airBlend(x, z, h) {
+  const aq = airfieldAt(x, z);
+  return aq ? (aq.d <= 0 ? aq.af.H : aq.af.H + (h - aq.af.H) * smooth(0, AF_M, aq.d)) : h;
+}
+// 道の高さ（路面・橋・線路の見た目はこれで作る。baseHeight のままだと空港の近くで実際の地面とずれて、車が沈む）
+export function roadHeight(x, z) { return airBlend(x, z, baseHeight(x, z, urban(x, z))); }
 // 地面のメッシュ用: 空港の土地の中（ふちから 6m より内側）は、空港の見た目（airport.js）の下へ沈める（重なってちらつかないように）
 export function airSink(x, z) { const aq = airfieldAt(x, z, 0); return aq && aq.d < -6 ? -8 : 0; }
 // 地面のメッシュの四角を描かないか（4 すみとも空港の土地の中）
@@ -530,7 +534,7 @@ function pondOf(cx, cz) {
   const b = c.block, w = b.x1 - b.x0, h = b.z1 - b.z0;
   const px = (b.x0 + b.x1) / 2 + (hash01(cx, cz, 732) - 0.5) * w * 0.2, pz = (b.z0 + b.z1) / 2 + (hash01(cx, cz, 733) - 0.5) * h * 0.2;
   const R0 = Math.min(w, h) * (0.17 + 0.07 * hash01(cx, cz, 734));
-  const hc = baseHeight(px, pz, c.u);
+  const hc = roadHeight(px, pz);
   c.pond = { kind: 4, x: px, z: pz, R0, L: hc + CURB - 0.3, bed: hc - 1.3, seed: hash01(cx, cz, 735) * 40 };
   return c.pond;
 }
@@ -584,8 +588,12 @@ function carvePond(x, z, h) {
   const pd = pondOf(Math.floor(x / G), Math.floor(z / G));
   if (!pd) return h;
   const t = lakeT(pd, x, z);
-  if (t < 1) return Math.min(h, pd.bed + (pd.L - 0.3 - CURB - pd.bed) * smooth(0.6, 1, t));
-  return h;
+  const e = pd.L - 0.3 - CURB; // 水際の高さ
+  if (t < 1) return pd.bed + (e - pd.bed) * smooth(0.6, 1, t);
+  // 岸: 水際からまわりの地面まで、段差に合わせた幅でなだらかにつなぐ（がけだと地面の見た目が追いつかず、人が埋まる）
+  if (t > 2.6) return h;
+  const top = e + 0.5, w = (3.2 + 2.4 * Math.max(0, h - top)) / pd.R0, g = h > top ? h : top + (h - top) * smooth(1 + w, 1.75 + w, t);
+  return e + (g - e) * smooth(1, 1 + w, t);
 }
 // 山が下がるところ（湖や川の岸までの距離）
 function openDist(x, z) {

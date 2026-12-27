@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { MeshBuilder } from './meshbuilder.js';
 import { hash01 } from './noise.js';
-import { frame, railY, ostatic } from './rail.js';
+import { frame, railY, ostatic, tiltStatic } from './rail.js';
 import { Pen, ART, CELL, drawStation, surface, noise } from './substation.js';
 import { boreAt, bendAt, railShift, BLOCK } from './bores.js';
 import { roadQuery, lineOffset, heightAt, smoothHeightAt, CURB, ROADS, lineClass } from './world.js';
@@ -219,7 +219,7 @@ export class ElevStations {
       p.box(T.paint, ...X(ROOF[0][0] - 0.06, ROOF[0][0]), ROOF[0][1] - 0.2, ROOF[0][1] + 0.14, s - 39, s + 39, L.col, 'tblrfk'); p.box(T.metal, ...X(ROOF[1][0], ROOF[1][0] + 0.14), ROOF[1][1] - 0.1, ROOF[1][1] + 0.1, s - 39, s + 39, [0.5, 0.52, 0.53], 'tblrfk');
       p.box(T.paint, ...X(6.44, 6.6), roofH(6.5) - 0.34, roofH(6.5) - 0.02, s - 39, s + 39, PALE, 'blrfk');
       for (const n of [-1, 1]) p.face(T.paint, [[sd * ROOF[0][0], ROOF[0][1] - 0.18, s + n * 39], [sd * ROOF[1][0], ROOF[1][1] - 0.18, s + n * 39], [sd * ROOF[1][0], ROOF[1][1] + 0.12, s + n * 39], [sd * ROOF[0][0], ROOF[0][1] + 0.12, s + n * 39]], [0, 0, n], [0.7, 0.72, 0.72], [0, 0, 1, 0, 1, 1, 0, 1]);
-      for (let ds = -37; ds < 39; ds += 9.25) solid(sd * 5.5, ds + 2.6, 2.1, 4.65, FL + 3.5, FL + 3.85, { building: true });
+      for (let ds = -32.5; ds < 39; ds += 13) { const [[o0, h0], [o1, h1]] = ROOF, f = frame(L, s + ds, {}), y = railY(L, s + ds), k = (h0 - h1) / (o1 - o0); R.addStatic(sec, tiltStatic(f, sd * (o0 + o1) / 2, 0, (o1 - o0) / 2, 6.5, y + (h0 + h1) / 2 + 0.09, 0.12, sd * k, -(railY(L, s + ds + 6.5) - railY(L, s + ds - 6.5)) / 13)); }
       // 柱: 鉄骨と斜めの腕
       for (const ds of [-36, -26, -16, -6, 4, 14, 22.6, 28, 37]) {
         const q = s + ds, o = 6.52; p.box(T.paint, ...X(o - 0.1, o + 0.1), FL, roofH(o) - 0.3, q - 0.02, q + 0.02, post, 'lrfk'); for (const g of [-0.09, 0.09]) p.box(T.paint, ...X(o - 0.11, o + 0.11), FL, roofH(o) - 0.3, q + g - 0.02, q + g + 0.02, post, 'lrfk'); p.box(T.paint, ...X(o - 0.18, o + 0.18), FL, FL + 0.06, q - 0.18, q + 0.18, DARK, 'tlrfk');
@@ -291,6 +291,7 @@ export class ElevStations {
       }
       const w0 = flat ? sd * (W + 0.05) : oc - sd * 1.2, w1 = oc + sd * 1.2, u = Math.min(w0, w1), v = Math.max(w0, w1), roof = (mb, y, up, col) => p.face(mb, [[u, la + y, a], [v, la + y, a], [v, lb + y, b], [u, lb + y, b]], [0, up / nl, -up * sl / nl], col, [u, a, v, a, v, b, u, b]);
       roof(T.rib, CANOPY + 0.09, 1, [0.62, 0.68, 0.68]); roof(T.rib, CANOPY, -1, [1.05, 1.05, 1.02]); for (const [x, g] of [[u, -1], [v, 1]]) if (!(flat && g === -sd)) quad(T.paint, x, g, CANOPY - 0.08, CANOPY + 0.12, L.col);
+      R.addStatic(sec, tiltStatic(frame(L, (a + b) / 2, {}), (u + v) / 2, 0, (v - u) / 2, (b - a) / 2, (la + lb) / 2 + CANOPY + 0.09, 0.12, 0, -sl));
       const m = (a + b) / 2, y = (s) => line(s) + CANOPY - 0.05; p.face(F.glow, [[oc - 0.07, y(m - 0.6), m - 0.6], [oc + 0.07, y(m - 0.6), m - 0.6], [oc + 0.07, y(m + 0.6), m + 0.6], [oc - 0.07, y(m + 0.6), m + 0.6]], [0, -1, 0], WHITE, [0, 0, 1, 0, 1, 1, 0, 1]);
     }
     // 上り口の看板と門

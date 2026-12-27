@@ -115,7 +115,13 @@ export class CarLOD {
     im.userData.city = lamp.userData.city = true; this.scene.add(im); this.scene.add(lamp);
     // モデルは形を取るためだけ
     model.paint.dispose(); model.headMat.dispose(); model.tailMat.dispose(); model.revMat.dispose();
-    t = { im, lamp };
+    // 影だけを落とす分身: 画面には 0 台、影の地図を描くときだけ sn 台
+    const sh = new THREE.InstancedMesh(geo, this.mat, 96);
+    sh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    sh.count = 0; sh.frustumCulled = false; sh.castShadow = true; sh.receiveShadow = false; sh.visible = false; sh.userData.city = true;
+    sh.onBeforeShadow = () => { sh.count = t.sn; }; sh.onAfterShadow = () => { sh.count = 0; };
+    this.scene.add(sh);
+    t = { im, lamp, sh, sn: 0 };
     this.T.set(car.type, t);
     return t;
   }
@@ -124,7 +130,7 @@ export class CarLOD {
   begin(frustum, o) {
     this.frustum = frustum || null;
     if (o) { this.ox = Math.round(o.x / 16) * 16; this.oy = Math.round(o.y / 16) * 16; this.oz = Math.round(o.z / 16) * 16; }
-    for (const t of this.T.values()) { t.im.count = 0; t.lamp.count = 0; t.im.position.set(this.ox || 0, this.oy || 0, this.oz || 0); t.lamp.position.copy(t.im.position); }
+    for (const t of this.T.values()) { t.im.count = 0; t.lamp.count = 0; t.im.position.set(this.ox || 0, this.oy || 0, this.oz || 0); t.lamp.position.copy(t.im.position); t.sh.position.copy(t.im.position); t.sn = 0; }
   }
   add(car) {
     const t = this.typeOf(car), grp = car.model.group;
@@ -139,8 +145,18 @@ export class CarLOD {
     if (car.lights) { const j = t.lamp.count++; t.lamp.setMatrixAt(j, _m); }
     return true;
   }
+  // 近くの車の影（1 台 9〜12 回の描画が、車種ごとに 1 回になる）。入りきらなければ false（本物の形で落とす）
+  shadow(car) {
+    const t = this.typeOf(car); if (t.sn >= 96) return false;
+    const grp = car.model.group; grp.updateMatrix(); _m.copy(grp.matrix);
+    _m.elements[12] -= this.ox || 0; _m.elements[13] -= this.oy || 0; _m.elements[14] -= this.oz || 0;
+    t.sh.setMatrixAt(t.sn++, _m);
+    return true;
+  }
   end() {
     for (const t of this.T.values()) {
+      t.sh.visible = t.sn > 0;
+      if (t.sn) { const a = t.sh.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, t.sn * 16); a.needsUpdate = true; }
       // 使った分だけ GPU に送る。0 台の車種は描かない
       for (const im of [t.im, t.lamp]) {
         im.visible = im.count > 0;

@@ -311,12 +311,19 @@ export class Traffic {
       if (c.ghost && (c.body.pos.x - pp.x) ** 2 + (c.body.pos.z - pp.z) ** 2 > 180 * 180) {
         c.gdt = (c.gdt || 0) + dt;
         if ((fn + idx) % 3 !== 0 && c.gdt < 0.2) continue;
-        const gd = c.gdt; c.gdt = 0;
+        const gd = c.gdt; c.gdt = 0; c.ddt = 0;
         this.drive(c, gd, all, player);
         continue;
       }
       c.gdt = 0;
-      this.drive(c, dt, all, player);
+      // 45m より遠い車: 判断（前の車・信号・曲がり方）は数フレームに 1 回。動きは毎フレームなめらかに
+      c.ddt = (c.ddt || 0) + dt;
+      if (c.ai.state === 'drive' && c.ai.vt !== undefined && (c.body.pos.x - pp.x) ** 2 + (c.body.pos.z - pp.z) ** 2 > 45 * 45 && (fn + idx) % (c.ghost ? 3 : 2) !== 0 && c.ddt < 0.1) {
+        if (c.ghost) this.ghostMove(c, c.ai.vt, dt);
+        continue;
+      }
+      const dd = c.ddt; c.ddt = 0;
+      this.drive(c, dd, all, player, dt);
     }
   }
 
@@ -327,7 +334,8 @@ export class Traffic {
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = g.get((ix + a) * 100003 + iz + b); if (l) for (const o of l) out.push(o); }
     return out;
   }
-  drive(car, dt, allCars, player) {
+  // dt: 前に判断してからの時間、mdt: 動かす時間
+  drive(car, dt, allCars, player, mdt = dt) {
     const ai = car.ai, b = car.body, I = car.input;
     const all = this.grid ? this.nearby(b.pos.x, b.pos.z, _near) : allCars; // 自分のまわり（前の車: 55m・交差点: 40m）
     const up = b.ax[1];
@@ -490,7 +498,8 @@ export class Traffic {
       if (v < vt) { vt = v; blockedByPlayer = o === player && gap < 12; }
     }
     if (sirenStop) vt = 0;
-    if (car.ghost) { this.ghostMove(car, vt, dt); return; }
+    ai.vt = vt;
+    if (car.ghost) { this.ghostMove(car, vt, mdt); return; }
     const err = vt - car.vf;
     if (vt < 0.4 && car.vf < 1.2) { I.up = 0; I.down = 0.8; }
     else { I.up = clamp(err * 0.35 + 0.08, 0, 1); I.down = err < -0.8 ? clamp(-err * 0.25, 0, 1) : 0; }

@@ -1,6 +1,7 @@
 // 人のラグドール（Verlet 法の点＋長さの拘束）。死んだときに体が物理で崩れ落ちる
 // 骨の番号は human.js の M（1 骨盤 2 胸 3 頭 4/5 左腕 6/7 右腕 8/9 左脚 10/11 右脚 12/13 足首）
 import * as THREE from 'three';
+import { topAt, botAt } from './chunks.js';
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _X = new THREE.Vector3(), _Y = new THREE.Vector3(), _Z = new THREE.Vector3();
 const _Yh = new THREE.Vector3(), _o = new THREE.Vector3();
@@ -208,8 +209,9 @@ function collide(R, S) {
       const a0 = s.ax[0], a2 = s.ax[2], dx = p.x - s.c.x, dz = p.z - s.c.z;
       const lx = dx * a0.x + dz * a0.z, lz = dx * a2.x + dz * a2.z, hx = s.h[0], hz = s.h[2];
       if (Math.abs(lx) > hx + r || Math.abs(lz) > hz + r) continue;
-      if (p.y - r > s.maxY || p.y + r < s.minY) continue;
-      if (p.y > s.maxY - 0.35) { if (Math.abs(lx) < hx && Math.abs(lz) < hz && s.maxY > floor) floor = s.maxY; continue; } // 上に乗る
+      const top = topAt(s, Math.max(-hx, Math.min(hx, lx)), Math.max(-hz, Math.min(hz, lz)));
+      if (p.y - r > top || p.y + r < botAt(s, lx, lz)) continue;
+      if (p.y > top - 0.35 || s.slope) { if (Math.abs(lx) < hx && Math.abs(lz) < hz && top > floor) floor = top; continue; } // 上に乗る
       // 横から押し出す
       const cx = Math.max(-hx, Math.min(hx, lx)), cz = Math.max(-hz, Math.min(hz, lz));
       let ex = lx - cx, ez = lz - cz, d2 = ex * ex + ez * ez, push;

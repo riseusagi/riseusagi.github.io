@@ -258,9 +258,16 @@ export class Vehicle {
   }
   // 少し離れた車のタイヤの影は車体の影に隠れるので描かない
   setTireShadow(on) {
-    if (this._tsh === on) return;
-    this._tsh = on;
+    if (this.model.tsh === on) return;
+    this.model.tsh = on;
     for (const w of this.model.wheels) { const t = w.spin && w.spin.children[0]; if (t && t.isMesh) t.castShadow = on; }
+  }
+  // まとめて描く軽い影（carlod.js）を使うあいだは、本物の部品は影を落とさない
+  setShadow(on) {
+    const m = this.model; if ((m.shOff !== true) === on) return;
+    m.shOff = !on; m.tsh = undefined;
+    if (!m.casters) { m.casters = []; m.group.traverse((o) => { if (o.isMesh && o.castShadow) m.casters.push(o); }); }
+    for (const o of m.casters) o.castShadow = on;
   }
   // 遠くでは細かい部品を描かない
   setLod(far) {
@@ -367,7 +374,7 @@ export class Vehicle {
     }
     // タイヤ
     let slipMax = 0, tcsK = 0;
-    const rollF = sp.roll;
+    const rollF = sp.roll, nIt = this.ai ? 9 : 14; // 街の車は少し粗く解く（誤差は最大の力の 0.4%）
     for (const w of this.wheels) {
       const comp = w.newComp;
       const cv = (comp - w.comp) / dt;
@@ -425,7 +432,7 @@ export class Vehicle {
       const omAt = (F) => { const o = omD - F * RdtI; return o > 0 ? Math.max(0, o - stop) : Math.min(0, o + stop); };
       const fxAt = (k) => { const sx = k / kp, s = Math.sqrt(sx * sx + sy2); return s < 1e-6 ? 0 : Fmax * tireCurve(s) * sx / s; };
       let lo = -Fmax, hi = Fmax;
-      for (let it = 0; it < 14; it++) {
+      for (let it = 0; it < nIt; it++) {
         const mid = (lo + hi) * 0.5;
         if (mid - fxAt((omAt(mid) * w.R - vx) / vd) > 0) hi = mid; else lo = mid;
       }

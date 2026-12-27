@@ -1,7 +1,7 @@
 // 高さのある歩ける構造物: 歩道橋（広い道をまたぐ）と公園の展望台。
 // 形は座標から決まる（読みこみに関係なく、床の高さ・道すじをいつでも出せる）。
 // 床は world.js の floorHooks（人だけ）。橋げた・階段の下・柱・手すりは当たり箱（チャンクの statics）。
-import { G, ROADS, CURB, cellInfo, smoothHeightAt, baseHeight, urban, lineOffset, groundHoles, pondAt, floorHooks } from './world.js';
+import { G, ROADS, CURB, cellInfo, smoothHeightAt, roadHeight, urban, lineOffset, groundHoles, pondAt, floorHooks } from './world.js';
 import { hash01 } from './noise.js';
 
 const STEP = 0.55;              // 階段の傾き（高さ / 長さ）
@@ -49,7 +49,7 @@ function overpass(cx, cz, a, info) {
   const M = mapper(a);
   const H = (u, v) => { const [x, z] = M(u, v); return sideH(x, z); };
   const [rx, rz] = M(uc, vm);
-  const Yd = Math.max(H(uE, vm), H(uW, vm), baseHeight(rx, rz, urban(rx, rz)) + 0.03) + 5.6;
+  const Yd = Math.max(H(uE, vm), H(uW, vm), roadHeight(rx, rz) + 0.03) + 5.6;
   const dh = 1.25; // 橋げたの幅の半分
   const LE = (Yd - H(uE, vm + 11)) / STEP, LW = (Yd - H(uW, vm - 11)) / STEP;
   const gE = H(uE, vm + dh + LE), gW = H(uW, vm - dh - LW);
