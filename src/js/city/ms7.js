@@ -34,9 +34,9 @@ export const MS = {
     hp: 11000, guard: 12000, walk: 13, boost: 72, dash: 150, air: 32, up: 44, fly: true, cap: 52000, agile: 0.8, jets: [['wingL', 0, -0.5, 2], ['wingR', 0, -0.5, 2], ['body', 2, 1, 3], ['body', -2, 1, 3]],
     main: RIFLE([0.1, -8.3, -13.2], -0.53, { r: 8, dmg: 1700, cd: 0.46 }), sub: { t: 'beam', arm: '', b: ['armR1', 'armL1'], p: [[0, 3.5, -3.5], [0, 3.5, -3.5]], sp: 420, r: 10, dmg: 2000, cd: 1.4, pow: 1.5, big: 1 },
     saber: 2600, r: 'ファンネルミサイル', rb: 'ミサイル', on: 0, cd: 10, fl: 1.1, // fl 飛行形態への変形にかかる秒（X）
-    wr: { jets: [['wingL', 0, -4.5, 4.5], ['wingR', 0, -4.5, 4.5], ['body', 0, 2.5, 4.5], ['body', 0, 0.8, 4]], slow: 60, sp: 130, fwd: 180, boost: 245, ram: 290, dmg: 4600 },
-    pc: 'WASD 移動・Shift ブースト（前へはとても速い）・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック 2 門の大型ビーム・E サーベル・R ファンネル・ミサイル（18 発が敵を追いかける）・X 変形（飛行形態: 見ている方へ飛ぶ・Shift 最高速・S 減速・E 体当たり・もう一度 X で戻る）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト。前へはとても速い）・上昇・下降・攻撃 ライフル・構えて攻撃 大型ビーム・サーベル・ミサイル（18 発が敵を追いかける）・変形（飛行形態: 見ている方へ飛ぶ・スティックを倒しきると最高速・手前で減速・体当たり・もう一度 変形 で戻る）',
+    wr: { jets: [['wingL', 0, -4.5, 4.5], ['wingR', 0, -4.5, 4.5], ['body', 0, 2.5, 4.5], ['body', 0, 0.8, 4]], free: true, slow: 60, sp: 130, fwd: 180, boost: 245, ram: 290, dmg: 4600 }, // free 飛行機のようにではなく、スティックで前後左右へ動く
+    pc: 'WASD 移動・Shift ブースト（前へはとても速い）・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック 2 門の大型ビーム・E サーベル・R ファンネル・ミサイル（18 発が敵を追いかける）・X 変形（飛行形態: WASD で前後左右・Shift 最高速・Space 上昇・Q 下降・E 体当たり・もう一度 X で戻る）・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト。前へはとても速い）・上昇・下降・攻撃 ライフル・構えて攻撃 大型ビーム・サーベル・ミサイル（18 発が敵を追いかける）・変形（飛行形態: スティックで前後左右・倒しきると最高速・上昇・下降・体当たり・もう一度 変形 で戻る）',
   },
   god: {
     hp: 9000, walk: 17, boost: 78, air: 42, jump: 46, jumps: 2, cap: 40000, agile: 1.4, jets: [['body', 0.8, 1.5, 2.2], ['body', -0.8, 1.5, 2.2]],
@@ -320,6 +320,16 @@ export class Ms extends Mech {
     if (this.wr) { this.wsp = Math.max(20, this.vel.x * Math.sin(this.yaw) + this.vel.z * Math.cos(this.yaw)); this.wp = 0; this.wb = 0; } else this.carry = 1.8;
     this.jobs.push([0.95, () => { GM.audio.boost(this.pos, this.wr ? 1.8 : 0.8); if (this.wr) GM.camShake(0.3); }]);
   }
+  // Ξ の飛行形態の飛び方: スティックの向きへ動き、離すとその場に止まる。高さは上昇・下降だけで変える
+  hover(dt, C, fl) {
+    const S = this.S.wr, s = Math.sin(this.yaw), c = Math.cos(this.yaw), m = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0)), v = m > 0.1 ? (C.boost ? S.boost : S.fwd * m) / m : 0;
+    const k = 1 - Math.exp(-(this.tfK < 1 ? 1.6 : m > 0.1 ? 2.2 : 2.8) * dt), e = 1 - Math.exp(-5 * dt); let vy = (C.up ? 75 : 0) - (C.down ? 75 : 0);
+    this.vel.x += ((C.mx || 0) * v - this.vel.x) * k; this.vel.z += ((C.mz || 0) * v - this.vel.z) * k;
+    let g = fl; for (const t of [0.25, 0.5, 0.9]) g = Math.max(g, groundInfo(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t, false).h);
+    vy = Math.max(vy, (g + 3 - this.pos.y) * 3); this.vel.y += (vy - this.vel.y) * (1 - Math.exp(-5 * dt));
+    const vF = this.vel.x * s + this.vel.z * c, vL = this.vel.x * c - this.vel.z * s; this.wsp = Math.max(20, vF); // 体当たりは今の速さから始める
+    this.wp += (clamp(-vF / S.boost * 0.16 + this.vel.y / 75 * 0.2, -0.4, 0.4) - this.wp) * e; this.wb += (clamp(-vL / S.boost * 0.75, -0.75, 0.75) - this.wb) * e; // 進む方へ体を傾ける
+  }
   // ウェイブライダーの飛び方: 見ている方へ進む。地面と坂は自動でよける
   glide(dt, C, fl, faceYaw) {
     const GM = this.GM, S = this.S.wr, s = Math.sin(this.yaw), c = Math.cos(this.yaw), f = (C.mx || 0) * s + (C.mz || 0) * c, l = (C.mx || 0) * c - (C.mz || 0) * s, r = this.ram;
@@ -485,7 +495,7 @@ export class Ms extends Mech {
       const tx = mag > 0.1 ? C.mx / mag * vm * mag : 0, tz = mag > 0.1 ? C.mz / mag * vm * mag : 0;
       if (C.camYaw !== undefined) faceYaw = C.camYaw;
       if (this.ram && this.ram.T && !this.ram.T.dead) faceYaw = Math.atan2(this.ram.T.pos.x - this.pos.x, this.ram.T.pos.z - this.pos.z);
-      if (W) { this.glide(dt, C, fl, faceYaw); if (swim) this.vel.multiplyScalar(Math.min(1, 75 / (this.vel.length() + 0.01))); } else if (!this.gf && !this.wire) { this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k; }
+      if (W) { if (S.wr.free && !this.ram) this.hover(dt, C, fl); else this.glide(dt, C, fl, faceYaw); if (swim) this.vel.multiplyScalar(Math.min(1, 75 / (this.vel.length() + 0.01))); } else if (!this.gf && !this.wire) { this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k; }
       const upP = !!C.up && !this.upH; this.upH = !!C.up;
       if (W) { /* glide() が決めた */ }
       else if (this.wire) { // ワイヤー: 掛けた所へ引かれる。壁に当たったら駆け上がる
@@ -519,7 +529,7 @@ export class Ms extends Mech {
       this.jetT = Math.max(0, (this.jetT || 0) - dt);
       if (!this.empty) thrust = Math.max(thrust, this.holdK > 0.3 ? 1.6 : fly ? 1.6 : boost && (S.fly || air) ? 1.5 : run ? 0.8 : this.jetT > 0 ? 1.4 : this.gf && this.gf.go ? 2 : air && S.fly ? 0.4 : 0); if (swim) thrust = 0;
       crouch = this.empty ? 0.3 : run ? 0.12 : boost ? 0.32 : air ? 0.25 : 0; if (this.holdK) crouch = Math.max(crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
-      if (W) { thrust = this.ram || C.boost ? 2.6 : 1.4; crouch = 0; }
+      if (W) { thrust = this.ram || (C.boost && (!S.wr.free || mag > 0.1)) ? 2.6 : S.wr.free ? 0.7 + 0.9 * mag : 1.4; crouch = 0; }
       if (boost) { this.bsT = (this.bsT || 0) - dt; if (this.bsT <= 0) { this.bsT = 0.9; if (!swim) GM.audio.boost(this.pos, 1); } if (!air && Math.random() < 0.5) this.dust(this.pos.x - s * 4, this.pos.z - c * 4, 2, 5); }
       else { this.bsT = 0; if (fly && Math.random() < dt * 2) GM.audio.boost(this.pos, 0.7); }
       if (swim) swimBubbles(this, H); // 泡
@@ -561,7 +571,7 @@ export class Ms extends Mech {
     }
     this.specials(dt, C);
     if (!this.m) return;
-    const turn = wrapA(faceYaw - this.yaw); this.yaw = wrapA(this.yaw + turn * (1 - Math.exp(-(this.wr ? (this.ram ? 8 : 3.4) : 9 + 4 * ag) * dt)));
+    const turn = wrapA(faceYaw - this.yaw); this.yaw = wrapA(this.yaw + turn * (1 - Math.exp(-(this.wr ? (this.ram || S.wr.free ? 8 : 3.4) : 9 + 4 * ag) * dt)));
     // ---- 足どり（歩幅は背の高さに合わせる）
     const vs = clamp(this.walkV || 0, -26, this.run ? 46 : 20), p0 = this.ph, st = 0.42 * H * (this.run ? 1.7 : 1) * (S.short || 1);
     this.ph += vs / st * Math.PI * dt; this.walkK = (this.walkK || 0) + (clamp(Math.abs(vs) / 5, 0, 1) - (this.walkK || 0)) * (1 - Math.exp(-7 * dt));

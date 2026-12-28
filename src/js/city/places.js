@@ -190,13 +190,18 @@ export class Places {
     this.target = tg;
     if (tg) {
       this.routeT -= dt;
-      if (this.routeT <= 0) { this.routeT = P.car ? 1.5 : 3; this.route = Math.hypot(tg.x - fp.x, tg.z - fp.z) > 25 ? findPath(fp.x, fp.z, tg.x, tg.z, 3500) : null; }
+      if (this.routeT <= 0) this.aim(tg);
       const h = heightAt(tg.x, tg.z);
       this.tBeam.visible = true; this.tBeam.position.set(tg.x, h, tg.z); this.tBeam.material.color.set(tg.col || 0xffd24a);
       this.tRing.visible = true; this.tRing.position.set(tg.x, h + 0.08, tg.z); this.tRing.material.color.set(tg.col || 0xffd24a);
       const r = tg.r || 4; this.tRing.scale.setScalar(r / 4);
       if (this.waypoint && tg === this.waypoint && Math.hypot(tg.x - fp.x, tg.z - fp.z) < 12) { this.waypoint = null; GM.toast('目的地に着いた', 1.5); }
     } else { this.tBeam.visible = false; this.tRing.visible = false; this.route = null; }
+  }
+  // 行き先と道すじを今すぐ決め直す（地図を開いて止まっている間も使う）
+  aim(tg = this.job && this.job.target ? this.job.target : this.waypoint) {
+    const fp = this.GM.focusPos(); this.target = tg; this.routeT = this.GM.P.car ? 1.5 : 3;
+    this.route = tg && Math.hypot(tg.x - fp.x, tg.z - fp.z) > 25 ? findPath(fp.x, fp.z, tg.x, tg.z, 3500) : null;
   }
 
   // ------------------------------------------------------------ 仕事

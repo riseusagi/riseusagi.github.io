@@ -911,7 +911,9 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb.radio [data-m="radio"] { display: block; }
 .oc-tb.driving.air [data-b="hand"], .oc-tb.driving.air [data-b="horn"] { display: none; }
 .oc-box:has(.oc-touch:not([hidden])) .oc-br { bottom: 200px; }
-.oc-box:has(.oc-touch:not([hidden])) .oc-prompt { bottom: 46%; }
+/* スマホの横画面: 耐久・ブーストなどの案内は、照準や機体に重ならないように画面のいちばん下（ミニマップとボタンの間）へ */
+.oc-box:has(.oc-touch:not([hidden])) .oc-prompt { left: 212px; right: 224px; bottom: max(8px, env(safe-area-inset-bottom)); transform: none; margin-inline: auto; width: fit-content; padding: 5px 12px; font-size: 12.5px; line-height: 1.4; text-align: center; text-wrap: balance; }
+.oc-box:has(.oc-touch.driving:not([hidden])) .oc-prompt { right: 316px; }
 .oc-steer, .oc-pedal { position: absolute; bottom: 14px; display: none; gap: 12px; pointer-events: auto; }
 .oc-touch.driving .oc-steer, .oc-touch.driving .oc-pedal { display: flex; }
 .oc-touch.driving .g3d-zone { display: none; }
@@ -955,7 +957,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
   .oc-job span { font-size: 11.5px; }
   .oc-job em { font-size: 15px; }
   .oc-toast { top: auto; bottom: 182px; font-size: 13px; max-width: 86%; }
-  .oc-box:has(.oc-touch:not([hidden])) .oc-prompt { bottom: 140px; font-size: 13px; }
+  .oc-box:has(.oc-touch:not([hidden])) .oc-prompt { left: 8px; right: 188px; margin-inline: 0 auto; padding: 5px 9px; font-size: 11.5px; text-align: left; }
   .oc-box:has(.oc-touch:not([hidden])) .oc-br { right: 12px; bottom: 140px; }
   .oc-wpn b { font-size: 13px; }
   .oc-wpn span { font-size: 18px; }
@@ -976,7 +978,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
   .oc-touch.driving .oc-tb { right: 84px; bottom: 92px; }
   .oc-box:has(.oc-touch.driving:not([hidden])) .oc-bl { bottom: auto; }
   .oc-box:has(.oc-touch.driving:not([hidden])) .oc-br { bottom: 226px; }
-  .oc-box:has(.oc-touch.driving:not([hidden])) .oc-prompt { bottom: 236px; }
+  .oc-box:has(.oc-touch.driving:not([hidden])) .oc-prompt { right: 8px; margin-inline: auto; bottom: 236px; }
   .oc-panel { padding: 8px; }
   .oc-card { padding: 14px 12px 12px; }
   .oc-item.row { grid-template-columns: auto 1fr; }

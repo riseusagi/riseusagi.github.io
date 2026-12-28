@@ -275,6 +275,15 @@ export class UI {
     if (text) { c.fillStyle = '#111'; c.font = `700 ${Math.round(r * 1.25)}px "Noto Sans JP", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, 0.5); }
     c.restore();
   }
+  // 地図で置いた目印: 針の先がその場所に刺さるピン。k は置いた直後の落ちる動き（0 〜 1）
+  pin(c, x, z, col, s, k = 1, big = 1) {
+    const u = (1 - k) * (1 - k) * 26, q = k < 1 ? 1 + 0.25 * Math.sin(k * Math.PI) : 1;
+    c.save(); c.translate(x, z); c.rotate(-this._rot || 0); c.scale(big / s, big / s);
+    c.fillStyle = 'rgba(0,0,0,0.4)'; c.beginPath(); c.ellipse(0, 0, 5 * k + 1, 2.2 * k + 0.5, 0, 0, Math.PI * 2); c.fill();
+    c.translate(0, -u); c.scale(1 / q, q); c.strokeStyle = 'rgba(0,0,0,0.8)'; c.lineWidth = 2; c.lineJoin = 'round'; c.fillStyle = col;
+    c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(-3, -9, -10, -13, -10, -21); c.arc(0, -21, 10, Math.PI, 0); c.bezierCurveTo(10, -13, 3, -9, 0, 0); c.closePath(); c.stroke(); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(0, -21, 4, 0, Math.PI * 2); c.fill(); c.restore();
+  }
   overlays(c, s, near) {
     const GM = this.GM, P = GM.P, pl = GM.places;
     // GPS の道すじ
@@ -308,7 +317,8 @@ export class UI {
     if (GM.net && GM.net.on) for (const r of GM.net.remotes.values()) if (r.st) this.blip(c, r.pos.x, r.pos.z, '#5dff8a', 5.5, s);
     // 目的地
     const t = pl.target;
-    if (t) this.blip(c, t.x, t.z, t === pl.waypoint ? '#ff5ad8' : t.col === 0xff4a4a ? '#ff4a4a' : t.col === 0xb06aff ? '#c48aff' : '#ffd24a', 6.5, s);
+    const w = pl.waypoint; if (w) this.pin(c, w.x, w.z, '#' + w.col.toString(16).padStart(6, '0'), s, Math.min(1, (performance.now() - (this._pinT || -1e4)) / 180), this._rot === Math.PI ? Math.min(2, devicePixelRatio || 1) : 1);
+    if (t && t !== w) this.blip(c, t.x, t.z, t.col === 0xff4a4a ? '#ff4a4a' : t.col === 0xb06aff ? '#c48aff' : '#ffd24a', 6.5, s);
     void P;
   }
   isNight() { const h = this.GM.hour; return h < 5.8 || h > 18.2; }
@@ -492,7 +502,7 @@ export class UI {
     body.innerHTML = `<div class="oc-mapwrap"><canvas class="oc-bigmap"></canvas>
       <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-n></button><button type="button" data-w>目印を消す</button></div>
       <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}</div>
-      <p class="oc-maphint">地図をクリック（タップ）すると目印を置けます。ドラッグで移動</p></div>`;
+      <p class="oc-maphint">地図を押すとすぐに目印が刺さります。ドラッグで移動</p></div>`;
     const cv = body.querySelector('canvas');
     this.bigMapCv = cv;
     const fit = () => { const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * Math.min(2, devicePixelRatio || 1)); cv.height = Math.round(r.height * Math.min(2, devicePixelRatio || 1)); this.drawBig(); };
@@ -503,30 +513,36 @@ export class UI {
     // 昼の写真と夜の写真（自動はゲームの時刻に合わせる）
     const nb = body.querySelector('[data-n]'), MODE = { auto: '昼夜: 自動', day: '昼の写真', night: '夜の写真' }, nl = () => { nb.textContent = MODE[B.mode]; }; nl();
     nb.onclick = () => { B.mode = { auto: 'day', day: 'night', night: 'auto' }[B.mode]; nl(); this.drawBig(); };
-    body.querySelector('[data-w]').onclick = () => { GM.places.waypoint = null; this.drawBig(); };
+    body.querySelector('[data-w]').onclick = () => { GM.places.waypoint = null; GM.places.aim(); this.drawBig(); };
     cv.addEventListener('wheel', (ev) => { ev.preventDefault(); B.scale = Math.max(0.014, Math.min(2.4, B.scale * (ev.deltaY > 0 ? 1 / 1.2 : 1.2))); this.drawBig(); }, { passive: false });
+    // 目印は押した瞬間に刺す。そのまま地図を動かしたら（ドラッグ）、前の目印に戻す
     let down = null, moved = false;
-    cv.addEventListener('pointerdown', (ev) => { down = { x: ev.clientX, y: ev.clientY, cx: B.cx, cz: B.cz }; moved = false; cv.setPointerCapture(ev.pointerId); });
+    const undo = () => { if (down && !moved) { moved = true; GM.places.waypoint = down.old; } };
+    const drop = () => { if (cv.isConnected && performance.now() - this._pinT < 230) { this.drawBig(); requestAnimationFrame(drop); } };
+    cv.addEventListener('pointerdown', (ev) => {
+      if (ev.button) return;
+      if (down) { undo(); down = null; this.drawBig(); return; } // 2 本目の指
+      const r = cv.getBoundingClientRect(), k = cv.width / r.width, px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k;
+      down = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, cx: B.cx, cz: B.cz, old: GM.places.waypoint, tol: ev.pointerType === 'mouse' ? 5 : 14 }; moved = false; try { cv.setPointerCapture(ev.pointerId); } catch { /* もう離れた */ }
+      GM.places.waypoint = { x: B.cx - (px - cv.width / 2) / B.scale, z: B.cz - (py - cv.height / 2) / B.scale, col: 0xff5ad8, r: 4, label: '目印' };
+      this._pinT = performance.now(); drop();
+    });
     cv.addEventListener('pointermove', (ev) => {
-      if (!down) return;
+      if (!down || ev.pointerId !== down.id) return;
       const k = (cv.width / cv.getBoundingClientRect().width) / B.scale;
       const dx = ev.clientX - down.x, dy = ev.clientY - down.y;
-      if (Math.abs(dx) + Math.abs(dy) > 5) moved = true;
+      if (!moved && Math.hypot(dx, dy) <= down.tol) return; // 指の少しのぶれは動かしたことにしない
+      undo();
       // 地図は北が上: 画面右 = -x（西が右にならないよう x を反転）
       B.cx = down.cx + dx * k; B.cz = down.cz + dy * k;
       this.drawBig();
     });
-    cv.addEventListener('pointerup', (ev) => {
-      if (down && !moved) {
-        const r = cv.getBoundingClientRect(), k = cv.width / r.width;
-        const px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k;
-        const x = B.cx - (px - cv.width / 2) / B.scale, z = B.cz - (py - cv.height / 2) / B.scale;
-        GM.places.waypoint = { x, z, col: 0xff5ad8, r: 4, label: '目印' };
-        GM.places.routeT = 0;
-        this.drawBig();
-      }
-      down = null;
-    });
+    const up = (ev) => {
+      if (!down || ev.pointerId !== down.id) return;
+      if (ev.type === 'pointercancel') undo();
+      down = null; GM.places.aim(); this.drawBig(); // 道すじもすぐに出す
+    };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   }
   drawBig() {
     const cv = this.bigMapCv; if (!cv) return;
