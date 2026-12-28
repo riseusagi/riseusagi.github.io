@@ -196,7 +196,7 @@ export class Ms extends Mech {
   status() {
     const S = this.S, L = [];
     if (S.guard && !this.lite) L.push(`盾 ${this.guardOff > 0 ? '×' : Math.round(this.guardE * 100) + '%'}`);
-    if (S.fly) L.push(`上昇 ${Math.round(this.boostE * 100)}%`);
+    if (S.fly) L.push(`ブースト ${Math.round(this.boostE * 100)}%`);
     if (S.tf) L.push(this.wr ? `ウェイブライダー　${Math.round(this.vel.length() * 3.6)} km/h` : '変形 OK');
     else if (S.fl && this.wr) L.push(`飛行形態　${Math.round(this.vel.length() * 3.6)} km/h`);
     else if (this.msk === 'nu' && this.spOn) L.push(this.fnLock ? `ファンネル 攻撃中 ${Math.round(this.fnLock.pos.distanceTo(this.pos))}m` : `ファンネル バリア ${Math.round(this.fnHp / 90)}%`);
@@ -478,7 +478,7 @@ export class Ms extends Mech {
       const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0)), sl = this.pslash != null, W = this.wr, busy = sl || !!this.gf || !!this.ram || (this.tfK > 0 && this.tfK < 1), s0 = Math.sin(this.yaw), c0 = Math.cos(this.yaw);
       if (this.boostE < 0.02) this.over = true; else if (this.boostE > 0.25) this.over = false;
       const wq = S.swim ? waterAt(this.pos.x, this.pos.z) : null, lvl = wq ? wq.level : -1e9; swim = !!wq && this.pos.y + H * 0.5 < lvl; if (swim !== !!this.swimming) { this.swimming = swim; if (this.pilot && swim) GM.toast('水の中: 速く泳げる', 1.6); if (swim && this.vel.y < -14) this.vel.y = -14; }
-      boost = !!C.boost && mag > 0.1 && !busy; const fly = !!C.up && !!S.fly && !this.over && !W; if (this.tfK > 0) air = true;
+      boost = !!C.boost && mag > 0.1 && !busy && !(S.fly && air && !W && this.over); const fly = !!C.up && !!S.fly && !this.over && !W; if (this.tfK > 0) air = true;
       let vb = this.lite ? S.lite.boost : S.boost;
       if (S.dash && boost) vb += (S.dash - S.boost) * clamp(((C.mx * s0 + C.mz * c0) / mag - 0.6) / 0.35, 0, 1); // Ξ: まっすぐ前へはとても速い
       const vm = swim ? S.swim * (boost ? 1.8 : 1) : (boost ? vb : air ? S.air : S.walk) * (1 + 0.5 * X), rate = (S.dash && boost ? 2 : boost ? 4 : swim ? 2.5 : air ? (S.fly ? 3 : 1.6) : 7) * ag * (this.carry > 0 ? 0.25 : 1), k = 1 - Math.exp(-rate * dt);
@@ -503,7 +503,7 @@ export class Ms extends Mech {
       else if (!C.down || !S.fly) this.vel.y = Math.max(-48, this.vel.y - (S.jump ? 34 - (C.up && this.vel.y > 0 ? 9 : 0) : 22) * dt); // 押し続けると少し高く跳ぶ
       if (C.down && S.fly && !fly && !W) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt));
       if (this.pos.y > fl + 900 && this.vel.y > 0) this.vel.y *= Math.exp(-5 * dt);
-      if (S.fly) { if (fly && !X && !(this.tfK > 0)) this.boostE = Math.max(0, this.boostE - dt * 0.1); else if (!air) this.boostE = Math.min(1, this.boostE + dt * 0.5); }
+      if (S.fly) { if (fly || air) { if (!X && !(this.tfK > 0)) this.boostE = Math.max(0, this.boostE - dt * ((fly ? 0.1 : 0) + (mag > 0.1 && air ? (boost ? 0.04 : 0.02) : 0))); } else this.boostE = Math.min(1, this.boostE + dt * 0.5); } // 空中の横移動も少し使う。変形中は減らない
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => floor(x, z) < this.pos.y + 6; this.wallT = Math.max(0, (this.wallT || 0) - dt);
       if (can(nx, nz) || !can(this.pos.x, this.pos.z)) { this.pos.x = nx; this.pos.z = nz; } else { this.wallT = 0.15; if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; } else { this.vel.x *= -0.2; this.vel.z *= -0.2; } }
       const f2 = floor(this.pos.x, this.pos.z), ny = this.pos.y + this.vel.y * dt;
