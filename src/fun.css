@@ -1341,3 +1341,33 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
   .mbk-tab { display: inline-block !important; }
 }
 .mbk-tab { display: none; padding: 6px 10px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #fff; font: 700 12px var(--sans); cursor: pointer; }
+/* 武器ホイール（wheel.js） */
+.oc-wheel { position: absolute; inset: 0; z-index: 12; display: grid; place-items: center; pointer-events: none; background: radial-gradient(circle at 50% 50%, rgba(4,7,14,.62), rgba(4,7,14,.28) 60%, rgba(4,7,14,.12)); opacity: 0; }
+.oc-wheel[hidden] { display: none; }
+.oc-wheel.in { opacity: 1; transition: opacity .1s; }
+.oc-wheel .ring { overflow: visible; transform: scale(.86); filter: drop-shadow(0 10px 26px rgba(0,0,0,.5)); }
+.oc-wheel.in .ring { transform: none; transition: transform .16s cubic-bezier(.2,1.3,.4,1); }
+.oc-wheel text { text-anchor: middle; font-family: var(--pixel); font-weight: 700; fill: #fff; }
+.oc-wheel .bg { fill: rgba(16,21,34,.86); stroke: rgba(255,255,255,.13); stroke-width: 1; }
+.oc-wheel .rim { fill: rgba(255,255,255,.16); }
+.oc-wheel .hub { fill: rgba(9,12,21,.92); }
+.oc-wheel .tick { fill: none; stroke: rgba(255,255,255,.32); stroke-width: 3; stroke-dasharray: 1.500 7.900; }
+.oc-wheel .a { fill: #e9edf6; } .oc-wheel .b { fill: #98a3b8; } .oc-wheel .c { fill: none; stroke: #5d6880; stroke-width: 1.600; }
+.oc-wheel .am { font-size: 15px; } .oc-wheel .r { fill: #9fabc2; font-weight: 600; font-size: .8em; }
+.oc-wheel .cur .rim { fill: #5aa2ff; }
+.oc-wheel .dry .am { fill: #ff7a6a; }
+.oc-wheel .no svg { opacity: .26; } .oc-wheel .no .am { fill: #7f8aa0; font-size: 12px; }
+.oc-wheel .s { transition: transform .1s; }
+.oc-wheel .s.on { transform: scale(1.055); }
+.oc-wheel .on .bg { fill: #ffc62e; stroke: #fff0bd; } .oc-wheel .on .rim { fill: #ffc62e; }
+.oc-wheel .on .a { fill: #1a1608; } .oc-wheel .on .b { fill: #54430f; } .oc-wheel .on .c { stroke: #b98f1c; }
+.oc-wheel .on .am, .oc-wheel .on .r { fill: #2a2006; }
+.oc-wheel .on.no .bg { fill: #4a5266; stroke: #8d97ad; } .oc-wheel .on.no .rim { fill: #8d97ad; } .oc-wheel .on.no .am { fill: #dfe5f0; } .oc-wheel .on.no svg { opacity: .5; }
+.oc-wheel .ptr { fill: #ffc62e; }
+.oc-wheel .nm { font-size: 19px; } .oc-wheel .nm.long { font-size: 14.500px; }
+.oc-wheel .no2 { font-size: 27px; }
+.oc-wheel .bars text { font-size: 10.500px; fill: #aeb8cc; text-anchor: start; }
+.oc-wheel .bars rect { fill: rgba(255,255,255,.14); } .oc-wheel .bars .v { fill: #5aa2ff; }
+.oc-wheel .tip { font-size: 11px; fill: #ffd66b; }
+.oc-wheel .pad { position: absolute; width: 100px; height: 100px; margin: -50px 0 0 -50px; border-radius: 50%; background: rgba(12,16,28,.5); box-shadow: inset 0 0 0 2px rgba(255,255,255,.4); }
+.oc-wheel .pad s { position: absolute; left: 28px; top: 28px; width: 44px; height: 44px; border-radius: 50%; background: #ffc62e; box-shadow: 0 3px 12px rgba(0,0,0,.5); }

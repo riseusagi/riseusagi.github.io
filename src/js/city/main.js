@@ -47,6 +47,7 @@ import { ragFrom } from './ragdoll.js';
 import { safeLook } from './networld.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
+import { WeaponWheel } from './wheel.js';
 import { Police } from './police.js';
 import { Raf } from './raf.js';
 import { F91 } from './f91.js';
@@ -101,7 +102,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7 · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7・マウスホイール・Q 長押し（一覧から選ぶ） · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -117,6 +118,7 @@ async function boot() {
       <li><b>改造・着せ替え</b>修理・塗装の店でエンジン・ブレーキ・タイヤ・車高・ネオン・外装・ホイール・模様・セッティングまで細かく改造できる。選ぶとすぐ車に見本が出て、決定するまでお金はかからない（登録した車は改造も覚える）。服屋では面白コスチュームや残像などのエフェクト、ボイスチャットの声の加工、好きな色の服、メガネ・帽子・上着・リュック、身長や体つきも変えられる。セーフハウスのクローゼットならただ</li>
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
       <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てして担架で運び、サイレンを鳴らして去っていく。救急車も奪える（★1）</li>
+      <li><b>武器の持ちかえ</b>Q（スマホは「武器」ボタン）を長押しすると武器の一覧が出る。マウスか指を選びたい武器のほうへ倒し、離すと持ちかえる。PC はマウスホイールや数字キーでも変えられる</li>
       <li><b>車内ラジオ</b>車に乗っているあいだ、ラジオの曲が順番に流れる（曲は飛ばせない）。B（スマホは「ラジオ」ボタン）でオン・オフ、音量は設定で。オンラインでは助手席の人にも聞こえる</li>
       <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
     </ul>
@@ -1567,6 +1569,7 @@ void main(){
   }
 
   // ---------------------------------------------------------------- 入力
+  const wheel = GM.wheel = new WeaponWheel(box, { guns: () => CS.guns, clip: () => P.clip, current: () => P.weapon, set: (w) => setWeapon(w), next: (d) => cycleWeapon(d) }, touch);
   const keys = new Set();
   const ms = { l: false, r: false };
   let started = false, visible = true;
@@ -1582,11 +1585,12 @@ void main(){
     if (e.code === 'KeyT' && !e.repeat && net.voice.on) { net.voice.setMute(!net.voice.muted); GM.toast(net.voice.muted ? 'マイクをミュートした' : 'マイクを入れた', 1.5); return; } // ボイスチャット
     if (GM.paused) return;
     if (e.code === 'KeyB' && !e.repeat && (P.car || P.pass)) { radio.toggle(); return; } // ラジオ オン・オフ（助手席では聞く・聞かない）
+    if (e.code === 'KeyQ' && !e.repeat && canWheel()) wheel.press(-1); // 武器ホイール: 長押しで開く、短く押すと前の武器
     if (!e.repeat) pressed.add(e.code);
     keys.add(e.code);
   });
-  addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => { keys.clear(); ms.l = ms.r = false; });
+  addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyQ') wheel.release(!canWheel()); });
+  addEventListener('blur', () => { wheel.release(true); keys.clear(); ms.l = ms.r = false; });
   // マウスを固定する。Windows の Chrome は固定中にたまに飛んだ移動量（数百 px）を出して視点が急に別の向きへ飛ぶので、
   // OS の加速を通さない生の移動量（unadjustedMovement）で固定する。使えないブラウザはふつうに固定
   const plainLock = () => { try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 使えない */ } };
@@ -1634,6 +1638,7 @@ void main(){
     if (performance.now() - lockT < 100) return;
     if (m > 300 && m > mAvg * 5 + 80) return;
     mAvg += (m - mAvg) * 0.2;
+    if (wheel.open) { wheel.move(mx, my); return; }
     const k = 0.0022 * CS.opt.sens;
     if (freeCam) { freeCam.yaw -= mx * k; freeCam.pitch = clamp(freeCam.pitch + my * k, -1.5, 1.5); }
     else if (P.car || P.pass) { camState.oy -= mx * k; camState.op = clamp(camState.op + my * k * 0.8, -2.2, 1.1); camState.idle = 0; }
@@ -1644,6 +1649,7 @@ void main(){
     e.preventDefault();
     if (P.car) camState.zoom = clamp(camState.zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08), 0.6, 2.2);
     else if (GM.scoped) camS.scopeF = clamp(camS.scopeF * (e.deltaY > 0 ? 1.15 : 1 / 1.15), 4, 30); // スコープの倍率
+    else if (wheel.open) wheel.step(e.deltaY > 0 ? 1 : -1);
     else cycleWeapon(e.deltaY > 0 ? 1 : -1);
   }, { passive: false });
   // タッチ
@@ -1671,7 +1677,7 @@ void main(){
         if (k === 'fire') P.tapFire = !P.car && !P.mech; // 短く押しても必ず 1 発（重くて 1 コマの間に離しても撃つ）
         else if (k === 'enter') { if (P.car || P.mech || P.pass) exitT = 0; else pressed.add('KeyF'); } // 降りるのは長押し（誤って触れても降りない）
         else if (k === 'jump') pressed.add('Space');
-        else if (k === 'wpn') { if (P.mech) pressed.add('KeyE'); else cycleWeapon(1); }
+        else if (k === 'wpn') { if (P.mech) pressed.add('KeyE'); else if (canWheel()) { const r = b.getBoundingClientRect(), o = box.getBoundingClientRect(); wheel.press(1, r.left - o.left + r.width / 2, r.top - o.top + r.height / 2); } }
         else if (k === 'act') pressed.add('KeyE');
         else if (k === 'cam') pressed.add('KeyV');
         else if (k === 'maxm') pressed.add('KeyR');
@@ -1679,6 +1685,12 @@ void main(){
         else if (k === 'aim') P.touchAim = !P.touchAim;
         else if (k === 'radio') radio.toggle();
       });
+    }
+    { // 武器ボタン: 押したままの指をスティックのように倒して選ぶ
+      const b = T.querySelector('[data-b="wpn"]'); let id = null, x = 0, y = 0;
+      b.addEventListener('pointerdown', (e) => { id = e.pointerId; x = e.clientX; y = e.clientY; try { b.setPointerCapture(id); } catch { /* もう離れた */ } });
+      b.addEventListener('pointermove', (e) => { if (e.pointerId !== id) return; wheel.move(e.clientX - x, e.clientY - y); x = e.clientX; y = e.clientY; });
+      for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, (e) => { if (e.pointerId === id) { id = null; wheel.release(ev === 'pointercancel' || !canWheel()); } });
     }
     // 操作の部品に触れた = 画面は見えていて、上に何も重なっていない。それでも「止まっている」扱いなら解く
     T.addEventListener('pointerdown', () => {
@@ -1705,6 +1717,7 @@ void main(){
   });
   const k = (...c) => c.some((x) => keys.has(x));
 
+  function canWheel() { return !P.car && !P.mech && !P.pass && !P.dead && !P.busted && !freeCam && !GM.paused; }
   function cycleWeapon(dir) {
     const own = WEAPON_ORDER.filter((w) => w === 'fist' || w in CS.guns);
     let i = own.indexOf(P.weapon);
@@ -2198,11 +2211,11 @@ void main(){
     P.person.punch = Math.max(0, P.person.punch - dt * 3); // 殴る動き（約 0.33 秒）
     const can = !P.dead && P.ragT <= 0 && !P.car && !P.freeze && !P.climb;
     P.aim = can && (ms.r || (touch && P.touchAim)) && !W.melee;
-    const fire = can && (ms.l || (tb.fire && tb.fire.on) || P.tapFire);
+    const fire = can && !wheel.open && (ms.l || (tb.fire && tb.fire.on) || P.tapFire);
     P.tapFire = false;
     // 武器の切り替え
     for (let i = 0; i < WEAPON_ORDER.length; i++) if (pressed.has('Digit' + (i + 1))) setWeapon(WEAPON_ORDER[i]);
-    if (pressed.has('KeyQ')) cycleWeapon(-1);
+    if (wheel.down && !can) wheel.release(true);
     // リロード（リロードなしのチート中はしない）
     if (GM.cheats.noreload) P.reloadT = 0;
     if (P.reloadT > 0) {
