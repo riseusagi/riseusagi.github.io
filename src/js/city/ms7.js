@@ -534,7 +534,7 @@ export class Ms extends Mech {
       const on = Math.abs(wrapA(faceYaw - this.yaw)) < (W ? 1.2 : 0.35), up = (w.arm || '').includes('R') ? this.aR : (w.arm || '') ? this.aL : 1;
       if (C.fire && !busy && on && !this.salvo) {
         if (w.t === 'punch') { const L = ['pR', 'pL', 'kick']; this.startMelee(L[this.combo++ % 3]); }
-        else if (sub ? this.subT <= 0 && this.subK >= (w.arm || this.msk === 'nu' || (S.tf && !W) ? 0.95 : 0.4) && up > 0.7 : this.fireT <= 0 && up > 0.7) { if (sub) this.subT = Math.max(this.subT + w.cd, 0); else this.fireT = Math.max(this.fireT + w.cd * (X ? 0.7 : 1), 0); this.m.root.updateMatrixWorld(true); this.use(w); }
+        else if (sub ? this.subT <= 0 && this.subK >= (w.arm || this.msk === 'nu' || (S.tf && !W) ? 0.95 : 0.4) && up > 0.7 : this.fireT <= 0 && up > 0.7) { if (sub) this.subT = Math.max(this.subT, -dt) + w.cd; else this.fireT = Math.max(this.fireT, -dt) + w.cd * (X ? 0.7 : 1); this.m.root.updateMatrixWorld(true); this.use(w); }
       }
       if (C.slash && !busy && W) { if (this.ramT <= 0) { this.ramT = 2.2; this.ram = { t: 0, h: new Set(), T: this.slashTarget(260) }; GM.audio.boost(this.pos, 2); GM.audio.saber(this.pos); GM.camShake(0.5); } }
       else if (C.slash && !busy) this.startMelee(S.claw ? (this.combo++ % 2 ? 'pL' : 'pR') : 'slash');
@@ -584,7 +584,8 @@ export class Ms extends Mech {
     if (Q.air) { this.cAir = (this.cAir || 0) + dt; this.cLand = 0; } else { if (this.cAir > 0.35) this.cLand = 0.12; this.cAir = 0; }
     const free = !this.pslash && !(this.subK > 0) && !(this.aR > 0.02), S = this.aR > 0.05 && !this.subK ? 'S' : '', q = side ? (vL > 0 ? '_l' : '_r') : '';
     let n = 'idle'; this.cT = (this.cT || 0) + dt; let t = this.cT;
-    if (this.tfK > 0) n = ''; else if (this.state === 'fall' || (this.empty && !Q.air)) n = 'park';
+    if (this.tfK >= 1) n = ''; else if (this.tfK > 0 && this.wr) { n = V.c; t = V.t; } // 変形し始め: その時の姿勢のまま、少しずつほどく（msclip.js）
+    else if (this.state === 'fall' || (this.empty && !Q.air)) n = 'park';
     else if (Q.air) n = (Q.boost || sp > 24 ? (back ? 'bstb' : 'bst') : 'fly') + S + (Q.boost || sp > 6 ? q : '');
     else if (Q.boost) n = (back ? 'runb' : 'run') + S + q;
     else if (sp > 1.2) { n = (back ? 'back' : 'walk') + S + q; const f = this.ph / (Math.PI * 2) * (back ? -1 : 1); t = (f - Math.floor(f)) * M_LEN(this.m, n); }
@@ -592,7 +593,7 @@ export class Ms extends Mech {
     else { n += S; }
     if (n !== 'land' && !Q.air) this.cLand = 0;
     const g = Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z), rel = wrapA(Math.atan2(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z) - this.yaw);
-    V.c = n; V.t = t; V.aR = this.aR; V.sub = this.tfK > 0 && this.tfK < 1 ? 0 : this.tfK >= 1 && this.hml ? Math.max(this.subK, 0.1) : this.subK; V.pit = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - this.height * 0.72, g), -1.2, 1.2) : 0; V.rel = clamp(rel, -1.2, 1.2); V.look = this.pilot && this.state !== 'fall' ? 1 : 0;
+    V.c = n; V.t = t; V.aR = this.aR; V.sub = this.tfK > 0 && this.tfK < 1 ? this.subK * Math.max(0, 1 - this.tfK * 5) : this.tfK >= 1 && this.hml ? Math.max(this.subK, 0.1) : this.subK; V.pit = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - this.height * 0.72, g), -1.2, 1.2) : 0; V.rel = clamp(rel, -1.2, 1.2); V.look = this.pilot && this.state !== 'fall' ? 1 : 0;
     V.m = this.tfK > 0 ? 0 : this.pslash != null ? (this.swing ? 1 : 2) : this.holdK > 0.05 ? 4 : this.guardT > 0 && this.state !== 'fall' ? 3 : 0; V.sa = V.m === 4 ? this.holdUp || 0 : Q.sa; V.roll = Q.air || Q.boost ? Q.roll : 0;
     V.sq = V.m === 4 ? this.holdK * (0.15 + 0.85 * (this.squatK || 0)) : 0; V.limp = this.state === 'fall' ? clamp(this.fallT, 0, 1) : 0; V.hit = this.flinch || 0; V.kick = this.recoil || 0; V.air = Q.air ? 1 : 0;
     clipPose(this.m, V, dt); this.low = this.m.clip.low;

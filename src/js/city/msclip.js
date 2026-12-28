@@ -31,7 +31,7 @@ export function clipPose(M, V, dt) {
     if (f < 1) { g.position.lerp(_a.fromArray(C.from, o), 1 - f); _s.slerp(_r.fromArray(C.from, o + 3), 1 - f); g.position.toArray(cur, o); _s.toArray(cur, o + 3); }
     g.quaternion.copy(_s);
   });
-  const m = V.m || 0, sa = V.sa || 0, u = (sa + 1) / 2, sub = V.sub || 0, e = V.c ? sub * sub * (3 - 2 * sub) : 0, aR = V.aR || 0, limp = V.limp || 0, rest = !V.c;
+  const mx = clamp((M.tf.x || 0) / 0.45, 0, 1), mw = mx * mx * (3 - 2 * mx), m = V.m || 0, sa = V.sa || 0, u = (sa + 1) / 2, sub = V.sub || 0, e = V.c && mw < 1 ? sub * sub * (3 - 2 * sub) : 0, aR = V.aR || 0, limp = V.limp || 0, rest = !V.c || mw >= 1; // mw 変形で元の姿勢がほどける割合（下の morphing）
   if (m) W.m = m; const cut = W.m === 1 || W.m === 2, slash = m === 1 || m === 2;
   sm('R', slash || m === 4 ? 1 : 0, slash ? 26 : 10); sm('L', slash || m === 3 || m === 4 ? 1 : 0, 16); sm('leg', (slash && !V.air) || m === 4 ? 1 : 0, 14);
   // ---- 体
@@ -74,6 +74,12 @@ export function clipPose(M, V, dt) {
     _b.copy(C.ax).applyQuaternion(B.gun.getWorldQuaternion(_q)).normalize(); dir(_a, (V.pit || 0) + (V.kick || 0) * 0.1, V.rel || 0);
     _s.setFromUnitVectors(_b, _a); if (kA < 1) _s.slerp(ONE, 1 - kA); // 世界で回す分 → 肩の中で回す分
     S.quaternion.premultiply(_s.premultiply(_r.copy(pq).invert()).multiply(pq));
+  }
+  // ---- 変形（morphing）: いったん直立に戻さず、走る・飛ぶ・構えるなどの姿勢を、部品が動くのに合わせて少しずつほどく（戻るときは逆）
+  if (mw > 0) {
+    for (const g of C.B) { g.position.lerp(g.userData.p0, mw); g.quaternion.slerp(ONE, mw); }
+    if (B.root) { B.root.position.multiplyScalar(1 - mw); B.root.rotation.z *= 1 - mw; }
+    C.low *= 1 - mw;
   }
   // ---- ハイパー・メガ・ランチャー: 構えたときだけ出て、左手で腰だめに持つ（元の動きの邪魔にならないように、ふだんはしまっておく）
   const g = B.hml, wf = M.tf.x >= 1; g.visible = e > 0.02; M.tf.wh.visible = wf && sub > 0.02;
