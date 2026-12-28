@@ -1,7 +1,6 @@
 // 世界の定義（すべて座標からの決定的な関数）: 都市度・地形の高さ・道路網・街区・信号・地名
 import { simplex2, hash01, smooth } from './noise.js';
 import { airfieldAt, paveAt, AF_M } from './airfield.js';
-import { hwySurf, hwyCut, hwyTouches, hwyNear } from './hwy.js';
 
 export const G = 100;          // 道路グリッドの間隔(m)。1チャンク = 1セル = G×G
 export const ART = 6 * G;      // 幹線道路の間隔
@@ -520,8 +519,7 @@ export function cellInfo(cx, cz) {
     // 段差（縁石）がある辺: 道路側、または隣が田園
     b.cW = W || !nb(-1, 0); b.cE = E || !nb(1, 0); b.cS = S || !nb(0, -1); b.cN = N || !nb(0, 1);
     c.block = b;
-    c.hwy = hwyTouches(cx, cz); // 高速道路がかかる区画（建物は残りの四角に建てる）
-    if (!c.park && !c.hwy) c.fac = facilityOf(cx, cz, type, c.dist, b);
+    if (!c.park) c.fac = facilityOf(cx, cz, type, c.dist, b);
     if (c.fac === 'school' || c.fac === 'church' || c.dist === 'danchi' || c.dist === 'rich' || c.dist === 'resort') c.lawn = true;
     if (c.dist === 'ind' || c.dist === 'port' || c.fac === 'gas' || c.fac === 'parking' || c.fac === 'super' || c.fac === 'mall') c.lawn = false;
   }
@@ -555,7 +553,6 @@ function surfH(x, z, u, mask, mm = 0, onRoad = false) {
   if (mm > 0) { h += mountainHeight(x, z, mm); if (!onRoad) for (let i = 0; i < terrainCuts.length; i++) h = terrainCuts[i](x, z, h); }
   if (u < 0.36) h += (carve(x, z, h, onRoad) - h) * (1 - smooth(0.28, 0.36, u));
   if (u >= 0.32) h = carvePond(x, z, h);
-  if (!onRoad) h = hwyCut(x, z, h); // 高速道路の切り通し・坂の下
   return airBlend(x, z, h);
 }
 // 空港: 土地は平らに、まわり AF_M m で元の地形へなじませる
@@ -834,17 +831,8 @@ export function groundInfo(x, z, normal = true, nc = null) {
 }
 export function heightAt(x, z) { return groundInfo(x, z, false).h; }
 // 物理用: y が道（橋）より 1.2m 以上低いなら橋の下の地面（川に落ちた車・橋をくぐるボート）
-const HG = { h: 0, surf: SURF.ASPHALT, onRoad: true, roadM: -5, u: 0, wild: 0, nx: 0, ny: 1, nz: 0 }; // 高速道路の床
 const UG = { h: 0, surf: SURF.DIRT, onRoad: false, roadM: 99, u: 0, wild: 0, nx: 0, ny: 1, nz: 0 };
 export function groundAt(x, z, y, normal = true, nc = null) {
-  if (y !== undefined) {
-    const s = hwySurf(x, z, y);
-    if (s) {
-      const g = groundInfo(x, z, false);
-      // 坂の下・終点で道に重なる所は、道の高さのまま
-      if (s.h > g.h - 0.02 && !(g.onRoad && s.h - g.h < 0.7)) { HG.h = s.h; HG.u = g.u; HG.nx = s.nx; HG.ny = s.ny; HG.nz = s.nz; if (nc) nc.ok = false; return HG; }
-    }
-  }
   for (let i = 0; i < groundHooks.length; i++) { const r = groundHooks[i](x, z, y, normal); if (r) { if (nc) nc.ok = false; return r; } }
   const g = groundInfo(x, z, normal, nc);
   if (y === undefined || !g.onRoad || y > g.h - 1.2) return g;
@@ -860,7 +848,6 @@ export function groundAt(x, z, y, normal = true, nc = null) {
 }
 // 人の足もとの高さ。橋の下（道より 1.2m 以上低いところ）にいるなら橋の下の地面
 export function floorAt(x, z, y) {
-  const hs = hwySurf(x, z, y); if (hs) { const v = hs.h, g = groundInfo(x, z, false).h; if (v > g - 0.02) return v; }
   for (let i = 0; i < floorHooks.length; i++) { const v = floorHooks[i](x, z, y); if (v !== null) return v; }
   const g = groundInfo(x, z, false);
   if (y < g.h - 1.2 && g.onRoad) { const u = smoothHeightAt(x, z, true); if (u < g.h - 1.4) return u; }

@@ -37,7 +37,7 @@ export function shopAt(cx, cz) {
   if (shopCache.has(key)) return shopCache.get(key);
   let r = null;
   const c = cellInfo(cx, cz);
-  if (c.block && !c.park && !c.hwy) {
+  if (c.block && !c.park) {
     const b = c.block, h = hash01(cx, cz, 555);
     let kind = null;
     if (c.type === 3) kind = h < 0.03 ? 'gun' : h < 0.065 ? 'cloth' : h < 0.115 ? 'food' : h < 0.135 ? 'dealer' : h < 0.16 ? 'garage' : h < 0.175 ? 'hospital' : null;

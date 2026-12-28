@@ -4,7 +4,6 @@ import { COSTUMES, EFFECTS } from './costumes.js';
 import { VOICE_FX, safeVfx } from './voicefx.js';
 import { FISH_KINDS } from './leisure.js';
 import { frame as railFrame } from './rail.js';
-import { HWY } from './hwy.js';
 import { G, ROADS, lineClass, segExists, nodeS, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS } from './world.js';
 
 // 地図の山（未開拓地）の色。マスごとにキャッシュ
@@ -228,14 +227,6 @@ export class UI {
   }
   // 鉄道（高架は実線、地下鉄は点線）と駅
   railMap(c, cx0, cz0, R, s) {
-    // 高速道路
-    c.save(); c.lineCap = 'butt'; c.lineJoin = 'round';
-    for (const [w, col] of [[Math.max(20, 6 / s), '#0c4a34'], [Math.max(14, 3.6 / s), '#3fcf94']]) {
-      c.strokeStyle = col; c.lineWidth = w; c.beginPath();
-      for (const P of HWY) { let on = false; const st = s < 0.1 ? 8 : 3; for (let i = 0; i <= P.segs; i += st) { const q = P.closed ? i % P.n : Math.min(i, P.n - 1), x = P.X[q], z = P.Z[q], inR = Math.abs(x - cx0) < R + 120 && Math.abs(z - cz0) < R + 120; if (inR && on) c.lineTo(x, z); else if (inR) c.moveTo(x, z); on = inR; } }
-      c.stroke();
-    }
-    c.restore();
     const rail = this.GM.rail; if (!rail) return;
     const f = {};
     for (const L of rail.mapLines()) {

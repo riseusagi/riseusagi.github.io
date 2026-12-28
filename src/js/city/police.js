@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { G, ROADS, lineClass, segExists, lineCenter, nodeS, nodePos, segAt, segFrac, roadQuery, lanePoint, heightAt, groundInfo, floorAt, urban, coastDist, waterAt } from './world.js';
 import { clamp } from './noise.js';
-import { hwySurf, hwyRoute, hwyPick, hwyLane } from './hwy.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { Mech } from './mech.js';
@@ -51,7 +50,6 @@ const key = (cx, cz) => (cx + 30000) * 60000 + (cz + 30000);
 
 // A*: (x0,z0) → (x1,z1) の道すじ（点の列）
 // block: 通りにくい交差点（key の Set。救急車が詰まった所をさける）
-const _hv = new THREE.Vector3();
 export function findPath(x0, z0, x1, z1, maxExp = 4000, block = null) {
   const S = ends(x0, z0), T = ends(x1, z1);
   const pts = [];
@@ -319,10 +317,10 @@ export class Police {
     c.color = 0x0d0f14;
   }
   setBar(c, on) { c.cop.on = on; c.cop.bar[0].material = on ? this.mOn[0] : this.mOff[0]; c.cop.bar[1].material = on ? this.mOn[1] : this.mOff[1]; }
-  makeCar(x, z, yaw, speed, type = 'sedan', y = heightAt(x, z)) {
+  makeCar(x, z, yaw, speed, type = 'sedan') {
     const GM = this.GM;
     const c = new Vehicle(type, CARS[type], { color: 0x0d0f14, scene: GM.scene, plateTex: GM.M.plateTex });
-    c.spawn(x, y, z, yaw, speed);
+    c.spawn(x, heightAt(x, z), z, yaw, speed);
     GM.world.add(c.body);
     this.livery(c);
     c.assist.steer = false;
@@ -352,18 +350,7 @@ export class Police {
     const GM = this.GM, fp = GM.focusPos(), cam = GM.camera;
     cam.getWorldDirection(_v);
     let far = null;
-    const onH = hwySurf(fp.x, fp.z, fp.y + 0.6); // 高速道路の上にいる: 高速の上に出す
     for (let tries = 0; tries < 14; tries++) {
-      if (onH) {
-        const k = hwyPick(fp.x, fp.z, 95, 240); if (!k) break;
-        const q = hwyLane(k.P, k.f, 1, 0, {}); if (q.tx * (fp.x - q.x) + q.tz * (fp.z - q.z) < 0) hwyLane(k.P, k.f, -1, 0, q);
-        const dd = Math.hypot(q.x - cam.position.x, q.z - cam.position.z);
-        if (tries < 10 && dd < 220 && ((q.x - cam.position.x) * _v.x + (q.z - cam.position.z) * _v.z) / dd > 0.3) continue;
-        if (GM.allCars().some((c) => (c.body.pos.x - q.x) ** 2 + (c.body.pos.z - q.z) ** 2 < 196)) continue;
-        const type = this.level >= 4 && Math.random() < 0.4 ? 'suv' : this.level >= 3 && Math.random() < 0.45 ? 'muscle' : 'sedan';
-        const c = this.makeCar(q.x, q.z, Math.atan2(q.dx, q.dz), 18, type, q.y);
-        c.cop.mode = 'chase'; this.setBar(c, true); c.cop.crew = type === 'suv' ? 3 : 2; this.cars.push(c); return c;
-      }
       // 近くに道がない（砂浜など）ときは、いちばん近い道から出す
       if (tries >= 10 && !far) { far = this.farRoad(fp, 60) || {}; }
       const ang = Math.random() * Math.PI * 2, r = (tries < 5 ? 95 : 140) + Math.random() * 80;
@@ -1040,7 +1027,7 @@ export class Police {
       if (P.car && P.car.spec.tank && !P.car.exploded && !this.mechMode && !this.zeon && this.mechT <= 0) { this.mechT = 60; this.startMechs(); }
     }
     // 見つかっているか
-    this.seenFlag = false; GM.camera.getWorldDirection(_hv);
+    this.seenFlag = false;
     for (const c of [...this.cars]) {
       const b = c.body;
       const d = b.pos.distanceTo(fp);
@@ -1054,8 +1041,6 @@ export class Police {
       if (c.cop.seeT <= 0) { c.cop.seeT = 0.35 + Math.random() * 0.15; c.cop.sees = d < 110 && GM.lineClear(b.pos.x, b.pos.y + 1.2, b.pos.z, fp.x, fp.y + 1.2, fp.z); }
       if (c.cop.sees && this.level > 0) this.spotted();
       if (d > (this.level > 0 && c.cop.mode === 'chase' ? 900 : 420)) { this.removeCar(c); continue; }
-      // 高速の上と下に分かれてしまった車は、見えない所で引き上げて出しなおす
-      if (c.cop.mode === 'chase' && this.level > 0 && d > 60 && !hwySurf(b.pos.x, b.pos.z, b.pos.y + 0.6) !== !hwySurf(fp.x, fp.z, fp.y + 0.6)) { c.cop.hwT = (c.cop.hwT || 0) + dt; if (c.cop.hwT > 7 && (d > 170 || (b.pos.x - GM.camera.position.x) * _hv.x + (b.pos.z - GM.camera.position.z) * _hv.z < 0)) { this.removeCar(c); continue; } } else c.cop.hwT = 0;
       const m = c.cop.mode;
       c.lights = GM.night > 0.45;
       if (m === 'chase' && this.level > 0) {
@@ -1073,7 +1058,7 @@ export class Police {
           else c.cop.stopT = 0;
         } else {
           c.cop.pathT -= dt;
-          if (c.cop.pathT <= 0 || !c.cop.path) { c.cop.pathT = 1.6 + Math.random() * 0.6; const tp = c.cop.sees || this.level === 0 ? fp : this.lastPos; c.cop.path = hwyRoute(b.pos, tp) || findPath(b.pos.x, b.pos.z, tp.x, tp.z, 2500); }
+          if (c.cop.pathT <= 0 || !c.cop.path) { c.cop.pathT = 1.6 + Math.random() * 0.6; const tp = c.cop.sees || this.level === 0 ? fp : this.lastPos; c.cop.path = findPath(b.pos.x, b.pos.z, tp.x, tp.z, 2500); }
           navDrive(c, c.cop.path, dt, { vmax: this.level >= 3 ? 40 : 32, avoid: GM.traffic.cars });
         }
       } else if (m === 'stop' || m === 'wait') {

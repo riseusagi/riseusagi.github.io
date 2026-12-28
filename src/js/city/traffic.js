@@ -1,10 +1,9 @@
 // 交通（NPC の車）: 道路網に沿った経路、純追従ステアリング、信号・前方車両に合わせた速度制御、衝突後の挙動
 import * as THREE from 'three';
 import {
-  G, ROADS, lineClass, segExists, nodeS, nodePos, segAt, segFrac, nodeClear, nodeSignalized, nodeCrossing, signalState, lanePoint, roadQuery, urban, heightAt, groundAt, cellInfo,
+  G, ROADS, lineClass, segExists, nodeS, nodePos, segAt, segFrac, nodeClear, nodeSignalized, nodeCrossing, signalState, lanePoint, roadQuery, urban, heightAt, cellInfo,
 } from './world.js';
 import { clamp } from './noise.js';
-import { HWY, hwyAt, hwyLane, hwyPick, hwySurf, hwyNear, RAMP_O, RAMP_W } from './hwy.js';
 import { Vehicle } from './vehicle.js';
 import { CARS, CAR_COLORS, SPORT_COLORS, TRAFFIC_MIX } from './cars.js';
 
@@ -63,42 +62,8 @@ export class Traffic {
     }
     P.push(p);
   }
-  // ---- 高速道路。h: { P 線, f 点の番号, dir, lane, ramp 出口の坂 }
-  hwyPath(ai, P, f, dir, lane) { ai.path = []; ai.pi = 0; ai.edge = null; ai.hw = { P, f, dir, lane, ramp: null }; this.extendHwy(ai); }
-  extendHwy(ai) {
-    const h = ai.hw, P = h.P, v = 25 * ai.drv, p = {};
-    const put = (q, sp) => this.pushPoint(ai, q.x, q.z, sp);
-    // 曲がり角をなめらかに（A から B へ、角は 2 つの向きの交点）
-    const turn = (A, B, sp) => { const c = A.dx * B.dz - A.dz * B.dx, t = Math.abs(c) < 0.05 ? 0 : ((B.x - A.x) * B.dz - (B.z - A.z) * B.dx) / c, C = { x: A.x + A.dx * t, z: A.z + A.dz * t }; for (let k = 1; k <= 6; k++) { const q = k / 7, u = 1 - q; this.pushPoint(ai, u * u * A.x + 2 * u * q * C.x + q * q * B.x, u * u * A.z + 2 * u * q * C.z + q * q * B.z, sp); } put(B, sp + 2); };
-    const ground = (A) => { // 一般道へ右に曲がって出る
-      const x = A.x + A.dx * 6, z = A.z + A.dz * 6, rq = roadQuery(x, z, 12); if (!rq) { ai.state = 'wreck'; return; }
-      const dir = -A.dz * rq.tx + A.dx * rq.tz > 0 ? 1 : -1, cls = lineClass(rq.i), ln = ROADS[cls].lanes - 1; ai.hw = null;
-      lanePoint(rq.a, rq.i, rq.s + dir * 9, dir, ln, _lp); turn(A, { x: _lp.x, z: _lp.z, dx: _lp.dx, dz: _lp.dz }, 6);
-      ai.edge = { a: rq.a, i: rq.i, k: segAt(rq.a, rq.i, rq.s + dir * 9), dir, lane: ln }; ai.cursor = rq.s + dir * 9;
-    };
-    for (let k = 0; k < 12; k++) {
-      if (h.ramp) { // 出口の坂
-        const r = h.ramp; let u = (h.f - r.bot) * r.dir; if (P.closed) u = ((u % P.n) + P.n + 20) % P.n - 20;
-        if (u <= r.fl + 0.75) { const q = ai.path[ai.path.length - 1]; hwyAt(P, r.bot, p); return ground({ x: q.x, z: q.z, dx: p.tx * h.dir, dz: p.tz * h.dir }); }
-        const w = clamp((r.len - u) / 5, 0, 1), o = r.sd * ((0.6 + 3.5 * 1.5) * (1 - w) + (RAMP_O + RAMP_W / 2) * w); hwyAt(P, h.f, p); this.pushPoint(ai, p.x - p.tz * o, p.z + p.tx * o, Math.min(v, 7 + u * 0.8)); h.f += h.dir * Math.min(1, Math.max(0.3, u - r.fl - 0.7)); continue;
-      }
-      hwyLane(P, h.f, h.dir, h.lane, p); put(p, v);
-      const f0 = h.f; h.f += h.dir; if (P.closed) h.f = ((h.f % P.n) + P.n) % P.n;
-      const passed = (g) => { let d = (g - f0) * h.dir; if (P.closed) d = ((d % P.n) + P.n) % P.n; return d >= 0 && d < 1; };
-      if (P.closed && h.lane === 1) for (const Q of HWY) if (Q.j >= 0 && Q.sd === h.dir && passed(((Q.j - h.dir * 2 + P.n) % P.n)) && Math.random() < 0.3) { // 放射線へ
-        const A = { x: p.x, z: p.z, dx: p.dx, dz: p.dz }, B = hwyLane(Q, 2, 1, 1, {}); turn(A, B, 9); h.P = Q; h.f = 3; h.dir = 1; return;
-      }
-      if (h.lane === 1) for (const r of P.ramps) if (r.sd === h.dir && r.dir === -h.dir && passed(r.top) && Math.random() < 0.3) { h.ramp = r; h.f = r.top; break; }
-      if (!P.closed && h.dir < 0 && h.f < 2) { // 環状線へ合流（右へ）
-        const A = { x: p.x, z: p.z, dx: p.dx, dz: p.dz }, N = HWY[0], d = P.sd, f = ((P.j + d * 2) % N.n + N.n) % N.n; turn(A, hwyLane(N, f, d, 1, {}), 9); h.P = N; h.dir = d; h.lane = 1; h.f = ((f + d) % N.n + N.n) % N.n; return;
-      }
-      if (!P.closed && h.dir > 0 && h.f > P.n - 1.7) return ground({ x: p.x, z: p.z, dx: p.dx, dz: p.dz });
-      if (Math.random() < 0.012 && !P.ramps.some((r) => Math.abs(r.top - h.f) < 40)) h.lane = 1 - h.lane;
-    }
-  }
   // 現在の辺の残りを追加し、交差点で次の辺を選ぶ
   extend(ai) {
-    if (ai.hw) return this.extendHwy(ai);
     const e = ai.edge;
     const cls = lineClass(e.i);
     const nodeK = e.dir > 0 ? e.k + 1 : e.k, sEnd = nodeS(e.a, e.i, nodeK);
@@ -173,7 +138,6 @@ export class Traffic {
   // at: 出す場所の中心（オンラインのホストが、ほかの人のまわりに出すとき）。なければ自分のまわり
   trySpawn(player, camera, at = null) {
     const pp = player.body.pos, o = at || pp;
-    if (this.spawnHwy(player, camera, o)) return null;
     for (let tries = 0; tries < 10; tries++) {
       const ang = Math.random() * Math.PI * 2, r = 65 + Math.random() * 200;
       const x = o.x + Math.cos(ang) * r, z = o.z + Math.sin(ang) * r;
@@ -217,31 +181,6 @@ export class Traffic {
     }
     return null;
   }
-  // 高速道路の上に 1 台出す。自分が高速にいるときは多め
-  spawnHwy(player, camera, o) {
-    const on = o.y !== undefined && hwySurf(o.x, o.z, o.y + 0.5); if (Math.random() > (on ? 0.6 : 0.3)) return false;
-    let have = 0; for (const c of this.cars) if (c.ai && c.ai.hw && (c.body.pos.x - o.x) ** 2 + (c.body.pos.z - o.z) ** 2 < 330 * 330) have++;
-    const k = hwyPick(o.x, o.z, 90, 320); if (!k || have >= Math.min(on ? 26 : 12, k.n * (on ? 0.6 : 0.3)) * this.density * (this.srvK ?? 1)) return false;
-    const { P, f } = k; if (!P.closed && (f < 8 || f > P.n - 25)) return false;
-    const dir = Math.random() < 0.5 ? 1 : -1, lane = Math.random() < 0.55 ? 1 : 0, q = hwyLane(P, f, dir, lane), pp = player.body.pos;
-    if (this.avoid && this.avoid(q.x, q.z, 90)) return false;
-    const dx = q.x - camera.position.x, dz = q.z - camera.position.z, dd = Math.hypot(dx, dz), cf = camera.getWorldDirection(new THREE.Vector3());
-    if (dd < 230 && (dx * cf.x + dz * cf.z) / dd > 0.25) return false;
-    for (const c of this.cars) { const b = c.body.pos; if ((b.x - q.x) ** 2 + (b.z - q.z) ** 2 < 26 * 26) return false; }
-    if ((pp.x - q.x) ** 2 + (pp.z - q.z) ** 2 < 40 * 40) return false;
-    const ai = { drv: 0.86 + Math.random() * 0.26, state: 'drive', stunT: 0, stuckT: 0, waitT: 0, honkT: 0, path: [], pi: 0 };
-    this.hwyPath(ai, P, f, dir, lane);
-    const car = this.makeCar(q.x, q.z); car.ai = ai; car.assist.steer = false;
-    car.spawn(q.x, q.y, q.z, Math.atan2(q.dx, q.dz), 20 * ai.drv);
-    this.world.add(car.body); this.cars.push(car); if (this.onSpawn) this.onSpawn(car);
-    return true;
-  }
-  makeCar(px, pz) {
-    const type = pickType(urban(px, pz)), spec = CARS[type];
-    const color = type === 'taxi' ? 0xf2c21b : spec.geo.sporty ? SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)] : type === 'truck' ? 0xe9e9e6 : CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
-    const pl = this.pool && this.pool.get(type);
-    return new Vehicle(type, spec, { color, scene: this.scene, plateTex: this.M.plateTex, model: pl && pl.length ? pl.pop() : null });
-  }
   ghostify(car) {
     const b = car.body;
     car.ghost = true; car.gv = Math.max(0, car.vf || 0); car.gyaw = Math.atan2(b.ax[2].x, b.ax[2].z);
@@ -277,9 +216,7 @@ export class Traffic {
       car.gyaw += d * Math.min(1, 9 * dt);
     }
     const fx = Math.sin(car.gyaw), fz = Math.cos(car.gyaw), hl = car.spec.geo.wb / 2;
-    // 高速道路の上・下: いまの高さに近い床
-    const near = hwyNear(x, z, 3), y0 = b.pos.y + 0.6, gh = (a, c) => (near ? groundAt(a, c, y0, false).h : heightAt(a, c));
-    const hf = gh(x + fx * hl, z + fz * hl), hb = gh(x - fx * hl, z - fz * hl);
+    const hf = heightAt(x + fx * hl, z + fz * hl), hb = heightAt(x - fx * hl, z - fz * hl);
     const pitch = Math.atan2(hf - hb, hl * 2);
     _e.set(-pitch, car.gyaw, 0, 'YXZ');
     b.q.setFromEuler(_e);
@@ -408,10 +345,9 @@ export class Traffic {
       ai.stunT -= dt; I.up = 0; I.down = 0.6; I.steer = 0;
       if (ai.stunT <= 0) {
         if (up.y < 0.6 || car.health < 250) { ai.state = 'wreck'; return; }
-        const f = b.ax[2], hs = hwySurf(b.pos.x, b.pos.z, b.pos.y + 0.5);
-        if (hs && !hs.ramp) { hwyAt(hs.P, hs.f, _np); const d = _np.tx * f.x + _np.tz * f.z > 0 ? 1 : -1; this.hwyPath(ai, hs.P, hs.f + d, d, 1); ai.state = 'drive'; ai.stuckT = 0; return; }
         const rq = roadQuery(b.pos.x, b.pos.z, 4);
-        if (!rq || hs) { ai.state = 'wreck'; return; }
+        if (!rq) { ai.state = 'wreck'; return; }
+        const f = b.ax[2];
         const tdir = rq.tx * f.x + rq.tz * f.z > 0 ? 1 : -1;
         const cls = lineClass(rq.i);
         this.newPath(ai, rq.a, rq.i, rq.s + tdir * 3, tdir, ROADS[cls].lanes - 1);

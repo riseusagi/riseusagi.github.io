@@ -9,8 +9,6 @@ import {
 import { hashi, hash01, rng, smooth, clamp, simplex2 } from './noise.js';
 import { airfieldAt } from './airfield.js';
 import { boreHole, railClear } from './bores.js';
-import { hwyNear, hwyFreeRect, hwyCutCell, hwyChunkSegs } from './hwy.js';
-import { buildHwy, hwyLamps } from './hwybuild.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
@@ -400,7 +398,6 @@ export class ChunkManager {
     if (info.block) this.buildBlock(ch, info, B);
     else this.buildRural(ch, info, B);
     for (const w of ownedWalkways(cx, cz)) this.buildWalkway(B, w);
-    if (hwyChunkSegs(cx, cz)) { buildHwy(B, cx, cz, makeStatic); const b = ch.box; b[0] -= 22; b[1] -= 22; b[2] += 22; b[3] += 22; }
 
     const grp = new THREE.Group();
     grp.position.set(x0, 0, z0); grp.updateMatrix(); grp.matrixAutoUpdate = false;
@@ -746,7 +743,7 @@ export class ChunkManager {
   buildBlock(ch, info, B) {
     const b = info.block, R = B.R;
     const pond = info.park ? pondAt(ch.cx, ch.cz) : null;
-    const gs = pond ? 1.8 : this.rough(b, info.u) || (info.hwy && hwyCutCell(ch.cx, ch.cz)) ? 2.5 : 12;
+    const gs = pond ? 1.8 : this.rough(b, info.u) ? 2.5 : 12;
     const grid = (a0, a1, s0, s1) => {
       const L = [a0]; if (s0) L.push(a0 + s0);
       const i0 = a0 + s0, i1 = a1 - s1, n = Math.max(1, Math.round((i1 - i0) / gs));
@@ -799,7 +796,6 @@ export class ChunkManager {
 
     const ir = { x0: b.x0 + (b.W ? sw : 0) + 0.5, x1: b.x1 - (b.E ? sw : 0) - 0.5, z0: b.z0 + (b.S ? sw : 0) + 0.5, z1: b.z1 - (b.N ? sw : 0) - 0.5 };
     const shop = this.shopOf ? this.shopOf(info.cx, info.cz) : null; setShop(shop); // 入れる店の看板（signs.js）
-    if (info.hwy && !info.park) { const q = hwyFreeRect(ir); if (q) Object.assign(ir, q); else { setShop(null); return; } } // 高速道路にかからない四角にだけ建てる
     if (info.park) this.park(ch, info, B, ir);
     else if (info.fac && this.facility(ch, info, B, ir)) { /* 施設 */ }
     else switch (info.dist) {
@@ -1205,7 +1201,6 @@ export class ChunkManager {
 
   tree(B, x, z, s, conifer, unbreakable = true) {
     const R = B.R;
-    if (hwyNear(x, z, 3)) return;
     const y = smoothHeightAt(x, z) + (cellInfo(Math.floor(x / G), Math.floor(z / G)).block ? CURB : 0);
     const v = 0.85 + R() * 0.3;
     const it = { x, y: y - 0.1, z, s, sy: s * (0.9 + R() * 0.25), yaw: R() * 6.28, r: v * (0.9 + R() * 0.15), g: v, b: v * (0.85 + R() * 0.2) };
@@ -1462,7 +1457,7 @@ export class ChunkManager {
     const statics = [];
     const P = this.P;
     const addProp = (kind, x, z, yaw, extra) => {
-      if (hwyNear(x, z, kind === 'lamp' || kind === 'pole' || kind === 'streetTree' ? 3 : kind === 'signal' ? -99 : 0.3) || walkwayBlocked(x, z, kind === 'lamp' || kind === 'streetTree' ? 1.6 : 0.6)) return { it: { parts: [], skip: true, y: 0 }, s: null };
+      if (walkwayBlocked(x, z, kind === 'lamp' || kind === 'streetTree' ? 1.6 : 0.6)) return { it: { parts: [], skip: true, y: 0 }, s: null };
       const y = heightAt(x, z);
       const def = P[kind];
       const it = { x, y, z, yaw, parts: [] };
@@ -1537,12 +1532,6 @@ export class ChunkManager {
           addProp('pole', x, z, Math.atan2(tx, tz) + Math.PI / 2, {});
         }
       }
-    }
-    // 高速道路の街灯（中央分離帯）
-    for (const q of hwyLamps(cx, cz)) {
-      const def = P.lamp, it = { x: q.x, y: q.y, z: q.z, yaw: q.yaw, parts: [] }, px = q.x + q.rx * 3.6, pz = q.z + q.rz * 3.6;
-      L.lamp.push(it); L.pool.push({ x: px, y: q.y - 0.02, z: pz, s: 1, yaw: q.yaw, parts: it.parts });
-      statics.push(makeStatic(q.x, q.y + def.cy, q.z, def.half[0], def.half[1], def.half[2], q.yaw, { breakable: true, kind: 'lamp', inst: it, baseY: q.y, yaw: q.yaw, chunk: ch }));
     }
     // 信号機
     if (nodeSignalized(cx, cz)) {
