@@ -5,7 +5,7 @@ import { groundInfo, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { Mech } from './mech.js';
 import { aimAssist, leadAim, lockAlive } from './aimassist.js';
-import { MS_INFO, loadMsAsset, buildMs, morphMs, clawMs } from './msmodel.js';
+import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs } from './msmodel.js';
 import { clipPose, packClip, unpackClip } from './msclip.js';
 
 const V = THREE.Vector3;
@@ -33,9 +33,10 @@ export const MS = {
   xi: {
     hp: 11000, guard: 12000, walk: 13, boost: 72, dash: 150, air: 32, up: 44, fly: true, cap: 52000, agile: 0.8, jets: [['wingL', 0, -0.5, 2], ['wingR', 0, -0.5, 2], ['body', 2, 1, 3], ['body', -2, 1, 3]],
     main: RIFLE([0.1, -8.3, -13.2], -0.53, { r: 8, dmg: 1700, cd: 0.46 }), sub: { t: 'beam', arm: '', b: ['armR1', 'armL1'], p: [[0, 3.5, -3.5], [0, 3.5, -3.5]], sp: 420, r: 10, dmg: 2000, cd: 1.4, pow: 1.5, big: 1 },
-    saber: 2600, r: 'ファンネルミサイル', rb: 'ミサイル', on: 0, cd: 10,
-    pc: 'WASD 移動・Shift ブースト（前へはとても速い）・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック 2 門の大型ビーム・E サーベル・R ファンネル・ミサイル（18 発が敵を追いかける）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト。前へはとても速い）・上昇・下降・攻撃 ライフル・構えて攻撃 大型ビーム・サーベル・ミサイル（18 発が敵を追いかける）',
+    saber: 2600, r: 'ファンネルミサイル', rb: 'ミサイル', on: 0, cd: 10, fl: 1.1, // fl 飛行形態への変形にかかる秒（X）
+    wr: { jets: [['wingL', 0, -4.5, 4.5], ['wingR', 0, -4.5, 4.5], ['body', 0, 2.5, 4.5], ['body', 0, 0.8, 4]], slow: 60, sp: 130, fwd: 180, boost: 245, ram: 290, dmg: 4600 },
+    pc: 'WASD 移動・Shift ブースト（前へはとても速い）・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック 2 門の大型ビーム・E サーベル・R ファンネル・ミサイル（18 発が敵を追いかける）・X 変形（飛行形態: 見ている方へ飛ぶ・Shift 最高速・S 減速・E 体当たり・もう一度 X で戻る）・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト。前へはとても速い）・上昇・下降・攻撃 ライフル・構えて攻撃 大型ビーム・サーベル・ミサイル（18 発が敵を追いかける）・変形（飛行形態: 見ている方へ飛ぶ・スティックを倒しきると最高速・手前で減速・体当たり・もう一度 変形 で戻る）',
   },
   god: {
     hp: 9000, walk: 17, boost: 78, air: 42, jump: 46, jumps: 2, cap: 40000, agile: 1.4, jets: [['body', 0.8, 1.5, 2.2], ['body', -0.8, 1.5, 2.2]],
@@ -79,6 +80,7 @@ export const MS = {
   },
 };
 
+MS.xi.wr.main = MS.xi.main; MS.xi.wr.sub = MS.xi.sub;
 const M_LEN = (M, n) => M.clip.a.c[n][2] || 1;
 export function disposeMs(scene, M) { scene.remove(M.root); if (M.ex) for (const o of M.ex) scene.remove(o); const s = new Set(); M.root.traverse((o) => { if (o.isMesh) s.add(o.material); }); for (const m of s) m.dispose(); } // 形と絵は使い回す
 
@@ -90,6 +92,10 @@ export function applyMs(M, k, x, pos, dt) {
     const t = clamp(x[2] || 0, 0, 1); M.tfv = dt < 0 ? t : clamp(t, (M.tfv || 0) - dt * 1.3, (M.tfv || 0) + dt * 1.3); morphMs(M, M.tfv);
     if (M.tfv > 0) { _a.set(0, WRC, 0).applyQuaternion(M.root.quaternion); M.root.position.x -= _a.x * M.tfv; M.root.position.z -= _a.z * M.tfv; }
     if (dt >= 0) clipPose(M, unpackClip(M, x, dt), dt);
+  } else if (k === 'xi') { // 飛行形態への変形と傾き・前に張るバリア
+    const t = clamp(x[2] || 0, 0, 1); M.tfv = dt < 0 ? t : clamp(t, (M.tfv || 0) - dt * 1.2, (M.tfv || 0) + dt * 1.2); morphXi(M, M.tfv);
+    if (M.tfv > 0) { _a.set(0, WRC, 0).applyQuaternion(M.root.quaternion); M.root.position.x -= _a.x * M.tfv; M.root.position.z -= _a.z * M.tfv; }
+    const o = M.tfv >= 1 ? clamp(x[3] || 0, 0, 1) : 0; B.bar.visible = o > 0.02; M.barX.opacity = o * 0.3;
   } else if (k === 'nu') {
     const g = B.bazooka, p = g.userData.p0, w = x[0]; g.position.set(p.x + (4 - p.x) * Math.min(1, w * 1.5), p.y + (4.7 - p.y) * w + Math.sin(w * Math.PI) * 2.5, p.z + (-3.3 - p.z) * w); // 背中から右肩へ
     B.gun.visible = w < 0.3 && !B.saber.visible; // かつぐ間はライフルをしまい、右手でバズーカを握る
@@ -192,6 +198,7 @@ export class Ms extends Mech {
     if (S.guard && !this.lite) L.push(`盾 ${this.guardOff > 0 ? '×' : Math.round(this.guardE * 100) + '%'}`);
     if (S.fly) L.push(`上昇 ${Math.round(this.boostE * 100)}%`);
     if (S.tf) L.push(this.wr ? `ウェイブライダー　${Math.round(this.vel.length() * 3.6)} km/h` : '変形 OK');
+    else if (S.fl && this.wr) L.push(`飛行形態　${Math.round(this.vel.length() * 3.6)} km/h`);
     else if (this.msk === 'nu' && this.spOn) L.push(this.fnLock ? `ファンネル 攻撃中 ${Math.round(this.fnLock.pos.distanceTo(this.pos))}m` : `ファンネル バリア ${Math.round(this.fnHp / 90)}%`);
     else if (S.r) L.push(`${S.r} ${this.lite ? `装備が戻るまで ${Math.ceil((1 - this.spE) * S.cd)} 秒` : this.spOn ? `残り ${Math.ceil(this.spE * S.on)} 秒` : this.spE >= 0.99 ? 'OK' : `あと ${Math.ceil((1 - this.spE) * S.cd)} 秒`}`);
     return L.join('　');
@@ -438,6 +445,7 @@ export class Ms extends Mech {
     const r = Math.round, L = [r((this.S.tf ? this.cv ? this.cv.sub : 0 : this.subK) * 100) / 100, this.spOn ? 1 : 0], q = this.pos;
     if (this.fnOut) for (const f of this.fnOut) L.push(r((f.p.x - q.x) * 10) / 10, r((f.p.y - q.y) * 10) / 10, r((f.p.z - q.z) * 10) / 10, r(f.d.x * 100) / 100, r(f.d.y * 100) / 100, r(f.d.z * 100) / 100);
     if (this.S.claw) L.push(r(this.cw[0] * 100) / 100, r(this.cw[1] * 100) / 100);
+    if (this.S.fl) L.push(r(this.tfK * 100) / 100, r(clamp((this.vel.length() - 150) / 80, 0, 1) * 100) / 100);
     if (this.S.tf) { L.push(r(this.tfK * 100) / 100); packClip(this.m, this.cv, L); }
     if (this.wire) L.push(r((this.wire.p.x - q.x) * 10) / 10, r((this.wire.p.y - q.y) * 10) / 10, r((this.wire.p.z - q.z) * 10) / 10);
     return L;
@@ -453,7 +461,7 @@ export class Ms extends Mech {
       if (this.pslash != null && this.sw === (i ? 'pR' : 'pL')) { if (!this.cw[i]) GM.audio.servo(this.pos, 1.8); this.cwT[i] = 0.7; } else this.cwT[i] = Math.max(0, this.cwT[i] - dt);
       this.cw[i] = clamp(this.cw[i] + (this.cwT[i] > 0 ? dt * 10 : -dt * 3), 0, 1);
     }
-    if (S.tf) this.tfK = clamp(this.tfK + (this.wr ? dt : -dt) / S.tf, 0, 1);
+    if (S.tf || S.fl) this.tfK = clamp(this.tfK + (this.wr ? dt : -dt) / (S.tf || S.fl), 0, 1);
     if (this.guardOff > 0) { this.guardOff -= dt; if (this.guardOff <= 0) this.guardE = 0.6; } else if (!this.guardT) this.guardE = Math.min(1, this.guardE + dt * 0.1);
     const floor = (x, z) => (GM.mechFloor ? GM.mechFloor(x, z, 2.5, this.pos.y) : groundInfo(x, z, false).h), fl = floor(this.pos.x, this.pos.z);
     let air = this.pos.y > fl + 0.6, faceYaw = this.yaw, thrust = 0, lean = 0, roll = 0, crouch = 0, wantR = 0, wantL = 0, sa = 0, boost = false, swim = false;
@@ -495,7 +503,7 @@ export class Ms extends Mech {
       else if (!C.down || !S.fly) this.vel.y = Math.max(-48, this.vel.y - (S.jump ? 34 - (C.up && this.vel.y > 0 ? 9 : 0) : 22) * dt); // 押し続けると少し高く跳ぶ
       if (C.down && S.fly && !fly && !W) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt));
       if (this.pos.y > fl + 900 && this.vel.y > 0) this.vel.y *= Math.exp(-5 * dt);
-      if (S.fly) { if (fly && !X) this.boostE = Math.max(0, this.boostE - dt * 0.05); else if (!fly) this.boostE = Math.min(1, this.boostE + dt * (air ? 0.12 : 0.5)); }
+      if (S.fly) { if (fly && !X && !(this.tfK > 0)) this.boostE = Math.max(0, this.boostE - dt * 0.1); else if (!air) this.boostE = Math.min(1, this.boostE + dt * 0.5); }
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => floor(x, z) < this.pos.y + 6; this.wallT = Math.max(0, (this.wallT || 0) - dt);
       if (can(nx, nz) || !can(this.pos.x, this.pos.z)) { this.pos.x = nx; this.pos.z = nz; } else { this.wallT = 0.15; if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; } else { this.vel.x *= -0.2; this.vel.z *= -0.2; } }
       const f2 = floor(this.pos.x, this.pos.z), ny = this.pos.y + this.vel.y * dt;
@@ -507,7 +515,7 @@ export class Ms extends Mech {
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw), vF = this.vel.x * s + this.vel.z * c, vL = this.vel.x * c - this.vel.z * s;
       this.speed = Math.hypot(this.vel.x, this.vel.z); const run = boost && !S.fly && !air; // 飛ばない機体は、ダッシュ中も足で走る
       this.walkV = air || (boost && !run) || swim ? 0 : Math.abs(vF) >= Math.abs(vL) * 0.7 ? Math.sign(vF || 1) * this.speed : this.speed; this.run = run;
-      const big = (boost && !run) || air || swim; lean = -clamp(vF / 60, -0.8, 1.6) * (big ? 0.42 : run ? 0.3 : 0.08); roll = clamp(vL / 60, -1, 1) * (big ? 0.4 : 0.05); if (swim) lean *= 2.2;
+      const big = (boost && !run) || air || swim; lean = -clamp(vF / 60, -0.8, 1.6) * (big ? 0.42 : run ? 0.3 : 0.08); if (S.fl) lean += (-0.52 - lean) * this.tfK; roll = clamp(vL / 60, -1, 1) * (big ? 0.4 : 0.05); if (swim) lean *= 2.2;
       this.jetT = Math.max(0, (this.jetT || 0) - dt);
       if (!this.empty) thrust = Math.max(thrust, this.holdK > 0.3 ? 1.6 : fly ? 1.6 : boost && (S.fly || air) ? 1.5 : run ? 0.8 : this.jetT > 0 ? 1.4 : this.gf && this.gf.go ? 2 : air && S.fly ? 0.4 : 0); if (swim) thrust = 0;
       crouch = this.empty ? 0.3 : run ? 0.12 : boost ? 0.32 : air ? 0.25 : 0; if (this.holdK) crouch = Math.max(crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
@@ -520,6 +528,7 @@ export class Ms extends Mech {
       this.subK = clamp(this.subK + (sub ? dt * 4 : -dt * 3), 0, 1);
       this.aimHold = (C.fire || (C.aiming && noL)) && !busy ? 0.9 : Math.max(0, (this.aimHold || 0) - dt);
       if (C.max && this.pilot && !busy) this.special();
+      if (C.morph && S.fl && this.pilot && !busy && !this.salvo) this.morph();
       const arm = this.salvoAim ? 'LR' : (sub || this.aimHold > 0) && !busy && w.arm ? w.arm : ''; this.phi = this.salvoAim ? w2.phi || -1.15 : w.phi || this.phi || -1; wantR = arm.includes('R') ? 1 : 0; wantL = arm.includes('L') ? 1 : 0;
       this.fireT -= dt; this.subT -= dt;
       const on = Math.abs(wrapA(faceYaw - this.yaw)) < (W ? 1.2 : 0.35), up = (w.arm || '').includes('R') ? this.aR : (w.arm || '') ? this.aL : 1;
@@ -590,7 +599,7 @@ export class Ms extends Mech {
   }
   poseF(Q, dt) {
     if (this.m.clip) return this.poseC(Q, dt);
-    const B = this.m.bones, R = this.R, S = this.S, s = Math.sin(this.ph), c = Math.cos(this.ph), w = this.walkK || 0, cr = Q.crouch, ru = this.run ? 1.5 : 1, sh = S.short || 1, limp = this.state === 'fall' ? clamp(this.fallT, 0, 1) : 0, aR = this.aR, aL = this.aL;
+    const B = this.m.bones, R = this.R, S = this.S, s = Math.sin(this.ph), c = Math.cos(this.ph), w = this.walkK || 0, cr = Q.crouch, ru = this.run ? 1.5 : 1, sh = S.short || 1, limp = this.state === 'fall' ? clamp(this.fallT, 0, 1) : 0, aR = this.aR, aL = this.aL, fk = S.fl ? this.tfK : 0;
     const put = (n, x, y = 0, z = 0, k = 16) => { if (!B[n]) return; const r = R[n] || (R[n] = [x, y, z]), e = 1 - Math.exp(-k * dt); r[0] += (x - r[0]) * e; r[1] += (y - r[1]) * e; r[2] += (z - r[2]) * e; B[n].rotation.set(r[0], r[1], r[2], 'ZYX'); };
     const g = Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z), rel = wrapA(Math.atan2(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z) - this.yaw);
     const pitch = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - this.height * 0.72, g), -1.2, 1.2) : 0, look = this.pilot ? 1 : 0, sl = Q.m === 'slash', kick = Q.m === 'kick', u = (Q.sa + 1) / 2, gf = this.gf;
@@ -602,6 +611,7 @@ export class Ms extends Mech {
       if (sl || (gf && gf.go)) { hx = q > 0 ? 0.7 : -0.45; kx = q > 0 ? -0.75 : -0.35; fx = Q.air ? -0.2 : -(hx + kx) * 0.8; }
       if (gf && !gf.go) { hx = q > 0 ? 0.3 : -0.35; kx = -0.4; fx = -(hx + kx) * 0.9; }
       if (kick && q < 0) { hx = 1.75 - 1.5 * u; kx = -1.9 * u; fx = 0; }
+      if (fk > 0) { hx += ((q > 0 ? -0.2 : -0.42) - hx) * fk; kx += ((q > 0 ? -0.5 : -0.3) - kx) * fk; fx += (-0.95 - fx) * fk; } // 飛行形態: 足を後ろへ流して、つま先を伸ばす
       put(h, hx, 0, q * 0.02, kick ? 30 : 16); put(k, kx, 0, 0, kick ? 34 : 16); put(f, fx);
       if (kick && q < 0) continue;
       const r = R[h][0], t = r + R[k][0]; low = Math.min(low, this.L1 * (1 - Math.cos(r)) + this.L2 * (1 - Math.cos(t)));
@@ -615,6 +625,7 @@ export class Ms extends Mech {
     // 腕: 持ち上げる角度の合計が tot になるように、肩とひじに分ける
     const fast = Q.m ? 34 : 18, sw = 0.3 * ru * s * w, eb = 0.12 + (this.run ? 0.9 : 0) + (Q.boost ? 0.2 : 0);
     let ax = 0.05 + sw, ay = 0, az = 0.06, ex = eb, bx = 0.05 - sw, by2 = 0, bz = -0.06, fx = eb, sx = -1.45;
+    if (fk > 0) { ax += (0.12 - ax) * fk; az += (0.2 - az) * fk; ex += (0.35 - ex) * fk; bx += (-0.1 - bx) * fk; bz += (-0.2 - bz) * fk; fx += (0.3 - fx) * fk; }
     ax += (tot * 0.62 - ax) * aR; ex += (tot * 0.38 - ex) * aR; az *= 1 - aR; bx += (tot * 0.62 - bx) * aL; fx += (tot * 0.38 - fx) * aL; bz *= 1 - aL;
     if (this.guardT > 0 && !limp && !aL) { bx = 0.75 - back; fx = 0.9; }
     if (sl) { if (this.swing) { ax = 0.7 + u * 1.7; az = 0.1 + 0.35 * u; ex = 0.15 + 0.9 * u; sx = -2.85 + 0.65 * u; } else { ax = 1.45; ay = 1.1 - 2.1 * u; az = 0.1; ex = 0.1 + 0.7 * u; sx = -3.1 - 0.7 * u; } }
@@ -629,7 +640,8 @@ export class Ms extends Mech {
     if (S.sword) put('gun', sl ? sx + 1.45 : aR ? 0 : this.run ? 0.5 : 0, 0, 0, 40); else if (B.saber) put('saber', sx, 0, 0, 40);
     if (this.msk === 'nu') put('bazooka', this.subK * (Math.PI / 2 + pitch - back), 0, 0, 30);
     if (this.msk === 'fau') for (const [n, q] of [['boostL', -1], ['boostR', 1]]) put(n, Q.boost || Q.air ? 0.35 : 0, 0, q * 0.05, 6);
-    if (B.wingL) for (const [n, q] of [['wingL', -1], ['wingR', 1]]) put(n, this.msk === 'xi' && Q.boost ? 0.35 : 0, q * -(Q.air || Q.boost ? 0.22 : 0), 0, 6);
+    if (B.xsL) { const n = 1 - fk; put('xsR', ax * n, ay * n, az * n, fast); put('xsL', bx * n, by2 * n, bz * n, fast); } // 肩アーマー: ふだんは腕といっしょに動き、飛行形態では水平のまま
+    if (B.wingL && fk < 0.3) for (const [n, q] of [['wingL', -1], ['wingR', 1]]) put(n, this.msk === 'xi' && Q.boost && !fk ? 0.35 : 0, fk ? 0 : q * -(Q.air || Q.boost ? 0.22 : 0), 0, fk ? 14 : 6);
     if (this.fnOut) put('barrier', 0, this.t * 0.25, 0, 99);
   }
   dispose() { if (this.mark) { this.GM.scene.remove(this.mark); this.mark.material.map.dispose(); this.mark.material.dispose(); this.mark = null; } this.gone = true; this.ready = false; for (const q of this.deb) this.GM.scene.remove(q.g); this.deb.length = 0; if (this.m) { disposeMs(this.GM.scene, this.m); this.m = null; } }

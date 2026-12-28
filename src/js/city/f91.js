@@ -244,7 +244,7 @@ export class F91 extends Mech {
       if (fly) this.vel.y += (42 * (1 + 0.5 * X) - this.vel.y) * (1 - Math.exp(-4 * dt)); else if (boost && air) this.vel.y *= Math.exp(-5 * dt); else if (!C.down) this.vel.y = Math.max(-45, this.vel.y - 22 * dt);
       if (C.down && !fly) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt)); // 下降: 上から一気に降り、地面の近くでゆるめる
       if (this.pos.y > fl + 900 && this.vel.y > 0) this.vel.y *= Math.exp(-5 * dt);
-      if (fly && !X) this.boostE = Math.max(0, this.boostE - dt * 0.05); else if (!fly) this.boostE = Math.min(1, this.boostE + dt * (air ? 0.12 : 0.5));
+      if (fly && !X) this.boostE = Math.max(0, this.boostE - dt * 0.1); else if (!air) this.boostE = Math.min(1, this.boostE + dt * 0.5); // 回復は着地している間だけ
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => !GM.mechFloor || GM.mechFloor(x, z, 2.5, this.pos.y) < this.pos.y + 6;
       if (can(nx, nz) || !can(this.pos.x, this.pos.z)) { this.pos.x = nx; this.pos.z = nz; } else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; } else { this.vel.x *= -0.2; this.vel.z *= -0.2; }
       const f2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z, 2.5, this.pos.y) : fl, ny = this.pos.y + this.vel.y * dt;

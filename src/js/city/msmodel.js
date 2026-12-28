@@ -21,7 +21,7 @@ export function loadMsAsset(k) {
   if (cache[k]) return cache[k];
   const base = new URL('./assets/', import.meta.url);
   const p = cache[k] = Promise.all([
-    fetch(new URL(`ms_${k}.bin?v=7`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+    fetch(new URL(`ms_${k}.bin?v=9`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
     new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=5`, base).href),
   ]).then(([buf, tex]) => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8;
@@ -61,6 +61,21 @@ export function morphMs(M, x) {
   for (const o of F.stand) o.visible = x <= 0; F.wr.visible = x >= 1; const on = x > 0 && x < 1;
   const f = Math.min(F.T - 1.001, Math.max(0, x * (F.T - 1))), i = Math.floor(f), t = f - i;
   for (const e of F.parts) { e.o.visible = on; if (!on) continue; const k = e.k, a = i * 7, b = a + 7; e.o.position.set(k[a] + (k[b] - k[a]) * t, k[a + 1] + (k[b + 1] - k[a + 1]) * t, k[a + 2] + (k[b + 2] - k[a + 2]) * t); e.o.quaternion.copy(_q0.fromArray(k, a + 3)).slerp(_q1.fromArray(k, b + 3), t); }
+}
+// Ξ の変形（フライト・フォーム）: t 0 立ち姿 〜 1 飛行形態。肩アーマーが貝のように開いて水平になり、サーベルをたたみ、背中の翼が横へ広がり、すねの羽が下を向く
+const _qx = new THREE.Quaternion(), _qz = new THREE.Quaternion(), X1 = new THREE.Vector3(1, 0, 0), Z1 = new THREE.Vector3(0, 0, 1);
+const XW = [-1, 1].map((s) => { const h = new THREE.Vector3(s * 0.95, 0.06, 0.3).normalize(), y = new THREE.Vector3(0, 0.12, -0.98); y.addScaledVector(h, -y.dot(h)).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(h), y, h)); });
+export function morphXi(M, t) {
+  if (M.xt === t) return; M.xt = t;
+  const B = M.bones, e = (a, b) => { const u = Math.min(1, Math.max(0, (t - a) / (b - a))); return u * u * (3 - 2 * u); };
+  const pl = e(0.2, 0.75), sb = e(0, 0.35), md = e(0.15, 0.55), wg = e(0.3, 0.9), wt = e(0.5, 1), fn = e(0, 0.5);
+  for (const [i, s, d] of [[0, 'L', -1], [1, 'R', 1]]) {
+    _qz.setFromAxisAngle(Z1, -0.16 * d * pl);
+    B['xf' + s].quaternion.setFromAxisAngle(X1, 1.72 * pl).multiply(_qz); B['xr' + s].quaternion.setFromAxisAngle(X1, -1.3 * pl).multiply(_qz);
+    B['xm' + s].quaternion.setFromAxisAngle(Z1, -0.62 * d * md); B['xb' + s].quaternion.setFromAxisAngle(Z1, -0.92 * d * sb);
+    if (wg > 0 || M.xw) B['wing' + s].quaternion.identity().slerp(XW[i], wg); B['wt' + s].quaternion.setFromAxisAngle(X1, -0.62 * wt); B['xl' + s].quaternion.setFromAxisAngle(X1, 2.75 * fn);
+  }
+  M.xw = wg > 0;
 }
 // アッガイの爪: x 0 腕の中 〜 1 出しきった姿
 export function clawMs(M, i, x) { const e = M.claws[i]; e.k = x; e.g.visible = x > 0.02; e.g.position.copy(e.c).addScaledVector(e.ax, -2.7 * (1 - x)); const r = 0.6 + 0.4 * Math.min(1, x * 1.6); e.g.scale.set(r, 1, r); }
@@ -106,6 +121,12 @@ export function buildMs(A) {
     g.add(new THREE.Mesh(q, M.barMat));
     const lm = M.barLine = new THREE.MeshBasicMaterial({ color: 0x9dffe0, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false });
     for (const [a, b] of [[0, 1], [1, 2], [2, 0], [0, 3], [1, 3], [2, 3]]) { const l = T[a].distanceTo(T[b]), c = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, l, 6), lm); c.position.lerpVectors(T[a], T[b], 0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), T[b].clone().sub(T[a]).normalize()); g.add(c); }
+  }
+  if (k === 'xi') { // 飛行形態の前に張る、うすいビームのバリア（空気を切り分ける）
+    const L = [], C = [], N = 28; for (let i = 0; i <= 9; i++) { const u = i / 9; L.push(new THREE.Vector2(0.02 + 10.5 * Math.sqrt(u), -13 * u)); }
+    const q = new THREE.LatheGeometry(L, N), P = q.attributes.position; for (let i = 0; i < P.count; i++) { const u = -P.getY(i) / 13, a = (1 - u) ** 2 * 0.9; C.push(0.75 * a, 0.9 * a, a); }
+    q.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); const g = part('bar', 'body', 0, 1.5, -13, -Math.PI / 2);
+    M.barX = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, fog: false }); g.add(new THREE.Mesh(q, M.barX)); // 画面の透明度は変えずに、光だけを足す
   }
   if (k === 'god') { // 必殺技で光る右手
     const g = part('orb', 'handR', 0, -1.1, -0.4), ball = (r, c, o) => g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, toneMapped: false })));

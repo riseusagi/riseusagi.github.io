@@ -75,7 +75,7 @@ else:
         if b in used:
             o={'gun':P['handR'][1],'shield':P['elbowL'][1],'armsL':P['elbowL'][1],'armsR':P['elbowR'][1],'clawL':P['elbowL'][1],'clawR':P['elbowR'][1]}.get(b)
             if o is None:
-                x=V[lab==b].reshape(-1,3); o=pos(b); o=np.array([o[0],x[:,1].max() if b.startswith('boost') else P['body'][1][1]+.2*H*.7,x[:,2].min()]) if b!='bazooka' else P['body'][1]+np.array([0,-2.9,3.05])/(h/(top-sole))+[0,0,c['cz']-P['body'][1][2]] # 握りの所を軸にする
+                x=V[lab==b].reshape(-1,3); o=pos(b); o=np.array([o[0],x[:,1].max() if b.startswith('boost') else P['body'][1][1]+.2*H*.7,x[:,2].min()]) if b!='bazooka' else pos(b)
             P[b]=(par[b],o)
     if k=='acguy': # 別に置いてある「爪を出した手」を腕の先へ
         for sn,s in SIDE:
@@ -85,6 +85,23 @@ else:
                 if len(Y)>150 or Y[:,2].min()>-.3: keep[cid==i]=False
             ball=(X[...,0].min()+X[...,0].max())/2; L=X.copy(); L[...,0]=s*(-X[...,2]+.48); L[...,2]=s*(X[...,0]-ball); L[...,1]=X[...,1]-.0+1.33
             nn=N[m].copy(); Nn=np.stack([-s*nn[...,2],nn[...,1],s*nn[...,0]],-1); V[m]=L; N[m]=Nn; idx=np.where(m)[0][~keep]; lab[idx]='drop'
+if k=='xi': # 変形（フライト・フォーム）で動く部品を分ける: xs 肩の軸・xf/xr 肩アーマーの前/後ろ・xm 中の板・xb サーベル・wt 翼・xl すねの羽
+    q=h/(top-sole); raw=lambda x,y,z:np.array([cx+x/q,sole+y/q,c['cz']+z/q])
+    for sn,s in SIDE:
+        P['xs'+sn]=('body',P[f'arm{sn}1'][1].copy())
+        for n,pa,o in(('xf','xs',(3.4,24,-1.2)),('xr','xs',(3.4,24,1.2)),('xm','xs',(7.3,23.3,-.1)),('xb','xs',(4.1,24,-.1)),('wt','wing',(2.5,20.4,7)),('xl','',(7.4,4.4,2.6))):
+            P[n+sn]=((pa+sn) if pa else sn+'knee',raw(s*o[0],o[1],o[2]))
+    for i in np.unique(comp):
+        m=comp==i; b=lab[m][0]; X=V[m].reshape(-1,3); lo,hi=(X.min(0)-raw(0,0,0))*q,(X.max(0)-raw(0,0,0))*q; ce=(lo+hi)/2; sn='L' if ce[0]<0 else 'R'; ax=abs(ce[0]); n=None
+        if ax>9 and lo[1]>23 and hi[2]<.5: n='xm'
+        elif b.startswith('arm'):
+            if ax>9 and hi[2]<.5 and lo[2]>-.7: n='xm'
+            elif hi[1]>28: n='xb'
+            elif hi[2]<-1.1: n='xf'
+            elif lo[2]>.9: n='xr'
+        elif b.startswith('wing') and hi[1]-lo[1]>15: n='wt'
+        elif ax>6.8 and ce[1]<9 and ce[2]>1.5 and (b.endswith('knee') or b in('bone4','bone5')): n='xl'
+        if n: lab[m]=n+sn; print(n+sn,int(m.sum()))
 lab=np.array(lab,dtype=object); keep=lab!='drop'; V,N,U,M,lab=V[keep],N[keep],U[keep],M[keep],lab[keep]
 S=h/(top-sole)
 W=lambda x:(np.asarray(x)-[cx,sole,C[k]['cz'] if k in C else -.8])*S
