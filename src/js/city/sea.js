@@ -100,6 +100,29 @@ export function makeWaterMaterial(uTime) {
   return mat;
 }
 
+// 水面を下から見た面（水面の板は上からしか見えないので、水の中にいるときだけ出す）
+export class WaterUnder {
+  constructor(scene, uTime) {
+    this.u = { uRip: { value: rippleTex() }, uTime, uFog: { value: new THREE.Color() }, uLit: { value: new THREE.Color() }, uFar: { value: 120 } };
+    const m = new THREE.ShaderMaterial({ uniforms: this.u, side: THREE.BackSide,
+      vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `varying vec3 vW; uniform sampler2D uRip; uniform float uTime, uFar; uniform vec3 uFog, uLit;
+void main() {
+  vec3 d = cameraPosition - vW; float L = length(d), up = abs(d.y) / max(L, 0.01);
+  float a = texture2D(uRip, vW.xz / 19.0 + uTime * vec2(0.03, 0.02)).b, b = texture2D(uRip, vW.zx / 7.3 - uTime * vec2(0.05, 0.03)).b;
+  float w = smoothstep(0.35, 0.75, a * 0.6 + b * 0.4);
+  vec3 c = mix(uFog * 1.4, uLit, (0.35 + 0.65 * w) * smoothstep(0.15, 0.75, up)); // 真上は明るく、ななめは水の色を映す
+  gl_FragColor = vec4(mix(c, uFog, smoothstep(2.0, uFar, L)), 1.0);
+}` });
+    const g = new THREE.PlaneGeometry(2400, 2400); g.rotateX(-Math.PI / 2);
+    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.userData.city = true; scene.add(this.mesh);
+  }
+  show(cam, lvl, fog, day, far) {
+    this.mesh.visible = true; this.mesh.position.set(cam.x, lvl, cam.z); this.u.uFog.value.copy(fog); this.u.uFar.value = far;
+    this.u.uLit.value.setRGB(0.25, 0.62, 0.68).multiplyScalar(0.06 + day * 0.94);
+  }
+}
+
 export class Sea {
   constructor(scene) {
     this.uTime = { value: 0 };

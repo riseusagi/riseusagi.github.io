@@ -446,6 +446,19 @@ export class Crowd {
       shR = lerp(shR, lerp(-0.6, -1.52, ext), gw); abR = lerp(abR, lerp(-0.2, 0.1, ext), gw); elR = lerp(elR, lerp(-2.1, -0.08, ext), gw);
       twist = 0.42 * ext * gw; lean += 0.1 * ext * gw; headP += 0.08 * gw;
     }
+    // 泳ぐ（swim: 0 立ち泳ぎ 〜 1 前へ進む、swimP: 体の上下の向き）
+    const sw = p.swim > 0 && !p.sit && !p.bike && !base && !(p.lie > 0) ? p.swim : 0, swK = sw > 0 ? smooth(0.02, 1, sw) : 0;
+    if (sw > 0) {
+      const tt = now * (3.2 + swK * 1.6) + (p._seed || 0), kk = Math.sin(tt * 2);
+      const cL = tt % TAU, cR = (tt + Math.PI) % TAU; // クロール: 腕を交互に回す（水の上を通って前へ出し、水の中を後ろへかく）
+      if (!(p.aim > 0.3)) {
+        shL = lerp(-0.7 + Math.sin(tt) * 0.25, cL, swK > 0.5 ? 1 : 0); shR = lerp(-0.7 - Math.sin(tt) * 0.25, cR, swK > 0.5 ? 1 : 0);
+        abL = lerp(0.75 + Math.sin(tt) * 0.3, 0.12, swK); abR = -abL; elL = elR = lerp(-0.5, -0.3, swK);
+      }
+      hipL = lerp(-0.35 + kk * 0.3, kk * 0.3, swK); hipR = lerp(-0.35 - kk * 0.3, -kk * 0.3, swK);
+      kneeL = lerp(0.7 - kk * 0.3, 0.2 - kk * 0.18, swK); kneeR = lerp(0.7 + kk * 0.3, 0.2 + kk * 0.18, swK);
+      footFlat = 0; footL = footR = lerp(0.5, 1.1, swK); lean = 0; bob = Math.sin(now * 1.7) * 0.03; twist = Math.sin(tt) * 0.2 * swK; headP -= 0.75 * swK; hipH = a0 + LEG * 0.99;
+    }
     // 倒れる（lie: 0 立つ → 1 寝る）
     const lie = p.lie;
     if (lie > 0) {
@@ -461,6 +474,10 @@ export class Crowd {
     _e.set(0, base ? 0 : p.yaw, base || lie > 0 ? 0 : (p._roll || 0), 'YXZ');
     _q.setFromEuler(_e);
     root.multiply(_l.compose(_v.set(base ? 0 : p.x, base ? 0 : p.y, base ? 0 : p.z), _q, _s.set(1, 1, 1)));
+    if (sw > 0) { // 胸のあたりを中心に、前へ倒す
+      _e.set(swK * 1.38 + (p.swimP || 0) * swK, 0, 0, 'XYZ'); _q.setFromEuler(_e);
+      root.multiply(_l.compose(_v.set(0, 1.1 * s, 0), _q, _s.set(1, 1, 1))).multiply(_l.makeTranslation(0, -1.1 * s, 0));
+    }
     if (lie > 0) {
       const k = smooth(0, 1, lie), th = -k * Math.PI / 2 * p.lieDir;
       _e.set(th, 0, 0, 'XYZ'); _q.setFromEuler(_e);

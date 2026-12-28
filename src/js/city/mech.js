@@ -1,7 +1,7 @@
 // ジム（全高 18m）。戦車に乗ると警察が出してくる隠し要素。
 // モデルは tools/bbmodel_city.py で Blockbench から変換した assets/gm.json（骨ごとの三角形）
 import * as THREE from 'three';
-import { groundInfo } from './world.js';
+import { groundInfo, waterAt } from './world.js';
 import { findPath } from './police.js';
 import { clamp } from './noise.js';
 import { msFog } from './materials.js';
@@ -61,6 +61,25 @@ export function buildMech([data, map, emit]) {
   return { root, model, bones: by, mat, scale: s };
 }
 
+// 水の中の動き（ジム・F91・モビルスーツ共通）。胸まで沈んだら泳ぐ。戻り値 = 泳いでいるか（水面の高さは m.wLvl）
+export function mechSwim(m, H) {
+  const w = m.wire ? null : waterAt(m.pos.x, m.pos.z), lvl = m.wLvl = w ? w.level : -1e9, on = !!w && m.pos.y + H * 0.5 < lvl;
+  if (on !== !!m.swimming) {
+    m.swimming = on;
+    if (on) {
+      if (m.vel.y < -14) m.vel.y = -14; // 水に入った勢いを止める
+      if (m.pilot && !(m.swTip > performance.now())) { m.swTip = performance.now() + 60000; m.GM.toast(m.GM.touch ? '水の中: 上昇・下降で泳げる' : '水の中: Space で上へ・Q で下へ泳げる', 2.5); }
+    }
+  }
+  return on;
+}
+export function swimY(m, H, C, up, idle, dt) {
+  const vy = C.up ? up : C.down ? -up : idle; m.vel.y += (vy - m.vel.y) * (1 - Math.exp(-3 * dt));
+  if (C.up && m.pos.y + H * 0.5 > m.wLvl - 1) m.vel.y = Math.max(m.vel.y, 26); // 水面から飛び上がる
+}
+export function swimBubbles(m, H) {
+  if (m.speed > 8 || Math.abs(m.vel.y) > 8) for (let i = 0; i < 2; i++) m.GM.effects.smoke.emit(m.pos.x + (Math.random() - 0.5) * 6, m.pos.y + H * 0.4 + Math.random() * 8, m.pos.z + (Math.random() - 0.5) * 6, 0, 3, 0, 1.2, 0.5, 1.6, 0.8, 0.92, 1, 0.4, 0.8, 0);
+}
 export class Mech {
   constructor(GM, x, z, sub) { // sub: 形と動きは派生した機体が持つ（f91.js）
     this.GM = GM; this.ready = false; this.dead = false; this.gone = false; this.isMech = true;
@@ -221,19 +240,20 @@ export class Mech {
       if (!this.vel) this.vel = new V();
       if (this.boostE === undefined) this.boostE = 1;
       const fl = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z, 2.5, this.pos.y) : gh;
-      const air = this.pos.y > fl + 0.6;
+      const swim = mechSwim(this, 17), air = this.pos.y > fl + 0.6 || swim;
       const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0));
       if (this.boostE < 0.02) this.over = true; else if (this.boostE > 0.3) this.over = false;
-      const boost = !!C.boost && mag > 0.1 && !this.pslash && !(air && this.over); // 地上のブーストはゲージを使わない
-      const fly = !!C.up && !this.over;
-      const vmax = boost ? 36 : 10;
+      const boost = !!C.boost && mag > 0.1 && !this.pslash && !(air && !swim && this.over); // 地上のブーストはゲージを使わない
+      const fly = !!C.up && !this.over && !swim;
+      const vmax = swim ? (boost ? 28 : 16) : boost ? 36 : 10;
       const tx = mag > 0.1 ? C.mx / mag * vmax * mag : 0, tz = mag > 0.1 ? C.mz / mag * vmax * mag : 0;
       const rate = boost ? 1.8 : air ? 0.7 : (mag > 0.1 ? 2.2 : 3.5);
       const kk = 1 - Math.exp(-rate * dt);
       this.vel.x += (tx - this.vel.x) * kk; this.vel.z += (tz - this.vel.z) * kk;
-      if (fly) this.vel.y = Math.min(this.vel.y + 30 * dt, 16); else this.vel.y -= 18 * dt;
+      if (swim) { swimY(this, 17, C, 14, this.pilot ? -2 : -6, dt); swimBubbles(this, 17); }
+      else if (fly) this.vel.y = Math.min(this.vel.y + 30 * dt, 16); else this.vel.y -= 18 * dt;
       if (this.pos.y > fl + 55 && this.vel.y > 0) this.vel.y *= Math.exp(-4 * dt); // 高く上がりすぎない
-      if (fly || air) this.boostE = Math.max(0, this.boostE - dt * ((fly ? 0.16 : 0) + (mag > 0.1 && air ? (boost ? 0.04 : 0.02) : 0))); // 上昇と、空中の横移動（少し）で使う
+      if (swim) { /* 泳ぐのにゲージは使わない */ } else if (fly || air) this.boostE = Math.max(0, this.boostE - dt * ((fly ? 0.16 : 0) + (mag > 0.1 && air ? (boost ? 0.04 : 0.02) : 0))); // 上昇と、空中の横移動（少し）で使う
       else this.boostE = Math.min(1, this.boostE + dt * 0.3);
       // 建物: 体より高い壁は越えられない（低い屋根には乗れる）
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
@@ -260,7 +280,7 @@ export class Mech {
       if (!air && !boost && Math.abs(vL) > 2 && Math.abs(vL) > Math.abs(vF)) side = Math.sign(vL) * 0.6;
       this.boosting = boost;
       Q.aim = aiming ? 1 : 0;
-      Q.thrust = fly ? 1.6 : boost ? 1.3 : air ? 0.35 : 0;
+      Q.thrust = swim ? 0 : fly ? 1.6 : boost ? 1.3 : air ? 0.35 : 0;
       Q.crouch = this.empty ? 0.55 : boost ? 0.3 : air ? 0.2 : 0;
       Q.lean = boost ? -0.25 * clamp(vF / Math.max(1, this.speed), -1, 1) : 0;
       if (boost) {

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { groundInfo } from './world.js';
 import { clamp } from './noise.js';
-import { Mech } from './mech.js';
+import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim } from './aimassist.js';
 import { loadF91Asset, buildF91, setMaxLook, F91_H } from './f91model.js';
 
@@ -236,15 +236,16 @@ export class F91 extends Mech {
     } else {
       // ---- 動き: キビキビ。地上は歩き、Shift で一気に加速。空中で Shift を押している間は高さを保つ
       const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0)), sl = this.pslash != null;
+      const swim = mechSwim(this, F91_H); if (swim) air = true;
       if (this.boostE < 0.02) this.over = true; else if (this.boostE > 0.25) this.over = false;
-      boost = !!C.boost && mag > 0.1 && !sl && !(air && this.over); const fly = !!C.up && !this.over;
-      const vm = (boost ? 80 : air ? 30 : 13) * (1 + 0.6 * X), k = 1 - Math.exp(-(boost ? 4.2 : air ? 3.2 : 7) * (1 + 0.4 * X) * dt);
+      boost = !!C.boost && mag > 0.1 && !sl && !(air && !swim && this.over); const fly = !!C.up && !this.over && !swim;
+      const vm = (swim ? (boost ? 46 : 26) : boost ? 80 : air ? 30 : 13) * (1 + 0.6 * X), k = 1 - Math.exp(-(boost ? 4.2 : air ? 3.2 : 7) * (1 + 0.4 * X) * dt);
       const tx = mag > 0.1 ? C.mx / mag * vm * mag : 0, tz = mag > 0.1 ? C.mz / mag * vm * mag : 0;
       this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k;
-      if (fly) this.vel.y += (42 * (1 + 0.5 * X) - this.vel.y) * (1 - Math.exp(-4 * dt)); else if (boost && air) this.vel.y *= Math.exp(-5 * dt); else if (!C.down) this.vel.y = Math.max(-45, this.vel.y - 22 * dt);
-      if (C.down && !fly) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt)); // 下降: 上から一気に降り、地面の近くでゆるめる
+      if (swim) { swimY(this, F91_H, C, 20, this.pilot ? -2 : -6, dt); swimBubbles(this, F91_H); } else if (fly) this.vel.y += (42 * (1 + 0.5 * X) - this.vel.y) * (1 - Math.exp(-4 * dt)); else if (boost && air) this.vel.y *= Math.exp(-5 * dt); else if (!C.down) this.vel.y = Math.max(-45, this.vel.y - 22 * dt);
+      if (C.down && !fly && !swim) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt)); // 下降: 上から一気に降り、地面の近くでゆるめる
       if (this.pos.y > fl + 900 && this.vel.y > 0) this.vel.y *= Math.exp(-5 * dt);
-      if (fly || air) { if (!X) this.boostE = Math.max(0, this.boostE - dt * ((fly ? 0.1 : 0) + (mag > 0.1 && air ? (boost ? 0.04 : 0.02) : 0))); } else this.boostE = Math.min(1, this.boostE + dt * 0.5); // 空中の横移動も少し使う（ブースト 4%/秒・ふつう 2%/秒）。回復は着地している間だけ
+      if (swim) { /* 泳ぐのにゲージは使わない */ } else if (fly || air) { if (!X) this.boostE = Math.max(0, this.boostE - dt * ((fly ? 0.1 : 0) + (mag > 0.1 && air ? (boost ? 0.04 : 0.02) : 0))); } else this.boostE = Math.min(1, this.boostE + dt * 0.5); // 空中の横移動も少し使う（ブースト 4%/秒・ふつう 2%/秒）。回復は着地している間だけ
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => !GM.mechFloor || GM.mechFloor(x, z, 2.5, this.pos.y) < this.pos.y + 6;
       if (can(nx, nz) || !can(this.pos.x, this.pos.z)) { this.pos.x = nx; this.pos.z = nz; } else if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; } else { this.vel.x *= -0.2; this.vel.z *= -0.2; }
       const f2 = GM.mechFloor ? GM.mechFloor(this.pos.x, this.pos.z, 2.5, this.pos.y) : fl, ny = this.pos.y + this.vel.y * dt;
@@ -257,7 +258,7 @@ export class F91 extends Mech {
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw), vF = this.vel.x * s + this.vel.z * c, vL = this.vel.x * c - this.vel.z * s;
       this.speed = Math.hypot(this.vel.x, this.vel.z); this.walkV = air || boost ? 0 : Math.abs(vF) >= Math.abs(vL) * 0.7 ? Math.sign(vF || 1) * this.speed : this.speed;
       lean = -clamp(vF / 60, -0.8, 1) * (boost || air ? 0.42 : 0.08); roll = clamp(vL / 60, -1, 1) * (boost || air ? 0.4 : 0.05); // 進む側へ傾く（モデルは後ろ向きに入っているので、骨の z は左右が逆）
-      thrust = this.empty ? 0 : this.holdK > 0.3 ? 1.6 : fly ? 1.6 : boost ? 1.5 : air ? 0.4 : 0; crouch = this.empty ? 0.3 : boost ? 0.32 : air ? 0.25 : 0; if (this.holdK) crouch = Math.max(crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
+      thrust = this.empty || swim ? 0 : this.holdK > 0.3 ? 1.6 : fly ? 1.6 : boost ? 1.5 : air ? 0.4 : 0; crouch = this.empty ? 0.3 : boost ? 0.32 : air ? 0.25 : 0; if (this.holdK) crouch = Math.max(crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
       if (boost) { this.bsT = (this.bsT || 0) - dt; if (this.bsT <= 0) { this.bsT = 0.9; GM.audio.boost(this.pos, 1); } if (!air && Math.random() < 0.5) this.dust(this.pos.x - s * 4, this.pos.z - c * 4, 2, 5); }
       else { this.bsT = 0; if (fly && Math.random() < dt * 2) GM.audio.boost(this.pos, 0.7); }
       // ---- 攻撃

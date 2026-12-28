@@ -1,9 +1,9 @@
 // 追加の MS 8 機（チートコードだけで出る隠し機体）: ν・シナンジュ・Ξ・ゴッド・グフカスタム・フルアーマー・ユニコーン・アッガイ・Ζ（可変機）
 // 形は msmodel.js。操作は F91（f91.js）と同じマウス視点で、機体ごとの違いは下の MS 表と special() にある
 import * as THREE from 'three';
-import { groundInfo, waterAt } from './world.js';
+import { groundInfo } from './world.js';
 import { clamp } from './noise.js';
-import { Mech } from './mech.js';
+import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim, lockAlive } from './aimassist.js';
 import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs } from './msmodel.js';
 import { clipPose, packClip, unpackClip } from './msclip.js';
@@ -477,15 +477,15 @@ export class Ms extends Mech {
     } else {
       const mag = Math.min(1, Math.hypot(C.mx || 0, C.mz || 0)), sl = this.pslash != null, W = this.wr, busy = sl || !!this.gf || !!this.ram || (this.tfK > 0 && this.tfK < 1), s0 = Math.sin(this.yaw), c0 = Math.cos(this.yaw);
       if (this.boostE < 0.02) this.over = true; else if (this.boostE > 0.25) this.over = false;
-      const wq = S.swim ? waterAt(this.pos.x, this.pos.z) : null, lvl = wq ? wq.level : -1e9; swim = !!wq && this.pos.y + H * 0.5 < lvl; if (swim !== !!this.swimming) { this.swimming = swim; if (this.pilot && swim) GM.toast('水の中: 速く泳げる', 1.6); if (swim && this.vel.y < -14) this.vel.y = -14; }
-      boost = !!C.boost && mag > 0.1 && !busy && !(S.fly && air && !W && this.over); const fly = !!C.up && !!S.fly && !this.over && !W; if (this.tfK > 0) air = true;
+      swim = mechSwim(this, H);
+      boost = !!C.boost && mag > 0.1 && !busy && !(S.fly && air && !W && !swim && this.over); const fly = !!C.up && !!S.fly && !this.over && !W && !swim; if (this.tfK > 0) air = true;
       let vb = this.lite ? S.lite.boost : S.boost;
       if (S.dash && boost) vb += (S.dash - S.boost) * clamp(((C.mx * s0 + C.mz * c0) / mag - 0.6) / 0.35, 0, 1); // Ξ: まっすぐ前へはとても速い
-      const vm = swim ? S.swim * (boost ? 1.8 : 1) : (boost ? vb : air ? S.air : S.walk) * (1 + 0.5 * X), rate = (S.dash && boost ? 2 : boost ? 4 : swim ? 2.5 : air ? (S.fly ? 3 : 1.6) : 7) * ag * (this.carry > 0 ? 0.25 : 1), k = 1 - Math.exp(-rate * dt);
+      const vm = swim ? (S.swim || 26) * (boost ? 1.8 : 1) : (boost ? vb : air ? S.air : S.walk) * (1 + 0.5 * X), rate = (S.dash && boost ? 2 : boost ? 4 : swim ? 2.5 : air ? (S.fly ? 3 : 1.6) : 7) * ag * (this.carry > 0 ? 0.25 : 1), k = 1 - Math.exp(-rate * dt);
       const tx = mag > 0.1 ? C.mx / mag * vm * mag : 0, tz = mag > 0.1 ? C.mz / mag * vm * mag : 0;
       if (C.camYaw !== undefined) faceYaw = C.camYaw;
       if (this.ram && this.ram.T && !this.ram.T.dead) faceYaw = Math.atan2(this.ram.T.pos.x - this.pos.x, this.ram.T.pos.z - this.pos.z);
-      if (W) this.glide(dt, C, fl, faceYaw); else if (!this.gf && !this.wire) { this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k; }
+      if (W) { this.glide(dt, C, fl, faceYaw); if (swim) this.vel.multiplyScalar(Math.min(1, 75 / (this.vel.length() + 0.01))); } else if (!this.gf && !this.wire) { this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k; }
       const upP = !!C.up && !this.upH; this.upH = !!C.up;
       if (W) { /* glide() が決めた */ }
       else if (this.wire) { // ワイヤー: 掛けた所へ引かれる。壁に当たったら駆け上がる
@@ -495,15 +495,15 @@ export class Ms extends Mech {
         if (this.wallT > 0 && this.pos.y < w.p.y) this.vel.y = Math.max(this.vel.y, 34);
         thrust = 0.8; if (upP || w.t > 6 || l < 9 || (w.o && hz < 14) || (this.wallT > 0 && this.pos.y > w.p.y - 3)) this.unhook();
       } else if (this.gf) { /* 必殺技の間は finger() が速さを決める */ if (this.gf.t < 0.8) this.vel.y *= Math.exp(-4 * dt); }
-      else if (swim) { const vy = C.up ? 22 : C.down ? -22 : 0; this.vel.y += (vy - this.vel.y) * (1 - Math.exp(-3 * dt)); if (this.pos.y + H * 0.5 > lvl - 1 && C.up) this.vel.y = Math.max(this.vel.y, S.jump * 0.8); }
+      else if (swim) swimY(this, H, C, S.swim ? 22 : 18, S.swim && this.pilot ? 0 : this.pilot ? -2 : -6, dt);
       else if (fly) this.vel.y += ((this.lite ? S.lite.up : S.up) * (1 + 0.4 * X) - this.vel.y) * (1 - Math.exp(-4 * dt));
       else if (S.jump && upP && (!air || this.jumpN < S.jumps)) { // ジャンプ
         this.jumpN = air ? Math.max(1, this.jumpN) + 1 : 1; this.vel.y = S.jump; air = true; this.pos.y += 0.7; this.dust(this.pos.x, this.pos.z, 26, 8); GM.audio.boost(this.pos, 0.7); GM.audio.msStep(this.pos, 1); this.jetT = 0.5;
       } else if (boost && air && S.fly) this.vel.y *= Math.exp(-5 * dt);
       else if (!C.down || !S.fly) this.vel.y = Math.max(-48, this.vel.y - (S.jump ? 34 - (C.up && this.vel.y > 0 ? 9 : 0) : 22) * dt); // 押し続けると少し高く跳ぶ
-      if (C.down && S.fly && !fly && !W) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt));
+      if (C.down && S.fly && !fly && !W && !swim) this.vel.y += (-clamp((this.pos.y - fl) * 1.6, 24, 110) - this.vel.y) * (1 - Math.exp(-7 * dt));
       if (this.pos.y > fl + 900 && this.vel.y > 0) this.vel.y *= Math.exp(-5 * dt);
-      if (S.fly) { if (fly || air) { if (!X && !(this.tfK > 0)) this.boostE = Math.max(0, this.boostE - dt * ((fly ? 0.1 : 0) + (mag > 0.1 && air ? (boost ? 0.04 : 0.02) : 0))); } else this.boostE = Math.min(1, this.boostE + dt * 0.5); } // 空中の横移動も少し使う。変形中は減らない
+      if (S.fly && !swim) { if (fly || air) { if (!X && !(this.tfK > 0)) this.boostE = Math.max(0, this.boostE - dt * ((fly ? 0.1 : 0) + (mag > 0.1 && air ? (boost ? 0.04 : 0.02) : 0))); } else this.boostE = Math.min(1, this.boostE + dt * 0.5); } // 空中の横移動も少し使う。変形中は減らない
       const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt, can = (x, z) => floor(x, z) < this.pos.y + 6; this.wallT = Math.max(0, (this.wallT || 0) - dt);
       if (can(nx, nz) || !can(this.pos.x, this.pos.z)) { this.pos.x = nx; this.pos.z = nz; } else { this.wallT = 0.15; if (can(nx, this.pos.z)) { this.pos.x = nx; this.vel.z *= 0.3; } else if (can(this.pos.x, nz)) { this.pos.z = nz; this.vel.x *= 0.3; } else { this.vel.x *= -0.2; this.vel.z *= -0.2; } }
       const f2 = floor(this.pos.x, this.pos.z), ny = this.pos.y + this.vel.y * dt;
@@ -522,7 +522,7 @@ export class Ms extends Mech {
       if (W) { thrust = this.ram || C.boost ? 2.6 : 1.4; crouch = 0; }
       if (boost) { this.bsT = (this.bsT || 0) - dt; if (this.bsT <= 0) { this.bsT = 0.9; if (!swim) GM.audio.boost(this.pos, 1); } if (!air && Math.random() < 0.5) this.dust(this.pos.x - s * 4, this.pos.z - c * 4, 2, 5); }
       else { this.bsT = 0; if (fly && Math.random() < dt * 2) GM.audio.boost(this.pos, 0.7); }
-      if (swim && this.speed > 8) for (let i = 0; i < 2; i++) GM.effects.smoke.emit(this.pos.x + (Math.random() - 0.5) * 6, this.pos.y + H * 0.4 + Math.random() * 8, this.pos.z + (Math.random() - 0.5) * 6, 0, 3, 0, 1.2, 0.5, 1.6, 0.8, 0.92, 1, 0.4, 0.8, 0); // 泡
+      if (swim) swimBubbles(this, H); // 泡
       // ---- 攻撃
       const w2 = this.W2, noL = S.tf && !this.hml, sub = !!C.aiming && !busy && !noL, w = sub ? w2 : W ? S.wr.main : S.main;
       this.subK = clamp(this.subK + (sub ? dt * 4 : -dt * 3), 0, 1);
@@ -632,7 +632,7 @@ export class Ms extends Mech {
     if (pR) { ax = 1.5 - back - 1.9 * u; ex = 0.05 + 2 * u; bx = 0.7; fx = 1.6; } if (pL) { bx = 1.5 - back - 1.9 * u; fx = 0.05 + 2 * u; ax = 0.7; ex = 1.6; } if (kick) { ax = 0.3; ex = 1.5; bx = 0.5; fx = 1.5; }
     if (gf) { if (gf.go) { ax = 1.55 - back; ex = 0.05; bx = -0.5; fx = 0.6; } else { ax = 0.9; az = 0.5; ex = 1.9; bx = 0.8; fx = 1.2; } }
     if (this.wire) { ax = 1.7 - back; ex = 0.1; }
-    if (Q.swim && !aR && !Q.m) { ax = 2.6; az = 0.15; ex = 0; bx = 2.6; bz = -0.15; fx = 0; if (this.speed < 6) { ax = bx = 0.5; } }
+    if (Q.swim && S.swim && !aR && !Q.m) { ax = 2.6; az = 0.15; ex = 0; bx = 2.6; bz = -0.15; fx = 0; if (this.speed < 6) { ax = bx = 0.5; } }
     if (limp) { ax = bx = 0.1; az = 0.3; bz = -0.3; ex = fx = 0.1; }
     const hk = this.holdK || 0; if (hk > 0.05 && !limp) { const ha = (1.35 + 1.4 * (this.holdUp || 0)) * hk - back, he = 0.25 + (this.squatK || 0) * 0.8; ax = bx = ha; az = 0.12; bz = -0.12; ex = fx = he; ay = 0; put('head', 0.45 * (this.holdUp || 0) * hk, 0, 0); } // 倒れるビルを両手で支える
     if (this.msk === 'nu' && this.subK > 0 && !sl && !limp && hk < 0.05) { const q = this.subK; ax += (0.09 - ax) * q; ay += (0.33 - ay) * q; az += (0.09 - az) * q; ex += (2.3 - ex) * q; } // バズーカの握り

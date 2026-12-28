@@ -182,7 +182,7 @@ export class CinePass extends Pass {
       F.sunV.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(cam.matrixWorldInverse);
       F.airCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     }
-    F.look.value.set(this.look ? 1 : 0, this.ao ? 1 : 0, this.airK, 0);
+    F.look.value.set(this.look && !this.wet ? 1 : 0, this.ao ? 1 : 0, this.airK, 0);
     this.quad.material = this.final;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
