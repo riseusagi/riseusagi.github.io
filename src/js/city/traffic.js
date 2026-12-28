@@ -20,6 +20,19 @@ function pickType(u) {
   return 'sedan';
 }
 
+// 区間 (a, i, k) を dir の向きへ進むと、行き止まりにしか着かないか（折り返すしかない袋小路）
+const trapCache = new Map(), TRAP_D = 26;
+function trapped(a, i, k, dir, depth = TRAP_D) {
+  const key = ((i + 5000) * 40000 + k + 20000) * 4 + a * 2 + (dir > 0 ? 1 : 0);
+  const c = trapCache.get(key);
+  if (c !== undefined) return c;
+  if (depth <= 0) return false; // ここまで続いていれば、行き止まりではないとみなす
+  const n = dir > 0 ? k + 1 : k, on = (A, I, K, D) => segExists(A, I, K) && !trapped(A, I, K, D, depth - 1);
+  const v = !(on(a, i, k + dir, dir) || on(1 - a, n, i, 1) || on(1 - a, n, i - 1, -1));
+  if (v || depth === TRAP_D) { if (trapCache.size > 60000) trapCache.clear(); trapCache.set(key, v); }
+  return v;
+}
+
 export class Traffic {
   constructor({ scene, world, M, audio }) {
     this.scene = scene; this.world = world; this.M = M; this.audio = audio;
@@ -100,6 +113,8 @@ export class Traffic {
         consider(ca, ci, k2, d2, crs > 0 ? 'R' : 'L');
       }
     }
+    // 袋小路へは入らない（狭い道で折り返せずに詰まり、後ろに渋滞ができる）。もう袋小路の中にいるときだけ、そのまま進む
+    if (opts.length > 1) { const ok = opts.filter((o) => !trapped(o.a, o.i, o.k, o.dir)); if (ok.length) { opts.length = 0; opts.push(...ok); } }
     let next;
     if (!opts.length) next = { a: e.a, i: e.i, k: e.k, dir: -e.dir, kind: 'U' };
     else {
@@ -120,10 +135,14 @@ export class Traffic {
     if (last && (next.kind === 'L' || next.kind === 'R' || next.kind === 'U')) {
       const A = last;
       let C;
-      if (next.kind === 'U') C = { x: (A.x + B.x) / 2 + (e.a === 0 ? 0 : e.dir * 8), z: (A.z + B.z) / 2 + (e.a === 0 ? e.dir * 8 : 0) };
-      else C = e.a === 0 ? { x: A.x, z: B.z } : { x: B.x, z: A.z };
+      if (next.kind === 'U') { // 折り返し: 少し右へふくらんでから、曲がりきれる大きさ（半径 6m）で道の端を回る
+        const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2, w = Math.hypot(A.x - B.x, A.z - B.z) || 1, rx = (A.x - B.x) / w, rz = (A.z - B.z) / w, R = Math.max(6, w / 2);
+        for (let k = 0; k <= 8; k++) { const t = Math.PI * k / 8, c = Math.cos(t) * R, q = 3 + Math.sin(t) * R; this.pushPoint(ai, mx + rx * c + dx * q, mz + rz * c + dz * q, 4); }
+        if (A.v > 5) A.v = 5;
+        C = null;
+      } else C = e.a === 0 ? { x: A.x, z: B.z } : { x: B.x, z: A.z };
       const tv = next.kind === 'R' ? 6.5 : next.kind === 'L' ? 8.5 : 4;
-      for (let k = 1; k <= 6; k++) {
+      if (C) for (let k = 1; k <= 6; k++) {
         const t = k / 7, u = 1 - t;
         this.pushPoint(ai, u * u * A.x + 2 * u * t * C.x + t * t * B.x, u * u * A.z + 2 * u * t * C.z + t * t * B.z, tv);
       }
@@ -147,7 +166,9 @@ export class Traffic {
       const s = rq.s;
       const fr = segFrac(a, i, s);
       if (fr < 0.2 || fr > 0.8) continue;
-      const dir = Math.random() < 0.5 ? 1 : -1;
+      let dir = Math.random() < 0.5 ? 1 : -1;
+      const k0 = segAt(a, i, s);
+      if (trapped(a, i, k0, dir)) { dir = -dir; if (trapped(a, i, k0, dir)) continue; } // 袋小路では、出ていく車だけ
       const cls = lineClass(i);
       const lane = Math.floor(Math.random() * ROADS[cls].lanes);
       lanePoint(a, i, s, dir, lane, _lp);
@@ -272,7 +293,7 @@ export class Traffic {
       if (c.ghost) { if (dMe < 70 || dr < 45 * ga || !ok || !c.body.sleeping) this.unghost(c); }
       else if (ok && dMe > 85 && dr > 55 * ga) this.ghostify(c);
       if (c.keep) continue;
-      if (d > 360 || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
+      if (d > 360 || c.ai.gone || (c.ai.state === 'wreck' && d > 160) || (c.ai.state === 'parked' && d > 260)) this.remove(c);
     }
     this.spawnCool -= dt;
     if (!this.srvGuest) {
@@ -509,7 +530,10 @@ export class Traffic {
       ai.honkT += dt;
       if (ai.honkT > 2.5 && this.audio) { this.audio.honkAt(pos, 0.5 + Math.random() * 0.4); ai.honkT = -3 - Math.random() * 4; }
     } else ai.honkT = Math.min(ai.honkT, 0);
-    if (vt > 3 && car.speed < 0.6) { ai.stuckT += dt; if (ai.stuckT > 12) ai.state = 'wreck'; } else ai.stuckT = 0;
+    if (vt > 3 && car.speed < 0.6) { ai.stuckT += dt;
+      // 袋小路で動けなくなった車は、残骸にして道をふさがず、離れて見えないときに片づける
+      if (ai.stuckT > 5 && !this.avoid?.(pos.x, pos.z, 60) && (pos.x - player.body.pos.x) ** 2 + (pos.z - player.body.pos.z) ** 2 > 3600) { const g = roadQuery(pos.x, pos.z, 12), k = g && segAt(g.a, g.i, g.s); if (g && (trapped(g.a, g.i, k, 1) || trapped(g.a, g.i, k, -1))) ai.gone = true; }
+      if (ai.stuckT > 12) ai.state = 'wreck'; } else ai.stuckT = 0;
   }
 
   // 衝突を受けた NPC
