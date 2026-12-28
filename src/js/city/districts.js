@@ -1,8 +1,9 @@
 // 地区ごとの街区の作り（旧市街・繁華街・工業地帯・港・団地・高級住宅街・下町・リゾート）と施設
 // ChunkManager のメソッドとして chunks.js から取りこむ（this = ChunkManager）
-import { smoothHeightAt, CURB, poolsOf, poolDepth, richLot, POOL_STEP } from './world.js';
+import { smoothHeightAt, CURB, poolsOf, poolDepth, richLot, POOL_STEP, padAt } from './world.js';
 import { TILE, roadU } from './textures.js';
 import { makeStatic, l2w, n2w, setTile, walls, roofTop, boxPart, gable, minGround } from './chunks.js';
+import { hotelBase, poolSide } from './hotel.js';
 import { heliportOf, buildHeliport } from './heliport.js';
 import { fascia, sleeve, smallSign, billboard, shopfronts, gasPole, parkSign, shopSign, FSI } from './signs.js';
 
@@ -480,7 +481,7 @@ export const DistrictMethods = {
       paint(B, fp.x + fp.hx - 3, Math.min(edge, fp.z + front * fp.hz), fp.x + fp.hx + 0.5, Math.max(edge, fp.z + front * fp.hz), [0.8, 0.78, 0.72], 0.02);
       for (let x = lx0 + 1.5; x < lx1 - 1; x += 2.2) {
         if (Math.abs(x - (fp.x + fp.hx - 1.2)) < 2.5) continue;
-        B.trees.bush.push({ x, y: gy(x, edge - front * 0.8), z: edge - front * 0.8, s: 0.75, yaw: R() * 6, r: 0.8, g: 1, b: 0.8 });
+        if (!padAt(x, edge - front * 0.8, 1)) B.trees.bush.push({ x, y: gy(x, edge - front * 0.8), z: edge - front * 0.8, s: 0.75, yaw: R() * 6, r: 0.8, g: 1, b: 0.8 });
       }
       for (let t = 0; t < 4; t++) {
         const tx = lx0 + 2 + R() * (lx1 - lx0 - 4), tz = (front < 0 ? lz1 - 3 : lz0 + 3) - R() * 4 * -front, ts = 0.8 + R() * 0.4, tc = R() < 0.35;
@@ -549,7 +550,7 @@ export const DistrictMethods = {
     const fp = along === 'x' ? { x: cxm, z: ir.z0 + 12, hx: len / 2, hz: 7, yaw: 0 } : { x: ir.x0 + 12, z: czm, hx: 7, hz: len / 2, yaw: 0 };
     const yb = minGround(fp, CURB) - 0.4;
     const floors = 6 + Math.floor(R() * 10), Hh = floors * 3.1 + 4;
-    boxPart(B.bld, fp, yb, yb + 4.6, TILE.SHOP, null, yb + 0.1, seed, WHITE);
+    hotelBase(this, B, fp, yb, along === 'x' ? 0 : -1, along === 'x' ? -1 : 0, len, seed, { cbox, slab });
     boxPart(B.bld, fp, yb + 4.6, yb + Hh, TILE.WHITE, TILE.ROOF, yb, seed, pick([[1, 0.97, 0.92], [0.95, 0.98, 1], [1, 0.93, 0.88]], R), WHITE);
     this.addBuildingStatic(B, fp, yb, yb + Hh);
     // 海側（+z / +x）のベランダ
@@ -561,16 +562,10 @@ export const DistrictMethods = {
       cbox(B.walk, rl, y + 0.05, y + 1.0, [0.55, 0.75, 0.85]); this.deco(B, rl, y + 0.05, y + 1.0);
     }
     fascia(B.neon, along === 'x' ? fp.x : fp.x - 7, along === 'x' ? fp.z - 7 : fp.z, along === 'x' ? 0 : -1, along === 'x' ? -1 : 0, 7, yb + Hh - 3, yb + Hh - 0.7, FSI.hotel);
-    // プールとパラソル
-    const px = along === 'x' ? cxm : ir.x0 + 34, pz = along === 'x' ? ir.z0 + 34 : czm;
-    for (const p of poolsOf(info.cx, info.cz)) poolMesh(B, p);
-    for (let k = 0; k < 6; k++) {
-      const ux = px + (R() - 0.5) * 30, uz = pz + (R() < 0.5 ? -8 : 8) + (R() - 0.5) * 2;
-      const y = gy(ux, uz);
-      cbox(B.walk, { x: ux, z: uz, hx: 0.04, hz: 0.04, yaw: 0 }, y, y + 2.2, [0.9, 0.9, 0.9]); this.deco(B, { x: ux, z: uz, hx: 0.06, hz: 0.06 }, y, y + 2.2, { building: false });
-      const pq = { x: ux, z: uz, hx: 1.2, hz: 1.2, yaw: R() }; this.deco(B, pq, y + 2.2, y + 2.35, { building: false });
-      slab(B.walk, pq, y + 2.2, y + 2.35, pick([[0.95, 0.3, 0.3], [0.2, 0.5, 0.9], [1, 0.85, 0.3], [0.95, 0.95, 0.95]], R));
-    }
+    // プールとプールサイド
+    const px = along === 'x' ? cxm : ir.x0 + 34, pz = along === 'x' ? ir.z0 + 34 : czm, PL = poolsOf(info.cx, info.cz);
+    for (const p of PL) poolMesh(B, p);
+    if ((along === 'x' ? H : W) >= 46) poolSide(this, B, PL[0] || null, px, pz, along === 'x', R, { cbox, slab }, makeStatic);
     for (let k = 0; k < 10; k++) this.tree(B, ir.x0 + 2 + R() * (W - 4), ir.z1 - 2 - R() * 14, 0.7 + R() * 0.4, false);
   },
 

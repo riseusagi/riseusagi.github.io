@@ -57,7 +57,7 @@ class Particles {
     this.mat.uniforms.map.value = map;
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
-    this.points.renderOrder = additive ? 3 : 2;
+    this.points.renderOrder = additive ? 3 : 2.5; // 水面（2）より後
     scene.add(this.points);
   }
   emit(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag = 1, grav = 0, fadeIn = 0) {

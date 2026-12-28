@@ -14,6 +14,8 @@ import { installSSR, SSRPass, useDepth } from './ssr.js';
 import { installSoftShadow, CinePass } from './cine.js';
 import { CLOUD_GLSL, cloudTextures, cloudDefines, cloudShadeAt } from './clouds.js';
 import { Sea, makeWaterMaterial, WaterUnder } from './sea.js';
+import { SeaLife } from './sealife.js';
+import { Splash } from './splash.js';
 import { CarLOD } from './carlod.js';
 import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager, topAtW } from './chunks.js';
@@ -41,6 +43,8 @@ import { Net } from './net.js';
 import { Toys } from './toys.js';
 import { personFx } from './costumes.js';
 import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
+import { ragFrom } from './ragdoll.js';
+import { safeLook } from './networld.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { Police } from './police.js';
@@ -281,7 +285,7 @@ void main(){
   // ---------------------------------------------------------------- 世界
   const M = createMaterials();
   const sea = new Sea(scene);
-  M.water = makeWaterMaterial(sea.uTime);
+  M.water = makeWaterMaterial(sea.uTime, M.night.uNight);
   let edgeToastT = 0;
   const PROPS = createPropGeos();
   const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius, propVis: Q.propVis, treeHiR: Q.treeHiR, detailVis: Q.detailVis });
@@ -350,6 +354,7 @@ void main(){
   { let bm = null; chunks.bridgeMats = () => (bm ||= rail.elev.roadBridge()); } // 道路の橋のコンクリートと鋼
   const airways = (GM.airways = new Airways(GM)); // 空港と旅客機（airport.js）
   const sharks = (GM.sharks = new Sharks(GM)); // 沖のサメ（sharks.js）
+  const sealife = (GM.sealife = new SeaLife(GM)), splash = (GM.splash = new Splash(GM)); // 海の中の景色・水しぶき
   rides = GM.rides = new Rides(GM, world, chunks);
   GM.touch = touch; // スマホ（ui.js の案内の出し分け）
   const net = GM.net = new Net(GM); // オンラインモード（net.js）
@@ -450,21 +455,55 @@ void main(){
     setTimeout(() => respawn('hospital'), 5600);
   }
   // 倒れた体（ラグドール）は、生き返ったあとも 3 分その場に残る（いちばん新しい 8 人まで）。車などが当たれば動く
-  const corpses = [];
-  GM.leaveCorpse = (ps) => {
+  // オンライン: 残すかどうかは倒れた本人の画面が決めて知らせる（'cp'）。そのあとは、いちばん近い人の画面が動かし、ほかの人はそれに合わせる
+  const corpses = []; let corpseN = 0;
+  const ragEnv = () => ({ ground: (x, z, y) => floorAt(x, z, y), query: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb),
+    bodies: (a, b, c, d, e, f, cb) => { for (const x of world.bodies) if (x.max.x > a && x.min.x < d && x.max.y > b && x.min.y < e && x.max.z > c && x.min.z < f) cb(x); } });
+  const corpseMsg = (c) => { const P0 = c.ps.rag.p; c.k ||= net.id + ':' + (++corpseN); c.sent = P0.map((p) => p.clone()); return { t: 'cp', k: c.k, by: c.by || net.id, a: Math.round(c.t), l: c.ps.look, p: P0.flatMap((p) => [p.x, p.y, p.z]).map((v) => Math.round(v * 100) / 100) }; };
+  const addCorpse = (c) => { corpses.push(c); if (corpses.length > 8) corpses.shift(); return c; };
+  GM.leaveCorpse = (ps, r = null) => {
     const R = ps.rag;
-    if (!R || !R.ready || GM.inside) return;
-    if (R.tgt) { R.tgt = null; R.p.forEach((p, i) => R.q[i].copy(p)); R.acc = 0; } // オンラインの相手: ここからは自分の画面の物理
+    if (!R || !R.ready || (!r && GM.inside)) return;
+    if (r && r.cpT !== undefined && GM.time - r.cpT < 4) return; // もう本人から届いている
+    if (R.tgt) { R.tgt = null; R.p.forEach((p, i) => R.q[i].copy(p)); R.acc = 0; }
     let mv = 0; R.p.forEach((p, i) => { mv = Math.max(mv, p.distanceToSquared(R.q[i])); });
-    if (mv > 0.05 * 0.05) return; // まだ落ちている途中（空中）なら残さない
-    corpses.push({ ps: { ...ps, look: { ...ps.look }, rag: R, handM: null, chuteOff: null }, t: 0 });
-    if (corpses.length > 8) corpses.shift();
+    if (!r && mv > 0.05 * 0.05) return; // まだ落ちている途中（空中）なら残さない
+    const c = addCorpse({ ps: { ...ps, look: { ...ps.look }, rag: R, handM: null, chuteOff: null }, t: 0, k: null, by: r ? r.id : null, prov: r ? 2 : 0 });
+    if (!r && net.on) net.out(corpseMsg(c), true);
   };
+  GM.corpseList = () => corpses.filter((c) => !c.prov).map(corpseMsg);
+  GM.clearCorpses = () => { corpses.length = 0; };
+  GM.corpseIn = (m) => {
+    if (typeof m.k !== 'string' || m.k.length > 60 || typeof m.by !== 'string' || !Array.isArray(m.p) || m.p.length !== 51 || !m.p.every(Number.isFinite)) return;
+    const T = Array.from({ length: 17 }, (_, i) => new V(m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2]));
+    if (T.some((p) => p.distanceToSquared(T[0]) > 9)) return;
+    let c = corpses.find((q) => q.k === m.k);
+    if (c) { c.ps.rag.tgt = T; c.sent = null; c.heard = GM.time; return; }
+    for (let i = corpses.length - 1; i >= 0; i--) if (corpses[i].prov && corpses[i].by === m.by) corpses.splice(i, 1);
+    const r = net.remotes.get(m.by); if (r) r.cpT = GM.time;
+    const ps = makePerson(safeLook(m.l)), age = clamp(Number(m.a) || 0, 0, 180); ps.x = T[0].x; ps.y = T[0].y; ps.z = T[0].z;
+    ps.rag = ragFrom({ ready: true, acc: 0, ...ragEnv() }, T);
+    addCorpse({ ps, t: age, k: m.k, by: m.by, prov: 0, heard: GM.time });
+  };
+  // この体を動かす係か（いちばん近い人）
+  function corpseMine(p) {
+    if (!net.on) return true;
+    const f = GM.focusPos(), d = p.distanceToSquared(f);
+    for (const r of net.remotes.values()) if (r.st && GM.time - r.seen < 3) { const e = p.distanceToSquared(r.pos); if (e < d || (e === d && r.id < net.id)) return false; }
+    return true;
+  }
   function drawCorpses(dt) {
     for (let i = corpses.length - 1; i >= 0; i--) {
-      const c = corpses[i], p = c.ps.rag.p[0]; c.t += dt;
-      if (c.t > 180) { corpses.splice(i, 1); continue; }
-      if (p.distanceToSquared(camera.position) > 120 * 120) continue; // 遠く: 描かず、動かさない（足もとの建物が無くなっても落ちない）
+      const c = corpses[i], R = c.ps.rag, p = R.p[0]; c.t += dt;
+      if (c.t > 180 || (c.prov && (c.prov -= dt) <= 0)) { corpses.splice(i, 1); continue; } // 本人から届かなかった仮の体は消す
+      if (net.on && !c.prov) {
+        if (corpseMine(p) && !(GM.time - (c.heard ?? -9) < 1)) { // 係になった: 自分の画面の物理で動かし、動いたら知らせる
+          if (R.tgt) { R.tgt = null; R.p.forEach((q, k) => R.q[k].copy(q)); R.acc = 0; }
+          c.outT = (c.outT || 0) - dt;
+          if (c.outT <= 0) { c.outT = 0.3; if (!c.sent) c.sent = R.p.map((q) => q.clone()); else if (R.p.some((q, k) => q.distanceToSquared(c.sent[k]) > 0.0064)) net.out(corpseMsg(c), true); }
+        } else if (!R.tgt) R.tgt = R.p.map((q) => q.clone());
+      } else if (!net.on && R.tgt) { R.tgt = null; R.p.forEach((q, k) => R.q[k].copy(q)); R.acc = 0; }
+      if (p.distanceToSquared(camera.position) > 120 * 120) { if (R.tgt) R.p.forEach((q, k) => q.copy(R.tgt[k])); continue; } // 遠く: 描かず、動かさない（足もとの建物が無くなっても落ちない）
       stepAnim(c.ps, dt); crowd.add(c.ps);
     }
   }
@@ -1868,7 +1907,7 @@ void main(){
     if (wet !== wetK) { wetK = wet; sky.visible = !wet; scene.background = wet ? new THREE.Color() : null; if (!wet && under) under.mesh.visible = false; }
     if (!wet) return;
     if (!under) under = new WaterUnder(scene, sea.uTime);
-    const deep = clamp((lvl - c.y) / 45, 0, 1), day = 0.05 + GM.day * 0.95, far = lerp(105, 80, deep);
+    const deep = clamp((lvl - c.y) / 45, 0, 1), day = Math.max(w.kind === 5 ? 0.4 : 0, 0.05 + GM.day * 0.95), far = lerp(105, 80, deep);
     scene.fog.color.setRGB(lerp(0.03, 0.008, deep) * day, lerp(0.24, 0.11, deep) * day, lerp(0.32, 0.19, deep) * day);
     scene.fog.near = 1; scene.fog.far = far; FOGU.uFarCap.value = 1; MSFOG.uMsK.value = 1;
     cine.airK = 0; // 空気のかすみは水の中には足さない
@@ -2690,6 +2729,7 @@ void main(){
     if (!P.dead && !GM.scoped && (P.car ? P.car.bike : !P.mech && !P.pass)) personFx(P.person, dt, effects);
     if (net.on) for (const r of net.remotes.values()) if (r.st && !r.st.dead && !r.st.mech && !r.st.pass && (!r.st.car || (r.car && r.car.bike))) personFx(r.person, dt, effects);
     wreck.update(dt);
+    sealife.update(dt, camera.position, skyU.uSun.value); splash.update(dt, all, camera.position);
     effects.update(dt, all, focus, camera.position, alpha, hits);
     audio.update(dt, P.car, all, camera, input.horn && !!P.car);
 

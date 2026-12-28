@@ -477,7 +477,7 @@ export class Net {
         }
         stepAnim(ps, dt);
         crowd.add(ps);
-      } else if (ps.rag) { this.GM.leaveCorpse(ps); ps.rag = null; } // 生き返った: 体はしばらく残る
+      } else if (ps.rag) { this.GM.leaveCorpse(ps, r); ps.rag = null; } // 生き返った: 体はしばらく残る（持ち主の 'cp' が届くまでの仮の体）
       if (show && s.dead && !s.car && !s.mech && !s.pass) { /* 上で描いた */ }
       else if (show && !s.mech && !s.pass && (!s.car || (r.car && r.car.bike))) {
         if (s.car && r.car && r.car.bike) { r.car.riderPose(ps); }

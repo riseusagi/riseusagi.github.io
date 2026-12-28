@@ -86,9 +86,10 @@ const waterMat = () => {
 };
 
 // 湖・川・池: 頂点ごとの深さ wd
-export function makeWaterMaterial(uTime) {
+export function makeWaterMaterial(uTime, uNight = { value: 0 }) {
   const mat = waterMat();
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uPoolN = uNight;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float wd;\nvarying float vWd;\nvarying vec3 vWatW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWd = wd;\nvWatW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -96,9 +97,10 @@ export function makeWaterMaterial(uTime) {
   wDep = mix(vWd, (vWd - 50.0) * 0.26, pl); wDeep = mix(vec3(0.010, 0.045, 0.040), vec3(0.01, 0.20, 0.30), pl); wShal = mix(vec3(0.07, 0.17, 0.12), vec3(0.05, 0.38, 0.46), pl);
   if (pl > 0.5) { float n1 = texture2D(uRip, p / 5.1 + t * vec2(0.035, 0.02)).b, n2 = texture2D(uRip, p.yx / 4.3 - t * vec2(0.025, 0.04)).b; wShal += vec3(0.30, 0.42, 0.40) * pow(1.0 - abs(n1 - n2), 14.0); wG *= 0.7; }
   wFoam = (1.0 - pl) * smoothstep(0.22, 0.04, vWd + wHt * 0.05) * 0.12;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWd;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWd; uniform float uPoolN;')
+      .replace('gl_FragColor = vec4(totalDiffuse * wA +', 'float pn = step(40.0, vWd) * uPoolN; // 夜のプール: 水の中の照明で光る\n  totalDiffuse += pn * (vec3(0.02, 0.26, 0.36) + diffuseColor.rgb * vec3(0.15, 0.55, 0.60)) / max(wA, 0.25);\n  gl_FragColor = vec4(totalDiffuse * wA +');
   };
-  mat.customProgramCacheKey = () => 'water3';
+  mat.customProgramCacheKey = () => 'water4';
   return mat;
 }
 

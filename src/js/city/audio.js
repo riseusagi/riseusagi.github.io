@@ -366,6 +366,14 @@ export class GameAudio {
     this.tone(this.sfx, t, 0.07, 'sine', dir > 0 ? 140 : 110, 60, 0.18);
     this.noiseBurst(this.sfx, t, 0.05, 'bandpass', 900, 500, 2, 0.06);
   }
+  // 水しぶき。v: 強さ 0〜1
+  splash(pos, v) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.noiseBurst(d, t, 0.18 + v * 0.3, 'lowpass', 1500, 260, 0.7, 0.9 * v);
+    this.noiseBurst(d, t + 0.03, 0.5 + v * 0.7, 'bandpass', 3400, 900, 0.6, 0.42 * v);
+    for (let k = 0; k < 3; k++) this.tone(d, t + 0.12 + k * 0.09 + Math.random() * 0.06, 0.09, 'sine', 420 + Math.random() * 300, 900 + Math.random() * 500, 0.07 * v); // ぽこぽこ
+  }
   backfire(pos) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime, d = this.out(pos);

@@ -4,12 +4,13 @@ import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeS, nodePos, segAt, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
   groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, roadHeight, urban, roadQuery, fieldType, forestDensity, clearing, signalState, heightAt,
-  waterAt, shoreLevel, coastDist, pondAt, poolsOf, blobR, SEA_Y, BEACH_W,
+  waterAt, shoreLevel, coastDist, pondAt, poolsOf, blobR, roadEnd, padAt, SEA_Y, BEACH_W,
 } from './world.js';
 import { hashi, hash01, rng, smooth, clamp, simplex2 } from './noise.js';
 import { airfieldAt } from './airfield.js';
 import { boreHole, railClear } from './bores.js';
 import { MeshBuilder } from './meshbuilder.js';
+import { buildRoadEnd } from './roadend.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
 import { shopfronts, roadBoard, setShop, shopSigns } from './signs.js';
@@ -274,6 +275,7 @@ export class ChunkManager {
     return ch;
   }
   unload(ch) {
+    if (this.onUnload) this.onUnload(ch); // 壊れた建物の形を覚える（wreck.js）
     this.dropProps(ch);
     if (ch.foreignKeys) for (const k of ch.foreignKeys) {
       const l = this.foreign.get(k); if (!l) continue;
@@ -529,7 +531,7 @@ export class ChunkManager {
         b[0] = Math.min(b[0], x - 12); b[1] = Math.min(b[1], z - 12); b[2] = Math.max(b[2], x + 12); b[3] = Math.max(b[3], z + 12);
       }
     }
-    for (const [nx, nz] of ownedNodes(cx, cz)) if (nodeCrossing(nx, nz)) this.intersection(B, nx, nz);
+    for (const [nx, nz] of ownedNodes(cx, cz)) { if (nodeCrossing(nx, nz)) this.intersection(B, nx, nz); else { const e = roadEnd(nx, nz); if (e) buildRoadEnd(B, e, makeStatic); } }
   }
   roadSegment(B, a, i, k) {
     const cls = lineClass(i), Rd = ROADS[cls], hw = Rd.hw;
@@ -1104,7 +1106,7 @@ export class ChunkManager {
         if (R() < 0.5) {
           const lat = (R() < 0.5 ? -1 : 1) * (w / 2 + 1.5);
           const p = sd.ax === 'x' ? [mid + lat, sd.fixed + sd.dir * 2.5] : [sd.fixed + sd.dir * 2.5, mid + lat];
-          B.trees.bush.push({ x: p[0], y: smoothHeightAt(p[0], p[1]) + CURB, z: p[1], s: 0.8 + R() * 0.5, yaw: R() * 6, r: 0.9, g: 1, b: 0.9 });
+          if (!padAt(p[0], p[1], 1)) B.trees.bush.push({ x: p[0], y: smoothHeightAt(p[0], p[1]) + CURB, z: p[1], s: 0.8 + R() * 0.5, yaw: R() * 6, r: 0.9, g: 1, b: 0.9 });
         }
       }
     }
@@ -1201,6 +1203,7 @@ export class ChunkManager {
 
   tree(B, x, z, s, conifer, unbreakable = true) {
     const R = B.R;
+    if (padAt(x, z, 2)) return; // 行き止まりの転回場所
     const y = smoothHeightAt(x, z) + (cellInfo(Math.floor(x / G), Math.floor(z / G)).block ? CURB : 0);
     const v = 0.85 + R() * 0.3;
     const it = { x, y: y - 0.1, z, s, sy: s * (0.9 + R() * 0.25), yaw: R() * 6.28, r: v * (0.9 + R() * 0.15), g: v, b: v * (0.85 + R() * 0.2) };
@@ -1293,7 +1296,7 @@ export class ChunkManager {
       if (wc > 0 && railClear(x, z)) continue; // 線路ぎわ
       if (!dry(x, z)) continue;
       if (dens < 0.25 && R() < 0.5) {
-        B.trees.bush.push({ x, y: smoothHeightAt(x, z) - 0.1, z, s: 0.9 + R() * 0.8, yaw: R() * 6, r: 0.9 + R() * 0.2, g: 1, b: 0.9 });
+        if (!padAt(x, z, 1.5)) B.trees.bush.push({ x, y: smoothHeightAt(x, z) - 0.1, z, s: 0.9 + R() * 0.8, yaw: R() * 6, r: 0.9 + R() * 0.2, g: 1, b: 0.9 });
         continue;
       }
       const conifer = mtn || simplex2(x * 0.0017 + 2.2, z * 0.0017 - 1.3) > 0.12 || baseHeight(x, z, 0) > 32;
@@ -1457,7 +1460,7 @@ export class ChunkManager {
     const statics = [];
     const P = this.P;
     const addProp = (kind, x, z, yaw, extra) => {
-      if (walkwayBlocked(x, z, kind === 'lamp' || kind === 'streetTree' ? 1.6 : 0.6)) return { it: { parts: [], skip: true, y: 0 }, s: null };
+      if (padAt(x, z, 0.8) || walkwayBlocked(x, z, kind === 'lamp' || kind === 'streetTree' ? 1.6 : 0.6)) return { it: { parts: [], skip: true, y: 0 }, s: null };
       const y = heightAt(x, z);
       const def = P[kind];
       const it = { x, y, z, yaw, parts: [] };

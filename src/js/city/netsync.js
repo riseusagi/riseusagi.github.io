@@ -30,7 +30,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000, _w = new V();
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -124,6 +124,7 @@ export class NetSync {
     for (let i = 0; i < L.length; i += 300) net.sendTo(peer, { t: 'bkl', L: L.slice(i, i + 300) }, true);
     const H = GM.wreck.all().slice(-3000);
     for (let i = 0; i < H.length; i += 300) net.sendTo(peer, { t: 'bwl', L: H.slice(i, i + 300) }, true);
+    for (const m of GM.corpseList()) net.sendTo(peer, m, true); // 残っている体
   }
   // 参加者: 参加前の自分の世界を片づける
   // full: ワールドリセット（チート）。チートで出した車も消す（乗っている物は残す）
@@ -150,6 +151,7 @@ export class NetSync {
     tryDo(() => { for (const p of [...GM.peds.list]) GM.peds.remove(p); for (const d of [...GM.peds.drops]) GM.peds.killDrop(d); });
     tryDo(() => GM.effects.clearDebris());
     tryDo(() => GM.wreck.reset());
+    tryDo(() => GM.clearCorpses());
     tryDo(() => { for (const s of [...GM.chunks.broken]) GM.chunks.restoreStatic(s); });
     tryDo(() => { if (GM.rail) for (const tr of GM.rail.trains) for (const c of tr.cars) c.pas = null; });
     this.broken.clear();
@@ -176,9 +178,24 @@ export class NetSync {
   wreckIn(h, fx) {
     if (!Array.isArray(h) || (h.length !== 4 && h.length !== 7) || !h.every(num)) return;
     const W = this.GM.wreck, r = clamp(h[3], 0, 16), to = h.length > 4 ? new V(h[4], h[5], h[6]) : null;
-    if (to && to.distanceTo(_w.set(h[0], h[1], h[2])) > 130) return;
+    if (to && to.distanceTo(_w.set(h[0], h[1], h[2])) > 400) return;
     if (fx) { W.raze(new V(h[0], h[1], h[2]), r, { remote: true, to }); return; }
     W.preload([h[0], h[1], h[2], r, ...h.slice(4)]);
+  }
+  // 壊れた形の答え合わせ（wreck.js）。ホストはみんなへ、参加者はホストへ短い数を送る
+  wreckCheck() { this.digestOut(this.GM.wreck.digest()); }
+  digestOut(L) { const net = this.net; if (net.role === 'guest' && !net.hostId) return; for (let i = 0; i < L.length; i += 80) net.out(net.role === 'host' ? { t: 'bh', L: L.slice(i, i + 80) } : { t: 'bh', to: net.hostId, L: L.slice(i, i + 80) }, true); }
+  digestIn(m) {
+    if (!Array.isArray(m.L) || m.L.length > 80 || !m.L.every((e) => Array.isArray(e) && e.length === 4 && e.every(Number.isInteger))) return;
+    const net = this.net, D = this.GM.wreck.compare(m.L); if (!D.length) return;
+    if (net.role === 'host') { this.digestOut(D); return; } // 自分の数を返す → 参加者が自分の形を送ってくる
+    const now = performance.now(), Q = this.askT || (this.askT = new Map());
+    for (const [cx, cz, id] of D.slice(0, 12)) { const k = cx + ',' + cz + ',' + id; if (now - (Q.get(k) || -1e9) < 5000) continue; Q.set(k, now); net.out({ t: 'bs', to: net.hostId, k: [cx, cz, id], ...this.GM.wreck.maskOf(cx, cz, id) }, true); }
+  }
+  maskIn(m) {
+    if (!Array.isArray(m.k) || m.k.length !== 3 || !m.k.every(Number.isInteger) || !Number.isInteger(m.n) || m.n < 0 || m.n > 60000 || typeof m.d !== 'string' || m.d.length > 12000) return;
+    const W = this.GM.wreck; W.maskIn(...m.k, m.n, m.d);
+    if (this.net.role === 'host') { const o = W.maskOf(...m.k); if (o.n) this.net.out({ t: 'bs', k: m.k, ...o }, true); } // 合わせた形をみんなへ
   }
   breakIn(p, fx) {
     if (!vec3(p)) return;
@@ -537,6 +554,9 @@ export class NetSync {
       case 'bw': this.wreckIn(m.h, true); break;
       case 'bf': if (Array.isArray(m.k) && m.k.length === 3 && m.k.every(num) && num(m.n) && vec3(m.c) && vec3(m.p) && vec3(m.v) && vec3(m.w) && Array.isArray(m.q) && m.q.length === 4 && m.q.every(num)) this.GM.wreck.poseIn(m); break;
       case 'bb': if (Array.isArray(m.k) && m.k.length === 3 && m.k.every(num) && num(m.n) && vec3(m.c) && num(m.m) && m.m <= 5 && num(m.s) && Array.isArray(m.h) && m.h.length <= 8 && m.h.every((h) => Array.isArray(h) && (h.length === 4 || h.length === 7) && h.every(num) && h[3] <= 20)) this.GM.wreck.breakIn(m); break;
+      case 'bh': this.digestIn(m); break;
+      case 'bs': this.maskIn(m); break;
+      case 'cp': this.GM.corpseIn(m); break;
       case 'bk': this.breakIn(m.p, true); break;
       case 'sl': this.shellIn(m); break;
       case 'bo': this.boomIn(m); break;

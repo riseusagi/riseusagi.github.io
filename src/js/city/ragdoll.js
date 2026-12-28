@@ -26,6 +26,11 @@ export function initRag(R, M, s) {
   // ひざを前へ押してくずす
   _Z.subVectors(R.p[3], R.p[6]).cross(_Y.subVectors(R.p[1], R.p[0])).normalize();
   for (const k of [10, 14]) R.q[k].addScaledVector(_Z, -0.9 * dt);
+  bind(R);
+}
+// 届いた 17 点から作る（ほかの人の画面で残った体）
+export function ragFrom(R, P) { R.p = P.map((p) => p.clone()); R.q = P.map((p) => p.clone()); bind(R); R.t = 1; return R; }
+function bind(R) {
   const C = [];
   for (let a = 0; a < TORSO.length; a++) for (let b = a + 1; b < TORSO.length; b++) C.push([TORSO[a], TORSO[b], 1]);
   for (const [a, b] of LINKS) C.push([a, b, 1]);

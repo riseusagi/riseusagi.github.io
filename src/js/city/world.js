@@ -697,7 +697,7 @@ export function poolsOf(cx, cz) {
   };
   if (c.dist === 'resort') {
     const ax = W >= H;
-    if ((ax ? H : W) >= 46) add(ax ? (ir.x0 + ir.x1) / 2 : ir.x0 + 34, ax ? ir.z0 + 34 : (ir.z0 + ir.z1) / 2, 9, 4, 3, 2, 1.1, 2.4);
+    if ((ax ? H : W) >= 46) add(ax ? (ir.x0 + ir.x1) / 2 : ir.x0 + 34, ax ? ir.z0 + 34 : (ir.z0 + ir.z1) / 2, 9, 4, 3.4, 4.4, 1.1, 2.4);
   } else {
     const n = W > 60 ? 2 : 1, m = H > 60 ? 2 : 1;
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
@@ -830,6 +830,49 @@ function mtnMask(x, z, u) {
   const m = Math.min(mainRoadDist(x, z), openDist(x, z) + 10);
   return w * (0.45 * smooth(8, 110, m) + 0.55 * smooth(40, 260, m));
 }
+// 行き止まりの道（通り・生活道路）の先の、丸い転回場所。まわりが空いている所だけ open（それ以外は柵だけ）
+// 円の中心は道の端から c だけ先。高さは歩道と同じで、道の端の 1.6m でゆるく上がる
+const PADS = new Map(), PAD_OK = new Set(['sub', 'rich', null]);
+export const PAD_RAMP = 1.6;
+export function roadEnd(cx, cz) {
+  const key = (cx + 1e6) * 2e6 + (cz + 1e6);
+  let v = PADS.get(key); if (v !== undefined) return v;
+  v = null;
+  const A = nodeArms(cx, cz), n = +A.N + +A.S + +A.E + +A.W;
+  if (n === 1) {
+    const a = A.N || A.S ? 0 : 1, i = a === 0 ? cx : cz, cls = lineClass(i), hw = ROADS[cls].hw, p = nodePos(cx, cz, { x: 0, z: 0 }) || { x: cx * G, z: cz * G };
+    const dx = A.W ? 1 : A.E ? -1 : 0, dz = A.S ? 1 : A.N ? -1 : 0, r = Math.max(6.4, hw * 1.5), c = r * 0.75;
+    v = { a, i, cls, hw, x: p.x, z: p.z, dx, dz, r, c, px: p.x + dx * c, pz: p.z + dz * c, open: false };
+    if (cls >= 2 && p.x === cx * G && p.z === cz * G) {
+      let ok = true, lo = 1e9, hi = -1e9;
+      for (const s of [-1, 1]) {
+        const q = cellInfo(Math.floor((p.x + dx * 5 + dz * s * 5) / G), Math.floor((p.z + dz * 5 + dx * s * 5) / G));
+        if (!PAD_OK.has(q.dist) || q.park || q.fac) ok = false;
+      }
+      for (let k = 0; k <= 8 && ok; k++) {
+        const t = k / 8 * Math.PI * 2, R = k === 8 ? 0 : r + 1.5, x = v.px + Math.cos(t) * R, z = v.pz + Math.sin(t) * R, h = smoothHeightAt(x, z);
+        lo = Math.min(lo, h); hi = Math.max(hi, h);
+        if (waterAt(x, z) || airfieldAt(x, z, 4)) ok = false;
+        const rq = roadQuery(x, z, 1); if (rq && !(rq.a === a && rq.i === i)) ok = false;
+      }
+      v.open = ok && hi - lo < 1.8;
+    }
+  }
+  if (PADS.size > 60000) PADS.clear();
+  PADS.set(key, v);
+  return v;
+}
+// (x, z) が転回場所（ふちから m 外まで）なら、その端。o: 道の端からの距離（道の上は負）
+export const PQ = { e: null, o: 0 };
+export function padAt(x, z, m = 0) {
+  const cx = Math.round(x / G), cz = Math.round(z / G), fx = x - cx * G, fz = z - cz * G;
+  if (fx > 20 || fx < -20 || fz > 20 || fz < -20) return null;
+  const e = roadEnd(cx, cz);
+  if (!e || !e.open) return null;
+  const o = fx * e.dx + fz * e.dz, s = fx * e.dz + fz * e.dx;
+  if (o < 0 ? o < -PAD_RAMP || Math.abs(s) > e.hw + m : (o - e.c) * (o - e.c) + s * s > (e.r + m) * (e.r + m)) return null;
+  PQ.e = e; PQ.o = o; return PQ;
+}
 export const GI = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, onRoad: false, roadM: 99, u: 0, wild: 0 };
 export function wildAt(x, z) { const u = urban(x, z); return ruralFactor(u) > 0 ? mtnMask(x, z, u) : 0; }
 // 地面の高さ・法線・路面。normal=false なら法線を省く。
@@ -846,7 +889,9 @@ export function groundInfo(x, z, normal = true, nc = null) {
   const mm = rural > 0 ? mtnMask(x, z, u) : 0;
   let h = surfH(x, z, u, mask, mm, onRoad);
   let surf;
-  if (onRoad) surf = SURF.ASPHALT;
+  const pad = padAt(x, z);
+  if (pad) { surf = SURF.ASPHALT; h += CURB * clamp01(1 + pad.o / PAD_RAMP); }
+  else if (onRoad) surf = SURF.ASPHALT;
   else {
     const c = cellInfo(Math.floor(x / G), Math.floor(z / G));
     const b = c.block;
@@ -865,7 +910,7 @@ export function groundInfo(x, z, normal = true, nc = null) {
       if (rural > 0.5 && !c.block) { const f = fieldType(x, z); if (f === 2) surf = SURF.DIRT; }
     }
   }
-  if (!onRoad && mm > 0.2 && h > 30) surf = SURF.DIRT; // 山の斜面は土と岩
+  if (!onRoad && !pad && mm > 0.2 && h > 30) surf = SURF.DIRT; // 山の斜面は土と岩
   if (!onRoad && h < SEA_Y + 2.6 && coastDist(x, z) < BEACH_W + 40) surf = SURF.DIRT; // 砂浜
   { const aq = airfieldAt(x, z, 0); if (aq) { const pv = paveAt(aq.u, aq.v); surf = pv ? (pv.s ? SURF.CONCRETE : SURF.ASPHALT) : SURF.GRASS; } } // 空港
   GI.h = h; GI.surf = surf; GI.onRoad = onRoad; GI.roadM = roadM; GI.u = u; GI.wild = mm;

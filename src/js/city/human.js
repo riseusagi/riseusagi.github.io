@@ -179,7 +179,7 @@ export class Crowd {
     for (const im of [this.far, this.sh]) im.position.set(this.ox, this.oy, this.oz);
   }
   end() {
-    this.drawGhosts();
+    this._wet = 0; this.drawGhosts();
     this.far.visible = this.far.count > 0; this.sh.visible = this.shN > 0;
     for (const [im, n] of [[this.far, this.far.count], [this.sh, this.shN]]) if (n) {
       const a = im.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, n * 16); a.needsUpdate = true;
@@ -193,6 +193,8 @@ export class Crowd {
       if (im.instanceColor) { const c = im.instanceColor; c.clearUpdateRanges(); c.addUpdateRange(0, im.count * 3); c.needsUpdate = true; }
     }
   }
+  // ぬれた服と髪は暗く、少し青く（肌はそのまま）
+  tone(col) { _c.setHex(col); const w = this._wet; if (w > 0 && col !== this._skin) { _c.r *= 1 - 0.56 * w; _c.g *= 1 - 0.52 * w; _c.b *= 1 - 0.46 * w; } return _c; }
   put(im, m, ox, oy, oz, sx, sy, sz, col) {
     const f = im.userData.fit;
     if (f && (this._far || (this._shOn && im.userData.sh))) {
@@ -200,7 +202,7 @@ export class Crowd {
       _w.multiplyMatrices(m, _l);
       const e = _w.elements; e[12] -= this.ox; e[13] -= this.oy; e[14] -= this.oz;
       if (this._shOn && im.userData.sh && this.shN < this.sh.instanceMatrix.count) this.sh.setMatrixAt(this.shN++, _w);
-      if (this._far) { const F = this.far; if (F.count < F.instanceMatrix.count) { F.setMatrixAt(F.count, _w); F.setColorAt(F.count++, _c.setHex(col)); } return; }
+      if (this._far) { const F = this.far; if (F.count < F.instanceMatrix.count) { F.setMatrixAt(F.count, _w); F.setColorAt(F.count++, this.tone(col)); } return; }
     }
     if (this._lo && im.userData.lo) im = im.userData.lo;
     if (im.count >= im.instanceMatrix.count) return;
@@ -208,7 +210,7 @@ export class Crowd {
     _w.multiplyMatrices(m, _l);
     const e = _w.elements; e[12] -= this.ox; e[13] -= this.oy; e[14] -= this.oz;
     im.setMatrixAt(im.count, _w);
-    im.setColorAt(im.count, _c.setHex(col));
+    im.setColorAt(im.count, this.tone(col));
     im.count++;
     if (this._rec) this._rec.push(im, _w.clone(), col);
   }
@@ -305,7 +307,7 @@ export class Crowd {
       this._lo = d2 > this._lod2; this._far = d2 > this._lod3 && !p.look.cos;
       this._shOn = this._shR2 > 0 && !!a && (x - a.x) ** 2 + (z - a.z) ** 2 < this._shR2;
     }
-    const L = p.look.cos ? dress(p.look) : p.look, s = L.s, w = L.w;
+    const L = p.look.cos ? dress(p.look) : p.look, s = L.s, w = L.w; this._wet = p.wet > 0.02 ? p.wet : 0; this._skin = L.skin;
     this._rec = null; if ((!base || p.bike) && !p.rag && !(p.lie > 0) && isGhost(p.look.fx)) this.ghostStart(p, p.look.fx);
     const sp = p.speed, run = smooth(RUN0, RUN1, sp), moving = clamp(sp / 1.1, 0, 1), walk = 1 - run;
     const ph = p.ph, g0 = ((ph / TAU) % 1 + 1) % 1; // 左足の周期（0 = 左のかかとが着く）

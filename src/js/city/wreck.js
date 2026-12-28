@@ -55,7 +55,8 @@ export class Wreck {
     this.store = new Map(); // 街区のキー → 当たった場所 [x, y, z, 半径] の並び
     this.dirty = new Set(); this.wait = new Set(); this.falls = []; this.fires = []; this.jobs = []; this.fresh = new Set();
     this.bits = []; this.im = null; this.q = 1;
-    chunks.onLoaded = (ch) => this.replay(ch);
+    chunks.onLoaded = (ch) => this.replay(ch); chunks.onUnload = (ch) => this.stash(ch);
+    this.masks = new Map(); this.farQ = new Map(); this.farT = 0; this.hT = 0; this.hN = 0; // masks: 読みこみをやめた街区の壊れた形、farQ: 遠くで壊れた街区（遠景に写す）
     // 倒れるビルの物理（blocks.js）。chunks.movers: 弾・カメラ・人が当たる動く塊
     const bw = this.bw = new BlockWorld(chunks); this.ms = new Map(); this.acc = 0; this.sendT = 0; chunks.movers = [];
     chunks.onHuman = (h, dt, floor) => this.human(h, dt, floor);
@@ -68,19 +69,20 @@ export class Wreck {
   // p: 場所、R: 壊れる半径（m）。opt.to: そこまでまっすぐつらぬく（ビームの風穴・飛行機の突入）
   raze(p, R, opt = {}) {
     const ch0 = this.chunks, G = 100, r = R + 3, e = opt.to || p, hit = (opt.to ? [p.x, p.y, p.z, R, e.x, e.y, e.z] : [p.x, p.y, p.z, R]).map((v) => Math.round(v * 100) / 100);
-    let any = false;
+    let any = false; const miss = [];
     for (let cz = Math.floor((Math.min(p.z, e.z) - r) / G); cz <= Math.floor((Math.max(p.z, e.z) + r) / G); cz++) for (let cx = Math.floor((Math.min(p.x, e.x) - r) / G); cx <= Math.floor((Math.max(p.x, e.x) + r) / G); cx++) {
       const k = ch0.key(cx, cz), ch = ch0.get(cx, cz);
-      if (!ch) { if (opt.remote) this.keep(k, hit); continue; }
+      if (!ch) { if (opt.remote) { this.keep(k, hit); this.farQ.set(k, this.GM.time); } else miss.push(k); continue; }
       const L = this.strike(ch, hit);
-      if (!L.length) continue;
+      if (!L.length) { if (opt.remote) miss.push(k); continue; }
       any = true; this.keep(k, hit);
       for (const W of L) {
-        W.mine = !opt.remote; W.by = !!opt.byPlayer; W.last = hit;
+        W.chT = this.GM.time; W.mine = !opt.remote; W.by = !!opt.byPlayer; W.last = hit;
         this.dirty.add(W);
         if (!W.fallAt && this.support(W)) { W.fallAt = this.GM.time + (W.H > 30 ? 1.1 : 0.35); this.wait.add(W); } // きしんでから落ちる
       }
     }
+    if (any || opt.remote) for (const k of miss) this.keep(k, hit); // 自分の画面にない街区・変化がなかった街区にも残す（読みなおすと同じ形になる）
     if (!opt.remote && !opt.own && this.hitBlocks(p, R, e)) { if (!any) { if (!opt.quiet) this.burst(p, R); return true; } }
     if (!any) return false;
     if (!opt.remote && this.GM.net && this.GM.net.on) this.GM.net.sync.wreckOut(hit);
@@ -95,10 +97,10 @@ export class Wreck {
   preload(hit) {
     const r = hit[3] + 3, C = this.chunks, L = new Set(), b = box6(hit, r);
     for (let cz = Math.floor(b[4] / 100); cz <= Math.floor(b[5] / 100); cz++) for (let cx = Math.floor(b[0] / 100); cx <= Math.floor(b[1] / 100); cx++) {
-      const ch = C.get(cx, cz); this.keep(C.key(cx, cz), hit);
+      const ch = C.get(cx, cz); this.keep(C.key(cx, cz), hit); if (!ch) this.farQ.set(C.key(cx, cz), -9);
       if (ch) for (const W of this.strike(ch, hit)) L.add(W);
     }
-    for (const W of L) { for (let k = 0, m; k < 4 && (m = this.support(W)); k++) this.drop(W, m); this.dirty.add(W); }
+    for (const W of L) { this.settle(W); this.dirty.add(W); }
   }
   all() { const S = new Set(); for (const l of this.store.values()) for (const h of l) S.add(h); return [...S]; }
 
@@ -292,10 +294,71 @@ export class Wreck {
 
   // 読みこんだ街区に、前に壊れた分をまとめて効かせる
   replay(ch) {
-    const L = this.store.get(this.chunks.key(ch.cx, ch.cz)); if (!L) return;
+    const key = this.chunks.key(ch.cx, ch.cz), L = this.store.get(key), M = this.masks.get(key); if (!L && !M) return;
     const T = new Set();
-    for (const h of L) for (const W of this.strike(ch, h)) T.add(W);
-    for (const W of T) { for (let k = 0, m; k < 4 && (m = this.support(W)); k++) this.drop(W, m); this.rebuild(W); }
+    if (M) for (const [id, n, d] of M.L) { const W = this.wOf(ch, id); if (W && W.n === n) { this.orIn(W, d); T.add(W); } }
+    if (L) for (const h of M ? L.slice(M.at) : L) for (const W of this.strike(ch, h)) T.add(W);
+    for (const W of T) { this.settle(W); this.rebuild(W); }
+  }
+  // 落ちるものがなくなるまで落とす（その場で見ていた人と同じ結果になる）
+  settle(W) { for (let k = 0, m; k < 40 && (m = this.support(W)); k++) this.drop(W, m); }
+  // 読みこみをやめる街区: 今の形を覚えておき、戻ったときにそのまま出す
+  stash(ch) {
+    if (!ch.wr || !ch.wr.W.size) return;
+    const key = this.chunks.key(ch.cx, ch.cz), L = [];
+    for (const [id, W] of ch.wr.W) { if (W.fallAt) { this.settle(W); W.fallAt = 0; } this.wait.delete(W); this.dirty.delete(W); L.push([id, W.n, this.bits8(W)]); }
+    this.masks.set(key, { at: (this.store.get(key) || []).length, L });
+  }
+
+  // ------------------------------------------------------------ オンライン: 壊れた形の答え合わせ（netsync.js）
+  // 当たった場所の知らせだけでは、読みこみ中・順番のちがいなどでずれることがある。落ちついた建物の形を短い数で比べ、
+  // ちがっていたら壊れたマスの一覧を交換して「どちらかで壊れたマス」を全員で壊す（何度やっても同じ形に近づく）
+  wOf(ch, id) { // 街区の中の建物。まだ壊れていなければ開く
+    if (!ch.blds || !ch.blds.length || !Number.isInteger(id)) return null;
+    const X = ch.wr || (ch.wr = this.survey(ch)); if (X.cl[id] !== id) return null;
+    let W = X.W.get(id); if (!W) { W = this.open(ch, X, id); this.fresh.add(W); } return W;
+  }
+  bits8(W) { const a = new Uint8Array(Math.ceil(W.n / 8)); for (const Q of W.G) for (let q = 0; q < Q.dead.length; q++) if (Q.dead[q]) { const i = Q.off + q; a[i >> 3] |= 1 << (i & 7); } return a; }
+  orIn(W, a) { let n = 0; for (const Q of W.G) for (let q = 0; q < Q.dead.length; q++) { const i = Q.off + q; if (!Q.dead[q] && a[i >> 3] & (1 << (i & 7))) { Q.dead[q] = 1; n++; } } return n; }
+  hash(W) { if (W.hv && W.hAt === W.chT) return W.hv; let h = 2166136261 ^ W.n; for (const b of this.bits8(W)) h = Math.imul(h ^ b, 16777619); W.hAt = W.chT; return (W.hv = (h >>> 0) || 1); }
+  calm(W) { return !W.fallAt && this.GM.time - (W.chT || 0) > 3; }
+  // 比べる分の一覧: 変わった建物はすぐ、ほかは 12 秒ごとに
+  digest() {
+    const L = [], all = this.hN++ % 6 === 0;
+    for (const ch of this.chunks.chunks.values()) if (ch.wr) for (const [id, W] of ch.wr.W) { if (!this.calm(W)) continue; const h = this.hash(W); if (all || W.hs !== h) { W.hs = h; L.push([ch.cx, ch.cz, id, h]); } }
+    return L;
+  }
+  // 相手の数と比べる → ちがう建物 [cx, cz, id, 自分の数（壊れていなければ 0）]
+  compare(L) {
+    const out = [];
+    for (const [cx, cz, id, h] of L) {
+      const ch = this.chunks.get(cx, cz); if (!ch || !ch.blds || !(id < ch.blds.length)) continue;
+      const W = ch.wr && ch.wr.W.get(id); if (W && !this.calm(W)) continue;
+      const m = W ? this.hash(W) : 0; if (m !== h) out.push([cx, cz, id, m]);
+    }
+    return out;
+  }
+  maskOf(cx, cz, id) { const ch = this.chunks.get(cx, cz), W = ch && ch.wr && ch.wr.W.get(id); return W ? { n: W.n, d: btoa(String.fromCharCode(...this.bits8(W))) } : { n: 0, d: '' }; }
+  maskIn(cx, cz, id, n, d) {
+    const ch = this.chunks.get(cx, cz); if (!ch || !n) return false;
+    const W = this.wOf(ch, id); if (!W || W.n !== n) return false;
+    let a; try { a = Uint8Array.from(atob(d), (c) => c.charCodeAt(0)); } catch { return false; }
+    if (!this.orIn(W, a)) return false;
+    W.chT = this.GM.time; this.dirty.add(W);
+    if (!W.fallAt && this.support(W)) { W.mine = false; W.fallAt = this.GM.time + 0.35; this.wait.add(W); }
+    return true;
+  }
+  // 読みこんでいない遠くの街区が、ほかの人の画面で壊れた: 静かになってから一度だけ読みこみ、遠景（farcity.js）に写す
+  farKey(k) { return [Math.floor(k / 100000) - 50000, k % 100000 - 50000]; } // chunks.key の逆
+  farDraw() {
+    const c = this.GM.camera.position; let best = null, bd = 2500 * 2500;
+    for (const [k, t] of this.farQ) {
+      const l = (this.store.get(k) || [])[0]; if (!l) { this.farQ.delete(k); continue; }
+      const cx = this.farKey(k), d = (cx[0] * 100 + 50 - c.x) ** 2 + (cx[1] * 100 + 50 - c.z) ** 2;
+      if (this.chunks.get(cx[0], cx[1])) { this.farQ.delete(k); continue; } // もう読みこまれた（replay 済み）
+      if (this.GM.time - t > 4 && d < bd) { bd = d; best = [k, cx]; }
+    }
+    if (best) { this.farQ.delete(best[0]); this.chunks.load(best[1][0], best[1][1], 1e4, true); }
   }
 
   // ------------------------------------------------------------ 見た目と当たり箱を作る
@@ -507,7 +570,8 @@ export class Wreck {
       if (!B[0].empty && B[0].idx.length) { B[1].count = B[2].count = 0; F.low = this.group(B, 0); F.lays = lays; F.li = lays.length - 1; this.scene.add(F.low); }
       if (!n) return void this.finish(F, m);
     }
-    this.drop(W, m); W.falling++;
+    this.drop(W, m); W.falling++; W.chT = this.GM.time;
+    if (this.support(W)) { W.fallAt = this.GM.time + 0.5; this.wait.add(W); } // 落ちたことで支えを失った所が、つづけて落ちる
     this.rebuild(W);
     if (F.vol > 60) this.embody(F, W, top, m.all && F.mode !== 'topple');
     this.falls.push(F);
@@ -1040,6 +1104,8 @@ export class Wreck {
     if (dt <= 0) return;
     const GM = this.GM;
     this.physics(dt); this.runJobs();
+    if (this.farQ.size && (this.farT -= dt) <= 0) { this.farT = 0.7; this.farDraw(); }
+    if (GM.net && GM.net.on && (this.hT -= dt) <= 0) { this.hT = 2; GM.net.sync.wreckCheck(); }
     for (const W of this.wait) if (GM.time >= W.fallAt) { this.collapse(W); break; }
     for (const W of this.fresh) this.rebuild(W); // はじめて壊れた建物は、消えて見えないようその場で
     for (const W of this.dirty) if (!(GM.time - W.rT < 0.15)) { this.rebuild(W); break; } // 1 フレームに 1 つまで。続けて壊れている建物は 0.15 秒ごとにまとめて作り直す
@@ -1078,6 +1144,7 @@ export class Wreck {
     for (const F of this.falls) for (const g of [F.grp, F.low]) if (g) { this.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
     this.falls.length = 0;
     for (const ch of [...this.chunks.chunks.values()]) if (ch.wr && ch.wr.W.size) this.chunks.unload(ch); // 読みなおすと元の形になる
+    this.masks.clear(); this.farQ.clear();
   }
 }
 const _n = new V(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new V(), _s = new V();
