@@ -44,7 +44,7 @@ export function cliffK(x, z) { return smooth(0.12, 0.42, simplex2(x * 0.00045 + 
 function islandH(hb, cd, x, z) {
   if (cd >= 2600) return hb;
   let T = coastProfile(cd);
-  if (cd > 0 && cd < 900) { const k = cliffK(x, z); if (k > 0) T += k * (22 + 10 * simplex2(x * 0.004, z * 0.004)) * smooth(4, 30, cd); }
+  if (cd > 0 && cd < 900) { const k = cliffK(x, z); if (k > 0) T += k * (22 + 10 * simplex2(x * 0.004, z * 0.004)) * smooth(4, 30, cd) * (1 - smooth(450, 900, cd)); } // 陸側はなだらかに消す
   return T + (hb - T) * smooth(BEACH_W, 2600, cd);
 }
 
@@ -422,8 +422,8 @@ function surfH(x, z, u, mask, mm = 0, onRoad = false) {
   if (mask > 0 && x * x + z * z > (COAST_IN - 300) ** 2) { const cd = coastDist(x, z); if (cd < 800) mask *= smooth(BEACH_W + 20, 800, cd); }
   if (mask > 0) h += detailHeight(x, z) * mask;
   if (mm > 0) { h += mountainHeight(x, z, mm); if (!onRoad) for (let i = 0; i < terrainCuts.length; i++) h = terrainCuts[i](x, z, h); }
-  if (u < 0.32) h = carve(x, z, h, onRoad);
-  else if (u > 0.3) h = carvePond(x, z, h);
+  if (u < 0.36) h += (carve(x, z, h, onRoad) - h) * (1 - smooth(0.28, 0.36, u));
+  if (u >= 0.32) h = carvePond(x, z, h);
   return airBlend(x, z, h);
 }
 // 空港: 土地は平らに、まわり AF_M m で元の地形へなじませる
@@ -465,7 +465,7 @@ export function blobR(lk, a) {
 }
 function lakeT(lk, x, z) {
   const dx = x - lk.x, dz = z - lk.z, d = Math.hypot(dx, dz);
-  if (d > lk.R0 * 1.5 + 260) return 99;
+  if (d > Math.max(lk.R0 * 3.2, lk.R0 * 1.45 + 275)) return 99; // 岸の影響は t = 2.2 と 260m まで（途中で切ると、そこが崖になる）
   return d / blobR(lk, Math.atan2(dz, dx));
 }
 function nearestLake(x, z) {
@@ -537,6 +537,8 @@ function pondOf(cx, cz) {
   const px = (b.x0 + b.x1) / 2 + (hash01(cx, cz, 732) - 0.5) * w * 0.2, pz = (b.z0 + b.z1) / 2 + (hash01(cx, cz, 733) - 0.5) * h * 0.2;
   const R0 = Math.min(w, h) * (0.17 + 0.07 * hash01(cx, cz, 734));
   const hc = roadHeight(px, pz);
+  // 市街のふちに半分だけ掛かる公園や、坂の公園には作らない（池の岸が崖になる）
+  for (const [qx, qz] of [[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]]) if (urban(qx, qz) < 0.37 || Math.abs(roadHeight(qx, qz) - hc) > 3.5) return c.pond = null;
   c.pond = { kind: 4, x: px, z: pz, R0, L: hc + CURB - 0.3, bed: hc - 1.3, seed: hash01(cx, cz, 735) * 40 };
   return c.pond;
 }
@@ -575,13 +577,13 @@ function carve(x, z, h, onRoad) {
   const lk = nearestLake(x, z);
   if (lk && lk.t < 2.2) {
     const L = lk.lk.L, t = lk.t;
-    if (t < 1) h = Math.min(h, L + 0.45 - (lk.lk.depth + 0.45) * Math.sqrt(1 - t * t));
+    if (t < 1) h = L + 0.45 - (lk.lk.depth + 0.45) * Math.sqrt(1 - t * t); // もとの地面が低い側でも、底は同じ深さ（穴にしない）
     else { const bk = 0.25 + 0.012 * Math.max(0, h - L); h = (L + 0.45) + (h - (L + 0.45)) * smooth(1, 1 + Math.min(1.2, bk), t); }
   }
   const rv = riverQuery(x, z, 240);
   if (rv) {
     const L = rv.L, t = rv.d / rv.hw, dep = Math.min(1.6 + rv.hw * 0.12, L - SEA_Y + 3);
-    if (t < 1) h = Math.min(h, L + 0.45 - (dep + 0.45) * (1 - t * t));
+    if (t < 1) { const bed = L + 0.45 - (dep + 0.45) * (1 - t * t), lo = Math.min(h, bed); h = lo + (bed - lo) * smooth(SEA_Y + 0.2, SEA_Y + 3, L); } // 海へ出る所だけ、海の底のほうが深ければそのまま
     else { const bw = Math.min(230, 18 + 2.4 * Math.max(0, h - L)); h = (L + 0.45) + (h - (L + 0.45)) * smooth(rv.hw, rv.hw + bw, rv.d); }
   }
   return h;
@@ -607,16 +609,35 @@ function openDist(x, z) {
 
 // 山の高さのかかり方（道の近くは平ら、はなれるほど山）
 // 県道・幹線（600m ごと）までの距離。山の中で道があるのはこれだけなので連続な距離になる
+// 線 a,i の、道のある所までの距離（p: 線を横切る向き、s: 線に沿う向き、far: 探す長さ）。
+// 道が途切れていたら端までの距離を返す（「道なし」にすると、途切れた所で山や起伏が急に立ち上がって崖になる）
+function lineDist(a, i, p, s, far) {
+  const k = Math.floor(s / G), hw = ROADS[lineClass(i)].hw;
+  if (segExists(a, i, k)) return Math.abs(p - i * G - lineOffset(a, i, s)) - hw;
+  let m = 1e9;
+  for (let d = 1; (d - 1) * G <= far; d++) {
+    if (segExists(a, i, k - d)) { const e = (k - d + 1) * G; m = Math.min(m, Math.hypot(p - i * G - lineOffset(a, i, e), s - e) - hw); }
+    if (segExists(a, i, k + d)) { const e = (k + d) * G; m = Math.min(m, Math.hypot(p - i * G - lineOffset(a, i, e), s - e) - hw); }
+    if (m < 1e9) break;
+  }
+  return m;
+}
+// 途切れた道の端が近いとき（22m 以内）の距離。なければ 99
+function roadEndDist(x, z) {
+  let m = 99;
+  const i = Math.round(x / ART) * 6, j = Math.round(z / ART) * 6;
+  if (Math.abs(x - i * G) < 230 && !segExists(0, i, Math.floor(z / G))) m = Math.min(m, lineDist(0, i, x, z, 22));
+  if (Math.abs(z - j * G) < 230 && !segExists(1, j, Math.floor(x / G))) m = Math.min(m, lineDist(1, j, z, x, 22));
+  return m;
+}
 function mainRoadDist(x, z) {
   let m = 1e9;
   const i0 = Math.floor(x / ART) * 6, j0 = Math.floor(z / ART) * 6;
   for (const i of [i0 - 6, i0, i0 + 6, i0 + 12]) {
-    if (Math.abs(x - i * G) > 900 || !segExists(0, i, Math.floor(z / G))) continue;
-    m = Math.min(m, Math.abs(x - i * G - lineOffset(0, i, z)) - ROADS[lineClass(i)].hw);
+    if (Math.abs(x - i * G) < 900) m = Math.min(m, lineDist(0, i, x, z, 270));
   }
   for (const j of [j0 - 6, j0, j0 + 6, j0 + 12]) {
-    if (Math.abs(z - j * G) > 900 || !segExists(1, j, Math.floor(x / G))) continue;
-    m = Math.min(m, Math.abs(z - j * G - lineOffset(1, j, x)) - ROADS[lineClass(j)].hw);
+    if (Math.abs(z - j * G) < 900) m = Math.min(m, lineDist(1, j, z, x, 270));
   }
   return m;
 }
@@ -638,7 +659,7 @@ export function groundInfo(x, z, normal = true, nc = null) {
   let roadM = 99;
   if (rq) roadM = rq.perp - rq.hw;
   const onRoad = roadM < 0;
-  const mask = rural > 0 ? (rq ? smooth(2, 18, roadM) : 1) * rural : 0;
+  const mask = rural > 0 ? smooth(2, 18, rq ? Math.min(roadM, roadEndDist(x, z)) : roadEndDist(x, z)) * rural : 0;
   const mm = rural > 0 ? mtnMask(x, z, u) : 0;
   let h = surfH(x, z, u, mask, mm, onRoad);
   let surf;
@@ -707,7 +728,7 @@ export function smoothHeightAt(x, z, under = false) {
   let mask = 0, mm = 0, onRoad = false;
   const rq = roadQuery(x, z, 40);
   if (rq) onRoad = rq.perp - rq.hw < 0 && !under;
-  if (rural > 0) { mask = (rq ? smooth(2, 18, rq.perp - rq.hw) : 1) * rural; mm = mtnMask(x, z, u); }
+  if (rural > 0) { const rm = rq ? rq.perp - rq.hw : 99; mask = smooth(2, 18, Math.min(rm, roadEndDist(x, z))) * rural; mm = mtnMask(x, z, u); }
   return surfH(x, z, u, mask, mm, onRoad);
 }
 

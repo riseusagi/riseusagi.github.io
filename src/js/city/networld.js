@@ -194,7 +194,6 @@ export class NetWorld {
     if (!Array.isArray(h) || h.length < 5 || !h.every(num)) { if (x) { this.dropHeli(x); this.ph.delete(own); } return; }
     if (!x) {
       const M = this.GM.police.buildHeliModel();
-      M.spot.intensity = 0;
       this.GM.scene.add(M.grp);
       x = { owner: own, M, pos: new V(h[0], h[1], h[2]), tgt: new V(), yaw: h[3], seen: now };
       this.ph.set(own, x);

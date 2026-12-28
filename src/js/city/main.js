@@ -159,6 +159,9 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
 `;
   }
   installSSR(); installSoftShadow();
+  // 描画プログラムは 1 度作ったら捨てない。three.js は使う素材が 1 つもなくなると捨てるので、目印の光・空の映り込み（2.5 秒ごと）・
+  // 乗り物などが出るたびに作り直しになり、そのつど一瞬止まっていた。種類は限られるので、残してもメモリは増え続けない
+  { const ps = renderer.info.programs; ps.push = function (p) { p.usedTimes++; return Array.prototype.push.call(this, p); }; }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2806,6 +2809,31 @@ void main(){
   // ほかの人に向けたデバッグ用
   window.__city = { renderer, composer, ssr, cine, sun, hemi, GM, P, rail, police, amb, peds, places, traffic, ui, arms, cam: camS, view: (v) => { dbgView = v; }, sea, chunks, drive: (d) => { dbgDrive = d; },
     testCar: (type, x, z, yaw, speed = 0) => { const c = makeCar(type, 0xffffff, x, z, yaw, speed); c.owned = true; traffic.adopt(c); enterCar(c); return c; }, setHour: (h) => { GM.hour = h; envTimer = 0; }, enter: (c) => { if (P.car) exitCar(false); enterCar(c); }, tp: (x, z) => placePlayer(x, z), weather: (k) => setWeather(k) };
+  // タイトルのあいだに、これから出てくる物の描画プログラムを用意しておく（出た瞬間に作ると一瞬止まる）。
+  // いま隠れている物も含めて場面全部と、あとから作られる物の見本（ヘリ・標準の素材の組み合わせ）
+  setTimeout(() => {
+    const g = new THREE.Group(), geo = new THREE.BoxGeometry(1, 1, 1), n = geo.attributes.position.count;
+    const cg = geo.clone(); cg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    const add = (m, gg = geo, inst = 0) => { const o = inst ? new THREE.InstancedMesh(gg, m, 1) : new THREE.Mesh(gg, m); if (inst > 1) o.setColorAt(0, new THREE.Color(1, 1, 1)); g.add(o); };
+    g.add(police.buildHeliModel().grp);
+    const mats = [];
+    for (const side of [THREE.FrontSide, THREE.DoubleSide]) for (const transparent of [false, true]) for (const vertexColors of [false, true]) {
+      const m = new THREE.MeshStandardMaterial({ side, transparent, vertexColors }); mats.push(m);
+      add(m, vertexColors ? cg : geo); add(m, vertexColors ? cg : geo, 1); add(m, vertexColors ? cg : geo, 2);
+    }
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    for (const side of [THREE.FrontSide, THREE.DoubleSide]) for (const transparent of [false, true]) for (const map of [null, tex]) for (const vertexColors of [false, true]) {
+      const m = new THREE.MeshBasicMaterial({ side, transparent, map, vertexColors }); mats.push(m); add(m, vertexColors ? cg : geo);
+    }
+    for (const o of [rail.subs, rail.elev]) for (const m of Object.values(o.materials())) if (m && m.isMaterial) add(m, m.vertexColors ? cg : geo); // 駅の素材（模様を描くのも、近づいたときではなくここで）
+    const sp = new THREE.SpriteMaterial({ map: tex }); mats.push(sp); g.add(new THREE.Sprite(sp));
+    const old = renderer.getRenderTarget();
+    renderer.setRenderTarget(composer.readBuffer); // 描く先で色の出し方が変わるので、本番と同じ所に向けて作る
+    try { renderer.compile(scene, camera); renderer.compile(g, camera, scene); } catch (e) { console.warn(e); }
+    renderer.setRenderTarget(old);
+    g.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.geometry !== geo && o.geometry !== cg) o.geometry.dispose(); });
+    for (const m of mats) m.dispose(); geo.dispose(); cg.dispose(); tex.dispose();
+  }, 300);
   last = performance.now();
   requestAnimationFrame(frame);
 }

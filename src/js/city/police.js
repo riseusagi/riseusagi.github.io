@@ -231,6 +231,8 @@ export class Police {
     this.whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.35, metalness: 0.2 });
     this.flashT = 0;
     this.siren = null;
+    // ヘリのサーチライト。ライトの数が変わると全部の素材の描画プログラムが作り直されて長く止まるので、最初から 1 つ置いて使い回す
+    this.spot = new THREE.SpotLight(0xf0f4ff, 0, 140, 0.16, 0.5, 1.2); GM.scene.add(this.spot, this.spot.target);
   }
   mat(c) { return new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0, roughness: 0.3 }); }
 
@@ -530,13 +532,13 @@ export class Police {
   // ------------------------------------------------------------ ヘリ
   makeHeli() {
     const GM = this.GM;
-    const { grp, rotor, tr, spot } = this.buildHeliModel();
+    const { grp, rotor, tr } = this.buildHeliModel();
     const fp = GM.focusPos();
     const ang = Math.random() * Math.PI * 2;
     const pos = new V(fp.x + Math.cos(ang) * 260, heightAt(fp.x, fp.z) + 70, fp.z + Math.sin(ang) * 260);
     grp.position.copy(pos);
     GM.scene.add(grp);
-    this.heli = { grp, rotor, tr, spot, pos, vel: new V(), yaw: 0, hp: 650, fireT: 3, down: false, leave: false, t: 0, seeT: 0 };
+    this.heli = { grp, rotor, tr, pos, vel: new V(), yaw: 0, hp: 650, fireT: 3, down: false, leave: false, t: 0, seeT: 0 };
   }
   // 警察のヘリの形（オンラインの影にも使う）
   buildHeliModel() {
@@ -558,9 +560,7 @@ export class Police {
     grp.add(tr);
     for (const s of [1, -1]) { const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 6), white); sk.rotation.x = Math.PI / 2; sk.position.set(s * 0.95, -1.35, 0); grp.add(sk); }
     grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    const spot = new THREE.SpotLight(0xf0f4ff, 0, 140, 0.16, 0.5, 1.2);
-    spot.position.set(0, -1.2, 1.4); grp.add(spot); grp.add(spot.target);
-    return { grp, rotor, tr, spot };
+    return { grp, rotor, tr };
   }
   hurtHeli(dmg, byPlayer) {
     const H = this.heli; if (!H || H.down) return;
@@ -610,8 +610,8 @@ export class Police {
     H.grp.position.copy(H.pos);
     H.grp.rotation.set(clamp(H.vel.length() * 0.012, -0.3, 0.3), H.yaw, Math.sin(H.t * 0.7) * 0.04);
     // 夜はサーチライト
-    H.spot.intensity = GM.night > 0.3 && !H.down ? 2600 * GM.night : 0;
-    if (H.spot.intensity > 0) { H.grp.worldToLocal(H.spot.target.position.set(fp.x, fp.y, fp.z)); }
+    const sp = this.spot; sp.intensity = GM.night > 0.3 && !H.down ? 2600 * GM.night : 0;
+    if (sp.intensity > 0) { H.grp.updateMatrixWorld(); H.grp.localToWorld(sp.position.set(0, -1.2, 1.4)); sp.target.position.set(fp.x, fp.y, fp.z); }
   }
   // ------------------------------------------------------------ 戦車
   spawnTank() {
@@ -934,7 +934,7 @@ export class Police {
       } else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
     }
   }
-  killHeli() { const H = this.heli; this.GM.scene.remove(H.grp); H.grp.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); this.heli = null; }
+  killHeli() { const H = this.heli; this.spot.intensity = 0; this.GM.scene.remove(H.grp); H.grp.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); this.heli = null; }
 
   // ------------------------------------------------------------ サイレン・ローター
   initAudio() {
