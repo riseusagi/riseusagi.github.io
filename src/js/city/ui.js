@@ -28,6 +28,7 @@ function terrColor(x, z) {
   terrCache.set(k, v);
   return v;
 }
+import { Aerial } from './aerial.js';
 import { SHOPS, shopAt, homePlace } from './places.js';
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
@@ -82,7 +83,9 @@ export class UI {
     // 目くらまし（ドムの拡散ビーム砲）: 画面が白くなる
     this.el.flash = document.createElement('div'); this.el.flash.className = 'oc-flash'; this.el.hurt.parentNode.insertBefore(this.el.flash, this.el.hurt);
     this.el.phoneBtn.addEventListener('click', () => this.openPhone('map'));
-    this.bigMap = { scale: 0.32, cx: 0, cz: 0, drag: null };
+    this.aerial = new Aerial(GM.touch || matchMedia('(pointer: coarse)').matches);
+    this.aerial.onload = () => { if (this.bigMapCv && !this._bigRaf) this._bigRaf = requestAnimationFrame(() => { this._bigRaf = 0; this.drawBig(); }); };
+    this.bigMap = { mode: 'auto', scale: 0.32, cx: 0, cz: 0, drag: null };
   }
   show(on) { this.el.hud.hidden = !on; }
 
@@ -277,8 +280,8 @@ export class UI {
     // GPS の道すじ
     if (pl.route && pl.route.length) {
       c.strokeStyle = pl.target && pl.target.col === 0xb06aff ? '#c48aff' : pl.waypoint && pl.target === pl.waypoint ? '#ff5ad8' : '#ffd24a';
-      c.lineWidth = 5 / s; c.globalAlpha = 0.9;
-      c.beginPath(); const fp = GM.focusPos(); c.moveTo(fp.x, fp.z); for (const q of pl.route) c.lineTo(q.x, q.z); c.stroke(); c.globalAlpha = 1;
+      c.lineJoin = 'round'; c.globalAlpha = 0.9;
+      c.beginPath(); const fp = GM.focusPos(); c.moveTo(fp.x, fp.z); for (const q of pl.route) c.lineTo(q.x, q.z); const rc = c.strokeStyle; c.strokeStyle = 'rgba(10,14,22,0.85)'; c.lineWidth = 8 / s; c.stroke(); c.strokeStyle = rc; c.lineWidth = 5 / s; c.stroke(); c.globalAlpha = 1; // 写真の上でも見えるように黒い縁
     }
     // 店
     for (const sh of near) this.blip(c, sh.x, sh.z, sh.col, 8, s, sh.icon);
@@ -294,7 +297,7 @@ export class UI {
     for (const m of GM.police.mechs) if (!m.dead) this.blip(c, m.pos.x, m.pos.z, m.isDom ? '#a35cff' : '#ff5ad2', 7, s);
     if (GM.police.heli) this.blip(c, GM.police.heli.pos.x, GM.police.heli.pos.z, '#ffffff', 5, s);
     // 空港・航路・旅客機（airport.js）
-    if (GM.airways) GM.airways.mapDraw(c, s, (x, z, col, r, t) => this.blip(c, x, z, col, r, s, t));
+    if (GM.airways) GM.airways.mapDraw(c, s, (x, z, col, r, t) => this.blip(c, x, z, col, r, s, t), this._photo);
     // 止まっているヘリ（屋上）
     if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded && !r.hidden && !r.npc) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, 'H');
     // 雪山（スキー・スノーボード）
@@ -307,6 +310,13 @@ export class UI {
     const t = pl.target;
     if (t) this.blip(c, t.x, t.z, t === pl.waypoint ? '#ff5ad8' : t.col === 0xff4a4a ? '#ff4a4a' : t.col === 0xb06aff ? '#c48aff' : '#ffd24a', 6.5, s);
     void P;
+  }
+  isNight() { const h = this.GM.hour; return h < 5.8 || h > 18.2; }
+  // 地図の下地: 街を真上からレンダーした画像（aerial.js）。まだ読み込めていないあいだと、読み込めないときは線の地図
+  ground(c, x, z, R, s, minCls, night) {
+    this._photo = this.aerial.draw(c, x, z, R, s, night);
+    if (this._photo) return;
+    this.terrain(c, x, z, R); this.rivers(c, x, z, R, s); this.roads(c, x, z, R, s, minCls);
   }
   drawMini() {
     const GM = this.GM, c = this.map, W = 220, H = 220, P = GM.P;
@@ -323,9 +333,7 @@ export class UI {
     c.scale(s, s);
     c.translate(-fp.x, -fp.z);
     const R = 170 / s;
-    this.terrain(c, fp.x, fp.z, R);
-    this.rivers(c, fp.x, fp.z, R, s);
-    this.roads(c, fp.x, fp.z, R, s);
+    this.ground(c, fp.x, fp.z, R, s, 3, this.isNight());
     this.railMap(c, fp.x, fp.z, R, s);
     this.overlays(c, s, GM.places.near);
     c.restore();
@@ -482,8 +490,8 @@ export class UI {
     const GM = this.GM, B = this.bigMap, fp = GM.focusPos();
     B.cx = fp.x; B.cz = fp.z;
     body.innerHTML = `<div class="oc-mapwrap"><canvas class="oc-bigmap"></canvas>
-      <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-w>目印を消す</button></div>
-      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}<span><i style="background:#2e5432">⛰</i>山（未開拓地）</span><span><i style="background:#1c4e6e">🌊</i>海・湖・川</span></div>
+      <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-n></button><button type="button" data-w>目印を消す</button></div>
+      <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}</div>
       <p class="oc-maphint">地図をクリック（タップ）すると目印を置けます。ドラッグで移動</p></div>`;
     const cv = body.querySelector('canvas');
     this.bigMapCv = cv;
@@ -492,6 +500,9 @@ export class UI {
     body.querySelector('[data-z="1"]').onclick = () => { B.scale = Math.min(2.4, B.scale * 1.5); this.drawBig(); };
     body.querySelector('[data-z="-1"]').onclick = () => { B.scale = Math.max(0.014, B.scale / 1.5); this.drawBig(); };
     body.querySelector('[data-c]').onclick = () => { const f = GM.focusPos(); B.cx = f.x; B.cz = f.z; this.drawBig(); };
+    // 昼の写真と夜の写真（自動はゲームの時刻に合わせる）
+    const nb = body.querySelector('[data-n]'), MODE = { auto: '昼夜: 自動', day: '昼の写真', night: '夜の写真' }, nl = () => { nb.textContent = MODE[B.mode]; }; nl();
+    nb.onclick = () => { B.mode = { auto: 'day', day: 'night', night: 'auto' }[B.mode]; nl(); this.drawBig(); };
     body.querySelector('[data-w]').onclick = () => { GM.places.waypoint = null; this.drawBig(); };
     cv.addEventListener('wheel', (ev) => { ev.preventDefault(); B.scale = Math.max(0.014, Math.min(2.4, B.scale * (ev.deltaY > 0 ? 1 / 1.2 : 1.2))); this.drawBig(); }, { passive: false });
     let down = null, moved = false;
@@ -529,9 +540,7 @@ export class UI {
     c.translate(-B.cx, -B.cz);
     this._rot = Math.PI;
     const R = Math.max(W, H) / s * 0.75;
-    this.terrain(c, B.cx, B.cz, R);
-    this.rivers(c, B.cx, B.cz, R, s);
-    this.roads(c, B.cx, B.cz, R, s, s < 0.035 ? 0 : s < 0.12 ? 1 : s < 0.22 ? 2 : 3);
+    this.ground(c, B.cx, B.cz, R, s, s < 0.035 ? 0 : s < 0.12 ? 1 : s < 0.22 ? 2 : 3, B.mode === 'auto' ? this.isNight() : B.mode === 'night');
     this.railMap(c, B.cx, B.cz, R, s);
     // 店（画面内）
     const list = [];

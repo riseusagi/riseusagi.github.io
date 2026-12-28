@@ -941,6 +941,8 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
   .oc-phone-btn { left: auto; right: 10px; top: 54px; }
   .oc-bl { left: 10px; top: 64px; bottom: auto; }
   .oc-map { width: 104px; height: 104px; }
+  .oc-mapbar { left: 6px; right: 6px; top: 6px; gap: 4px; justify-content: flex-end; }
+  .oc-mapbar button { padding: 8px 7px; font-size: 11.5px; white-space: nowrap; }
   .oc-street, .oc-maphint { display: none; }
   .oc-area { left: 10px; right: auto; top: 176px; bottom: auto; text-align: left; }
   .oc-area b { font-size: 16px; }

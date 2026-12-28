@@ -894,14 +894,14 @@ export class Airways {
     }
   }
   // 地図: 空港・航路・飛んでいる機体
-  mapDraw(c, s, blip) {
+  mapDraw(c, s, blip, photo = false) { // photo: 航空写真の上（滑走路は写っている）
     const N = this.ports.length;
     c.save(); c.strokeStyle = 'rgba(160,220,255,0.55)'; c.lineWidth = Math.max(2, 2 / s); c.setLineDash([18 / s, 14 / s]);
     for (let i = 0; i < N; i++) { const L = this.legs[i]; c.beginPath(); for (let k = 0; k <= 40; k++) { const q = L.curve.getPointAt(k / 40); if (k) c.lineTo(q.x, q.z); else c.moveTo(q.x, q.z); } c.stroke(); }
     c.restore();
     // 滑走路と誘導路（幅は実際の m）
     c.save(); c.lineCap = 'butt';
-    for (const ap of this.ports) for (const [v, hw, u0, u1, col] of [[RW_V, RW_HW, -RW_U, RW_U, 'rgba(70,74,80,0.95)'], [TW_V, TW_HW, -RW_U, 1230, 'rgba(90,94,100,0.9)']]) {
+    if (!photo) for (const ap of this.ports) for (const [v, hw, u0, u1, col] of [[RW_V, RW_HW, -RW_U, RW_U, 'rgba(70,74,80,0.95)'], [TW_V, TW_HW, -RW_U, 1230, 'rgba(90,94,100,0.9)']]) {
       const [x0, z0] = this.w2(ap, u0, v), [x1, z1] = this.w2(ap, u1, v);
       c.strokeStyle = col; c.lineWidth = Math.max(hw * 2, 2 / s); c.beginPath(); c.moveTo(x0, z0); c.lineTo(x1, z1); c.stroke();
     }
