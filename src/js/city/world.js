@@ -480,7 +480,7 @@ function districtWealth(kind, s) {
 }
 // 施設（街区まるごと）
 export const FAC_NAME = { gas: 'ガソリンスタンド', school: '学校', church: '教会', super: 'スーパー', parking: '駐車場', police: '警察署', fire: '消防署', mall: 'ショッピングモール', stadium: 'スタジアム', hospital: '病院', heliport: 'ヘリポート', tower: '電波塔' };
-export const TOWER_CELL = [0, -1]; // 街のシンボルの塔（tower.js）が建つ区画。初期位置のすぐ隣
+export const TOWER_CELL = [5, -1]; // 街のシンボルの塔（tower.js）が建つ区画。初期位置から大通りを東へ約 600m
 function facilityOf(cx, cz, type, kind, b) {
   const hs = hash01(cx, cz, 555);
   // places.js の店（病院）と合わせる
