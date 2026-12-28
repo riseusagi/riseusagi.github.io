@@ -449,11 +449,20 @@ export class Crowd {
     // 泳ぐ（swim: 0 立ち泳ぎ 〜 1 前へ進む、swimP: 体の上下の向き）
     const sw = p.swim > 0 && !p.sit && !p.bike && !base && !(p.lie > 0) ? p.swim : 0, swK = sw > 0 ? smooth(0.02, 1, sw) : 0;
     if (sw > 0) {
-      const tt = now * (3.2 + swK * 1.6) + (p._seed || 0), kk = Math.sin(tt * 2);
-      const cL = tt % TAU, cR = (tt + Math.PI) % TAU; // クロール: 腕を交互に回す（水の上を通って前へ出し、水の中を後ろへかく）
-      if (!(p.aim > 0.3)) {
-        shL = lerp(-0.7 + Math.sin(tt) * 0.25, cL, swK > 0.5 ? 1 : 0); shR = lerp(-0.7 - Math.sin(tt) * 0.25, cR, swK > 0.5 ? 1 : 0);
-        abL = lerp(0.75 + Math.sin(tt) * 0.3, 0.12, swK); abR = -abL; elL = elR = lerp(-0.5, -0.3, swK);
+      // 動きの進み具合は少しずつ足す（時刻 × 速さで求めると、速さが変わったときに腕が高速で回ってしまう）
+      const sd = clamp(now - (p._swN ?? now), 0, 0.1), S = p._sw || (p._sw = { t: 0, l: 0, r: 0, w: 0 }); p._swN = now;
+      S.t = (S.t + sd * (3.2 + swK * 1.6)) % (TAU * 100);
+      S.w = clamp(S.w + (sw > 0.35 ? sd : -sd) * 2.2, 0, 1); // 立ち泳ぎ → クロールへ、約 0.45 秒でつなぐ
+      // 腕ごとの角度。右腕は少し速く回して半周ずれへ追いつかせ、止まるときは近いほうの向きへ戻す（どちらも回る速さに上限）
+      const wrap = (v) => v - TAU * Math.round(v / TAU);
+      if (sw > 0.35) {
+        const v = 4.6 * S.w; let lag = (S.l + Math.PI - S.r + 0.4) % TAU; if (lag < 0) lag += TAU; lag -= 0.4;
+        S.l = wrap(S.l + v * sd); S.r = wrap(S.r + (v + clamp(lag * 4, -2, 2.2) * S.w) * sd);
+      } else { S.l -= clamp(S.l * 5, -5, 5) * sd; S.r -= clamp(S.r * 5, -5, 5) * sd; }
+      const tt = S.t, kk = Math.sin(tt * 2), w1 = smooth(0, 1, S.w);
+      if (!(p.aim > 0.3)) { // クロール: 腕を交互に回す（水の上を通って前へ出し、水の中を後ろへかく）
+        const sway = Math.sin(tt) * 0.25 * (1 - w1); shL = -0.7 + sway + S.l; shR = -0.7 - sway + S.r;
+        abL = lerp(0.75 + Math.sin(tt) * 0.3, 0.12, w1); abR = -abL; elL = elR = lerp(-0.5, -0.3, w1);
       }
       hipL = lerp(-0.35 + kk * 0.3, kk * 0.3, swK); hipR = lerp(-0.35 - kk * 0.3, -kk * 0.3, swK);
       kneeL = lerp(0.7 - kk * 0.3, 0.2 - kk * 0.18, swK); kneeR = lerp(0.7 + kk * 0.3, 0.2 + kk * 0.18, swK);
