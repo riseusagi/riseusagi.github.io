@@ -388,7 +388,7 @@ export class Net {
       m.x = p.x; m.y = p.y; m.z = p.z; m.vx = P.vel.x; m.vy = P.vel.y; m.vz = P.vel.z; m.yaw = P.yaw;
       m.sp = Math.round((ps.speed || 0) * 100) / 100; m.air = ps.air ? 1 : 0; m.cr = Math.round((ps.crouch || 0) * 100) / 100;
       m.aim = Math.round((ps.aim || 0) * 100) / 100; m.gun = ps.gun || 0; m.ap = Math.round((ps.aimPitch || 0) * 100) / 100;
-      m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0; if (ps.swim > 0) { m.sw = Math.round(ps.swim * 100) / 100; m.swp = Math.round((ps.swimP || 0) * 100) / 100; } if (ps.climb > 0) { m.cl = Math.round(ps.climb * 100) / 100; m.clh = Math.round((ps.climbH || 1.5) * 10) / 10; } if (P.chute) m.ct = Math.round((P.chuteTurn || 0) * 100) / 100;
+      m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0; if (ps.swim > 0) { m.sw = Math.round(ps.swim * 100) / 100; m.swp = Math.round((ps.swimP || 0) * 100) / 100; } if (ps.climb > 0) { m.cl = Math.round(ps.climb * 100) / 100; m.clh = Math.round((ps.climbH || 1.5) * 10) / 10; } if (ps.ladder) m.ld = Math.round(ps.ladY * 100) / 100; if (P.climb && P.climb.lift && GM.tower.ride && GM.tower.ride.st === 'go') m.lf = 1; if (P.chute) m.ct = Math.round((P.chuteTurn || 0) * 100) / 100;
       if (P.em) m.em = [EMOTE_N[P.em.id], Math.round(P.em.t * 100) / 100];
       const tag = this.GM.interiors && this.GM.interiors.netTag(); if (tag) m.in = tag; // 建物の中（ほかの人の画面にも部屋を作る）
       const ar = this.GM.airways && this.GM.airways.netTag(); if (ar) m.ar = ar; // 旅客機の中（機体の番号と機内の位置）
@@ -492,6 +492,7 @@ export class Net {
           ps.aim = Number(s.aim) || 0; ps.gun = Number(s.gun) || 0; ps.aimPitch = Number(s.ap) || 0;
           ps.lie = Number(s.lie) || 0; ps.punch = Number(s.pu) || 0; ps.swim = clamp(Number(s.sw) || 0, 0, 1); ps.swimP = clamp(Number(s.swp) || 0, -1.5, 1.5);
           ps.climb = clamp(Number(s.cl) || 0, 0, 1); ps.climbH = clamp(Number(s.clh) || 1.5, 0.3, 2.6); // よじ登り
+          ps.ladder = Number.isFinite(s.ld) ? 1 : 0; if (ps.ladder) ps.ladY = clamp(s.ld + (ps.y - (Number(s.y) || 0)), -2, 400); // 梯子
           { const e = Array.isArray(s.em) && EMOTES[s.em[0]]; ps.em = e ? e.id : ''; if (e) ps.emT = clamp(Number(s.em[1]) || 0, 0, 1e5) + (r.age || 0); } // エモート
           if (s.ar && this.GM.airways) this.GM.airways.remotePlace(s.ar, ps); // 旅客機の中: 自分の画面の同じ機体に置く
           if (s.rl && this.GM.rail) this.GM.rail.remotePlace(s.rl, ps, r.pos); // 電車の中

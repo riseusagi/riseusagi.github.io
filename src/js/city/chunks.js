@@ -14,6 +14,7 @@ import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
 import { shopfronts, roadBoard, setShop, shopSigns } from './signs.js';
 import { ownedWalkways, walkwayBlocked } from './walkways.js';
+import { ladderGeos, ladderParts, ladderRoll, wallLadder, decoNear } from './ladder.js';
 
 export const DETAIL_R = 270, DROP_R = 340, TREE_HI_R = 230;
 
@@ -393,7 +394,7 @@ export class ChunkManager {
       road: mk(), mark: mk(), walk: mk({ color: true }), ground: mk({ color: true, extra: 'wild', extraSize: 1 }),
       bld: mk({ color: true, extra: 'atile' }), water: mk({ extra: 'wd', extraSize: 1 }), neon: mk({ color: true }), brC: mk({ color: true }), brS: mk({ color: true }),
       trees: { dec0: [], dec1: [], con0: [], con1: [], bush: [] },
-      statics: [], R: rng(hashi(cx, cz, 1234)),
+      statics: [], ladders: [], R: rng(hashi(cx, cz, 1234)),
     };
     this.buildRoads(ch, info, B);
     if (info.block) this.buildBlock(ch, info, B);
@@ -412,6 +413,7 @@ export class ChunkManager {
     // 壊せる建物（wreck.js）。屋上ヘリポートのビルは中を歩けるので壊れない
     const own = (s) => s.building && !s.deco && s.c.x > x0 && s.c.x < x0 + G && s.c.z > z0 && s.c.z < z0 + G;
     ch.blds = B.statics.filter((s) => own(s) && !s.heliport); ch.bldsX = B.statics.filter((s) => s.building && !s.deco && (s.heliport || !own(s))); ch.decos = B.statics.filter((s) => s.deco);
+    ch.ladders = B.ladders.length ? B.ladders : null;
     if (this.M.water) { const wm = this.addMesh(grp, B.water, this.M.water, { receive: false }); if (wm) wm.renderOrder = 2; }
     const T = this.T, t = B.trees, FM = B.wild ? this.M.foliageWild : this.M.foliage;
     const push = (m) => { if (m) ch.treeMeshes.push(m); };
@@ -970,9 +972,9 @@ export class ChunkManager {
       const st = styles[Math.floor(R() * styles.length)];
       const seed = R() * 100;
       const tint = st === TILE.GLASS ? [0.85 + R() * 0.2, 0.9 + R() * 0.15, 0.95 + R() * 0.1] : [0.92 + R() * 0.1, 0.92 + R() * 0.08, 0.9 + R() * 0.08];
-      let top = fp, topY = yb + H;
+      let top = fp, topY = yb + H, pod = 0; const s0 = B.statics.length;
       if (H > 45 && fp.hx > 9 && fp.hz > 9) {
-        const ph = 9 + R() * 6;
+        const ph = 9 + R() * 6; pod = ph;
         boxPart(B.bld, fp, yb, yb + 5.1, TILE.SHOP, null, yb + 0.6, seed, WHITE);
         shopfronts(B, fp, yb + 4.28, yb + 5.05, ir, seed, 0.6);
         boxPart(B.bld, fp, yb + 5.1, yb + ph, R() < 0.5 ? TILE.CONCRETE : TILE.OFFICE, TILE.ROOF, yb, seed, [0.9, 0.88, 0.85], WHITE);
@@ -1005,6 +1007,16 @@ export class ChunkManager {
         const ym = topY + 2 + R() * 3;
         boxPart(B.bld, s, topY, ym, TILE.MECH, TILE.ROOF, topY, seed, [0.9, 0.9, 0.92], WHITE); this.deco(B, s, topY, ym);
       }
+      // 隣の敷地との隙間の壁に、屋上までの梯子（高すぎないビルの一部）。低層部のあるビルは 2 本に分ける
+      if (H < 100 && ladderRoll(fp.x, fp.z, 1) < 0.55) {
+        const S = []; if (x0 > ir.x0 + 1) S.push([-1, 0]); if (x1 < ir.x1 - 1) S.push([1, 0]); if (z0 > ir.z0 + 1) S.push([0, -1]); if (z1 < ir.z1 - 1) S.push([0, 1]);
+        if (S.length) {
+          const sd = S[Math.floor(ladderRoll(fp.x, fp.z, 2) * S.length)], t = (ladderRoll(fp.x, fp.z, 3) - 0.5) * 0.9, L = [];
+          if (pod) { L.push(wallLadder(fp, sd, t, null, yb + pod, B.statics[s0])); L.push(wallLadder(top, sd, t * 0.6, yb + pod, topY, B.statics[s0 + 1], decoNear(B.statics, s0, topY))); }
+          else L.push(wallLadder(fp, sd, t, null, topY, B.statics[s0], decoNear(B.statics, s0, topY)));
+          if (L.every(Boolean)) B.ladders.push(...L);
+        }
+      }
       if (H > 140 && R() < 0.5) {
         const a = { x: top.x, z: top.z, hx: 0.4, hz: 0.4, yaw: 0 };
         const ya = topY + 12 + R() * 25;
@@ -1030,11 +1042,12 @@ export class ChunkManager {
       while (p < len - 6) {
         let w = 12 + R() * 16; if (len - p - w < 10) w = len - p;
         if (R() < 0.08) { p += w; continue; }
-        const a0 = p, a1 = p + w - 0.3; p += w;
+        const a0 = p, q0 = p + w < len - 1 && ladderRoll(x0 + p, z0 + w, 4) < 0.3, a1 = p + w - (q0 ? 1.8 : 0.3); p += w; // q0: 隣との間に路地を空けて、その壁に梯子を付ける
         const fp = ax === 'x'
           ? { x: x0 + (a0 + a1) / 2, z: (z0 + z1) / 2, hx: (a1 - a0) / 2, hz: (z1 - z0) / 2, yaw: 0 }
           : { x: (x0 + x1) / 2, z: z0 + (a0 + a1) / 2, hx: (x1 - x0) / 2, hz: (a1 - a0) / 2, yaw: 0 };
         if (fp.hx < 3 || fp.hz < 3) continue;
+        const s0 = B.statics.length;
         const H = 8 + Math.pow(R(), 1.3) * hm;
         const yb = minGround(fp, CURB) - 0.6;
         const st = styles[Math.floor(R() * styles.length)];
@@ -1050,6 +1063,7 @@ export class ChunkManager {
           const s = { x: fp.x + (R() - 0.5) * fp.hx, z: fp.z + (R() - 0.5) * fp.hz, hx: Math.min(2, fp.hx * 0.4), hz: Math.min(2, fp.hz * 0.4), yaw: 0 };
           boxPart(B.bld, s, yb + H, yb + H + 2.2, TILE.MECH, TILE.ROOF, yb, seed, WHITE, WHITE); this.deco(B, s, yb + H, yb + H + 2.2);
         }
+        if (q0) { const l = wallLadder(fp, ax === 'x' ? [1, 0] : [0, 1], (ladderRoll(fp.x, fp.z, 5) - 0.5) * 0.6, null, yb + H, B.statics[s0], decoNear(B.statics, s0, yb + H)); if (l) B.ladders.push(l); }
       }
     }
     // 中庭の木
@@ -1568,6 +1582,7 @@ export class ChunkManager {
     }
     for (const k of ['hydrant', 'trash', 'bench', 'mailbox', 'pole']) put(P[k].geo, M.prop, L[k]);
     put(P.streetTree.geo, M.foliage, L.streetTree);
+    this.putLadders(ch);
     if (L.pool.length) {
       const pg = this.poolGeo || (this.poolGeo = new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2));
       put(pg, M.pool, L.pool, { cast: false, receive: false });
@@ -1579,6 +1594,21 @@ export class ChunkManager {
     if (this.isBroken) { const ob = this.onBreak; this.onBreak = null; for (const s of statics) if (this.isBroken(s)) this.breakStatic(s); this.onBreak = ob; }
     ch.props = grp;
     this.propsY(ch);
+  }
+
+  // 外壁の梯子（ladder.js）
+  putLadders(ch) {
+    if (!ch.ladders) return;
+    const g = this.ladGeo || (this.ladGeo = ladderGeos()), p = ladderParts(ch.ladders);
+    ch.ladL = ['base', 'top'].map((k) => this.pool.add(ch, ch.cx * G, ch.cz * G, g[k], this.M.prop, p[k], { cast: k === 'base' })).filter(Boolean);
+  }
+  // 建物が壊れたら、その梯子もなくす
+  dropLadders(ch) {
+    if (!ch.ladders || !ch.ladders.some((l) => l.s.dead)) return;
+    ch.ladders = ch.ladders.filter((l) => !l.s.dead);
+    if (!ch.props || !ch.ladL) return;
+    for (const l of ch.ladL) { l.kind.lists.delete(l); l.kind.dirty = true; const i = ch.plists.indexOf(l); if (i >= 0) ch.plists.splice(i, 1); }
+    this.putLadders(ch);
   }
 
   // 信号の灯色を更新

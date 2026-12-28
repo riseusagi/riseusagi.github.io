@@ -106,7 +106,7 @@ if (abs(vFN.y) < 0.5) {
   // 1 つの街区の箱
   cellBoxes(cx, cz, out) {
     const info = cellInfo(cx, cz);
-    if (info.type === 0 || info.park || !info.block) return;
+    if (info.type === 0 || info.park || !info.block || info.fac === 'tower') return; // 塔は tower.js がいつも描く
     const R = rng(hashi(cx, cz, 4321));
     const P = plan(info, R);
     const pal = P.pal;

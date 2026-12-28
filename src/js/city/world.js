@@ -479,7 +479,8 @@ function districtWealth(kind, s) {
   return kind === 'rich' || kind === 'resort' ? 0.75 + w * 0.25 : kind === 'dense' || kind === 'ind' || kind === 'port' ? w * 0.35 : kind === 'cbd' ? 0.55 + w * 0.45 : 0.25 + w * 0.55;
 }
 // 施設（街区まるごと）
-export const FAC_NAME = { gas: 'ガソリンスタンド', school: '学校', church: '教会', super: 'スーパー', parking: '駐車場', police: '警察署', fire: '消防署', mall: 'ショッピングモール', stadium: 'スタジアム', hospital: '病院', heliport: 'ヘリポート' };
+export const FAC_NAME = { gas: 'ガソリンスタンド', school: '学校', church: '教会', super: 'スーパー', parking: '駐車場', police: '警察署', fire: '消防署', mall: 'ショッピングモール', stadium: 'スタジアム', hospital: '病院', heliport: 'ヘリポート', tower: '電波塔' };
+export const TOWER_CELL = [0, -1]; // 街のシンボルの塔（tower.js）が建つ区画。初期位置のすぐ隣
 function facilityOf(cx, cz, type, kind, b) {
   const hs = hash01(cx, cz, 555);
   // places.js の店（病院）と合わせる
@@ -535,7 +536,7 @@ export function cellInfo(cx, cz) {
     // 段差（縁石）がある辺: 道路側、または隣が田園
     b.cW = W || !nb(-1, 0); b.cE = E || !nb(1, 0); b.cS = S || !nb(0, -1); b.cN = N || !nb(0, 1);
     c.block = b;
-    if (!c.park) c.fac = facilityOf(cx, cz, type, c.dist, b);
+    if (cx === TOWER_CELL[0] && cz === TOWER_CELL[1]) c.fac = 'tower'; else if (!c.park) c.fac = facilityOf(cx, cz, type, c.dist, b);
     if (c.fac === 'school' || c.fac === 'church' || c.dist === 'danchi' || c.dist === 'rich' || c.dist === 'resort') c.lawn = true;
     if (c.dist === 'ind' || c.dist === 'port' || c.fac === 'gas' || c.fac === 'parking' || c.fac === 'super' || c.fac === 'mall') c.lawn = false;
   }

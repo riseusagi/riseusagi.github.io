@@ -298,6 +298,7 @@ export class UI {
     // 止まっているヘリ（屋上）
     if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded && !r.hidden && !r.npc) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, 'H');
     // 雪山（スキー・スノーボード）
+    if (GM.tower) this.blip(c, GM.tower.at.x, GM.tower.at.z, '#ff7a5c', 8, s, 'T'); // 街の塔
     for (const p of SKI) this.blip(c, p[0], p[1], '#e8f4ff', 8, s, '▲');
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
     // オンラインのほかの人

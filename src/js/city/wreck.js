@@ -205,6 +205,7 @@ export class Wreck {
     for (const Q of W.G) Q.s.dead = true;
     // 屋根・屋上の設備・柱の当たりは、建物が壊れたらなくす（残った部分はマスの箱で作り直す）
     for (const d of ch.decos || []) if (!d.dead && W.G.some(({ s }) => { const x = d.c.x - s.c.x, z = d.c.z - s.c.z; return Math.abs(x * s.ax[0].x + z * s.ax[0].z) < s.h[0] + 2 && Math.abs(x * s.ax[2].x + z * s.ax[2].z) < s.h[2] + 2; })) d.dead = true;
+    this.chunks.dropLadders(ch);
     return W;
   }
   each(Q, f) { const [a, b, c] = Q.n; let q = 0; for (let j = 0; j < b; j++) for (let k = 0; k < c; k++) for (let i = 0; i < a; i++, q++) f(i, j, k, Q.off + q, q); }

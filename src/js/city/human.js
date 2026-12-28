@@ -64,12 +64,12 @@ const _hh = [0, 0, 0], _rl = [0, 0, 0], _rr = [0, 0, 0], _rt = new THREE.Vector3
 function reach(root, ch, H, dx, r, w, s) {
   _ri.copy(ch).invert().multiply(root);
   for (const sd of [1, -1]) {
-    const x = sd * H[0]; _rt.set(x * Math.cos(r) + dx, H[1], H[2] - x * Math.sin(r)).applyMatrix4(_ri); _rt.x -= sd * 0.185 * w; _rt.y -= 0.41 * s; _rt.z += 0.005;
+    const x = sd * H[0]; _rt.set(x * Math.cos(r) + dx, H[1] + (sd < 0 && H[3] ? H[3] : 0), H[2] - x * Math.sin(r)).applyMatrix4(_ri); _rt.x -= sd * 0.185 * w; _rt.y -= 0.41 * s; _rt.z += 0.005;
     const a = 0.29 * s, b = 0.31 * s, d = clamp(_rt.length(), 0.12, (a + b) * 0.995), el = -Math.acos(clamp((d * d - a * a - b * b) / (2 * a * b), -1, 1)), up = _rt.y > 0.05, r2 = Math.hypot(_rt.x, _rt.y);
     const o = sd > 0 ? _rl : _rr; o[1] = up ? Math.atan2(-_rt.x, _rt.y) : Math.atan2(_rt.x, -_rt.y); o[0] = Math.atan2(-b * Math.sin(el), a + b * Math.cos(el)) - Math.atan2(_rt.z, up ? -r2 : r2); o[2] = el;
   }
 }
-const lieNow = (p) => p.lie > 0 || p.sit || p.bike || p.swim > 0 || p.climb > 0 || p.chute;
+const lieNow = (p) => p.lie > 0 || p.sit || p.bike || p.swim > 0 || p.climb > 0 || p.chute || p.ladder;
 export function stepAnim(p, dt) {
   p.ph = (p.ph + cadence(p.speed) * dt * Math.PI) % (TAU * 100);
 }
@@ -395,6 +395,14 @@ export class Crowd {
         if (K.m === 1) fL.z = fR.z = 0.05 + 0.1 * c; if (K.m === 2) { fL.z = 0.13; fR.z = -0.15; }
       }
     }
+    // 梯子（ladder: 1、ladY: 梯子の下からの高さ）: 左右の手足をかわるがわる次の段へ。段は 0.3m おき、1 回りで 2 段
+    let Ld = 0, hL = 0, hR = 0;
+    if (p.ladder) {
+      const st = (o) => { const f = ((p.ladY || 0) / 0.6 + o) % 1, u = f < 0 ? f + 1 : f; return u < 0.66 ? [-u * 0.6, 0] : [-0.396 + 0.396 * smooth(0, 1, (u - 0.66) / 0.34), Math.sin((u - 0.66) / 0.34 * Math.PI)]; };
+      const a = st(0), b = st(0.5); Ld = 1; lean = 0.06; bob = 0; hipH = a0 + LEG * 0.965;
+      // 右手と左足、左手と右足が組で動く
+      hL = 1.665 + a[0]; hR = 1.665 + b[0]; fR.y = a0 + 0.465 + a[0]; fR.z = 0.27 - a[1] * 0.09; fL.y = a0 + 0.465 + b[0]; fL.z = 0.27 - b[1] * 0.09; fL.pitch = fR.pitch = 0;
+    }
     let [hipL, kneeL] = ik(fL), [hipR, kneeR] = ik(fR);
     let footL = fL.pitch, footR = fR.pitch, footFlat = 1;
     // ---- 腕: 反対の脚と逆に振る。走るとひじを曲げて前寄りに ----
@@ -565,6 +573,7 @@ export class Crowd {
     };
     if (K && K.m === 1) { // スキー: 手は棒の握りへ（snow.js の poles と同じ位置）
       const c = K.c, t = clamp((c - 0.28) / 0.34, 0, 1), H = _hh; H[0] = 0.34 - 0.08 * t; H[1] = 0.94 - 0.26 * c; H[2] = 0.36 + 0.16 * t; reach(root, ch, H, 0, 0, w, s); [shL, abL, elL] = _rl; [shR, abR, elR] = _rr;
+    } else if (Ld) { const H = _hh; H[0] = 0.2; H[1] = hL; H[2] = 0.38; H[3] = hR - hL; reach(root, ch, H, 0, 0, w, s); H[3] = 0; [shL, abL, elL] = _rl; [shR, abR, elR] = _rr;
     } else if (K && K.h && K.m > 1) { reach(root, ch, K.h, K.hx, K.hr || 0, w, s); [shL, abL, elL] = _rl; [shR, abR, elR] = _rr; }
     arm(1, shL, abL, elL, 4, twL);
     arm(-1, shR, abR, elR, 6, twR);

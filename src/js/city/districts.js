@@ -5,6 +5,7 @@ import { TILE, roadU } from './textures.js';
 import { makeStatic, l2w, n2w, setTile, walls, roofTop, boxPart, gable, minGround } from './chunks.js';
 import { hotelBase, poolSide } from './hotel.js';
 import { heliportOf, buildHeliport } from './heliport.js';
+import { buildTower } from './tower.js';
 import { fascia, sleeve, smallSign, billboard, shopfronts, gasPole, parkSign, shopSign, FSI } from './signs.js';
 
 const TAU = Math.PI * 2;
@@ -722,6 +723,7 @@ export const DistrictMethods = {
         }
         return true;
       }
+      case 'tower': buildTower(this, ch, B, ir, makeStatic, paint); return true;
       case 'heliport': {
         const hp = heliportOf(info.cx, info.cz);
         if (!hp) return false;
