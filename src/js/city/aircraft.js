@@ -11,7 +11,7 @@ const V = THREE.Vector3;
 const _w = new V(), _v = new V(), _n = new V(), _a = new V(), _q = new THREE.Quaternion(), _Z = new V(0, 0, 1);
 
 // ---------------------------------------------------------------- 見た目の部品
-function mats(color) {
+export function mats(color) {
   return {
     paint: new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.2 }),
     white: new THREE.MeshStandardMaterial({ color: 0xedeee9, roughness: 0.45, metalness: 0.1 }),
@@ -26,7 +26,7 @@ function mats(color) {
 }
 // 細かい部品（DET.on のあいだに作った物）は影を落とさず、遠くでは外す（Vehicle.setLod）
 const DET = { on: false, list: null };
-function put(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+export function put(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
   m.castShadow = !DET.on; m.receiveShadow = !DET.on;
@@ -36,14 +36,14 @@ function put(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
 }
 function detail(list, f) { DET.on = true; DET.list = list; f(); DET.on = false; DET.list = null; }
 // 2 点を結ぶ丸い棒
-function tube(parent, ax, ay, az, bx, by, bz, r, mat) {
+export function tube(parent, ax, ay, az, bx, by, bz, r, mat) {
   const a = new V(ax, ay, az), b = new V(bx, by, bz), L = a.distanceTo(b);
   const m = put(parent, new THREE.CylinderGeometry(r, r, L, 8), mat);
   m.position.copy(a).add(b).multiplyScalar(0.5);
   m.quaternion.setFromUnitVectors(new V(0, 1, 0), b.sub(a).normalize());
   return m;
 }
-function model(group, M, extra, zF, zR, det = []) {
+export function model(group, M, extra, zF, zR, det = []) {
   return Object.assign({ group, paint: M.paint, headMat: M.headMat, tailMat: M.tailMat, revMat: M.revMat, shape: { zF, zR }, deform: [], detail: det, wheels: [] }, extra);
 }
 
@@ -360,10 +360,10 @@ RIDES.prop.buildModel = propModel; RIDES.liner.buildModel = linerModel; RIDES.ba
 
 // 車輪 1 つ: 体に固定した点から真下の地面を見て、ばねで押し返す。横すべりは摩擦で止め、前後は駆動・ブレーキ・転がり抵抗
 // steer: + で右へ切る。戻り値: 地面についているか
-function wheelStep(car, w, dt, drive, brake, steer, mu = 1, atCom = false) {
+export function wheelStep(car, w, dt, drive, brake, steer, mu = 1, atCom = false) {
   const b = car.body;
   b.localToWorld(w.x, w.y, w.z, _w);
-  const gi = groundAt(_w.x, _w.z, _w.y + 0.5, false);
+  const gi = car.groundFn ? car.groundFn(_w.x, _w.y - w.R, _w.z) : groundAt(_w.x, _w.z, _w.y + 0.5, false);
   const comp = gi.h - (_w.y - w.R);
   w.contact = comp > 0;
   if (!w.contact) { w.N = 0; return false; }
@@ -383,7 +383,7 @@ function wheelStep(car, w, dt, drive, brake, steer, mu = 1, atCom = false) {
   return true;
 }
 // y: 車輪の中心（見た目）。止まっているとき sink だけ縮むので、その分下げて見た目の車輪が地面に乗るようにする
-function leg(x, y, z, R, m, sink, ratio = 0.6) {
+export function leg(x, y, z, R, m, sink, ratio = 0.6) {
   const k = m * 9.81 / sink;
   return { x, y: y - sink, z, R, m, k, c: 2 * Math.sqrt(k * m) * ratio, N: 0, contact: false, slip: false };
 }
@@ -738,7 +738,10 @@ export class Hover extends Heli {
 }
 
 // 乗り物を種類から作る（rides.js・オンラインの影）
+// ほかのファイルで足す乗り物（skate.js のスケボー）
+export const EXTRA_RIDES = {};
 export function makeRide(type, color, scene) {
+  if (EXTRA_RIDES[type]) return new EXTRA_RIDES[type](color, scene);
   if (type === 'heli') return new Heli(color, scene);
   if (type === 'ufo') return new Ufo(color, scene);
   if (type === 'jet') return new Jet(color, scene);

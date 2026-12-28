@@ -47,6 +47,9 @@ import { ragFrom } from './ragdoll.js';
 import { safeLook } from './networld.js';
 import { Peds, moveHuman } from './actors.js';
 import { Arms, WEAPONS, WEAPON_ORDER } from './weapons.js';
+import { ActWheel, EMOTES } from './emotes.js';
+import { Skate, DECKS } from './skate.js';
+import { Achieve } from './achieve.js';
 import { WeaponWheel } from './wheel.js';
 import { Police } from './police.js';
 import { Raf } from './raf.js';
@@ -91,7 +94,8 @@ async function boot() {
       <div class="oc-look" id="look"></div>
       <div class="oc-tb">
         <button type="button" data-b="fire" data-m="foot">攻撃</button><button type="button" data-b="aim" data-m="foot">構え</button>
-        <button type="button" data-b="jump" data-m="foot">ジャンプ</button><button type="button" data-b="wpn" data-m="foot">武器</button>
+        <button type="button" data-b="jump" data-m="foot">ジャンプ</button><button type="button" data-b="wpn" data-m="foot">武器</button><button type="button" data-b="emo" data-m="foot">動作</button>
+        <button type="button" data-b="flip" data-m="board">回す</button><button type="button" data-b="grab" data-m="board">つかむ</button>
         <button type="button" data-b="hand" data-m="car">サイド</button><button type="button" data-b="horn" data-m="car">♪</button><button type="button" data-b="nos" data-m="nos">ニトロ</button>
         <button type="button" data-b="cam" data-m="cam">視点</button><button type="button" data-b="radio" data-m="radio">ラジオ</button><button type="button" data-b="cannon" data-m="tank">砲撃</button>
         <button type="button" data-b="maxm" data-m="f91">最大稼働</button><button type="button" data-b="morph" data-m="msx">変形</button><button type="button" data-b="up" data-m="air">上昇</button><button type="button" data-b="down" data-m="air">下降</button>
@@ -102,7 +106,7 @@ async function boot() {
     </div>
     <button class="g3d-fs" type="button" id="fs" aria-label="全画面">⛶</button>
   </div>`;
-  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7・マウスホイール・Q 長押し（一覧から選ぶ） · 店に入る/釣り E · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
+  card.insertAdjacentHTML('afterend', `<p class="g3d-hint">歩く WASD · 走る Shift · ジャンプ Space（空中でもう一度押すと段差をよじ登る） · 車に乗る/降りる F · 攻撃 左クリック（戦車は砲撃） · 構える 右クリック · 武器 1〜7・マウスホイール・Q 長押し（一覧から選ぶ） · 店に入る/釣り E · 動作（踊る・スケボーなど） G 長押し · スマホ（地図・仕事） Tab · 一時停止 Esc</p>
   <section class="ct-info">
     <div class="sec-head"><div><h2>街のあそび方</h2></div></div>
     <ul class="howto">
@@ -119,6 +123,9 @@ async function boot() {
       <li><b>手配度</b>人をおそったり警察の前で悪いことをすると ★ がつく。見つからずに逃げきるか、修理工場で塗り直すと消える</li>
       <li><b>救急車</b>近くで人が倒れると、サイレンを鳴らして救急車が来る。救急隊員が手当てして担架で運び、サイレンを鳴らして去っていく。救急車も奪える（★1）</li>
       <li><b>武器の持ちかえ</b>Q（スマホは「武器」ボタン）を長押しすると武器の一覧が出る。マウスか指を選びたい武器のほうへ倒し、離すと持ちかえる。PC はマウスホイールや数字キーでも変えられる</li>
+      <li><b>動作</b>G（スマホは「動作」ボタン）を長押しすると、手を振る・踊る・座るなどの動作を選べる。短く押すと前に使った動作。動くと終わる。オンラインの友達にも見える</li>
+      <li><b>スケボー</b>動作の一覧からいつでも乗れる。W でこぎ、Space をためて離すと跳ぶ。空中で板を回す・体を回す・つかむと技になり、柵やベンチ、花壇のふちに跳び乗ると滑る。技をつなぐほど点が増え、点はお金になる。転ぶと点は消える</li>
+      <li><b>実績</b>いろいろな遊びの目標。達成するとお金やスケボーの絵柄がもらえる。スマホ（Tab）の「実績」で見られる</li>
       <li><b>車内ラジオ</b>車に乗っているあいだ、ラジオの曲が順番に流れる（曲は飛ばせない）。B（スマホは「ラジオ」ボタン）でオン・オフ、音量は設定で。オンラインでは助手席の人にも聞こえる</li>
       <li><b>昼と夜・天気</b>時間がたつと夜になり、雨や霧の日もある。雨の日は道がすべる</li>
     </ul>
@@ -384,8 +391,9 @@ void main(){
   GM.thud = (pos, sp) => { if (!audio.ctx || audio.ctx.state !== 'running') return; const t = audio.ctx.currentTime, o = audio.out(pos); audio.tone(o, t, 0.18, 'sine', 120, 50, clamp(sp / 15, 0.2, 1)); audio.noiseBurst(o, t, 0.12, 'lowpass', 900, 200, 0.8, clamp(sp / 18, 0.15, 0.8)); };
   GM.crime = (pts, pos, kind) => police.crime(pts, pos, kind);
   GM.spend = (n) => { if (CS.money < n) { ui.toast('お金が足りない', 1.8); return false; } CS.money -= n; save(); return true; };
+  GM.addMoney = (n) => { CS.money += n; if (GM.stat) GM.stat.earn = (GM.stat.earn || 0) + n; };
   GM.reward = (n, label, coins = 0) => {
-    CS.money += n; ui.toast(`+¥${n.toLocaleString()}　${label}`, 2.5);
+    GM.addMoney(n); ui.toast(`+¥${n.toLocaleString()}　${label}`, 2.5);
     if (coins > 0) J.addCoins(coins, `GTA ${label}`);
     J.sfx.coin && J.sfx.coin();
     save();
@@ -399,7 +407,7 @@ void main(){
   };
   GM.jobDone = (Jb, msg) => {
     const pay = Array.isArray(Jb.pay) ? Jb.pay[(Jb.place || 1) - 1] : Jb.pay || 0;
-    CS.money += pay;
+    GM.addMoney(pay);
     const coins = clamp(Math.round(pay / 50), 5, 80);
     J.addCoins(coins, `GTA ${Jb.name}`);
     CS.jobs++; J.setBest('cityJobs', CS.jobs);
@@ -588,7 +596,7 @@ void main(){
   };
   GM.registerCar = (c) => {
     if (!c) return;
-    if (c.boat || (c.special && !c.bike)) { ui.toast(`${c.spec.name}は登録できない`, 2); return; } // バイク・自転車は登録できる
+    if (c.boat || c.board || (c.special && !c.bike)) { ui.toast(`${c.spec.name}は登録できない`, 2); return; } // バイク・自転車は登録できる
     if (CS.cars.length >= 8) { ui.toast('登録できるのは 8 台まで（スマホで手放せます）', 2.5); return; }
     const o = { type: c.type === 'taxi' ? 'sedan' : c.type, color: c.color };
     if (c.mods) o.mods = packMods(c.mods);
@@ -1070,6 +1078,7 @@ void main(){
     if (c.boat) return `${c.spec.name}: ${touch ? 'ペダル' : 'W/S'} で進む・バック、${touch ? 'ハンドル' : 'A/D'} で曲がる`;
     if (c.spec.tank) return touch ? '戦車: アクセル/ブレーキで前後・◀▶ で向き・なぞって砲塔・「砲撃」で撃つ' : '戦車: W/S 前後・A/D 向き・マウスで砲塔・左クリック 砲撃';
     if (!c.special) return '';
+    if (c.board) return touch ? 'スケボー: アクセルでこぐ・◀▶ 曲がる（空中では回る）・「跳ぶ」を押して離すと跳ぶ・空中で「回す」「つかむ」・柵やベンチのふちに跳び乗ると滑る' : 'スケボー: W こぐ・A/D 曲がる（空中では回る）・Space をためて離すと跳ぶ・空中で左クリック 板を回す（A/D/S と一緒で別の技）・右クリック つかむ（地上では前輪を上げる）・柵やベンチのふちに跳び乗ると滑る・F 降りる';
     const tip = c.hover ? (touch ? 'ホバークラフト: アクセル/ブレーキで前後・◀▶ で向き。陸の上も水の上も走れる' : 'ホバークラフト: W/S 前後・A/D 向き。陸の上も水の上も走れる（すべるので早めに曲がる）')
         : c.balloon ? (touch ? '熱気球: 上昇ボタンでバーナー・下降ボタンで降りる。前後と向きは少しだけ（ほぼ風まかせ）' : '熱気球: Space バーナー（上がる）・Shift 降りる・W/S・A/D は少しだけ（ほぼ風まかせ）')
         : c.jet && c.type !== 'jet' ? (touch ? `${c.spec.name}: アクセル/ブレーキでスロットル（離すとそのまま）・上昇/下降で機首・◀▶ で傾けて曲がる。道を走って ${Math.round(c.jp.liftV * 0.82)}m/s をこえたら上昇で離陸` : `${c.spec.name}: W/S スロットル（離すとそのまま）・Space/Shift 機首の上げ下げ・A/D 傾けて曲がる。道を走って ${Math.round(c.jp.liftV * 0.82)}m/s をこえたら Space で離陸`)
@@ -1094,6 +1103,34 @@ void main(){
     // オンライン: ほかの人の画面の車（乗るときは引き渡してもらう）
     if (net.on) { const nb = net.world.nearestProxyCar(P.pos); if (nb && nb.d < bd) best = nb.car; }
     return best;
+  }
+  // スケボー: 動作のホイールから出して、その場で乗る（降りると手に持つ＝消える）
+  GM.skate = new Skate(GM, box); const ach = GM.ach = new Achieve(GM);
+  function boardOut() {
+    if (P.swim || !P.onGround || P.ragT > 0 || P.climb || interiors.cur || rail.ride || rail.under || airways.ride) { ui.toast('ここではスケボーに乗れない', 1.8); return; }
+    for (const c of [...rides.list]) if (c.board && c.mineB && c !== P.car) rides.remove(c);
+    const c = rides.add('board', P.pos.x, P.pos.z, P.yaw, { y: P.pos.y + 0.02, color: CS.deck || DECKS[0].c, speed: Math.min(6, Math.hypot(P.vel.x, P.vel.z)) });
+    c.mineB = true; P.crouch = false; enterCar(c);
+  }
+  // 動作（エモート）
+  let lastAct = 'wave';
+  function useAct(id) {
+    if (P.dead || P.freeze || P.car || P.mech || P.pass) return;
+    lastAct = id;
+    if (id === 'board') { P.em = null; boardOut(); return; }
+    if (P.swim || !P.onGround || P.ragT > 0 || P.climb || rail.ride || airways.ride) { ui.toast('ここではできない', 1.5); return; }
+    if (P.em && P.em.id === id && !EMOTES.find((e) => e.id === id).len) { P.em = null; return; } // 同じ動作をもう一度: やめる
+    P.em = { id, t: 0, hp: P.hp }; P.crouch = false; P.aim = false; P.touchAim = false; (GM.stat.em ||= {})[id] = 1;
+  }
+  GM.useAct = useAct;
+  function updateAct(dt) { // 動く・撃つ・けがをするとやめる
+    const ps = P.person, e = P.em;
+    if (e) {
+      e.t += dt; const d = EMOTES.find((x) => x.id === e.id);
+      const mv = !GM.paused && !freeCam && (touch ? !!stick && Math.hypot(stick.x, stick.y) > 0.25 : k('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'));
+      if (mv || (d.len && e.t > d.len) || P.dead || P.ragT > 0 || P.car || P.mech || P.pass || P.swim || !P.onGround || P.aim || P.aimT > 0 || P.crouch || P.climb || P.hp < e.hp - 0.5 || rail.ride || airways.ride) P.em = null; else e.hp = P.hp;
+    }
+    ps.em = P.em ? P.em.id : ''; ps.emT = P.em ? P.em.t : 0;
   }
   function enterCar(c) {
     if (c.ai) {
@@ -1130,7 +1167,7 @@ void main(){
     const c = P.car; if (!c) return;
     if (c.bike) c.input.up = 0;
     const b = c.body, g = c.spec.geo;
-    const fast = c.speed > 7 && !force;
+    const fast = c.speed > (c.board ? 9.8 : 7) && !force;
     P.pos.set(b.pos.x + b.ax[0].x * (g.W / 2 + 0.55) + b.ax[2].x * 0.3, b.pos.y - c.cgH + 0.05, b.pos.z + b.ax[0].z * (g.W / 2 + 0.55) + b.ax[2].z * 0.3);
     // 運転席の横が壁・建物の中なら（激突して壁に押しつけられている）、反対側、それもだめなら車の上に出る
     {
@@ -1158,6 +1195,7 @@ void main(){
     P.car = null;
     if (c.cop && c.cop.mode === 'stolen') { c.cop.mode = 'stolen'; }
     if (!c.boat && !c.special) traffic.adopt(c);
+    else if (c.board && !force && !fast) rides.remove(c); // 手に持つ
     else { c.input.lift = 0; c.input.wheelie = 0; c.input.up = 0; c.input.down = 0; c.input.steer = 0; }
     if (fast) { c.input.hand = 0; c.input.down = 0; const vx = P.vel.x, vz = P.vel.z; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); P.vel.x += vx; P.vel.z += vz; P.vel.y = 2.2; P.onGround = false; P.fallDmg = jumpOutDmg(c.speed); } // けがは地面に当たったとき
     camS.yaw = Math.atan2(b.ax[2].x, b.ax[2].z); camS.pitch = 0.18; camS.init = false;
@@ -1570,6 +1608,7 @@ void main(){
 
   // ---------------------------------------------------------------- 入力
   const wheel = GM.wheel = new WeaponWheel(box, { guns: () => CS.guns, clip: () => P.clip, current: () => P.weapon, set: (w) => setWeapon(w), next: (d) => cycleWeapon(d) }, touch);
+  const actW = GM.actWheel = new ActWheel(box, { use: (id) => useAct(id), last: () => lastAct, now: () => (P.em ? P.em.id : '') }, touch); // 動作のホイール（emotes.js）
   const keys = new Set();
   const ms = { l: false, r: false };
   let started = false, visible = true;
@@ -1584,13 +1623,14 @@ void main(){
     if ((e.code === 'Tab' || e.code === 'KeyM') && !e.repeat) { if (ui.isOpen) ui.close(); else { unlock(); ui.openPhone('map'); } return; }
     if (e.code === 'KeyT' && !e.repeat && net.voice.on) { net.voice.setMute(!net.voice.muted); GM.toast(net.voice.muted ? 'マイクをミュートした' : 'マイクを入れた', 1.5); return; } // ボイスチャット
     if (GM.paused) return;
-    if (e.code === 'KeyB' && !e.repeat && (P.car || P.pass)) { radio.toggle(); return; } // ラジオ オン・オフ（助手席では聞く・聞かない）
+    if (e.code === 'KeyB' && !e.repeat && ((P.car && !P.car.board) || P.pass)) { radio.toggle(); return; } // ラジオ オン・オフ（助手席では聞く・聞かない）
     if (e.code === 'KeyQ' && !e.repeat && canWheel()) wheel.press(-1); // 武器ホイール: 長押しで開く、短く押すと前の武器
+    if (e.code === 'KeyG' && !e.repeat && canWheel()) { wheel.release(true); actW.press(1); } // 動作: 長押しで開く、短く押すと前に使った動作
     if (!e.repeat) pressed.add(e.code);
     keys.add(e.code);
   });
-  addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyQ') wheel.release(!canWheel()); });
-  addEventListener('blur', () => { wheel.release(true); keys.clear(); ms.l = ms.r = false; });
+  addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyQ') wheel.release(!canWheel()); if (e.code === 'KeyG') actW.release(!canWheel()); });
+  addEventListener('blur', () => { wheel.release(true); actW.release(true); keys.clear(); ms.l = ms.r = false; });
   // マウスを固定する。Windows の Chrome は固定中にたまに飛んだ移動量（数百 px）を出して視点が急に別の向きへ飛ぶので、
   // OS の加速を通さない生の移動量（unadjustedMovement）で固定する。使えないブラウザはふつうに固定
   const plainLock = () => { try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 使えない */ } };
@@ -1639,6 +1679,7 @@ void main(){
     if (m > 300 && m > mAvg * 5 + 80) return;
     mAvg += (m - mAvg) * 0.2;
     if (wheel.open) { wheel.move(mx, my); return; }
+    if (actW.open) { actW.move(mx, my); return; }
     const k = 0.0022 * CS.opt.sens;
     if (freeCam) { freeCam.yaw -= mx * k; freeCam.pitch = clamp(freeCam.pitch + my * k, -1.5, 1.5); }
     else if (P.car || P.pass) { camState.oy -= mx * k; camState.op = clamp(camState.op + my * k * 0.8, -2.2, 1.1); camState.idle = 0; }
@@ -1650,6 +1691,7 @@ void main(){
     if (P.car) camState.zoom = clamp(camState.zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08), 0.6, 2.2);
     else if (GM.scoped) camS.scopeF = clamp(camS.scopeF * (e.deltaY > 0 ? 1.15 : 1 / 1.15), 4, 30); // スコープの倍率
     else if (wheel.open) wheel.step(e.deltaY > 0 ? 1 : -1);
+    else if (actW.open) actW.step(e.deltaY > 0 ? 1 : -1);
     else cycleWeapon(e.deltaY > 0 ? 1 : -1);
   }, { passive: false });
   // タッチ
@@ -1678,6 +1720,8 @@ void main(){
         else if (k === 'enter') { if (P.car || P.mech || P.pass) exitT = 0; else pressed.add('KeyF'); } // 降りるのは長押し（誤って触れても降りない）
         else if (k === 'jump') pressed.add('Space');
         else if (k === 'wpn') { if (P.mech) pressed.add('KeyE'); else if (canWheel()) { const r = b.getBoundingClientRect(), o = box.getBoundingClientRect(); wheel.press(1, r.left - o.left + r.width / 2, r.top - o.top + r.height / 2); } }
+        else if (k === 'emo') { if (canWheel()) { const r = b.getBoundingClientRect(), o = box.getBoundingClientRect(); actW.press(1, r.left - o.left + r.width / 2, r.top - o.top + r.height / 2); } }
+        else if (k === 'flip') tb.flipN = (tb.flipN || 0) + 1;
         else if (k === 'act') pressed.add('KeyE');
         else if (k === 'cam') pressed.add('KeyV');
         else if (k === 'maxm') pressed.add('KeyR');
@@ -1686,8 +1730,8 @@ void main(){
         else if (k === 'radio') radio.toggle();
       });
     }
-    { // 武器ボタン: 押したままの指をスティックのように倒して選ぶ
-      const b = T.querySelector('[data-b="wpn"]'); let id = null, x = 0, y = 0;
+    for (const [bk, wheel] of [['wpn', GM.wheel], ['emo', actW]]) { // 武器・動作のボタン: 押したままの指をスティックのように倒して選ぶ
+      const b = T.querySelector(`[data-b="${bk}"]`); let id = null, x = 0, y = 0;
       b.addEventListener('pointerdown', (e) => { id = e.pointerId; x = e.clientX; y = e.clientY; try { b.setPointerCapture(id); } catch { /* もう離れた */ } });
       b.addEventListener('pointermove', (e) => { if (e.pointerId !== id) return; wheel.move(e.clientX - x, e.clientY - y); x = e.clientX; y = e.clientY; });
       for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, (e) => { if (e.pointerId === id) { id = null; wheel.release(ev === 'pointercancel' || !canWheel()); } });
@@ -2211,11 +2255,12 @@ void main(){
     P.person.punch = Math.max(0, P.person.punch - dt * 3); // 殴る動き（約 0.33 秒）
     const can = !P.dead && P.ragT <= 0 && !P.car && !P.freeze && !P.climb;
     P.aim = can && (ms.r || (touch && P.touchAim)) && !W.melee;
-    const fire = can && !wheel.open && (ms.l || (tb.fire && tb.fire.on) || P.tapFire);
+    const fire = can && !wheel.open && !actW.open && (ms.l || (tb.fire && tb.fire.on) || P.tapFire);
     P.tapFire = false;
     // 武器の切り替え
     for (let i = 0; i < WEAPON_ORDER.length; i++) if (pressed.has('Digit' + (i + 1))) setWeapon(WEAPON_ORDER[i]);
     if (wheel.down && !can) wheel.release(true);
+    if (actW.down && !can) actW.release(true);
     // リロード（リロードなしのチート中はしない）
     if (GM.cheats.noreload) P.reloadT = 0;
     if (P.reloadT > 0) {
@@ -2335,6 +2380,11 @@ void main(){
       I.lift = fr ? (touch ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : (dbgDrive && dbgDrive.lift) || 0; // dbgDrive.lift: テスト用
       I.wheelie = fr && !touch && k('ShiftLeft', 'ShiftRight') ? 1 : 0;
       if (car.air) I.hand = 0;
+      if (car.board) { // 板を回す・つかむ（スマホはボタン）
+        const f = fr && (touch ? tb.flipN || 0 : ms.l ? 1 : 0); if (touch) I.flipN = f || 0; else { if (f && !car._ml) I.flipN = (I.flipN || 0) + 1; car._ml = f; }
+        if (dbgDrive) { I.flipN = dbgDrive.flipN || 0; I.wheelie = dbgDrive.boost || 0; }
+        I.grab = dbgDrive ? dbgDrive.grab || 0 : fr && (touch ? tb.grab && tb.grab.on : ms.r) ? 1 : 0;
+      }
     }
     if (pressed.has('KeyV')) { camState.mode = (camState.mode + 1) % 5; ui.toast(['視点: 遠め', '視点: 近め', '視点: 上から', '視点: 運転席', '視点: 前から'][camState.mode], 1.2); }
     if (car.boat) {
@@ -2417,7 +2467,7 @@ void main(){
     if (started) autoRes(dt);
     dt = Math.min(dt, 0.1);
     if (GM.cheats.slow && started) dt *= 0.4;
-    if (started) { const dr = P.pass && net.on ? net.remotes.get(P.pass.id) : null; radio.update(dt, !P.dead && (!!P.car || !!(dr && dr.st && dr.st.ra)), !visible || (GM.paused && !(ui.isOpen && ui.phoneTab)), CS.opt.volume); } // 助手席は運転している人のラジオがオンなら。スマホを開いていても流れたまま
+    if (started) { const dr = P.pass && net.on ? net.remotes.get(P.pass.id) : null; radio.update(dt, !P.dead && ((!!P.car && !P.car.board) || !!(dr && dr.st && dr.st.ra)), !visible || (GM.paused && !(ui.isOpen && ui.phoneTab)), CS.opt.volume); } // 助手席は運転している人のラジオがオンなら。スマホを開いていても流れたまま
     // 一時停止: ひとりのときは世界を止める。オンラインのときは止めない（メニュー・スマホを開いているあいだも世界は動き、
     // 自分は操作できないだけ。キーとクリックは GM.paused で受けつけない）
     const netRun = started && net.on;
@@ -2454,6 +2504,7 @@ void main(){
     else if (!P.car) { updateFoot(dt, net.on ? cars.concat(net.cars()) : cars); updateCombat(dt); }
     else { P.pos.copy(P.car.body.pos); P.person.lie = 0; P.inv = Math.max(0, P.inv - dt); P.lastHurt += dt; }
     if (noIn) { P.freeze = fzHold; fzHold = null; }
+    updateAct(dt); GM.skate.update(dt); ach.update(dt);
     // 店
     const inRail = !P.car && !P.mech && !P.pass && (!!rail.ride || !!rail.under || !!airways.ride);
     const rp = !P.car && !P.mech && !P.pass && !P.dead ? rail.prompt || airways.prompt : null;
@@ -2487,7 +2538,7 @@ void main(){
     { const hv = P.dead ? null : P.mech || P.car; if (helpV !== hv || (hv && hv.exploded)) { helpV = hv; ui.help(hv ? rideHelp() : ''); } }
     if (interiors.cur && !P.dead) ui.prompt(inTxt); // 建物の中: 外の車・ジムなどは出さない
     else ui.prompt(P.dead ? null : pr ? `${pr.name} の${pr.car.spec && pr.car.spec.name ? pr.car.spec.name : '車'}（助手席）　${touch ? '「降りる」長押し' : 'F'}: 降りる` : airTxt || chuteTxt ? airTxt || chuteTxt : pm && here ? `${touch ? '「入る」' : 'E'}: 修理（${pm.name || 'ジム'} 耐久 ${Math.max(0, Math.ceil(pm.hp / (pm.maxHp || 4200) * 100))}%）　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm ? pm.isRaf ? `ラフレシア 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　高度 ${Math.max(0, Math.round(pm.pos.y - heightAt(pm.pos.x, pm.pos.z)))}m　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm.isMs ? `${pm.name} 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　${pm.status()}　${touch ? '「降りる」長押し' : 'F'}: 降りる` : pm.isF91 ? `F91 耐久 ${Math.max(0, Math.ceil(pm.hp / pm.maxHp * 100))}%　シールド ${pm.guardOff > 0 ? '×' : Math.round(pm.guard * 100) + '%'}　ブースト ${Math.round(pm.boostE * 100)}%　最大稼働 ${pm.maxOn ? '残り ' + Math.ceil(pm.maxE * 20) + ' 秒' : pm.maxE >= 0.99 ? 'OK' : Math.round(pm.maxE * 100) + '%'}　${touch ? '「降りる」長押し' : 'F'}: 降りる` : `ジム 耐久 ${Math.max(0, Math.round(pm.hp / (pm.maxHp || 4200) * 100))}%　ブースト ${Math.round((pm.boostE ?? 1) * 100)}%　${touch ? '「降りる」長押し' : 'F'}: 降りる` : rp && (rp.ride || !here) ? rp.text : here ? `${touch ? '「入る」' : 'E'}: ${here.name}${WALK_IN.has(here.kind) && !P.car ? 'に入る' : ''}` : leisure.busy ? `${touch ? '「釣り」' : 'E'}: ${leisure.label()}` : rcar ? `${touch ? '「乗る」' : 'F'}: ${rcar.name} の車に乗る（助手席）` : nm ? `${touch ? '「乗る」' : 'F'}: ${nm.name || 'ジム'}に乗る${rj === nm ? `　${touch ? '「修理」' : 'E'} 長押し: 修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : ''}` : rj ? `${touch ? '「修理」' : 'E'} 長押し: ${rj.name || 'ジム'}を修理（耐久 ${Math.floor(rj.hp / (rj.maxHp || 4200) * 100)}%）` : nc ? `${touch ? '「乗る」' : 'F'}: ${nc.boat ? `${nc.spec.name}に乗る` : '車に乗る'}${fish ? `　${touch ? '「釣り」' : 'E'}: 釣りをする` : ''}` : fish ? `${touch ? '「釣り」' : 'E'}: 釣りをする` : null);
-    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); tb.btns.classList.toggle('nitro', !!(P.car && P.car.nitroMax)); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.btns.classList.toggle('ride', !!(rail.ride || airways.ride)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = inAct ? interiors.btnLabel() : rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rp.label || (rail.ride && rail.ride.sit ? '立つ' : '座る')) : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; { const rf = !!(P.mech && P.mech.isRaf); tb.btns.classList.toggle('raf', rf); tb.btns.classList.toggle('mech', !!P.mech); const S7 = P.mech && P.mech.isMs ? P.mech.S : null, f9 = !!(P.mech && P.mech.isF91); tb.btns.classList.toggle('f91', f9 || !!(S7 && S7.r)); tb.btns.classList.toggle('msx', !!(S7 && S7.fl)); tb.btns.classList.toggle('msd', f9 || !!(S7 && (S7.fly || S7.swim)) || !!(P.mech && P.mech.swimming)); if (f9 || (S7 && S7.r)) tb.btns.querySelector('[data-b="maxm"]').textContent = f9 ? '最大稼働' : S7.rb || S7.r; tb.btns.querySelector('[data-b="wpn"]').textContent = rf ? '下降' : S7 && P.mech.wr ? '体当たり' : S7 && S7.claw ? '爪' : S7 && !S7.fly ? '剣' : P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="fire"]').textContent = rf ? '触手' : '攻撃'; tb.btns.querySelector('[data-b="aim"]').textContent = rf ? 'ビーム' : '構え'; } tb.btns.querySelector('[data-b="jump"]').textContent = P.mech && !(P.mech.isMs && P.mech.S.jump) ? '上昇' : 'ジャンプ'; }
+    if (tb.btns) { tb.btns.classList.toggle('driving', !!P.car); { const bd = !!(P.car && P.car.board); if (tb.bdV !== bd) { tb.bdV = bd; tb.btns.classList.toggle('board', bd); tb.btns.querySelector('[data-b="hand"]').textContent = bd ? '跳ぶ' : 'サイド'; } } tb.btns.classList.toggle('nitro', !!(P.car && P.car.nitroMax)); tb.btns.classList.toggle('pass', !!P.pass); tb.btns.classList.toggle('tank', !!(P.car && (P.car.tank || P.car.ufo || P.car.spec.fire))); tb.btns.classList.toggle('air', !!(P.car && P.car.air)); tb.btns.classList.toggle('ride', !!(rail.ride || airways.ride)); tb.root.classList.toggle('driving', !!P.car); const a = tb.btns.querySelector('[data-b="act"]'); a.hidden = !showAct; a.textContent = inAct ? interiors.btnLabel() : rj && !here && !fish && !rp ? '修理' : rp && rp.ride ? (rp.label || (rail.ride && rail.ride.sit ? '立つ' : '座る')) : rp ? '入る' : here ? '入る' : leisure.busy && leisure.F.state === 'bite' ? '引く！' : '釣り'; tb.btns.querySelector('[data-b="enter"]').textContent = P.car || P.mech || P.pass ? '降りる' : '乗る'; { const rf = !!(P.mech && P.mech.isRaf); tb.btns.classList.toggle('raf', rf); tb.btns.classList.toggle('mech', !!P.mech); const S7 = P.mech && P.mech.isMs ? P.mech.S : null, f9 = !!(P.mech && P.mech.isF91); tb.btns.classList.toggle('f91', f9 || !!(S7 && S7.r)); tb.btns.classList.toggle('msx', !!(S7 && S7.fl)); tb.btns.classList.toggle('msd', f9 || !!(S7 && (S7.fly || S7.swim)) || !!(P.mech && P.mech.swimming)); if (f9 || (S7 && S7.r)) tb.btns.querySelector('[data-b="maxm"]').textContent = f9 ? '最大稼働' : S7.rb || S7.r; tb.btns.querySelector('[data-b="wpn"]').textContent = rf ? '下降' : S7 && P.mech.wr ? '体当たり' : S7 && S7.claw ? '爪' : S7 && !S7.fly ? '剣' : P.mech ? 'サーベル' : '武器'; tb.btns.querySelector('[data-b="fire"]').textContent = rf ? '触手' : '攻撃'; tb.btns.querySelector('[data-b="aim"]').textContent = rf ? 'ビーム' : '構え'; } tb.btns.querySelector('[data-b="jump"]').textContent = P.mech && !(P.mech.isMs && P.mech.S.jump) ? '上昇' : 'ジャンプ'; }
     if (rp && rp.go && pressed.has('KeyE')) { rp.go(); rail.prompt = null; }
     else if (interiors.cur && interiors.near && pressed.has('KeyE')) { if (interiors.near.act !== 'exit' && interiors.near.act !== 'tv' && interiors.near.act !== 'fridge') unlock(); interiors.act(); }
     else if (here && pressed.has('KeyE')) { if (WALK_IN.has(here.kind) && !P.car) interiors.enter(here); else { unlock(); ui.openShop(here); } }

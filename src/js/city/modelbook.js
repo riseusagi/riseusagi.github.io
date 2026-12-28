@@ -61,6 +61,7 @@ const RIDE_TEXT = {
   heli: ['ヘリポートのあるビルの屋上に置かれた小型ヘリ。空中で静止したり、低速で移動したり出来る。', ['上昇・下降', '機体を傾けて前後左右に移動']],
   moto: ['歩道に停めてあるバイク。速く、小回りが利く。', ['ウィリー出来るほどの加速力']],
   bicycle: ['歩道に停めてある自転車。静かで、漕いだ分だけ進む。', ['エンジン音が無い']],
+  board: ['動作の一覧からいつでも乗れるスケボー。跳んで回って、柵やベンチのふちを滑れる。板の絵柄は実績で増える。', ['技をつなぐと点が増える', 'どこでも出せる']],
   ufo: ['銀色の円盤。宙に浮き、何処へでも飛んで行ける。', ['牽引ビームで車や人を吸い上げる']],
   jet: ['高速の戦闘機。滑走して離陸し、空中戦が出来る。', ['追尾ミサイル', 'スロットルは離しても維持']],
   blimp: ['空にゆっくりと浮かぶ大型の飛行船。', ['高高度を低速で飛行']],
@@ -120,13 +121,13 @@ export function openModelBook(GM) {
     add({ id: k, cat: 'fun', name: s.name, sub: s.desc, locked: !has(k), lockText: 'まだ見ていません', info: p(s.desc) + dl(carRows(s)), build: () => carModel(s, FUN_COL[i % FUN_COL.length]) });
   });
   // ---- 空の乗り物・バイク
-  const RIDE_COL = { heli: 0xf2f2f0, moto: 0xc81e1e, bicycle: 0x2a7aff, ufo: 0xb9c1ca, jet: 0x6f7a86, blimp: 0xc81e1e, prop: 0xd0141e, balloon: 0x8a2fd0, hover: 0xe8c21a };
-  const COMMON_RIDES = { heli: 1, moto: 1, bicycle: 1 };
-  for (const k of ['moto', 'bicycle', 'heli', 'ufo', 'jet', 'prop', 'blimp', 'balloon', 'hover']) {
+  const RIDE_COL = { heli: 0xf2f2f0, moto: 0xc81e1e, bicycle: 0x2a7aff, board: 0xe63a2e, ufo: 0xb9c1ca, jet: 0x6f7a86, blimp: 0xc81e1e, prop: 0xd0141e, balloon: 0x8a2fd0, hover: 0xe8c21a };
+  const COMMON_RIDES = { heli: 1, moto: 1, bicycle: 1, board: 1 };
+  for (const k of ['moto', 'bicycle', 'board', 'heli', 'ufo', 'jet', 'prop', 'blimp', 'balloon', 'hover']) {
     const s = RIDES[k], [txt, feat] = RIDE_TEXT[k];
     const lock = !COMMON_RIDES[k] && !has(k);
     add({
-      id: 'r_' + k, cat: k === 'moto' || k === 'bicycle' ? 'bike' : 'air', name: s.name, sub: k === 'heli' ? 'ヘリポートの屋上' : k === 'moto' || k === 'bicycle' ? '歩道' : '空の乗り物',
+      id: 'r_' + k, cat: k === 'moto' || k === 'bicycle' || k === 'board' ? 'bike' : 'air', name: s.name, sub: k === 'heli' ? 'ヘリポートの屋上' : k === 'board' ? '動作の一覧' : k === 'moto' || k === 'bicycle' ? '歩道' : '空の乗り物',
       locked: lock, lockText: 'まだ見ていません',
       info: p(txt) + dl([['重さ', kg(s.mass)]]) + `<h5>とくちょう</h5>${ul(feat)}`,
       build: () => s.buildModel(RIDE_COL[k]).group,

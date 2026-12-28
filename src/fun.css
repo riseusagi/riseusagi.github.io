@@ -1369,3 +1369,37 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-wheel .tip { font-size: 11px; fill: #ffd66b; }
 .oc-wheel .pad { position: absolute; width: 100px; height: 100px; margin: -50px 0 0 -50px; border-radius: 50%; background: rgba(12,16,28,.5); box-shadow: inset 0 0 0 2px rgba(255,255,255,.4); }
 .oc-wheel .pad s { position: absolute; left: 28px; top: 28px; width: 44px; height: 44px; border-radius: 50%; background: #ffc62e; box-shadow: 0 3px 12px rgba(0,0,0,.5); }
+
+/* 動作のホイール・スケボーの得点・実績（emotes.js / skate.js / achieve.js） */
+.oc-wheel .fig { fill: none; stroke: #e9edf6; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+.oc-wheel .on .fig { stroke: #1a1608; }
+.oc-wheel.act .nm { font-size: 24px; } .oc-wheel.act .nm.long { font-size: 18px; }
+.oc-wheel.act .tip { font-size: 12.5px; }
+.oc-tb [data-m="board"] { display: none; }
+.oc-tb.driving.board [data-m="board"] { display: block; }
+.oc-tb.board [data-b="hand"] { background: rgba(51,71,255,.45); }
+.oc-skate { position: absolute; left: 50%; top: 20%; z-index: 4; transform: translateX(-50%); text-align: center; pointer-events: none; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.7); max-width: 80%; }
+.oc-skate[hidden] { display: none; }
+.oc-skate b { display: block; font: 700 32px/1.1 var(--pixel); font-variant-numeric: tabular-nums; }
+.oc-skate span { display: block; margin-top: 4px; font: 700 15px/1.4 var(--sans); color: #ffe08a; }
+.oc-skate.ok b { color: #7dff9b; } .oc-skate.ng b { color: #ff8a7a; }
+.oc-ach { position: absolute; left: 50%; top: 14%; z-index: 9; display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 14px; border-radius: 14px; background: rgba(12,16,28,.92); box-shadow: inset 0 0 0 1px rgba(255,210,74,.55), 0 10px 30px rgba(0,0,0,.45); color: #fff; pointer-events: none; opacity: 0; transform: translate(-50%, -14px); }
+.oc-ach.on { animation: ocach 3.3s ease both; }
+@keyframes ocach { 0% { opacity: 0; transform: translate(-50%, -14px); } 9%, 88% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -8px); } }
+.oc-ach svg, .oc-achs svg { display: block; width: 30px; height: 30px; fill: #ffd24a; }
+.oc-ach small { display: block; font-size: 11.5px; color: #ffd98a; } .oc-ach b { display: block; font-size: 17px; white-space: nowrap; } .oc-ach em { display: block; font: 700 12.5px var(--sans); color: #9dffb4; white-space: nowrap; }
+.oc-achtop { display: flex; align-items: center; gap: 14px; } .oc-achtop b { font: 700 28px var(--pixel); white-space: nowrap; } .oc-achtop small { font-size: 15px; color: #aab4c8; }
+.oc-achtop i { flex: 1; height: 10px; border-radius: 9px; background: rgba(255,255,255,.12); overflow: hidden; } .oc-achtop s { display: block; height: 100%; background: #ffc62e; }
+.oc-achs { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+.oc-achs > div { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(255,255,255,.05); }
+.oc-achs > div.ok { background: rgba(255,198,46,.13); box-shadow: inset 0 0 0 1px rgba(255,198,46,.4); }
+.oc-achs > div:not(.ok) svg { fill: #59637a; } .oc-achs svg { width: 24px; height: 24px; }
+.oc-achs span { flex: 1; min-width: 0; } .oc-achs b { display: block; font-size: 14px; } .oc-achs small { display: block; font-size: 11.5px; line-height: 1.45; color: #aab4c8; }
+.oc-achs em { font: 700 12px var(--sans); text-align: right; white-space: nowrap; }
+.oc-achs u { display: block; height: 4px; margin-top: 5px; border-radius: 9px; background: rgba(255,255,255,.12); overflow: hidden; } .oc-achs s { display: block; height: 100%; background: #5aa2ff; }
+.oc-decks { display: flex; flex-wrap: wrap; gap: 8px; }
+.oc-decks button { width: 92px; padding: 9px 6px; border: 0; border-radius: 12px; background: rgba(255,255,255,.06); color: #fff; font: 700 12px var(--sans); cursor: pointer; }
+.oc-decks button.on { box-shadow: inset 0 0 0 2px #ffc62e; } .oc-decks button:disabled { cursor: default; } .oc-decks button:disabled canvas { filter: brightness(.35) saturate(.4); }
+.oc-decks canvas { display: block; width: 24px; height: 92px; margin: 0 auto 6px; border-radius: 12px; } .oc-decks small { display: block; margin-top: 2px; font: 500 10px/1.35 var(--sans); color: #aab4c8; }
+@media (max-width: 700px) { .oc-skate { top: 30%; } .oc-skate b { font-size: 24px; } .oc-skate span { font-size: 12.5px; } .oc-ach { top: 24%; } }
+.oc-tb.driving.board [data-b="radio"], .oc-tb.driving.board [data-b="horn"] { display: none; }

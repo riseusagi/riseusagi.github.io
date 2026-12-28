@@ -1,5 +1,6 @@
 // 人の見た目と動き: 部品（頭・胴・手足…）ごとの InstancedMesh にまとめて、骨の行列を手続きで計算する
 // 人の向き: +Z が前、+X が左（three.js の慣習）。足もと = (x, y, z)
+import { emotePose } from './emotes.js';
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from './noise.js';
 import { initRag, stepRag, ragBones } from './ragdoll.js';
@@ -58,6 +59,7 @@ const RUN0 = 2.4, RUN1 = 4.6;
 // ほぼ止まっているときは足の運びも止める（0.3m/s 未満は歩幅 一定で歩調を落とす）
 function cadence(sp) { return lerp(1.0 + 0.6 * Math.min(sp, 2.6), 2.55 + 0.13 * sp, smooth(RUN0, RUN1, sp)) * clamp(sp / 0.3, 0, 1); }
 // 歩く・走るの位相を進める（1 歩 = π、左右で 2π）
+const lieNow = (p) => p.lie > 0 || p.sit || p.bike || p.swim > 0 || p.climb > 0 || p.chute;
 export function stepAnim(p, dt) {
   p.ph = (p.ph + cadence(p.speed) * dt * Math.PI) % (TAU * 100);
 }
@@ -364,6 +366,21 @@ export class Crowd {
       const ga = Math.acos(clamp((l1 * l1 + l2 * l2 - D * D) / (2 * l1 * l2), -1, 1));
       return [-(al + be) - lean, Math.PI - ga];
     };
+    // エモート（emotes.js）: 足と腰はここで、腕などはあとで重ねる
+    let E = null, ek = 0;
+    if (p.em || p._emK > 0) {
+      const chg = p.em && p._emL !== p.em && p._emK > 0; // 別の動作へ: 前の姿勢をいちど戻してから
+      if (p.em && !chg) { p._emL = p.em; p._emT = p.emT || 0; } else p._emT = (p._emT || 0) + dtA;
+      p._emK = clamp((p._emK || 0) + (p.em && !chg ? dtA : -dtA) * (p._emL === 'sit' || p._emL === 'lie' ? 2.8 : chg ? 9 : 6), 0, 1);
+      ek = p.rag || lieNow(p) || base ? 0 : smooth(0, 1, p._emK); if (ek > 0) E = emotePose(p._emL, p._emT);
+    }
+    if (E) { hipH -= E.dy * s * ek; lean = lerp(lean, E.lean, ek); fL.z += E.fl[0] * s * ek; fL.y += E.fl[1] * s * ek; fR.z += E.fr[0] * s * ek; fR.y += E.fr[1] * s * ek; }
+    // スケボー（skate.js）: 横向きに立ち、足を前後に開いてひざを曲げる
+    const K = p.bike === 3 ? p.sk : null; let legAb = 0;
+    if (K) {
+      legAb = 0.36; lean = 0.12 + K.c * 0.42; hipH = a0 + LEG * (0.9 - 0.36 * K.c - 0.16 * K.air); fL.z = fR.z = 0; const d = hipH - (hipH - a0) / Math.cos(legAb);
+      fL.y = fR.y = d; fL.pitch = fR.pitch = 0; fR.y += K.push > 0 ? -0.1 * s * K.push : 0;
+    }
     let [hipL, kneeL] = ik(fL), [hipR, kneeR] = ik(fR);
     let footL = fL.pitch, footR = fR.pitch, footFlat = 1;
     // ---- 腕: 反対の脚と逆に振る。走るとひじを曲げて前寄りに ----
@@ -479,12 +496,29 @@ export class Crowd {
       hipL = lerp(hipL, -0.15, k); hipR = lerp(hipR, 0.1, k); kneeL = lerp(kneeL, 0.35, k); kneeR = lerp(kneeR, 0.1, k);
       lean = lerp(lean, 0, k); bob = 0; footFlat = 1 - k;
     }
+    let twL = 0, twR = 0, bodyRy = 0, bodyRoll = 0, up = 0, rot = 0, eLie = 0, pushAb = 0;
+    if (E) {
+      const m = (a, b) => lerp(a, b, ek);
+      shL = m(shL, E.shL); shR = m(shR, E.shR); abL = m(abL, E.abL); abR = m(abR, E.abR); elL = m(elL, E.elL); elR = m(elR, E.elR); twL = E.twL * ek; twR = E.twR * ek;
+      headP = m(headP, E.hp); headY = m(headY, E.hy); twist = m(twist, E.tw); bodyRy = E.ry * (E.ry > 1 && ek < 1 ? 1 : ek); bodyRoll = E.roll * ek; up = E.up * s * ek; rot = E.rot; eLie = E.lie * ek;
+      if (E.legs) { const g = E.legs; hipL = m(hipL, g[0]); kneeL = m(kneeL, g[1]); hipR = m(hipR, g[2]); kneeR = m(kneeR, g[3]); footL = m(footL, g[4]); footR = m(footR, g[4]); footFlat = 1 - ek; }
+      if (E.sit) hipH = m(hipH, 0.12 * s);
+    }
+    if (K) { // 腕を広げてつり合いを取る。つかむときは板へ手を伸ばす
+      const a = K.air, g = K.grab, w = Math.sin(now * 2.3 + K.l * 3) * 0.05; shL = -0.25 - a * 0.2; shR = -0.1 - a * 0.25; abL = 0.62 + a * 0.55 + w; abR = -0.55 - a * 0.6 + w; elL = -0.45; elR = -0.55;
+      shR = lerp(shR, -0.75, g); abR = lerp(abR, -0.12, g); elR = lerp(elR, -0.05, g); headY = K.look * 1.15; twist = K.look * 0.32; headP = -0.12 - K.c * 0.2; pushAb = K.push * 0.34; footFlat = 1;
+    }
     // ---- 骨 ----
     const root = M[0];
     if (base) root.copy(base); else root.identity();
     _e.set(0, base ? 0 : p.yaw, base || lie > 0 ? 0 : (p._roll || 0), 'YXZ');
     _q.setFromEuler(_e);
     root.multiply(_l.compose(_v.set(base ? 0 : p.x, base ? 0 : p.y, base ? 0 : p.z), _q, _s.set(1, 1, 1)));
+    if (E && (up || rot || bodyRy || bodyRoll || eLie)) {
+      if (eLie) { _e.set(-eLie * Math.PI / 2, 0, 0, 'XYZ'); _q.setFromEuler(_e); root.multiply(_l.compose(_v.set(0, eLie * 0.12, eLie * 0.85 * s), _q, _s.set(1, 1, 1))); }
+      const h = 0.95 * s; _e.set(rot, bodyRy, bodyRoll, 'YXZ'); _q.setFromEuler(_e);
+      root.multiply(_l.compose(_v.set(0, h + up, 0), _q, _s.set(1, 1, 1))).multiply(_l.makeTranslation(0, -h, 0));
+    }
     if (sw > 0) { // 胸のあたりを中心に、前へ倒す
       _e.set(swK * 1.38 + (p.swimP || 0) * swK, 0, 0, 'XYZ'); _q.setFromEuler(_e);
       root.multiply(_l.compose(_v.set(0, 1.1 * s, 0), _q, _s.set(1, 1, 1))).multiply(_l.makeTranslation(0, -1.1 * s, 0));
@@ -498,7 +532,7 @@ export class Crowd {
     // 骨盤（腰の関節の 0.03 上）
     const pel = M[1], pY = p.sit || p.lie > 0 ? 0 : pyaw;
     _e.set(lean, twist * 0.3 + pY, 0, 'YXZ'); _q.setFromEuler(_e);
-    pel.multiplyMatrices(root, _l.compose(_v.set(p.sit ? 0 : sway, hipH + 0.03 + bob + sitDrop, 0), _q, _s.set(1, 1, 1)));
+    pel.multiplyMatrices(root, _l.compose(_v.set(p.sit || K ? 0 : E ? lerp(sway, E.sw * s, ek) : sway, hipH + 0.03 + bob + sitDrop, 0), _q, _s.set(1, 1, 1)));
     // 胸（骨盤のひねりと逆へ）
     const ch = M[2];
     _e.set(lean * 0.4 + breath, twist - pY * 1.7, 0, 'YXZ'); _q.setFromEuler(_e);
@@ -508,25 +542,26 @@ export class Crowd {
     _e.set(headP - lean * 0.6, headY - twist * 0.6, 0, 'YXZ'); _q.setFromEuler(_e);
     hd.multiplyMatrices(ch, _l.compose(_v.set(0, 0.5 * s, 0.01), _q, _s.set(1, 1, 1)));
     // 腕
-    const arm = (side, sh, ab, el, mi) => {
+    const arm = (side, sh, ab, el, mi, tw = 0) => {
       const S0 = M[mi], E0 = M[mi + 1];
-      _e.set(sh, 0, ab, 'ZXY'); _q.setFromEuler(_e);
+      _e.set(sh, tw, ab, 'ZXY'); _q.setFromEuler(_e);
       S0.multiplyMatrices(ch, _l.compose(_v.set(side * (0.185 * w), 0.41 * s, -0.005), _q, _s.set(1, 1, 1)));
       _e.set(el, 0, 0, 'XYZ'); _q.setFromEuler(_e);
       E0.multiplyMatrices(S0, _l.compose(_v.set(0, -0.29 * s, 0), _q, _s.set(1, 1, 1)));
     };
-    arm(1, shL, abL, elL, 4);
-    arm(-1, shR, abR, elR, 6);
+    arm(1, shL, abL, elL, 4, twL);
+    arm(-1, shR, abR, elR, 6, twR);
     // 脚
     const leg = (side, hp, kn, ft, mi, ai) => {
       const H0 = M[mi], K0 = M[mi + 1], A0 = M[ai];
-      _e.set(hp, 0, side * (p.lie > 0 ? 0.12 : 0.02), 'ZXY'); _q.setFromEuler(_e);
+      const la = legAb ? legAb + (side < 0 ? pushAb : 0) : p.lie > 0 || eLie > 0.5 ? 0.12 : 0.02;
+      _e.set(hp, 0, side * la, 'ZXY'); _q.setFromEuler(_e);
       H0.multiplyMatrices(pel, _l.compose(_v.set(side * 0.092 * w, -0.03, 0), _q, _s.set(1, 1, 1)));
       _e.set(kn, 0, 0, 'XYZ'); _q.setFromEuler(_e);
       K0.multiplyMatrices(H0, _l.compose(_v.set(0, -0.44 * s, 0), _q, _s.set(1, 1, 1)));
       // 足首: 地面にいるときは足の角度を世界の向きで決める（すねの傾きを打ち消す）
       const an = footFlat > 0 ? lerp(ft, ft - (hp + lean) - kn, footFlat) : ft;
-      _e.set(an, 0, 0, 'XYZ'); _q.setFromEuler(_e);
+      _e.set(an, 0, legAb ? -side * la : 0, 'XYZ'); _q.setFromEuler(_e);
       A0.multiplyMatrices(K0, _l.compose(_v.set(0, -0.42 * s, 0), _q, _s.set(1, 1, 1)));
     };
     leg(1, hipL, kneeL, footL, 8, 12);

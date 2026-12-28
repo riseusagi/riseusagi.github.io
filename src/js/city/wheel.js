@@ -3,7 +3,7 @@
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 
 const HOLD = 180, DEAD = 16, REACH = 28; // 長押し(ms)・倒したとみなす距離・スティックの半径(px)
-const RO = 200, RI = 106, GAP = 3.2;
+export const RO = 200, RI = 106, GAP = 3.2;
 // 武器の形（横向き、120×48）。a: 本体、b: 暗い部品、c: 明るい線
 const ART = {
   fist: { a: 'M40 16q0-5 5-5h7q4 0 5 3q2-4 7-4q5 0 6 4q2-3 6-3q5 0 6 5q2-2 5-1q4 1 4 6v11q0 10-11 11H56q-6 0-9-4l-9-11q-3-4 0-7q3-3 7 0l3 3V16z', b: 'M56 14v13h2.200V14zM69 14v13h2.200V14zM81 16v11h2.200V16z', c: 'M47 30h30' },
@@ -16,7 +16,7 @@ const ART = {
   homing: { a: 'M6 12h84q3 0 3 3v14q0 3-3 3H6zM93 15l8 0 9 7-9 7h-8z', b: 'M36 32h8l-3 9q-1 2-3 2h-5q-2 0-1-3zM58 32h7l-2 7q0 2-2 2h-4q-2 0-2-2zM42 4h22v8H42zM12 8h6v4h-6z', c: 'M12 17h76M12 27h76M48 8h10' },
 };
 const pt = (r, a) => `${(Math.sin(a) * r).toFixed(2)} ${(-Math.cos(a) * r).toFixed(2)}`;
-function sector(ri, ro, a0, a1) { // すき間が内がわと外がわで同じ太さになる扇形
+export function sector(ri, ro, a0, a1) { // すき間が内がわと外がわで同じ太さになる扇形
   if (a1 - a0 > 6.28) return [ro, ri].map((r, i) => `M0 ${-r}A${r} ${r} 0 0 ${1 - i} 0 ${r}A${r} ${r} 0 0 ${1 - i} 0 ${-r}Z`).join(''); // 素手だけ: 1 周の輪
   const go = GAP / ro, gi = GAP / ri;
   return `M${pt(ro, a0 + go)}A${ro} ${ro} 0 0 1 ${pt(ro, a1 - go)}L${pt(ri, a1 - gi)}A${ri} ${ri} 0 0 0 ${pt(ri, a0 + gi)}Z`;
@@ -76,6 +76,10 @@ export class WeaponWheel {
     if (w === this.sel) return;
     this.sel = w; if (w && this.touch && navigator.vibrate) navigator.vibrate(6);
     for (const g of this.g) g.classList.toggle('on', g.dataset.w === w);
+    this.info(w);
+  }
+  // まん中の文字（選んでいる物の説明）
+  info(w) {
     const v = w || this.api.current(), W = WEAPONS[v], C = this.api.clip(), G = this.own;
     this.p.nm.textContent = W.name; this.p.nm.classList.toggle('long', W.name.length > 8); const cl = C[v] ?? Math.min(W.mag || 0, G[v] || 0);
     this.p.am.innerHTML = W.melee ? '近接' : `${cl}<tspan class="r"> / ${Math.max(0, G[v] - cl)}</tspan>`;

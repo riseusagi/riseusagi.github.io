@@ -358,7 +358,7 @@ export class UI {
   get isOpen() { return !this.el.panel.hidden; }
 
   openPhone(tab = 'map') {
-    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['book', '図鑑'], ['net', 'オンライン'], ['opt', '設定']];
+    const tabs = [['map', '地図'], ['jobs', '仕事'], ['cars', '車'], ['ach', '実績'], ['book', '図鑑'], ['net', 'オンライン'], ['opt', '設定']];
     const e = this.open(`<div class="oc-tabs">${tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><div class="oc-body"></div>`, 'phone');
     this.phoneTab = tab;
     e.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => this.openPhone(b.dataset.tab); });
@@ -368,6 +368,7 @@ export class UI {
     else if (tab === 'cars') this.carsTab(body);
     else if (tab === 'net') this.netTab(body);
     else if (tab === 'book') this.bookTab(body);
+    else if (tab === 'ach') { const y = this._achY || 0; this.GM.ach.tab(body, () => { this._achY = body.scrollTop || e.scrollTop; this.openPhone('ach'); }); body.scrollTop = y; this._achY = 0; }
     else this.optTab(body);
   }
 
@@ -610,7 +611,7 @@ export class UI {
       <h4>操作</h4>
       <table class="oc-keys"><tr><td>WASD</td><td>移動（車: アクセル・ブレーキ・ハンドル）</td></tr><tr><td>Shift</td><td>走る</td></tr><tr><td>Space</td><td>ジャンプ（車: サイドブレーキ）</td></tr>
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
-      <tr><td>1〜7 / マウスホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr><tr><td>Q 長押し</td><td>武器の一覧を開き、マウスを倒して選んで離すと持ちかえる（短く押すと前の武器）</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
+      <tr><td>1〜7 / マウスホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr><tr><td>Q 長押し</td><td>武器の一覧を開き、マウスを倒して選んで離すと持ちかえる（短く押すと前の武器）</td></tr><tr><td>G 長押し</td><td>動作の一覧（手を振る・踊る・スケボーなど。短く押すと前に使った動作）</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
       <tr><td>V</td><td>乗り物の視点を切り替える（前からも見られる）</td></tr><tr><td>B</td><td>車内ラジオ オン/オフ</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
     body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });

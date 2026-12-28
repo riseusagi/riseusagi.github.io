@@ -115,6 +115,7 @@ export class Rides {
     for (const c of [...this.list]) {
       if (c === P.car || c.padKey || c.npc) continue; // 屋上に置いたままのヘリは updatePads が片づける
       const d = Math.hypot(c.body.pos.x - fp.x, c.body.pos.z - fp.z);
+      if (c.board && c.leftT > 20) { this.remove(c); continue; } // 転んで手放した板
       if (d > (c.air ? 1500 : 450) || (c.exploded && d > 200)) this.remove(c);
     }
     // バイク・自転車: 歩道に止めておく（近くに 2 台ずつ）

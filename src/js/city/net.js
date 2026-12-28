@@ -2,6 +2,7 @@
 // ホストがみんなの位置・出来事を中継する（星形。最大 8 人）。最初につなぐときの SDP だけ market の /api/net が受け渡す。
 // 同じにするのは「人（位置・姿勢・見た目）・乗っている乗り物・撃ち合い・チャット」。街の車・人・警察は networld.js、
 // 時刻・天気・電車・壊れた物・爆発・砲弾・ジム・ドム・車どうしの当たり・落とし物と、参加したときの世界の合わせは netsync.js。
+import { EMOTES, EMOTE_N } from './emotes.js';
 import * as THREE from 'three';
 import { makePerson, stepAnim } from './human.js';
 import { Vehicle } from './vehicle.js';
@@ -374,6 +375,7 @@ export class Net {
       m.x = b.pos.x; m.y = b.pos.y; m.z = b.pos.z; m.vx = b.v.x; m.vy = b.v.y; m.vz = b.v.z;
       m.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       m.car = c.type; m.col = c.color; m.q = [b.q.x, b.q.y, b.q.z, b.q.w].map((v) => Math.round(v * 1e4) / 1e4);
+      if (c.board) m.sk = c.pack(); // スケボーの技の見た目
       if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
       const sv = svcKind(c); if (sv) m.sv = sv; // パトカー・救急車（ほかの人の画面でもランプと塗り分けを付ける）
       if (c.mods) m.md = packMods(c.mods); // 改造（tuning.js）
@@ -387,6 +389,7 @@ export class Net {
       m.sp = Math.round((ps.speed || 0) * 100) / 100; m.air = ps.air ? 1 : 0; m.cr = Math.round((ps.crouch || 0) * 100) / 100;
       m.aim = Math.round((ps.aim || 0) * 100) / 100; m.gun = ps.gun || 0; m.ap = Math.round((ps.aimPitch || 0) * 100) / 100;
       m.lie = Math.round((ps.lie || 0) * 100) / 100; m.pu = Math.round((ps.punch || 0) * 100) / 100; m.ch = P.chute ? 1 : 0; if (ps.swim > 0) { m.sw = Math.round(ps.swim * 100) / 100; m.swp = Math.round((ps.swimP || 0) * 100) / 100; } if (ps.climb > 0) { m.cl = Math.round(ps.climb * 100) / 100; m.clh = Math.round((ps.climbH || 1.5) * 10) / 10; } if (P.chute) m.ct = Math.round((P.chuteTurn || 0) * 100) / 100;
+      if (P.em) m.em = [EMOTE_N[P.em.id], Math.round(P.em.t * 100) / 100];
       const tag = this.GM.interiors && this.GM.interiors.netTag(); if (tag) m.in = tag; // 建物の中（ほかの人の画面にも部屋を作る）
       const ar = this.GM.airways && this.GM.airways.netTag(); if (ar) m.ar = ar; // 旅客機の中（機体の番号と機内の位置）
       const rl = this.GM.rail && this.GM.rail.netTag(); if (rl) m.rl = rl; // 電車の中
@@ -442,7 +445,7 @@ export class Net {
     c.health = Number.isFinite(hp) ? clamp(hp, 0, 1000) : 1000; c.burnT = s.bu ? 1 : 0;
     if (c.health < 450 && (b.pos.x - GM.camera.position.x) ** 2 + (b.pos.z - GM.camera.position.z) ** 2 < 200 * 200) GM.effects.damageFx(c, dt);
     if (c.spec.rocket && GM.toys) GM.toys.rocketFx(c, clamp(Number(s.rk) || 0, 0, 1), dt);
-    if (c.bike) { c.lean = Number(s.lean) || 0; c.spinA = (c.spinA || 0) + c.speed / 0.33 * dt; c.pedalA = (c.pedalA || 0) + c.speed * dt * 0.9; }
+    if (c.bike) { c.lean = Number(s.lean) || 0; c.spinA = (c.spinA || 0) + c.speed / 0.33 * dt; c.pedalA = (c.pedalA || 0) + c.speed * dt * 0.9; if (c.board) c.unpack(s.sk, dt); }
     for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
     tankPose(c, s.tk, dt);
     try { c.syncVisual(1); } catch { /* 見た目だけ */ }
@@ -458,6 +461,7 @@ export class Net {
       const s = r.st;
       let show = !!s && this.GM.time - r.seen < 8;
       const ps = r.person;
+      if (s && (s.car || s.mech || s.pass || s.dead)) ps.em = ''; // 乗った・倒れた: 動作はやめる
       // たおれた: 自分の画面でも物理で崩れ落ちる（ragdoll.js。持ち主の画面と同じ作り）。生き返ったら消す
       if (show && s.dead && !s.car && !s.mech && !s.pass) {
         if (!ps.rag) {
@@ -488,6 +492,7 @@ export class Net {
           ps.aim = Number(s.aim) || 0; ps.gun = Number(s.gun) || 0; ps.aimPitch = Number(s.ap) || 0;
           ps.lie = Number(s.lie) || 0; ps.punch = Number(s.pu) || 0; ps.swim = clamp(Number(s.sw) || 0, 0, 1); ps.swimP = clamp(Number(s.swp) || 0, -1.5, 1.5);
           ps.climb = clamp(Number(s.cl) || 0, 0, 1); ps.climbH = clamp(Number(s.clh) || 1.5, 0.3, 2.6); // よじ登り
+          { const e = Array.isArray(s.em) && EMOTES[s.em[0]]; ps.em = e ? e.id : ''; if (e) ps.emT = clamp(Number(s.em[1]) || 0, 0, 1e5) + (r.age || 0); } // エモート
           if (s.ar && this.GM.airways) this.GM.airways.remotePlace(s.ar, ps); // 旅客機の中: 自分の画面の同じ機体に置く
           if (s.rl && this.GM.rail) this.GM.rail.remotePlace(s.rl, ps, r.pos); // 電車の中
         }
