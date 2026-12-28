@@ -1,7 +1,8 @@
 // 道の地図（A*）・目的地へ走る運転・手配度と警察（パトカー・警官・ヘリ）・サイレン
 import * as THREE from 'three';
-import { G, ROADS, lineClass, segExists, lineCenter, roadQuery, lanePoint, heightAt, groundInfo, floorAt, urban, coastDist, waterAt } from './world.js';
+import { G, ROADS, lineClass, segExists, lineCenter, nodeS, nodePos, segAt, segFrac, roadQuery, lanePoint, heightAt, groundInfo, floorAt, urban, coastDist, waterAt } from './world.js';
 import { clamp } from './noise.js';
+import { hwySurf, hwyRoute, hwyPick, hwyLane } from './hwy.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { Mech } from './mech.js';
@@ -27,8 +28,7 @@ const _sd = { t: 0 };
 
 // ---------------------------------------------------------------- 道の地図
 export function nodeXZ(cx, cz, out = { x: 0, z: 0 }) {
-  lineCenter(0, cx, cz * G, _a); lineCenter(1, cz, cx * G, _b);
-  out.x = _a.x; out.z = _b.z; return out;
+  return nodePos(cx, cz, out);
 }
 function arms(cx, cz) {
   const L = [];
@@ -43,14 +43,15 @@ function ends(x, z) {
   const rq = roadQuery(x, z, 90);
   if (!rq) { const cx = Math.round(x / G), cz = Math.round(z / G); return { list: [[cx, cz, Math.hypot(cx * G - x, cz * G - z)]], a: -1 }; }
   const { a, i, s } = rq;
-  const k = Math.floor(s / G);
+  const k = segAt(a, i, s);
   const n0 = a === 0 ? [i, k] : [k, i], n1 = a === 0 ? [i, k + 1] : [k + 1, i];
-  return { list: [[n0[0], n0[1], s - k * G], [n1[0], n1[1], (k + 1) * G - s]], a, i, s, k };
+  return { list: [[n0[0], n0[1], s - nodeS(a, i, k)], [n1[0], n1[1], nodeS(a, i, k + 1) - s]], a, i, s, k };
 }
 const key = (cx, cz) => (cx + 30000) * 60000 + (cz + 30000);
 
 // A*: (x0,z0) → (x1,z1) の道すじ（点の列）
 // block: 通りにくい交差点（key の Set。救急車が詰まった所をさける）
+const _hv = new THREE.Vector3();
 export function findPath(x0, z0, x1, z1, maxExp = 4000, block = null) {
   const S = ends(x0, z0), T = ends(x1, z1);
   const pts = [];
@@ -89,7 +90,7 @@ export function findPath(x0, z0, x1, z1, maxExp = 4000, block = null) {
   chain.reverse();
   // 出発点 → 最初の交差点
   if (S.a >= 0) {
-    const n0 = chain[0], ns = S.a === 0 ? n0[1] * G : n0[0] * G;
+    const n0 = chain[0], ns = nodeS(S.a, S.i, S.a === 0 ? n0[1] : n0[0]);
     const dir = ns > S.s ? 1 : -1;
     for (let s = S.s; (ns - s) * dir > 6; s += dir * 12) { lineCenter(S.a, S.i, s, _a); pts.push({ x: _a.x, z: _a.z }); }
   }
@@ -97,14 +98,14 @@ export function findPath(x0, z0, x1, z1, maxExp = 4000, block = null) {
     const [cx, cz, a, i] = chain[j];
     if (j > 0) {
       const [px, pz] = chain[j - 1];
-      const s0 = a === 0 ? pz * G : px * G, s1 = a === 0 ? cz * G : cx * G, dir = s1 > s0 ? 1 : -1;
+      const s0 = nodeS(a, i, a === 0 ? pz : px), s1 = nodeS(a, i, a === 0 ? cz : cx), dir = s1 > s0 ? 1 : -1;
       for (let s = s0 + dir * 12; (s1 - s) * dir > 6; s += dir * 12) { lineCenter(a, i, s, _a); pts.push({ x: _a.x, z: _a.z }); }
     }
     const q = nodeXZ(cx, cz); pts.push({ x: q.x, z: q.z, node: true, key: key(cx, cz) });
   }
   // 最後の交差点 → 目的地
   if (T.a >= 0) {
-    const nl = chain[chain.length - 1], ns = T.a === 0 ? nl[1] * G : nl[0] * G;
+    const nl = chain[chain.length - 1], ns = nodeS(T.a, T.i, T.a === 0 ? nl[1] : nl[0]);
     const dir = T.s > ns ? 1 : -1;
     for (let s = ns + dir * 12; (T.s - s) * dir > 4; s += dir * 12) { lineCenter(T.a, T.i, s, _a); pts.push({ x: _a.x, z: _a.z }); }
   }
@@ -318,10 +319,10 @@ export class Police {
     c.color = 0x0d0f14;
   }
   setBar(c, on) { c.cop.on = on; c.cop.bar[0].material = on ? this.mOn[0] : this.mOff[0]; c.cop.bar[1].material = on ? this.mOn[1] : this.mOff[1]; }
-  makeCar(x, z, yaw, speed, type = 'sedan') {
+  makeCar(x, z, yaw, speed, type = 'sedan', y = heightAt(x, z)) {
     const GM = this.GM;
     const c = new Vehicle(type, CARS[type], { color: 0x0d0f14, scene: GM.scene, plateTex: GM.M.plateTex });
-    c.spawn(x, heightAt(x, z), z, yaw, speed);
+    c.spawn(x, y, z, yaw, speed);
     GM.world.add(c.body);
     this.livery(c);
     c.assist.steer = false;
@@ -351,7 +352,18 @@ export class Police {
     const GM = this.GM, fp = GM.focusPos(), cam = GM.camera;
     cam.getWorldDirection(_v);
     let far = null;
+    const onH = hwySurf(fp.x, fp.z, fp.y + 0.6); // 高速道路の上にいる: 高速の上に出す
     for (let tries = 0; tries < 14; tries++) {
+      if (onH) {
+        const k = hwyPick(fp.x, fp.z, 95, 240); if (!k) break;
+        const q = hwyLane(k.P, k.f, 1, 0, {}); if (q.tx * (fp.x - q.x) + q.tz * (fp.z - q.z) < 0) hwyLane(k.P, k.f, -1, 0, q);
+        const dd = Math.hypot(q.x - cam.position.x, q.z - cam.position.z);
+        if (tries < 10 && dd < 220 && ((q.x - cam.position.x) * _v.x + (q.z - cam.position.z) * _v.z) / dd > 0.3) continue;
+        if (GM.allCars().some((c) => (c.body.pos.x - q.x) ** 2 + (c.body.pos.z - q.z) ** 2 < 196)) continue;
+        const type = this.level >= 4 && Math.random() < 0.4 ? 'suv' : this.level >= 3 && Math.random() < 0.45 ? 'muscle' : 'sedan';
+        const c = this.makeCar(q.x, q.z, Math.atan2(q.dx, q.dz), 18, type, q.y);
+        c.cop.mode = 'chase'; this.setBar(c, true); c.cop.crew = type === 'suv' ? 3 : 2; this.cars.push(c); return c;
+      }
       // 近くに道がない（砂浜など）ときは、いちばん近い道から出す
       if (tries >= 10 && !far) { far = this.farRoad(fp, 60) || {}; }
       const ang = Math.random() * Math.PI * 2, r = (tries < 5 ? 95 : 140) + Math.random() * 80;
@@ -359,7 +371,7 @@ export class Police {
       if (tries >= 10) { if (!far.rq) break; x = far.x + (Math.random() - 0.5) * 30; z = far.z + (Math.random() - 0.5) * 30; }
       const rq = roadQuery(x, z, tries >= 10 ? 45 : 25);
       if (!rq) continue;
-      const fr = rq.s / G - Math.floor(rq.s / G);
+      const fr = segFrac(rq.a, rq.i, rq.s);
       if (tries < 10 && (fr < 0.2 || fr > 0.8)) continue;
       // プレイヤーへ向かう向き
       const tdx = fp.x - x, tdz = fp.z - z;
@@ -625,7 +637,7 @@ export class Police {
       if (tries >= 16) { if (!far.rq) break; x = far.x + (Math.random() - 0.5) * 30; z = far.z + (Math.random() - 0.5) * 30; }
       const rq = roadQuery(x, z, tries >= 16 ? 45 : 25);
       if (!rq) continue;
-      const fr = rq.s / G - Math.floor(rq.s / G);
+      const fr = segFrac(rq.a, rq.i, rq.s);
       if (tries < 16 && (fr < 0.25 || fr > 0.75)) continue;
       const dir = rq.tx * (fp.x - x) + rq.tz * (fp.z - z) >= 0 ? 1 : -1;
       lanePoint(rq.a, rq.i, rq.s, dir, 0, _lp);
@@ -1028,7 +1040,7 @@ export class Police {
       if (P.car && P.car.spec.tank && !P.car.exploded && !this.mechMode && !this.zeon && this.mechT <= 0) { this.mechT = 60; this.startMechs(); }
     }
     // 見つかっているか
-    this.seenFlag = false;
+    this.seenFlag = false; GM.camera.getWorldDirection(_hv);
     for (const c of [...this.cars]) {
       const b = c.body;
       const d = b.pos.distanceTo(fp);
@@ -1042,6 +1054,8 @@ export class Police {
       if (c.cop.seeT <= 0) { c.cop.seeT = 0.35 + Math.random() * 0.15; c.cop.sees = d < 110 && GM.lineClear(b.pos.x, b.pos.y + 1.2, b.pos.z, fp.x, fp.y + 1.2, fp.z); }
       if (c.cop.sees && this.level > 0) this.spotted();
       if (d > (this.level > 0 && c.cop.mode === 'chase' ? 900 : 420)) { this.removeCar(c); continue; }
+      // 高速の上と下に分かれてしまった車は、見えない所で引き上げて出しなおす
+      if (c.cop.mode === 'chase' && this.level > 0 && d > 60 && !hwySurf(b.pos.x, b.pos.z, b.pos.y + 0.6) !== !hwySurf(fp.x, fp.z, fp.y + 0.6)) { c.cop.hwT = (c.cop.hwT || 0) + dt; if (c.cop.hwT > 7 && (d > 170 || (b.pos.x - GM.camera.position.x) * _hv.x + (b.pos.z - GM.camera.position.z) * _hv.z < 0)) { this.removeCar(c); continue; } } else c.cop.hwT = 0;
       const m = c.cop.mode;
       c.lights = GM.night > 0.45;
       if (m === 'chase' && this.level > 0) {
@@ -1059,7 +1073,7 @@ export class Police {
           else c.cop.stopT = 0;
         } else {
           c.cop.pathT -= dt;
-          if (c.cop.pathT <= 0 || !c.cop.path) { c.cop.pathT = 1.6 + Math.random() * 0.6; const tp = c.cop.sees || this.level === 0 ? fp : this.lastPos; c.cop.path = findPath(b.pos.x, b.pos.z, tp.x, tp.z, 2500); }
+          if (c.cop.pathT <= 0 || !c.cop.path) { c.cop.pathT = 1.6 + Math.random() * 0.6; const tp = c.cop.sees || this.level === 0 ? fp : this.lastPos; c.cop.path = hwyRoute(b.pos, tp) || findPath(b.pos.x, b.pos.z, tp.x, tp.z, 2500); }
           navDrive(c, c.cop.path, dt, { vmax: this.level >= 3 ? 40 : 32, avoid: GM.traffic.cars });
         }
       } else if (m === 'stop' || m === 'wait') {

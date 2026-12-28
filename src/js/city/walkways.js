@@ -3,6 +3,7 @@
 // 床は world.js の floorHooks（人だけ）。橋げた・階段の下・柱・手すりは当たり箱（チャンクの statics）。
 import { G, ROADS, CURB, cellInfo, smoothHeightAt, roadHeight, urban, lineOffset, groundHoles, pondAt, floorHooks } from './world.js';
 import { hash01 } from './noise.js';
+import { hwyNear } from './hwy.js';
 
 const STEP = 0.55;              // 階段の傾き（高さ / 長さ）
 const NO_LINES = new Set([0, -72, 108, -108, 120]); // 地下鉄の入口・高架の駅がある通りには作らない
@@ -49,6 +50,7 @@ function overpass(cx, cz, a, info) {
   const M = mapper(a);
   const H = (u, v) => { const [x, z] = M(u, v); return sideH(x, z); };
   const [rx, rz] = M(uc, vm);
+  if (hwyNear(rx, rz, 28)) return null; // 高速道路の下
   const Yd = Math.max(H(uE, vm), H(uW, vm), roadHeight(rx, rz) + 0.03) + 5.6;
   const dh = 1.25; // 橋げたの幅の半分
   const LE = (Yd - H(uE, vm + 11)) / STEP, LW = (Yd - H(uW, vm - 11)) / STEP;

@@ -4,7 +4,8 @@ import { COSTUMES, EFFECTS } from './costumes.js';
 import { VOICE_FX, safeVfx } from './voicefx.js';
 import { FISH_KINDS } from './leisure.js';
 import { frame as railFrame } from './rail.js';
-import { G, ROADS, lineClass, segExists, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS } from './world.js';
+import { HWY } from './hwy.js';
+import { G, ROADS, lineClass, segExists, nodeS, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS } from './world.js';
 
 // 地図の山（未開拓地）の色。マスごとにキャッシュ
 const terrCache = new Map();
@@ -200,8 +201,8 @@ export class UI {
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (let pass = 0; pass < 2; pass++) for (let a = 0; a < 2; a++) {
       const along = a === 0 ? cz0 : cx0, cross = a === 0 ? cx0 : cz0;
-      const i0 = Math.floor((cross - R) / G) - 1, i1 = Math.ceil((cross + R) / G) + 1;
-      const k0 = Math.floor((along - R) / G), k1 = Math.floor((along + R) / G);
+      const i0 = Math.floor((cross - R) / G) - 5, i1 = Math.ceil((cross + R) / G) + 5; // 田園の道は格子から 450m ほどずれる
+      const k0 = Math.floor((along - R) / G) - 3, k1 = Math.floor((along + R) / G) + 3;
       for (let i = i0; i <= i1; i++) {
         const cls = lineClass(i);
         if (cls > minCls) continue;
@@ -214,9 +215,9 @@ export class UI {
         let open = false;
         for (let k = k0; k <= k1; k++) {
           if (!segExists(a, i, k)) { open = false; continue; }
-          const n = cls <= 1 ? 6 : 1;
+          const n = cls <= 1 ? 6 : 1, s0 = nodeS(a, i, k), s1 = nodeS(a, i, k + 1);
           for (let j = open ? 1 : 0; j <= n; j++) {
-            lineCenter(a, i, k * G + G * j / n, _p);
+            lineCenter(a, i, s0 + (s1 - s0) * j / n, _p);
             if (j === 0) c.moveTo(_p.x, _p.z); else c.lineTo(_p.x, _p.z);
           }
           open = true;
@@ -227,6 +228,14 @@ export class UI {
   }
   // 鉄道（高架は実線、地下鉄は点線）と駅
   railMap(c, cx0, cz0, R, s) {
+    // 高速道路
+    c.save(); c.lineCap = 'butt'; c.lineJoin = 'round';
+    for (const [w, col] of [[Math.max(20, 6 / s), '#0c4a34'], [Math.max(14, 3.6 / s), '#3fcf94']]) {
+      c.strokeStyle = col; c.lineWidth = w; c.beginPath();
+      for (const P of HWY) { let on = false; const st = s < 0.1 ? 8 : 3; for (let i = 0; i <= P.segs; i += st) { const q = P.closed ? i % P.n : Math.min(i, P.n - 1), x = P.X[q], z = P.Z[q], inR = Math.abs(x - cx0) < R + 120 && Math.abs(z - cz0) < R + 120; if (inR && on) c.lineTo(x, z); else if (inR) c.moveTo(x, z); on = inR; } }
+      c.stroke();
+    }
+    c.restore();
     const rail = this.GM.rail; if (!rail) return;
     const f = {};
     for (const L of rail.mapLines()) {

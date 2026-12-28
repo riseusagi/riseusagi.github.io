@@ -9,6 +9,8 @@ import { Horizon } from './occlusion.js';
 import { createMaterials, FOGU, MSFOG, LEAF } from './materials.js';
 import { FarLand } from './farland.js';
 import { FarCity } from './farcity.js';
+import { farHwy } from './hwybuild.js';
+import { hwySurf, hwyName } from './hwy.js';
 import { ATMO_GLSL, SUN_I, atmoJS } from './atmo.js';
 import { installSSR, SSRPass, useDepth } from './ssr.js';
 import { installSoftShadow, CinePass } from './cine.js';
@@ -19,7 +21,7 @@ import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager, topAtW } from './chunks.js';
 import { Wreck } from './wreck.js';
 import { World, boxBox } from './physics.js';
-import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
+import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, segFrac, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
 import { Vehicle, nitroPush, nitroSweep, NITRO_V } from './vehicle.js';
 import { CARS, SPORT_COLORS, CAR_COLORS } from './cars.js';
 import { RIDES } from './aircraft.js';
@@ -288,6 +290,7 @@ void main(){
   chunks.shopOf = (cx, cz) => { const h = homePlace(); return h && h.cx === cx && h.cz === cz ? h : shopAt(cx, cz); };
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
   const farCity = new FarCity(scene); // 遠くの街を箱で（LOD）
+  scene.add(farHwy());
   chunks.onBase = (cx, cz, st) => farCity.record(cx, cz, st);
   const carLod = new CarLOD(scene);
   const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(); // 前のフレームのカメラで、映らない遠くの車を描かない
@@ -581,7 +584,7 @@ void main(){
       const a = Math.random() * TAU, d = minD + Math.random() * (maxD - minD);
       const rq = roadQuery(fp.x + Math.cos(a) * d, fp.z + Math.sin(a) * d, 30);
       if (!rq) continue;
-      const fr = rq.s / G - Math.floor(rq.s / G);
+      const fr = segFrac(rq.a, rq.i, rq.s);
       if (fr < 0.18 || fr > 0.82) continue;
       lanePoint(rq.a, rq.i, rq.s, 1, 0, _lp);
       let clear = true;
@@ -1079,7 +1082,7 @@ void main(){
     if (c.type === 'taxi' && !places.job) ui.toast('タクシーの仕事: スマホ（Tab）→ 仕事 → タクシー', 3);
     if (c.special) {
       c.occupied = true;
-      if (c.bike && c.fallT > 0) { const b = c.body, f = b.ax[2]; c.fallT = 0; c.spawn(b.pos.x, heightAt(b.pos.x, b.pos.z), b.pos.z, Math.atan2(f.x, f.z), 0); }
+      if (c.bike && c.fallT > 0) { const b = c.body, f = b.ax[2]; c.fallT = 0; c.spawn(b.pos.x, groundAt(b.pos.x, b.pos.z, b.pos.y + 0.3, false).h, b.pos.z, Math.atan2(f.x, f.z), 0); }
     }
     doorSound();
   }
@@ -2250,7 +2253,7 @@ void main(){
       if (car.beachT > 1.5 && !car.beachTold) { car.beachTold = true; ui.toast(touch ? '陸に乗り上げた（少し待つと水に戻る）' : '陸に乗り上げた。R で水に戻す', 2.5); }
       if ((pressed.has('KeyR') && car.beachT > 0.3) || car.beachT > 5) { if (car.toWater()) ui.toast('水に戻した', 1.2); car.beachT = 0; car.beachTold = false; }
     } else if (pressed.has('KeyR') && car.body.ax[1].y < 0.55 && car.speed < 3) {
-      const f = car.body.ax[2]; car.spawn(car.body.pos.x, heightAt(car.body.pos.x, car.body.pos.z) + 0.3, car.body.pos.z, Math.atan2(f.x, f.z), 0); ui.toast('車を起こした', 1.2);
+      const f = car.body.ax[2]; car.spawn(car.body.pos.x, groundAt(car.body.pos.x, car.body.pos.z, car.body.pos.y + 0.3, false).h + 0.3, car.body.pos.z, Math.atan2(f.x, f.z), 0); ui.toast('車を起こした', 1.2);
     }
     if (input.horn && !car._honked) { car._honked = true; peds.alarm(car.body.pos, 8, 0.5); }
     if (!input.horn) car._honked = false;
@@ -2658,8 +2661,8 @@ void main(){
       placeT = 0.5;
       const pn = placeName(fp.x, fp.z);
       if (pn.key !== placeKey) { const first = placeKey === ''; placeKey = pn.key; if (!first) ui.area(pn.name, TYPE_NAME[pn.type]); }
-      const rq = roadQuery(fp.x, fp.z, 10);
-      ui.el.street.textContent = rq ? streetName(rq.a, rq.i) : pn.name;
+      const rq = roadQuery(fp.x, fp.z, 10), hs = hwySurf(fp.x, fp.z, fp.y + 0.5);
+      ui.el.street.textContent = hs ? hwyName(hs.P) : rq ? streetName(rq.a, rq.i) : pn.name;
     }
     updateVehAim();
     ui.update(dt);

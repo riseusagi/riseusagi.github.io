@@ -1,6 +1,6 @@
 // 街の場所（店・修理工場・車屋・病院・セーフハウス）、仕事（配達・レース・賞金首・タクシー・逃走）
 import * as THREE from 'three';
-import { G, cellInfo, heightAt, roadQuery, lanePoint, segExists, lineClass, ROADS } from './world.js';
+import { G, cellInfo, heightAt, roadQuery, lanePoint, segExists, segAt, nodeS, lineCenter, lineClass, ROADS } from './world.js';
 import { hash01, rng, clamp } from './noise.js';
 import { findPath, navDrive, nodeXZ } from './police.js';
 import { Vehicle } from './vehicle.js';
@@ -37,7 +37,7 @@ export function shopAt(cx, cz) {
   if (shopCache.has(key)) return shopCache.get(key);
   let r = null;
   const c = cellInfo(cx, cz);
-  if (c.block && !c.park) {
+  if (c.block && !c.park && !c.hwy) {
     const b = c.block, h = hash01(cx, cz, 555);
     let kind = null;
     if (c.type === 3) kind = h < 0.03 ? 'gun' : h < 0.065 ? 'cloth' : h < 0.115 ? 'food' : h < 0.135 ? 'dealer' : h < 0.16 ? 'garage' : h < 0.175 ? 'hospital' : null;
@@ -284,7 +284,7 @@ export class Places {
     const rq = roadQuery(b.pos.x, b.pos.z, 6);
     if (!rq) return false;
     const dir = rq.tx * f.x + rq.tz * f.z >= 0 ? 1 : -1;
-    const k = Math.floor(rq.s / G);
+    const k = segAt(rq.a, rq.i, rq.s);
     // 最初の交差点（前方）
     let node = rq.a === 0 ? [rq.i, dir > 0 ? k + 1 : k] : [dir > 0 ? k + 1 : k, rq.i];
     let heading = rq.a === 0 ? [0, dir] : [dir, 0];
@@ -315,9 +315,9 @@ export class Places {
     for (let j = 0; j < nodes.length; j++) {
       const q = nodeXZ(nodes[j][0], nodes[j][1]);
       if (j > 0) {
-        const p = nodeXZ(nodes[j - 1][0], nodes[j - 1][1]);
-        const L = Math.hypot(q.x - p.x, q.z - p.z);
-        for (let s = 12; s < L - 6; s += 12) pts.push({ x: p.x + (q.x - p.x) * s / L, z: p.z + (q.z - p.z) * s / L });
+        const [px, pz] = nodes[j - 1], [qx, qz] = nodes[j], a = px === qx ? 0 : 1, i = a === 0 ? px : pz; // 道の曲がりに沿わせる
+        const s0 = nodeS(a, i, a === 0 ? pz : px), s1 = nodeS(a, i, a === 0 ? qz : qx), d = Math.sign(s1 - s0), L = Math.abs(s1 - s0);
+        for (let s = 12; s < L - 6; s += 12) pts.push(lineCenter(a, i, s0 + d * s, {}));
       }
       pts.push({ x: q.x, z: q.z });
       if (j % 2 === 1 || j === nodes.length - 1) cpIdx.push(pts.length - 1);

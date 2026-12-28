@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { findPath, navDrive } from './police.js';
-import { heightAt, groundInfo, roadQuery, lanePoint, laneOffset, G, ROADS, lineClass } from './world.js';
+import { heightAt, groundInfo, roadQuery, lanePoint, laneOffset, G, ROADS, lineClass, segFrac } from './world.js';
 import { randomLook } from './human.js';
 
 const _lp = { x: 0, z: 0, dx: 0, dz: 1 };
@@ -70,7 +70,7 @@ export class Ambulance {
       const x = fp.x + Math.cos(ang) * r, z = fp.z + Math.sin(ang) * r;
       const rq = roadQuery(x, z, 25);
       if (!rq) continue;
-      const fr = rq.s / G - Math.floor(rq.s / G);
+      const fr = segFrac(rq.a, rq.i, rq.s);
       if (fr < 0.2 || fr > 0.8) continue;
       const dir = rq.tx * (fp.x - x) + rq.tz * (fp.z - z) >= 0 ? 1 : -1;
       lanePoint(rq.a, rq.i, rq.s, dir, ROADS[lineClass(rq.i)].lanes - 1, _lp);

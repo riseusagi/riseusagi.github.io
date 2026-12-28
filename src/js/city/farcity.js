@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { G, cellInfo, heightAt, waterAt } from './world.js';
 import { rng, hashi, smooth } from './noise.js';
+import { hwyFreeRect } from './hwy.js';
 import { heliportOf, BW, BD } from './heliport.js';
 
 const TILE = 8; // 1 区画のセル数（8 × 100m）
@@ -133,7 +134,8 @@ if (abs(vFN.y) < 0.5) {
       return;
     }
     const b = info.block, sw = b.sw + 1;
-    const x0 = b.x0 + sw, x1 = b.x1 - sw, z0 = b.z0 + sw, z1 = b.z1 - sw;
+    let x0 = b.x0 + sw, x1 = b.x1 - sw, z0 = b.z0 + sw, z1 = b.z1 - sw;
+    if (info.hwy) { const q = hwyFreeRect({ x0, x1, z0, z1 }); if (!q) return; ({ x0, x1, z0, z1 } = q); }
     if (x1 - x0 < 8 || z1 - z0 < 8) return;
     if (waterAt((x0 + x1) / 2, (z0 + z1) / 2)) return;
     const [nx, nz] = P.n, lw = (x1 - x0) / nx, lh = (z1 - z0) / nz;

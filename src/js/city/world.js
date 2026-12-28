@@ -1,6 +1,7 @@
 // 世界の定義（すべて座標からの決定的な関数）: 都市度・地形の高さ・道路網・街区・信号・地名
 import { simplex2, hash01, smooth } from './noise.js';
 import { airfieldAt, paveAt, AF_M } from './airfield.js';
+import { hwySurf, hwyCut, hwyTouches, hwyNear } from './hwy.js';
 
 export const G = 100;          // 道路グリッドの間隔(m)。1チャンク = 1セル = G×G
 export const ART = 6 * G;      // 幹線道路の間隔
@@ -130,7 +131,7 @@ function segExistsSlow(a, i, k) {
   }
   // 空港の土地には道を通さない（まわりの道は土地のふちで行き止まり）。島の中ほどの空港もあるので、海の近くに限らず見る
   if (airfieldAt(x, z, 30) || airfieldAt(e0x, e0z, 30) || airfieldAt(e1x, e1z, 30)) { segCache.set(key, false); return false; }
-  if (c <= 1) v = c === 0 || countySpan(a, i, k);
+  if (c <= 1) v = c === 0 ? !thinned(a, i, k) : countySpan(a, i, k);
   else {
     const u = urban(x, z);
     v = c === 2 ? u > 0.32 : u > 0.55;
@@ -168,6 +169,34 @@ function countySpan(a, i, k) {
   if (hash01(a * 3 + i, k6, 613) < 0.24 && urbanRaw(x, z) < 0.16 && Math.abs(i) + Math.abs(k6) > 12) return false;
   return true;
 }
+// 田園の幹線の間引き: 1200m 区間ごと。両端の交差点（4 本）のどちらでも乱数が上位 2 本に入る区間だけ消すので、
+// どの交差点にも 2 本以上残る。電車の通る線は消さない（駅・高架が道の上にある）
+// 電車の通る線（rail.js の LINES と同じ [縦の線の番号], [横の線の番号]）
+const RAIL_I = [new Set([0, -72, 108]), new Set([0, -108, 120])], thCache = new Map();
+const thH = (a, i, j) => hash01(a * 5 + i, j, 617);
+function thinned(a, i, k) {
+  const j = Math.floor(k / 12), key = ((i + 5000) * 2 + a) * 100000 + (j + 50000);
+  let v = thCache.get(key);
+  if (v !== undefined) return v;
+  v = false;
+  if (!RAIL_I[a].has(i)) {
+    const h = thH(a, i, j), t = i / 12;
+    v = true;
+    for (const q of [j, j + 1]) { // 端の交差点: この線の 2 本と、交わる線（番号 q*12）の 2 本
+      let n = 0;
+      if (thH(a, i, q === j ? j - 1 : j + 1) > h) n++;
+      if (thH(1 - a, q * 12, t) > h) n++;
+      if (thH(1 - a, q * 12, t - 1) > h) n++;
+      if (n > 1) v = false;
+    }
+    for (let d = -100; v && d <= 1300; d += 100) { const s = j * 1200 + d; if (urban(a === 0 ? i * G : s, a === 0 ? s : i * G) >= 0.27) v = false; }
+    // 真ん中の県道が片側だけなら、行き止まりになるので残す
+    if (v) { const m = j * 12 + 6, o = 1 - a; if (countySpan(o, m, i) !== countySpan(o, m, i - 1)) v = false; }
+  }
+  if (thCache.size > 50000) thCache.clear();
+  thCache.set(key, v);
+  return v;
+}
 // 線 a,i の s の位置の node に、交差する道が来ているか
 function crossAt(a, i, j) {
   return a === 0 ? (segExists(1, j, i) || segExists(1, j, i - 1)) : (segExists(0, j, i) || segExists(0, j, i - 1));
@@ -188,26 +217,127 @@ function lineSample(a, i, n) {
   }
   return v;
 }
+// ---- 交差点のずらし: 田園の幹線・県道の交差点（600m 格子）を 1 つずつ動かして、道が平行な格子に見えないようにする
+// ずれは交差点ごとに決まり、線はその間をなめらかに結ぶ（交差点では傾き 0 なので、交差点の形はまっすぐ直角のまま）。
+// 街（urban 0.28 以上）に入る所までに 0 へ戻るので、街区・建物は元の格子のまま
+const ND_MAX = 300, ndCache = new Map(), nrCache = new Map(), ND0 = { dx: 0, dz: 0, av: null };
+// 隣どうしのずれの差が大きいと道が急に曲がる・交差点が近づきすぎるので、差が収まるように縮める
+function nodeD(ix, iz) { // ix, iz は 600m 格子の番号
+  const key = ix * 100003 + iz;
+  let v = ndCache.get(key);
+  if (v !== undefined) return v;
+  v = nodeRaw(ix, iz);
+  if (v.av) {
+    let k = 1;
+    for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const w = nodeRaw(ix + ux, iz + uz), al = Math.abs(ux ? w.dx - v.dx : w.dz - v.dz), pe = Math.abs(ux ? w.dz - v.dz : w.dx - v.dx);
+      if (al > 230) k = Math.min(k, 230 / al);
+      if (pe > 300) k = Math.min(k, 300 / pe);
+    }
+    if (k < 1) v = { dx: v.dx * k, dz: v.dz * k, av: v.av };
+  }
+  if (ndCache.size > 40000) ndCache.clear();
+  ndCache.set(key, v);
+  return v;
+}
+function nodeRaw(ix, iz) {
+  const key = ix * 100003 + iz;
+  let v = nrCache.get(key);
+  if (v !== undefined) return v;
+  const x = ix * ART, z = iz * ART;
+  v = ND0;
+  if (!RAIL_I[0].has(ix * 6) && !RAIL_I[1].has(iz * 6) && !airfieldAt(x, z, 650) && !(x * x + z * z > (COAST_IN - 1500) ** 2 && coastDist(x, z) < 1100) && urban(x, z) < 0.28) {
+    let dx = ND_MAX * 1.6 * simplex2(x * 0.0008 + 7.3, z * 0.0008 - 3.1), dz = ND_MAX * 1.6 * simplex2(x * 0.0008 - 19.7, z * 0.0008 + 11.9);
+    const l0 = Math.hypot(dx, dz); if (l0 > ND_MAX) { dx *= ND_MAX / l0; dz *= ND_MAX / l0; }
+    // 4 方向（+x −x +z −z）に、街に当たるまでの長さ
+    const av = [600, 600, 600, 600];
+    let mn = 600;
+    for (let q = 0; q < 4; q++) {
+      const ux = q === 0 ? 1 : q === 1 ? -1 : 0, uz = q === 2 ? 1 : q === 3 ? -1 : 0;
+      for (let t = 50; t <= 600; t += 50) {
+        const px = x + ux * t, pz = z + uz * t;
+        if (urban(px, pz) >= 0.28 || urban(px + uz * 55, pz + ux * 55) >= 0.3 || urban(px - uz * 55, pz - ux * 55) >= 0.3 || urban(px + dx, pz + dz) >= 0.28 || airfieldAt(px, pz, 260) || airfieldAt(px + dx, pz + dz, 260)) { av[q] = t - 50; break; }
+      }
+      mn = Math.min(mn, av[q]);
+    }
+    if (mn >= 100) {
+      const l = Math.hypot(dx, dz), k = Math.min(1, 0.36 * mn / l);
+      v = { dx: dx * k, dz: dz * k, av };
+    }
+  }
+  if (nrCache.size > 40000) nrCache.clear();
+  nrCache.set(key, v);
+  return v;
+}
+// 線 a,i の、600m 区間 j（交差点 j〜j+1）: 両端の位置 s0,s1（世界の座標）・横のずれ p0,p1・縦のずれ l0,l1・街に当たるまでの長さ
+const SPN = 1 << 12, spI = new Int32Array(SPN), spJ = new Int32Array(SPN), spV = new Array(SPN).fill(null);
+function lineSpan(a, i, j) {
+  const h = (Math.imul(i, 40503) ^ Math.imul(j, 9973) ^ (a << 11)) & (SPN - 1), c = spV[h];
+  if (c !== null && spI[h] === i && spJ[h] === j && c.a === a) return c;
+  const i6 = i / 6, A = a === 0 ? nodeD(i6, j) : nodeD(j, i6), B = a === 0 ? nodeD(i6, j + 1) : nodeD(j + 1, i6);
+  const p0 = a === 0 ? A.dx : A.dz, p1 = a === 0 ? B.dx : B.dz, l0 = a === 0 ? A.dz : A.dx, l1 = a === 0 ? B.dz : B.dx;
+  const g0 = A.av ? A.av[a === 0 ? 2 : 0] : 600, g1 = B.av ? B.av[a === 0 ? 3 : 1] : 600, s0 = j * ART + l0, s1 = (j + 1) * ART + l1;
+  const bow = !RAIL_I[a].has(i) && g0 >= 600 && g1 >= 600 && (A.av || B.av) ? 150 * simplex2(i * 5.13 + a * 31.7, j * 2.37 + 9.1) : 0;
+  const v = { a, bow, zero: !A.av && !B.av, s0, s1, p0, p1, l0, l1, g0, g1, L0: g0 >= 600 ? s1 - s0 : g0 - l0, L1: g1 >= 600 ? s1 - s0 : g1 + l1 };
+  spI[h] = i; spJ[h] = j; spV[h] = v;
+  return v;
+}
+function spanAt(a, i, s) {
+  const j = Math.floor(s / ART); let v = lineSpan(a, i, j);
+  if (s < v.s0) v = lineSpan(a, i, j - 1); else if (s >= v.s1) v = lineSpan(a, i, j + 1);
+  return v;
+}
+// 線 a,i の k 番目の区切り（node）がある所（線に沿った世界の座標）。ずれていなければ k*G
+export function nodeS(a, i, k) {
+  if (i % 6 !== 0) return k * G;
+  const j = Math.floor(k / 6), v = lineSpan(a, i, j), g = (k - j * 6) * G;
+  if (v.zero) return k * G;
+  return k * G + v.l0 * (1 - smooth(0, v.g0, g)) + v.l1 * smooth(600 - v.g1, 600, g);
+}
+// 線に沿った位置 s が何番目の区間か（segExists の k）
+export function segAt(a, i, s) {
+  let k = Math.floor(s / G);
+  if (i % 6 !== 0 || spanAt(a, i, s).zero) return k;
+  while (nodeS(a, i, k) > s) k--;
+  while (nodeS(a, i, k + 1) <= s) k++;
+  return k;
+}
+// 区間の中のどのあたりか（0〜1）
+export function segFrac(a, i, s) { const k = segAt(a, i, s), s0 = nodeS(a, i, k); return (s - s0) / (nodeS(a, i, k + 1) - s0); }
+// 交差点 (cx, cz) の中心
+export function nodePos(cx, cz, out = { x: 0, z: 0 }) {
+  // 片方の道しかない所では、ある道のほうの位置（交差のない所は曲がりの途中なので、2 本の線は同じ点を通らない）
+  if (cx % 6 === 0 && (cz % 6 !== 0 || segExists(0, cx, cz) || segExists(0, cx, cz - 1))) { const s = nodeS(0, cx, cz); out.x = cx * G + lineOffset(0, cx, s); out.z = s; }
+  else if (cz % 6 === 0) { const s = nodeS(1, cz, cx); out.x = s; out.z = cz * G + lineOffset(1, cz, s); }
+  else { out.x = cx * G; out.z = cz * G; }
+  return out;
+}
 export function lineOffset(a, i, s) {
   const c = lineClass(i);
   if (c > 1) return 0;
+  const v = spanAt(a, i, s);
+  if (v.zero) return lineWig(a, i, s, c, v);
+  return lineWig(a, i, s, c, v) + v.p0 * (1 - smooth(0, v.L0, s - v.s0)) + v.p1 * smooth(v.s1 - v.L1, v.s1, s);
+}
+function lineWig(a, i, s, c, v) {
   const n = Math.floor(s / 50), f = s / 50 - n;
   const p0 = lineSample(a, i, n), p1 = lineSample(a, i, n + 1);
   if (p0.r === 0 && p1.r === 0) return 0;
   const r = p0.r + (p1.r - p0.r) * f;
   const n2 = simplex2(i * 7.31 + a * 53.7, s * 0.0045);
   if (c === 0) {
-    const s0 = Math.floor(s / 1200) * 1200;
-    if (!crossAt(a, i, Math.round((s0 + 600) / G))) {
-      const fl = (s - s0) / 1200, e = Math.sin(Math.PI * fl);
+    const j0 = Math.floor(Math.round((v.s0 - v.l0) / ART) / 2) * 2;
+    if (!crossAt(a, i, j0 * 6 + 6)) {
+      const s0 = lineSpan(a, i, j0).s0, fl = (s - s0) / (lineSpan(a, i, j0 + 1).s1 - s0), e = Math.sin(Math.PI * fl);
       const A = 40 + 150 * (p0.w + (p1.w - p0.w) * f);
       const n1 = simplex2(i * 3.17 + a * 11.3 + 40, s * 0.0008);
       return e * e * r * (A * n1 + 30 * n2);
     }
   }
-  const fa = s / ART;
-  const w = Math.sin(Math.PI * (fa - Math.floor(fa)));
-  return w * w * r * 48 * n2;
+  const w = Math.sin(Math.PI * (s - v.s0) / (v.s1 - v.s0));
+  // 区間ごとの大きな曲がり（線路のある道と、街に近い区間はつけない）
+  const B = v.bow;
+  return w * w * r * (48 * n2 + B);
 }
 export function lineSlope(a, i, s) {
   if (lineClass(i) > 1) return 0;
@@ -216,7 +346,7 @@ export function lineSlope(a, i, s) {
 
 export const RQ = { perp: 0, d: 0, hw: 0, cls: 0, a: 0, i: 0, s: 0, tx: 0, tz: 1 };
 function testLine(a, i, p, s, best) {
-  const k = Math.floor(s / G);
+  const k = segAt(a, i, s);
   if (!segExists(a, i, k)) return best;
   const off = lineOffset(a, i, s);
   const d = p - (i * G + off);
@@ -390,7 +520,8 @@ export function cellInfo(cx, cz) {
     // 段差（縁石）がある辺: 道路側、または隣が田園
     b.cW = W || !nb(-1, 0); b.cE = E || !nb(1, 0); b.cS = S || !nb(0, -1); b.cN = N || !nb(0, 1);
     c.block = b;
-    if (!c.park) c.fac = facilityOf(cx, cz, type, c.dist, b);
+    c.hwy = hwyTouches(cx, cz); // 高速道路がかかる区画（建物は残りの四角に建てる）
+    if (!c.park && !c.hwy) c.fac = facilityOf(cx, cz, type, c.dist, b);
     if (c.fac === 'school' || c.fac === 'church' || c.dist === 'danchi' || c.dist === 'rich' || c.dist === 'resort') c.lawn = true;
     if (c.dist === 'ind' || c.dist === 'port' || c.fac === 'gas' || c.fac === 'parking' || c.fac === 'super' || c.fac === 'mall') c.lawn = false;
   }
@@ -424,6 +555,7 @@ function surfH(x, z, u, mask, mm = 0, onRoad = false) {
   if (mm > 0) { h += mountainHeight(x, z, mm); if (!onRoad) for (let i = 0; i < terrainCuts.length; i++) h = terrainCuts[i](x, z, h); }
   if (u < 0.36) h += (carve(x, z, h, onRoad) - h) * (1 - smooth(0.28, 0.36, u));
   if (u >= 0.32) h = carvePond(x, z, h);
+  if (!onRoad) h = hwyCut(x, z, h); // 高速道路の切り通し・坂の下
   return airBlend(x, z, h);
 }
 // 空港: 土地は平らに、まわり AF_M m で元の地形へなじませる
@@ -612,12 +744,12 @@ function openDist(x, z) {
 // 線 a,i の、道のある所までの距離（p: 線を横切る向き、s: 線に沿う向き、far: 探す長さ）。
 // 道が途切れていたら端までの距離を返す（「道なし」にすると、途切れた所で山や起伏が急に立ち上がって崖になる）
 function lineDist(a, i, p, s, far) {
-  const k = Math.floor(s / G), hw = ROADS[lineClass(i)].hw;
+  const k = segAt(a, i, s), hw = ROADS[lineClass(i)].hw;
   if (segExists(a, i, k)) return Math.abs(p - i * G - lineOffset(a, i, s)) - hw;
   let m = 1e9;
   for (let d = 1; (d - 1) * G <= far; d++) {
-    if (segExists(a, i, k - d)) { const e = (k - d + 1) * G; m = Math.min(m, Math.hypot(p - i * G - lineOffset(a, i, e), s - e) - hw); }
-    if (segExists(a, i, k + d)) { const e = (k + d) * G; m = Math.min(m, Math.hypot(p - i * G - lineOffset(a, i, e), s - e) - hw); }
+    if (segExists(a, i, k - d)) { const e = nodeS(a, i, k - d + 1); m = Math.min(m, Math.hypot(p - i * G - lineOffset(a, i, e), s - e) - hw); }
+    if (segExists(a, i, k + d)) { const e = nodeS(a, i, k + d); m = Math.min(m, Math.hypot(p - i * G - lineOffset(a, i, e), s - e) - hw); }
     if (m < 1e9) break;
   }
   return m;
@@ -625,9 +757,12 @@ function lineDist(a, i, p, s, far) {
 // 途切れた道の端が近いとき（22m 以内）の距離。なければ 99
 function roadEndDist(x, z) {
   let m = 99;
-  const i = Math.round(x / ART) * 6, j = Math.round(z / ART) * 6;
-  if (Math.abs(x - i * G) < 230 && !segExists(0, i, Math.floor(z / G))) m = Math.min(m, lineDist(0, i, x, z, 22));
-  if (Math.abs(z - j * G) < 230 && !segExists(1, j, Math.floor(x / G))) m = Math.min(m, lineDist(1, j, z, x, 22));
+  const i0 = Math.floor(x / ART) * 6, j0 = Math.floor(z / ART) * 6;
+  for (let q = 0; q <= 6; q += 6) {
+    const i = i0 + q, j = j0 + q;
+    if (Math.abs(x - i * G) < 430 && !segExists(0, i, segAt(0, i, z))) m = Math.min(m, lineDist(0, i, x, z, 22));
+    if (Math.abs(z - j * G) < 430 && !segExists(1, j, segAt(1, j, x))) m = Math.min(m, lineDist(1, j, z, x, 22));
+  }
   return m;
 }
 function mainRoadDist(x, z) {
@@ -699,8 +834,17 @@ export function groundInfo(x, z, normal = true, nc = null) {
 }
 export function heightAt(x, z) { return groundInfo(x, z, false).h; }
 // 物理用: y が道（橋）より 1.2m 以上低いなら橋の下の地面（川に落ちた車・橋をくぐるボート）
+const HG = { h: 0, surf: SURF.ASPHALT, onRoad: true, roadM: -5, u: 0, wild: 0, nx: 0, ny: 1, nz: 0 }; // 高速道路の床
 const UG = { h: 0, surf: SURF.DIRT, onRoad: false, roadM: 99, u: 0, wild: 0, nx: 0, ny: 1, nz: 0 };
 export function groundAt(x, z, y, normal = true, nc = null) {
+  if (y !== undefined) {
+    const s = hwySurf(x, z, y);
+    if (s) {
+      const g = groundInfo(x, z, false);
+      // 坂の下・終点で道に重なる所は、道の高さのまま
+      if (s.h > g.h - 0.02 && !(g.onRoad && s.h - g.h < 0.7)) { HG.h = s.h; HG.u = g.u; HG.nx = s.nx; HG.ny = s.ny; HG.nz = s.nz; if (nc) nc.ok = false; return HG; }
+    }
+  }
   for (let i = 0; i < groundHooks.length; i++) { const r = groundHooks[i](x, z, y, normal); if (r) { if (nc) nc.ok = false; return r; } }
   const g = groundInfo(x, z, normal, nc);
   if (y === undefined || !g.onRoad || y > g.h - 1.2) return g;
@@ -716,6 +860,7 @@ export function groundAt(x, z, y, normal = true, nc = null) {
 }
 // 人の足もとの高さ。橋の下（道より 1.2m 以上低いところ）にいるなら橋の下の地面
 export function floorAt(x, z, y) {
+  const hs = hwySurf(x, z, y); if (hs) { const v = hs.h, g = groundInfo(x, z, false).h; if (v > g - 0.02) return v; }
   for (let i = 0; i < floorHooks.length; i++) { const v = floorHooks[i](x, z, y); if (v !== null) return v; }
   const g = groundInfo(x, z, false);
   if (y < g.h - 1.2 && g.onRoad) { const u = smoothHeightAt(x, z, true); if (u < g.h - 1.4) return u; }
@@ -737,7 +882,7 @@ export function nodeSignalized(cx, cz) {
   const A = nodeArms(cx, cz);
   const n = (A.N ? 1 : 0) + (A.S ? 1 : 0) + (A.E ? 1 : 0) + (A.W ? 1 : 0);
   if (n < 3 || !(A.N || A.S) || !(A.E || A.W)) return false;
-  return urban(cx * G, cz * G) > 0.45;
+  return urban(cx * G, cz * G) > 0.45; // 信号は街の中だけ（ずれない所）
 }
 // 0=青 1=黄 2=赤。axis 0 は縦の線（z 方向に走る車）
 export const SIGNAL_T = 30;

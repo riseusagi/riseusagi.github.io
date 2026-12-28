@@ -2,13 +2,15 @@
 import { PropPool } from './proppool.js';
 import * as THREE from 'three';
 import {
-  G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
+  G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeS, nodePos, segAt, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
   groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, roadHeight, urban, roadQuery, fieldType, forestDensity, clearing, signalState, heightAt,
   waterAt, shoreLevel, coastDist, pondAt, blobR, SEA_Y, BEACH_W,
 } from './world.js';
 import { hashi, hash01, rng, smooth, clamp, simplex2 } from './noise.js';
 import { airfieldAt } from './airfield.js';
 import { boreHole, railClear } from './bores.js';
+import { hwyNear, hwyFreeRect, hwyCutCell, hwyChunkSegs } from './hwy.js';
+import { buildHwy, hwyLamps } from './hwybuild.js';
 import { MeshBuilder } from './meshbuilder.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
@@ -20,6 +22,27 @@ export const DETAIL_R = 270, DROP_R = 340, TREE_HI_R = 230;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const _c = new THREE.Color();
 
+// 区画 (cx, cz) が受け持つ道の区間・交差点。田園の幹線・県道は格子からずれるので、真ん中がこの区画にあるもの
+function ownedSegs(cx, cz) {
+  const L = [];
+  for (let a = 0; a < 2; a++) {
+    const c = a === 0 ? cx : cz, k0 = a === 0 ? cz : cx;
+    if (c % 6 !== 0 && segExists(a, c, k0)) L.push([a, c, k0]);
+    const f = Math.floor(c / 6) * 6;
+    for (const i of [f, f + 6]) for (let k = segAt(a, i, k0 * G) - 1, e = segAt(a, i, k0 * G + G) + 1; k <= e; k++) {
+      if (!segExists(a, i, k)) continue;
+      const s = (nodeS(a, i, k) + nodeS(a, i, k + 1)) / 2;
+      if (Math.floor(s / G) === k0 && Math.floor((i * G + lineOffset(a, i, s)) / G) === c) L.push([a, i, k]);
+    }
+  }
+  return L;
+}
+function ownedNodes(cx, cz) {
+  const L = [], p = { x: 0, z: 0 }, fx = Math.floor(cx / 6) * 6, fz = Math.floor(cz / 6) * 6;
+  if (cx % 6 !== 0 || cz % 6 !== 0) L.push([cx, cz]);
+  for (const nx of [fx, fx + 6]) for (const nz of [fz, fz + 6]) { nodePos(nx, nz, p); if (Math.floor(p.x / G) === cx && Math.floor(p.z / G) === cz) L.push([nx, nz]); }
+  return L;
+}
 export function makeStatic(cx, cy, cz, hx, hy, hz, yaw, extra) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const ax = [new THREE.Vector3(c, 0, -s), new THREE.Vector3(0, 1, 0), new THREE.Vector3(s, 0, c)];
@@ -377,6 +400,7 @@ export class ChunkManager {
     if (info.block) this.buildBlock(ch, info, B);
     else this.buildRural(ch, info, B);
     for (const w of ownedWalkways(cx, cz)) this.buildWalkway(B, w);
+    if (hwyChunkSegs(cx, cz)) { buildHwy(B, cx, cz, makeStatic); const b = ch.box; b[0] -= 22; b[1] -= 22; b[2] += 22; b[3] += 22; }
 
     const grp = new THREE.Group();
     grp.position.set(x0, 0, z0); grp.updateMatrix(); grp.matrixAutoUpdate = false;
@@ -484,7 +508,7 @@ export class ChunkManager {
     }
     let n = 0;
     for (const ch of this.chunks.values()) {
-      const x0 = ch.cx * G - 8, z0 = ch.cz * G - 8, x1 = x0 + G + 16, z1 = z0 + G + 16;
+      const [x0, z0, x1, z1] = ch.box;
       let h = false;
       if (ch.gmin && ch.dist > 20 && !ch._out) {
         const y0 = ch.props ? Math.min(ch.ymin, ch.pymin ?? ch.ymin) : ch.ymin, y1 = ch.props ? Math.max(ch.ymax, ch.pymax ?? ch.ymax) : ch.ymax;
@@ -500,16 +524,22 @@ export class ChunkManager {
   // ------------------------------------------------------------ 道路
   buildRoads(ch, info, B) {
     const { cx, cz } = ch;
-    if (segExists(0, cx, cz)) this.roadSegment(B, 0, cx, cz);
-    if (segExists(1, cz, cx)) this.roadSegment(B, 1, cz, cx);
-    if (nodeCrossing(cx, cz)) this.intersection(B, cx, cz);
+    ch.box = [cx * G - 8, cz * G - 8, cx * G + G + 8, cz * G + G + 8]; // 遮蔽の判定に使う広さ（曲がった道は区画の外へはみ出す）
+    for (const [a, i, k] of ownedSegs(cx, cz)) {
+      this.roadSegment(B, a, i, k);
+      if (lineClass(i) <= 1) for (let q = 0; q <= 4; q++) {
+        const s0 = nodeS(a, i, k), s = s0 + (nodeS(a, i, k + 1) - s0) * q / 4, o = i * G + lineOffset(a, i, s), x = a === 0 ? o : s, z = a === 0 ? s : o, b = ch.box;
+        b[0] = Math.min(b[0], x - 12); b[1] = Math.min(b[1], z - 12); b[2] = Math.max(b[2], x + 12); b[3] = Math.max(b[3], z + 12);
+      }
+    }
+    for (const [nx, nz] of ownedNodes(cx, cz)) if (nodeCrossing(nx, nz)) this.intersection(B, nx, nz);
   }
   roadSegment(B, a, i, k) {
     const cls = lineClass(i), Rd = ROADS[cls], hw = Rd.hw;
-    const s0 = k * G + nodeClear(a, i, k), s1 = (k + 1) * G - nodeClear(a, i, k + 1);
+    const n0 = nodeS(a, i, k), n1 = nodeS(a, i, k + 1), s0 = n0 + nodeClear(a, i, k), s1 = n1 - nodeClear(a, i, k + 1);
     if (s1 - s0 < 0.5) return;
     let wig = false;
-    if (cls <= 1) for (let f = 0.1; f < 1; f += 0.2) if (lineOffset(a, i, k * G + f * G) !== 0) { wig = true; break; }
+    if (cls <= 1) for (let f = 0.1; f < 1; f += 0.2) if (lineOffset(a, i, n0 + (n1 - n0) * f) !== 0) { wig = true; break; }
     const n = Math.max(2, Math.ceil((s1 - s0) / (wig ? 3.5 : 6)));
     const cols = cls === 0 ? 5 : 3;
     const mb = B.road, base = mb.count;
@@ -665,7 +695,7 @@ export class ChunkManager {
   }
   intersection(B, cx, cz) {
     const hwV = ROADS[lineClass(cx)].hw, hwH = ROADS[lineClass(cz)].hw;
-    const X0 = cx * G - hwV, X1 = cx * G + hwV, Z0 = cz * G - hwH, Z1 = cz * G + hwH;
+    const np = nodePos(cx, cz), X0 = np.x - hwV, X1 = np.x + hwV, Z0 = np.z - hwH, Z1 = np.z + hwH;
     const mb = B.road, n = 4, base = mb.count;
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
       const x = X0 + (X1 - X0) * i / n, z = Z0 + (Z1 - Z0) * j / n;
@@ -676,7 +706,7 @@ export class ChunkManager {
       mb.quad(A, A + n + 1, A + n + 2, A + 1);
     }
     const A = nodeArms(cx, cz);
-    this.bridgeNode(B, cx * G, cz * G, X0, X1, Z0, Z1, A);
+    this.bridgeNode(B, np.x, np.z, X0, X1, Z0, Z1, A);
     const u = urban(cx * G, cz * G);
     if (u < 0.36) return;
     const mk = B.mark;
@@ -716,7 +746,7 @@ export class ChunkManager {
   buildBlock(ch, info, B) {
     const b = info.block, R = B.R;
     const pond = info.park ? pondAt(ch.cx, ch.cz) : null;
-    const gs = pond ? 1.8 : this.rough(b, info.u) ? 2.5 : 12;
+    const gs = pond ? 1.8 : this.rough(b, info.u) || (info.hwy && hwyCutCell(ch.cx, ch.cz)) ? 2.5 : 12;
     const grid = (a0, a1, s0, s1) => {
       const L = [a0]; if (s0) L.push(a0 + s0);
       const i0 = a0 + s0, i1 = a1 - s1, n = Math.max(1, Math.round((i1 - i0) / gs));
@@ -769,6 +799,7 @@ export class ChunkManager {
 
     const ir = { x0: b.x0 + (b.W ? sw : 0) + 0.5, x1: b.x1 - (b.E ? sw : 0) - 0.5, z0: b.z0 + (b.S ? sw : 0) + 0.5, z1: b.z1 - (b.N ? sw : 0) - 0.5 };
     const shop = this.shopOf ? this.shopOf(info.cx, info.cz) : null; setShop(shop); // 入れる店の看板（signs.js）
+    if (info.hwy && !info.park) { const q = hwyFreeRect(ir); if (q) Object.assign(ir, q); else { setShop(null); return; } } // 高速道路にかからない四角にだけ建てる
     if (info.park) this.park(ch, info, B, ir);
     else if (info.fac && this.facility(ch, info, B, ir)) { /* 施設 */ }
     else switch (info.dist) {
@@ -1174,6 +1205,7 @@ export class ChunkManager {
 
   tree(B, x, z, s, conifer, unbreakable = true) {
     const R = B.R;
+    if (hwyNear(x, z, 3)) return;
     const y = smoothHeightAt(x, z) + (cellInfo(Math.floor(x / G), Math.floor(z / G)).block ? CURB : 0);
     const v = 0.85 + R() * 0.3;
     const it = { x, y: y - 0.1, z, s, sy: s * (0.9 + R() * 0.25), yaw: R() * 6.28, r: v * (0.9 + R() * 0.15), g: v, b: v * (0.85 + R() * 0.2) };
@@ -1430,7 +1462,7 @@ export class ChunkManager {
     const statics = [];
     const P = this.P;
     const addProp = (kind, x, z, yaw, extra) => {
-      if (walkwayBlocked(x, z, kind === 'lamp' || kind === 'streetTree' ? 1.6 : 0.6)) return { it: { parts: [], skip: true, y: 0 }, s: null };
+      if (hwyNear(x, z, kind === 'lamp' || kind === 'pole' || kind === 'streetTree' ? 3 : kind === 'signal' ? -99 : 0.3) || walkwayBlocked(x, z, kind === 'lamp' || kind === 'streetTree' ? 1.6 : 0.6)) return { it: { parts: [], skip: true, y: 0 }, s: null };
       const y = heightAt(x, z);
       const def = P[kind];
       const it = { x, y, z, yaw, parts: [] };
@@ -1490,11 +1522,11 @@ export class ChunkManager {
       }
     } else {
       // 田舎道の電柱
-      for (const [a, i, k] of [[0, cx, cz], [1, cz, cx]]) {
-        if (!segExists(a, i, k) || lineClass(i) > 2) continue;
+      for (const [a, i, k] of ownedSegs(cx, cz)) {
+        if (lineClass(i) > 2) continue;
         const cls = lineClass(i), hw = ROADS[cls].hw;
         const side = (i & 2) ? 1 : -1;
-        for (let s = k * G + 8; s < (k + 1) * G - 4; s += 42) {
+        for (let s = nodeS(a, i, k) + 8, e = nodeS(a, i, k + 1) - 4; s < e; s += 42) {
           const off = lineOffset(a, i, s), sl = lineSlope(a, i, s), inv = 1 / Math.sqrt(1 + sl * sl);
           const tx = a === 0 ? sl * inv : inv, tz = a === 0 ? inv : sl * inv;
           const cxw = a === 0 ? i * G + off : s, czw = a === 0 ? s : i * G + off;
@@ -1505,6 +1537,12 @@ export class ChunkManager {
           addProp('pole', x, z, Math.atan2(tx, tz) + Math.PI / 2, {});
         }
       }
+    }
+    // 高速道路の街灯（中央分離帯）
+    for (const q of hwyLamps(cx, cz)) {
+      const def = P.lamp, it = { x: q.x, y: q.y, z: q.z, yaw: q.yaw, parts: [] }, px = q.x + q.rx * 3.6, pz = q.z + q.rz * 3.6;
+      L.lamp.push(it); L.pool.push({ x: px, y: q.y - 0.02, z: pz, s: 1, yaw: q.yaw, parts: it.parts });
+      statics.push(makeStatic(q.x, q.y + def.cy, q.z, def.half[0], def.half[1], def.half[2], q.yaw, { breakable: true, kind: 'lamp', inst: it, baseY: q.y, yaw: q.yaw, chunk: ch }));
     }
     // 信号機
     if (nodeSignalized(cx, cz)) {
