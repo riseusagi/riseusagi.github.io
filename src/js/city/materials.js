@@ -33,6 +33,13 @@ export function msFog(root) {
     m.needsUpdate = true;
   });
 }
+// 地面の雪: 頂点の色が白いところは、草の模様と凹凸を消して白くする
+function snowy(sh) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `float snK = smoothstep(0.52, 0.86, vColor.b); float snT = diffuseColor.g;
+#include <color_fragment>
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.65, 0.74) * (0.8 + 0.36 * snT) * (0.36 + 0.7 * vColor.b), snK);`)
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, snK * 0.45));');
+}
 export function wildFog(m, perVertex, extra) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFarCap = FOGU.uFarCap;
@@ -44,7 +51,7 @@ export function wildFog(m, perVertex, extra) {
       .replace('#include <fog_fragment>', WILD_FOG.replace('WILDV', perVertex ? 'vWild' : '1.0'));
     if (extra) extra(sh);
   };
-  m.customProgramCacheKey = () => 'wildfog' + (perVertex ? 1 : 0) + (extra ? 'x' : '');
+  m.customProgramCacheKey = () => 'wildfog' + (perVertex ? 1 : 0) + (extra ? extra.name : '');
   return m;
 }
 
@@ -208,7 +215,7 @@ export function createMaterials() {
     road: roadWet(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadTex.userData.normal, roughnessMap: roadTex.userData.rough, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), wetU),
     roadMark: roadWet(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadTex.userData.normal, roughnessMap: roadTex.userData.rough, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }), wetU),
     walk: new THREE.MeshStandardMaterial({ map: walkTex, normalMap: walkTex.userData.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.92, metalness: 0, vertexColors: true }),
-    ground: wildFog(new THREE.MeshStandardMaterial({ map: groundTex, normalMap: groundTex.userData.normal, roughness: 0.97, metalness: 0, vertexColors: true }), true),
+    ground: wildFog(new THREE.MeshStandardMaterial({ map: groundTex, normalMap: groundTex.userData.normal, roughness: 0.97, metalness: 0, vertexColors: true }), true, snowy),
     building: makeBuildingMaterial(atlas, night),
     neon: makeNeon(night),
     prop: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),

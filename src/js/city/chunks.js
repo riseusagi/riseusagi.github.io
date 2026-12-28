@@ -4,8 +4,7 @@ import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeS, nodePos, segAt, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
   groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, roadHeight, urban, roadQuery, fieldType, forestDensity, clearing, signalState, heightAt,
-  waterAt, shoreLevel, coastDist, pondAt, poolsOf, blobR, roadEnd, padAt, SEA_Y, BEACH_W,
-} from './world.js';
+  waterAt, shoreLevel, coastDist, pondAt, poolsOf, blobR, roadEnd, padAt, SEA_Y, BEACH_W, skiK, snowLine } from './world.js';
 import { hashi, hash01, rng, smooth, clamp, simplex2 } from './noise.js';
 import { airfieldAt } from './airfield.js';
 import { boreHole, railClear } from './bores.js';
@@ -1315,7 +1314,7 @@ export class ChunkManager {
       const wq = waterAt(x, z); if (wq && wq.level - smoothHeightAt(x, z) > 0.8) continue;
       let bad = false;
       for (const [ex, ez, er] of excl) if ((x - ex) ** 2 + (z - ez) ** 2 < er * er) { bad = true; break; }
-      if (bad) continue;
+      if (bad || (skiK(x, z) > 0.3 && R() < 0.85)) continue; // 雪山の斜面には少しだけ
       const s = R() < 0.15 ? 2 + R() * 2 : 0.6 + R() * 1.4;
       const y = smoothHeightAt(x, z) - s * 0.35;
       const sy = s * (0.55 + R() * 0.35), yaw = R() * 6.28;
@@ -1443,9 +1442,9 @@ export class ChunkManager {
     const rv = 0.33 + n2 * 0.08 + n * 0.04;
     r += (rv * 1.03 - r) * rk; g += (rv - g) * rk; b += (rv * 0.94 - b) * rk;
     // 雪（高くて平らなところ）
-    const sl = 168 + 18 * simplex2(x * 0.003 + 7, z * 0.003);
+    const sl = snowLine(x, z);
     const sn = smooth(sl - 6, sl + 14, h) * smooth(0.55, 0.75, ny);
-    r += (0.9 - r) * sn; g += (0.92 - g) * sn; b += (0.95 - b) * sn;
+    const sv = 1 - 0.16 * n * n2; r += (0.9 * sv - r) * sn; g += (0.92 * sv - g) * sn; b += (0.95 * sv - b) * sn; // 吹きだまりの濃淡
     return [r, g, b];
   }
 

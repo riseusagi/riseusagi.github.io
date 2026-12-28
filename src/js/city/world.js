@@ -58,8 +58,24 @@ export function wildness(x, z, u = urban(x, z)) {
 }
 // 山の高さ（道からはなれるほど高くなる。道そのものは baseHeight のまま）
 // ゆがめた座標で尾根（リッジ）ノイズを重ねる: 枝分かれした尾根と谷ができる
+// 雪山（スキーで滑れる、なだらかな山）: [中心 x, z, 半径, 高さ]。道から離れた山地だけ
+export const SKI = [[-1800, -1900, 430, 190], [-800, 4400, 640, 270], [-4200, -2500, 540, 235], [-2900, -4200, 540, 230], [4200, -5900, 540, 235], [-5400, 3000, 540, 235]];
+export function skiAt(x, z) { for (const s of SKI) { const dx = x - s[0], dz = z - s[1], R = s[2] * 1.3; if (dx * dx + dz * dz < R * R) return s; } return null; }
+export function skiK(x, z) { const s = skiAt(x, z); return s ? 1 - smooth(s[2] * 0.86, s[2] * 1.28, Math.hypot(x - s[0], z - s[1])) : 0; }
+function skiHeight(x, z, s) { // 丸い頂上から、尾根と谷がゆるく波打ちながら下る
+  const dx = x - s[0], dz = z - s[1], d = Math.hypot(dx, dz) || 1, t0 = d / s[2], nx = dx / d, nz = dz / d;
+  const sp = simplex2(nx * 1.7 + s[0], nz * 1.7 + s[1]) * 0.17 + simplex2(nx * 3.6 - s[1], nz * 3.6) * 0.07, t = Math.max(0, t0 * (1 + sp * smooth(0.12, 0.6, t0))), q = Math.sqrt(t * t + 0.012) - 0.11;
+  const f = q < 0.82 ? 1 - q * 1.03 : 0.1554 * (1 - smooth(0.82, 1.28, q)), k = smooth(0.1, 0.3, t0) * (1 - smooth(0.85, 1.1, t0));
+  return s[3] * Math.max(0, f) + k * (simplex2(x * 0.0085, z * 0.0085) * 5.5 + simplex2(x * 0.027 + 9, z * 0.027) * 1.1);
+}
+// 雪が積もり始める高さ（この高さを境に、まだらに白くなる）
+export function snowLine(x, z) { return 168 + 18 * simplex2(x * 0.003 + 7, z * 0.003) - 112 * skiK(x, z); }
 export function mountainHeight(x, z, w) {
   if (w <= 0) return 0;
+  const s = skiAt(x, z); if (!s) return ruggedHeight(x, z, w);
+  const k = skiK(x, z), h = k > 0 ? skiHeight(x, z, s) * smooth(0, 0.4, w) : 0; return k >= 1 ? h : ruggedHeight(x, z, w) * (1 - k) + h * k;
+}
+function ruggedHeight(x, z, w) {
   const wx = x + 420 * simplex2(x * 0.00052 + 3.1, z * 0.00052 - 1.3), wz = z + 420 * simplex2(x * 0.00052 - 6.2, z * 0.00052 + 2.4);
   let sum = 0, amp = 1, f = 0.00085, wt = 1, norm = 0;
   for (let o = 0; o < 4; o++) {
@@ -539,7 +555,7 @@ export function fieldType(x, z) {
 export function clearing(x, z) {
   const big = simplex2(x * 0.0042 + 31, z * 0.0042 - 17) + 0.28 * simplex2(x * 0.017 - 5, z * 0.017 + 8);
   const small = simplex2(x * 0.013 + 71, z * 0.013 + 23) + 0.2 * simplex2(x * 0.05, z * 0.05 + 4);
-  return Math.max(smooth(0.2, 0.36, big), smooth(0.6, 0.72, small));
+  return Math.max(smooth(0.2, 0.36, big), smooth(0.6, 0.72, small), smooth(0.3, 0.8, skiK(x, z)) * (0.8 + 0.2 * smooth(0.1, 0.5, simplex2(x * 0.011 + 3, z * 0.011)))); // 雪山は木がまばら
 }
 export function forestDensity(x, z) {
   return smooth(0.15, 0.45, simplex2(x * 0.0021 + 4.4, z * 0.0021 - 8.8)) * 0.9 + 0.1 * smooth(0.3, 0.6, simplex2(x * 0.01, z * 0.01));

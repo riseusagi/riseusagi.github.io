@@ -12,7 +12,11 @@ export const EMOTES = [
   { id: 'wave', name: '手を振る', len: 4 }, { id: 'bow', name: 'おじぎ', len: 2.2 }, { id: 'clap', name: '拍手', len: 5 }, { id: 'cheer', name: 'バンザイ', len: 4 },
   { id: 'taunt', name: '挑発', len: 3.6 }, { id: 'step', name: 'ステップ' }, { id: 'robot', name: 'ロボットダンス' }, { id: 'groove', name: 'ノリノリ' },
   { id: 'flip', name: 'バク宙', len: 1.15 }, { id: 'sit', name: '座る' }, { id: 'lie', name: '寝転ぶ' },
+  // 写真のポーズ（photo.js。ホイールには出さない）
+  { id: 'p_hand', name: '片手を上げる', pose: 1 }, { id: 'p_open', name: '両手を広げる', pose: 1 }, { id: 'p_arms', name: '腕組み', pose: 1 }, { id: 'p_hip', name: '腰に手', pose: 1 },
+  { id: 'p_point', name: '指差し', pose: 1 }, { id: 'p_guts', name: 'ガッツポーズ', pose: 1 }, { id: 'p_jump', name: 'ジャンプ', pose: 1 }, { id: 'p_side', name: '肩を組む', pose: 1 },
 ];
+export const WHEEL_EMOTES = EMOTES.filter((e) => !e.pose);
 export const EMOTE_N = Object.fromEntries(EMOTES.map((e, i) => [e.id, i]));
 
 // 姿勢。角度の決まりは human.js と同じ（肩: 0 下・-π/2 前・-π 上、ひじ・ひざは曲げる角度、ab は横へ開く角度、tw は腕を軸にひねる角度）。
@@ -51,12 +55,24 @@ export function emotePose(id, t) {
     }
     case 'sit': { o.sit = 1; o.lean = -0.3; o.legs = [-1.98, 1.62, -1.2, 0.1, 0.2]; o.shL = o.shR = 0.72; o.elL = o.elR = 0; o.abL = 0.26; o.abR = -0.26; o.hp = 0.12 + S(t * 0.8) * 0.03; o.hy = S(t * 0.35) * 0.35; break; }
     case 'lie': { o.lie = 1; o.legs = [-0.95, 1.6, 0.02, 0.06, 0.25]; o.shL = o.shR = -2.72; o.elL = o.elR = -2.1; o.twL = -0.75; o.twR = 0.75; o.abL = -0.5; o.abR = 0.5; o.hp = 0.3; break; }
+    case 'p_hand': o.shR = -2.95; o.abR = 0.3; o.elR = -0.12; o.shL = 0.05; o.abL = 0.16; o.sw = 0.02; o.fl[0] = 0.05; o.hp = -0.08; o.roll = -0.03; break;
+    case 'p_open': o.shL = o.shR = -0.15; o.abL = 1.72; o.abR = -1.72; o.elL = o.elR = -0.15; o.hp = -0.18; o.lean = -0.06; break;
+    case 'p_arms': o.shL = -0.72; o.shR = -0.86; o.elL = o.elR = -1.5; o.twL = -1.12; o.twR = 1.12; o.abL = 0.18; o.abR = -0.18; o.hp = -0.06; o.lean = -0.04; break;
+    case 'p_hip': o.shL = o.shR = 0.42; o.abL = 0.86; o.abR = -0.86; o.elL = o.elR = -1.6; o.twL = -1.1; o.twR = 1.1; o.hp = -0.08; o.sw = 0.03; o.fl[0] = 0.08; break;
+    case 'p_point': o.shR = -1.62; o.abR = -0.12; o.elR = -0.03; o.shL = 0.4; o.abL = 0.84; o.elL = -1.6; o.twL = -1.1; o.ry = 0.35; o.hy = -0.3; o.fr[0] = 0.14; o.fl[0] = -0.12; o.dy = 0.03; break;
+    case 'p_guts': o.shR = -1.0; o.abR = -0.42; o.elR = -2.1; o.shL = -0.25; o.abL = 0.3; o.elL = -1.5; o.fl[0] = 0.16; o.fr[0] = -0.16; o.dy = 0.07; o.lean = 0.05; o.hp = -0.1; o.ry = -0.25; o.hy = 0.22; break;
+    case 'p_jump': o.up = 0.52; o.shL = o.shR = -2.75; o.abL = -0.42; o.abR = 0.42; o.elL = o.elR = -0.15; o.legs = [-0.35, 1.75, 0.1, 1.35, 0.5]; o.hp = -0.2; break;
+    case 'p_side': o.shL = o.shR = -0.25; o.abL = 1.5; o.abR = -0.12; o.elL = -0.3; o.shR = 0; o.roll = 0.05; o.hy = 0.05; o.sw = 0.03; break;
   }
   return o;
 }
 
 // ---------------------------------------------------------------- 絵（棒人間。100×100 の中に、頭・体・手足の線）
 const FIG = {
+  snow: 'M46 13a8 8 0 1 0 .1 0zM47 31L42 50M47 34L64 40L74 32M47 34L32 42L22 38M42 50L58 58L62 74M42 50L34 62L32 70M14 62q2 5 8 6l52 11q7 1 10-5M22 86l2 2M50 92l2 2M76 92l2 1',
+  ski: 'M56 13a8 8 0 1 0 .1 0zM54 31L40 48M53 34L58 46L70 46M40 48L54 58L46 74M70 40L52 78M20 70L74 86q8 2 12-5M16 78l54 16',
+  glider: 'M8 38L50 14L92 38L50 30zM50 30L34 54H66zM50 58a6 6 0 1 0 .1 0zM44 66L20 74M46 62L38 54M54 62L62 54',
+  photo: 'M14 34h18l7-11h22l7 11h18v44h-72zM50 42a13 13 0 1 0 .1 0zM76 42h3',
   wave: 'M50 17a9 9 0 1 0 .1 0zM50 38V62M50 41L68 32L74 14M50 41L38 54L36 66M50 62L42 90M50 62L58 90M82 10q5 5 3 12M65 10q-3 4-2 9',
   bow: 'M24 33a9 9 0 1 0 .1 0zM34 42L58 52M40 45L38 62L44 70M58 52L57 72L58 92M58 52L60 72L62 92',
   clap: 'M50 17a9 9 0 1 0 .1 0zM50 38V62M50 41L36 50L48 46M50 41L64 50L52 46M50 62L42 90M50 62L58 90M41 32l-5-6M59 32l5-6M50 31v-3',
@@ -73,13 +89,13 @@ const FIG = {
 export class ActWheel extends WeaponWheel {
   // api: { use(id), last(): 前に使った動作, now(): 今している動作 }
   constructor(box, api, touch) {
-    super(box, { next: () => api.use(api.last()), set: (id) => api.use(id), current: () => api.now() }, touch);
+    super(box, { next: () => api.use(api.last()), set: (id) => api.use(id), current: () => api.now(), gear: () => (api.gear ? api.gear() : []) }, touch);
     this.el.classList.add('act');
   }
   show() {
     if (!this.down || this.open) return;
     clearTimeout(this.timer); this.open = true;
-    const L = this.items = [{ id: 'board', name: 'スケボー' }, ...EMOTES], now = this.api.current(); this.list = L.map((e) => e.id);
+    const L = this.items = [...(this.api.gear ? this.api.gear() : []), ...WHEEL_EMOTES], now = this.api.current(); this.list = L.map((e) => e.id);
     const n = L.length, st = PI * 2 / n, m = (RO + RI) / 2;
     const slots = L.map((e, i) => { const a = i * st, x = S(a) * m, y = -Math.cos(a) * m; return `<g class="s${e.id === now ? ' cur' : ''}" data-w="${e.id}"><path class="bg" d="${sector(RI, RO, a - st / 2, a + st / 2)}"/><path class="rim" d="${sector(RO + 5, RO + 9, a - st / 2, a + st / 2)}"/><svg x="${(x - 31).toFixed(1)}" y="${(y - 31).toFixed(1)}" width="62" height="62" viewBox="0 0 100 100"><path class="fig" d="${FIG[e.id]}"/></svg></g>`; }).join('');
     const Z = Math.min(470, this.box.clientHeight * 0.88, this.box.clientWidth * 0.94);
@@ -90,6 +106,6 @@ export class ActWheel extends WeaponWheel {
   info(w) {
     const e = this.items.find((x) => x.id === w);
     this.p.nm.textContent = e ? e.name : '動作'; this.p.nm.classList.toggle('long', !!e && e.name.length > 6);
-    this.p.tip.textContent = e ? (e.id === 'board' ? '離して乗る' : '離して始める') : '倒して選ぶ';
+    this.p.tip.textContent = e ? (e.tip || '離して始める') : '倒して選ぶ';
   }
 }

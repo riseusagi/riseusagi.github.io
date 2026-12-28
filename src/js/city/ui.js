@@ -4,7 +4,7 @@ import { COSTUMES, EFFECTS } from './costumes.js';
 import { VOICE_FX, safeVfx } from './voicefx.js';
 import { FISH_KINDS } from './leisure.js';
 import { frame as railFrame } from './rail.js';
-import { G, ROADS, lineClass, segExists, nodeS, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS } from './world.js';
+import { G, ROADS, lineClass, segExists, nodeS, lineCenter, wildAt, smoothHeightAt, coastDist, waterAt, BEACH_W, RIVERS, SKI } from './world.js';
 
 // 地図の山（未開拓地）の色。マスごとにキャッシュ
 const terrCache = new Map();
@@ -297,6 +297,8 @@ export class UI {
     if (GM.airways) GM.airways.mapDraw(c, s, (x, z, col, r, t) => this.blip(c, x, z, col, r, s, t));
     // 止まっているヘリ（屋上）
     if (GM.rides) for (const r of GM.rides.list) if (r.air && r !== P.car && !r.exploded && !r.hidden && !r.npc) this.blip(c, r.body.pos.x, r.body.pos.z, '#7fe8ff', 7.5, s, 'H');
+    // 雪山（スキー・スノーボード）
+    for (const p of SKI) this.blip(c, p[0], p[1], '#e8f4ff', 8, s, '▲');
     for (const car of pl.jobCars) this.blip(c, car.body.pos.x, car.body.pos.z, '#c48aff', 4, s);
     // オンラインのほかの人
     if (GM.net && GM.net.on) for (const r of GM.net.remotes.values()) if (r.st) this.blip(c, r.pos.x, r.pos.z, '#5dff8a', 5.5, s);

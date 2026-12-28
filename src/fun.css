@@ -908,7 +908,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb [data-m="cam"], .oc-tb [data-m="f91"], .oc-tb [data-m="msx"] { display: none; }
 .oc-tb.f91 [data-m="f91"], .oc-tb.msx [data-m="msx"], .oc-tb.msd [data-b="down"] { display: block; }
 .oc-tb.driving [data-m="cam"], .oc-tb.ride [data-m="cam"], .oc-tb.mech [data-m="cam"] { display: block; } /* 視点: 車・電車・旅客機 */
-.oc-tb.driving [data-m="radio"], .oc-tb.pass [data-m="radio"] { display: block; }
+.oc-tb.radio [data-m="radio"] { display: block; }
 .oc-tb.driving.air [data-b="hand"], .oc-tb.driving.air [data-b="horn"] { display: none; }
 .oc-box:has(.oc-touch:not([hidden])) .oc-br { bottom: 200px; }
 .oc-box:has(.oc-touch:not([hidden])) .oc-prompt { bottom: 46%; }
@@ -1378,6 +1378,24 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb [data-m="board"] { display: none; }
 .oc-tb.driving.board [data-m="board"] { display: block; }
 .oc-tb.board [data-b="hand"] { background: rgba(51,71,255,.45); }
+.oc-box.photo > *:not(canvas):not(.oc-photo):not(.oc-touch):not(.g3d-ov) { visibility: hidden !important; }
+.oc-box.photo .oc-touch > *:not(.oc-look) { visibility: hidden !important; }
+.oc-photo { position: absolute; inset: 0; z-index: 9; pointer-events: none; color: #fff; font-family: var(--sans); }
+.oc-photo[hidden], .oc-photo .card[hidden], .oc-photo .cnt[hidden] { display: none; }
+.oc-photo .fr i { position: absolute; width: 34px; height: 34px; border: solid rgba(255,255,255,.75); border-width: 0; }
+.oc-photo .fr i:nth-child(1) { left: 5%; top: 7%; border-width: 2px 0 0 2px; } .oc-photo .fr i:nth-child(2) { right: 5%; top: 7%; border-width: 2px 2px 0 0; }
+.oc-photo .fr i:nth-child(3) { left: 5%; bottom: 7%; border-width: 0 0 2px 2px; } .oc-photo .fr i:nth-child(4) { right: 5%; bottom: 7%; border-width: 0 2px 2px 0; }
+.oc-photo .cnt { position: absolute; left: 50%; top: 34%; transform: translate(-50%,-50%); font: 700 92px/1 var(--pixel); text-shadow: 0 4px 18px rgba(0,0,0,.6); }
+.oc-photo .fl { position: absolute; inset: 0; background: #fff; opacity: 0; } .oc-photo .fl.on { animation: ocflash .35s ease-out; }
+@keyframes ocflash { 0% { opacity: .9; } 100% { opacity: 0; } }
+.oc-photo .bar { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(8,11,18,.66); white-space: nowrap; }
+.oc-photo .bar button { display: none; } .oc-photo .ps { min-width: 8em; text-align: center; font-size: 17px; }
+.oc-photo .keys { position: absolute; left: 0; right: 0; bottom: 14px; margin: 0; text-align: center; font-size: 13px; text-shadow: 0 1px 4px rgba(0,0,0,.9); }
+.oc-photo.t .keys { display: none; } .oc-photo.t .bar { bottom: 16px; pointer-events: auto; flex-wrap: wrap; justify-content: center; max-width: 96%; width: max-content; border-radius: 18px; }
+.oc-photo.t .bar button, .oc-photo .card button { display: inline-block; min-width: 42px; height: 42px; padding: 0 12px; border: 0; border-radius: 12px; background: rgba(255,255,255,.16); color: #fff; font: 700 14px var(--sans); }
+.oc-photo.t .bar .sh { background: #ffc62e; color: #1a1608; } .oc-photo.t .ps { min-width: 7em; font-size: 15px; }
+.oc-photo .card { position: absolute; right: 16px; top: 16px; width: min(220px, 40%); padding: 7px; border-radius: 10px; background: #fff; color: #222; text-align: center; font-size: 12px; pointer-events: auto; box-shadow: 0 8px 26px rgba(0,0,0,.45); }
+.oc-photo .card img { display: block; width: 100%; border-radius: 5px; margin-bottom: 5px; } .oc-photo .card button { display: none; } .oc-photo.t .card button { display: block; width: 100%; margin-top: 6px; background: #1f6fd0; }
 .oc-skate { position: absolute; left: 50%; top: 20%; z-index: 4; transform: translateX(-50%); text-align: center; pointer-events: none; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.7); max-width: 80%; }
 .oc-skate[hidden] { display: none; }
 .oc-skate b { display: block; font: 700 32px/1.1 var(--pixel); font-variant-numeric: tabular-nums; }

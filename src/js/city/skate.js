@@ -66,9 +66,9 @@ const FLIPS = { n: { name: 'キックフリップ', p: 100, roll: 1, yaw: 0 }, l
 const FLIP_T = 0.4, GRIND_MIN = 1.4;
 
 export class Board extends Bike {
-  constructor(color, scene) {
-    super('board', color, scene);
-    this.board = true; this.bicycle = true;
+  constructor(color, scene, type = 'board') { // スノーボード・スキー（snow.js）も同じ仕組み
+    super(type, color, scene);
+    this.board = true; this.FL = FLIPS; this.FLT = FLIP_T; this.bicycle = true;
     Object.defineProperty(this, 'health', { get: () => 1000, set() {} });
     this.airT = 0; this.gndT = 0; this.off = 0; this.base = 0; this.spin = 0; this.fl = null; this.flN = 0; this.grabT = 0; this.grind = null; this.push = 0; this.pushT = 0;
     this.crouch = 0; this.airK = 0; this.manual = 0; this.manT = 0; this.charge = 0; this.combo = []; this.comboT = 0; this.wasHand = false; this.noGrind = 0; this.popT = 9; this.leftT = 0; this.rideT0 = 0; this.flSeen = 0; this.used = {};
@@ -166,7 +166,7 @@ export class Board extends Bike {
     const n = Math.round(this.off / PI), res = this.off - n * PI, air = this.airT;
     if (!on) { this.off = 0; return; }
     if (air < 0.12) { this.off = n * PI; return; }
-    if (this.fl && this.fl.t > 0.85) { const f = FLIPS[this.fl.k]; this.fl = null; this.add(f.name, f.p); }
+    if (this.fl && this.fl.t > 0.85) { const f = this.FL[this.fl.k]; this.fl = null; this.add(f.name, f.p); }
     if (this.fl || Math.abs(res) > 0.95) { this.fl = null; this.crash(5.5); return; }
     this.airTricks();
     this.base = ((n % 2) + 2) % 2; this.off = this.base * PI + res; this.snd(0.12, 900, 300, 0.55);
@@ -250,7 +250,7 @@ export class Board extends Bike {
     if (!Array.isArray(a) || a.length !== 8 || !a.every(Number.isFinite)) return;
     const k = Math.min(1, dt * 14), m = (n, v, lo, hi) => { this[n] = (this[n] || 0) + (clamp(v, lo, hi) - (this[n] || 0)) * k; };
     this.off = wrap(this.off + wrap(a[0] - this.off) * k); m('crouch', a[1], 0, 1); m('airK', a[2], 0, 1); m('push', a[3], 0, 1); m('grabK', a[4], 0, 1); m('manK', a[5], 0, 1);
-    const f = a[6] ? 'nlrd'[(a[6] | 0) - 1] : ''; if (f && FLIPS[f]) { if (!this.fl || this.fl.k !== f) this.fl = { k: f, t: a[7] }; else this.fl.t = Math.min(1, this.fl.t + dt / FLIP_T); } else this.fl = null;
+    const f = a[6] ? 'nlrd'[(a[6] | 0) - 1] : ''; if (f && this.FL[f]) { if (!this.fl || this.fl.k !== f) this.fl = { k: f, t: a[7] }; else this.fl.t = Math.min(1, this.fl.t + dt / this.FLT); } else this.fl = null;
   }
   syncVisual(alpha) {
     this.syncBase(alpha, this.lean);
@@ -267,7 +267,7 @@ export class Board extends Bike {
     const grp = this.model.group, f = this.body.ax[2], y = Math.atan2(f.x, f.z) + this.off;
     _p.set(0, TOP + 0.015 + (this.airK || 0) * 0.02 + (this.fl ? Math.sin(this.fl.t * PI) * 0.16 : 0), 0).applyQuaternion(grp.quaternion).add(grp.position);
     ps.x = _p.x; ps.y = _p.y; ps.z = _p.z; ps.yaw = y - PI / 2; ps._roll = 0;
-    const S = ps.sk || (ps.sk = {}); S.c = this.crouch; S.air = this.airK; S.push = this.push; S.l = this.lean * Math.cos(this.off); S.grab = this.grabK || 0; S.look = Math.cos(this.off);
+    const S = ps.sk || (ps.sk = {}); S.m = 0; S.q = null; S.c = this.crouch; S.air = this.airK; S.push = this.push; S.l = this.lean * Math.cos(this.off); S.grab = this.grabK || 0; S.look = Math.cos(this.off);
     ps.sit = 0; ps.bike = 3; ps.speed = 0; ps.air = 0; ps.lie = 0; ps.crouch = 0; ps.gun = 0; ps.aim = 0; ps.chute = 0; ps.steer = 0; ps.swim = 0; ps.climb = 0;
   }
 }

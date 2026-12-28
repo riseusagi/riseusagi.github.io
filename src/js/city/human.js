@@ -59,6 +59,16 @@ const RUN0 = 2.4, RUN1 = 4.6;
 // ほぼ止まっているときは足の運びも止める（0.3m/s 未満は歩幅 一定で歩調を落とす）
 function cadence(sp) { return lerp(1.0 + 0.6 * Math.min(sp, 2.6), 2.55 + 0.13 * sp, smooth(RUN0, RUN1, sp)) * clamp(sp / 0.3, 0, 1); }
 // 歩く・走るの位相を進める（1 歩 = π、左右で 2π）
+// 両手を決めた位置（足もとから見た x・y・z）へ届かせる。r はハンドルを切った角度
+const _hh = [0, 0, 0], _rl = [0, 0, 0], _rr = [0, 0, 0], _rt = new THREE.Vector3(), _ri = new THREE.Matrix4();
+function reach(root, ch, H, dx, r, w, s) {
+  _ri.copy(ch).invert().multiply(root);
+  for (const sd of [1, -1]) {
+    const x = sd * H[0]; _rt.set(x * Math.cos(r) + dx, H[1], H[2] - x * Math.sin(r)).applyMatrix4(_ri); _rt.x -= sd * 0.185 * w; _rt.y -= 0.41 * s; _rt.z += 0.005;
+    const a = 0.29 * s, b = 0.31 * s, d = clamp(_rt.length(), 0.12, (a + b) * 0.995), el = -Math.acos(clamp((d * d - a * a - b * b) / (2 * a * b), -1, 1)), up = _rt.y > 0.05, r2 = Math.hypot(_rt.x, _rt.y);
+    const o = sd > 0 ? _rl : _rr; o[1] = up ? Math.atan2(-_rt.x, _rt.y) : Math.atan2(_rt.x, -_rt.y); o[0] = Math.atan2(-b * Math.sin(el), a + b * Math.cos(el)) - Math.atan2(_rt.z, up ? -r2 : r2); o[2] = el;
+  }
+}
 const lieNow = (p) => p.lie > 0 || p.sit || p.bike || p.swim > 0 || p.climb > 0 || p.chute;
 export function stepAnim(p, dt) {
   p.ph = (p.ph + cadence(p.speed) * dt * Math.PI) % (TAU * 100);
@@ -380,6 +390,10 @@ export class Crowd {
     if (K) {
       legAb = 0.36; lean = 0.12 + K.c * 0.42; hipH = a0 + LEG * (0.9 - 0.36 * K.c - 0.16 * K.air); fL.z = fR.z = 0; const d = hipH - (hipH - a0) / Math.cos(legAb);
       fL.y = fR.y = d; fL.pitch = fR.pitch = 0; fR.y += K.push > 0 ? -0.1 * s * K.push : 0;
+      if (K.m) { // 1 スキー（前向きで両足をそろえる）・2 電動キックボード（片足を前に）・3 ハンググライダー（体をのばす）
+        legAb = K.m === 1 ? 0.045 : 0.02; const c = K.c; hipH = a0 + LEG * (K.m === 1 ? 0.95 - 0.36 * c - 0.1 * K.air : K.m === 2 ? 0.965 - 0.06 * c : 0.995); lean = K.m === 1 ? 0.2 + c * 0.85 : K.m === 2 ? 0.09 : 0; fL.y = fR.y = a0;
+        if (K.m === 1) fL.z = fR.z = 0.05 + 0.1 * c; if (K.m === 2) { fL.z = 0.13; fR.z = -0.15; }
+      }
     }
     let [hipL, kneeL] = ik(fL), [hipR, kneeR] = ik(fR);
     let footL = fL.pitch, footR = fR.pitch, footFlat = 1;
@@ -507,12 +521,12 @@ export class Crowd {
     if (K) { // 腕を広げてつり合いを取る。つかむときは板へ手を伸ばす
       const a = K.air, g = K.grab, w = Math.sin(now * 2.3 + K.l * 3) * 0.05; shL = -0.25 - a * 0.2; shR = -0.1 - a * 0.25; abL = 0.62 + a * 0.55 + w; abR = -0.55 - a * 0.6 + w; elL = -0.45; elR = -0.55;
       shR = lerp(shR, -0.75, g); abR = lerp(abR, -0.12, g); elR = lerp(elR, -0.05, g); headY = K.look * 1.15; twist = K.look * 0.32; headP = -0.12 - K.c * 0.2; pushAb = K.push * 0.34; footFlat = 1;
+      if (K.m) { twist = headY = 0; headP = K.m === 1 ? -0.1 - K.c * 0.5 : K.m === 2 ? 0 : -0.85; if (K.m === 3) { footFlat = 0; footL = footR = 1.05; hipL = hipR = 0.06; kneeL = kneeR = 0.05; } }
     }
     // ---- 骨 ----
     const root = M[0];
     if (base) root.copy(base); else root.identity();
-    _e.set(0, base ? 0 : p.yaw, base || lie > 0 ? 0 : (p._roll || 0), 'YXZ');
-    _q.setFromEuler(_e);
+    if (K && K.q && !base) _q.copy(K.q); else { _e.set(0, base ? 0 : p.yaw, base || lie > 0 ? 0 : (p._roll || 0), 'YXZ'); _q.setFromEuler(_e); }
     root.multiply(_l.compose(_v.set(base ? 0 : p.x, base ? 0 : p.y, base ? 0 : p.z), _q, _s.set(1, 1, 1)));
     if (E && (up || rot || bodyRy || bodyRoll || eLie)) {
       if (eLie) { _e.set(-eLie * Math.PI / 2, 0, 0, 'XYZ'); _q.setFromEuler(_e); root.multiply(_l.compose(_v.set(0, eLie * 0.12, eLie * 0.85 * s), _q, _s.set(1, 1, 1))); }
@@ -549,6 +563,9 @@ export class Crowd {
       _e.set(el, 0, 0, 'XYZ'); _q.setFromEuler(_e);
       E0.multiplyMatrices(S0, _l.compose(_v.set(0, -0.29 * s, 0), _q, _s.set(1, 1, 1)));
     };
+    if (K && K.m === 1) { // スキー: 手は棒の握りへ（snow.js の poles と同じ位置）
+      const c = K.c, t = clamp((c - 0.28) / 0.34, 0, 1), H = _hh; H[0] = 0.34 - 0.08 * t; H[1] = 0.94 - 0.26 * c; H[2] = 0.36 + 0.16 * t; reach(root, ch, H, 0, 0, w, s); [shL, abL, elL] = _rl; [shR, abR, elR] = _rr;
+    } else if (K && K.h && K.m > 1) { reach(root, ch, K.h, K.hx, K.hr || 0, w, s); [shL, abL, elL] = _rl; [shR, abR, elR] = _rr; }
     arm(1, shL, abL, elL, 4, twL);
     arm(-1, shR, abR, elR, 6, twR);
     // 脚

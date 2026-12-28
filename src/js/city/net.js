@@ -406,7 +406,7 @@ export class Net {
       if (R.ready && R.p && R.p.length === 17) { const a = m.rp = []; for (const p of R.p) a.push(Math.round((p.x - m.x) * 100) / 100, Math.round((p.y - m.y) * 100) / 100, Math.round((p.z - m.z) * 100) / 100); }
     }
     const R = this.GM.radio;
-    if (R && P.car && R.on) m.ra = 1; // 車内ラジオがオン
+    if (R && R.on && this.GM.hasRadio(P.car)) m.ra = 1; // 車内ラジオがオン
     if (R && this.role === 'host') m.rt = Math.round(R.clock() * 10) / 10; // ラジオの時計（参加者が合わせる。全員同じ曲の同じところ）
     if (this.voice.talking) m.vo = 1; // マイクを入れている（ホストが声を中継する）
     return m;

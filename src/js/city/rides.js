@@ -1,6 +1,7 @@
 // ヘリ（ヘリポートのビルの屋上）・バイク・自転車（歩道）を街に置き、遠くなったら片づける。ヘリの音と砂ぼこり、パラシュートの傘
 import * as THREE from 'three';
 import { makeRide } from './aircraft.js';
+import { KICK_COLORS } from './kick.js';
 import { heliportOf } from './heliport.js';
 import { G, heightAt, waterAt, roadQuery } from './world.js';
 import { clamp } from './noise.js';
@@ -68,7 +69,7 @@ export class Rides {
   add(kind, x, z, yaw, opt = {}) {
     const GM = this.GM, sc = GM.scene;
     if (GM.seen && !opt.quiet) GM.seen(kind); // 図鑑（quiet: 出しただけでは記録しない＝隠してある物）
-    const c = makeRide(kind, opt.color ?? pick(kind === 'heli' ? HELI_COLORS : kind === 'ufo' ? [0xb9c1ca] : kind === 'moto' ? MOTO_COLORS : BIKE_COLORS), sc);
+    const c = makeRide(kind, opt.color ?? pick(kind === 'heli' ? HELI_COLORS : kind === 'ufo' ? [0xb9c1ca] : kind === 'moto' ? MOTO_COLORS : kind === 'kick' ? KICK_COLORS : BIKE_COLORS), sc);
     c.GM = GM;
     c.spawn(x, opt.y ?? heightAt(x, z), z, yaw, opt.speed || 0);
     this.world.add(c.body);
@@ -115,14 +116,14 @@ export class Rides {
     for (const c of [...this.list]) {
       if (c === P.car || c.padKey || c.npc) continue; // 屋上に置いたままのヘリは updatePads が片づける
       const d = Math.hypot(c.body.pos.x - fp.x, c.body.pos.z - fp.z);
-      if (c.board && c.leftT > 20) { this.remove(c); continue; } // 転んで手放した板
+      if ((c.board && c.leftT > 20) || (c.glider && c.leftT > 6)) { this.remove(c); continue; } // 転んで手放した板
       if (d > (c.air ? 1500 : 450) || (c.exploded && d > 200)) this.remove(c);
     }
     // バイク・自転車: 歩道に止めておく（近くに 2 台ずつ）
     this.bikeT -= dt;
     if (this.bikeT <= 0) {
       this.bikeT = 2.5;
-      for (const kind of ['moto', 'bicycle']) {
+      for (const kind of ['moto', 'bicycle', 'kick']) {
         if (this.near((c) => c.type === kind, fp.x, fp.z, 320) >= 2) continue;
         const s = GM.places.sidewalkSpot(70, 170);
         if (!s || Math.hypot(s.x - fp.x, s.z - fp.z) < 50) continue;

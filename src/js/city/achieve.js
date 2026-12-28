@@ -1,7 +1,7 @@
 // 実績: 遊んでいるあいだの出来事を数え（CS.st）、目標に届いたら知らせてお金とスケボーの絵柄を渡す（CS.ach に達成した印）。
 // 0.5 秒に 1 回だけ、今の状態を見て数える（毎フレームは何もしない）。画面はスマホの「実績」タブ
 import { heightAt, waterAt } from './world.js';
-import { EMOTES, EMOTE_N } from './emotes.js';
+import { WHEEL_EMOTES as EMOTES, EMOTE_N } from './emotes.js';
 import { DECKS, drawDeck } from './skate.js';
 
 const n = (o) => (o ? Object.keys(o).length : 0);
@@ -37,6 +37,10 @@ export const ACH = [
   A('emAll', '動作と仲間', '表現者', `動作を全部（${EMOTES.length} 種類）使う`, EMOTES.length, (S) => n(S.em), 1500, 4),
   A('net', '動作と仲間', '一緒に遊ぼう', 'オンラインで友達と同じ街に入る', 1, (S) => S.net, 1000),
   A('dance', '動作と仲間', '息ぴったり', 'オンラインで、近くの友達と同時に踊る', 1, (S) => S.dance, 2000),
+  A('photo', '動作と仲間', 'はい、チーズ', '記念写真を撮る', 1, (S) => S.photo, 300),
+  A('glide', '山と空', '鳥になる', 'ハンググライダーで続けて 1km 飛ぶ', 1000, (S) => S.glide, 2500, 0, false, 'm'),
+  A('snow', '山と空', '雪山の人', '雪の上を合計 3km 滑る', 3, (S) => (S.snowM || 0) / 1000, 2500, 0, false, 'km'),
+  A('bflip', '山と空', '空中一回転', 'スキーかスノーボードで宙返りを決める', 1, (S) => S.tr && ((S.tr['バックフリップ'] || 0) + (S.tr['フロントフリップ'] || 0)), 1500),
   A('sk1', 'スケボー', '初オーリー', 'スケボーで技を 1 つ決める', 1, (S) => S.trN, 300, 1),
   A('skKind', 'スケボー', '技の引き出し', '技を 8 種類決める', 8, (S) => n(S.tr), 2000),
   A('sk500', 'スケボー', '見せ場', '1 回のコンボで 1,000 点を取る', 1000, (S) => S.skBest, 1000, 0, false, '点'),
