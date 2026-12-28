@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {
   G, ROADS, CURB, lineClass, segExists, lineOffset, lineSlope, nodeS, nodePos, segAt, nodeClear, nodeArms, nodeCrossing, nodeSignalized,
   groundHoles, airSink, airHidden, cellInfo, smoothHeightAt, wildAt, groundInfo, baseHeight, roadHeight, urban, roadQuery, fieldType, forestDensity, clearing, signalState, heightAt,
-  waterAt, shoreLevel, coastDist, pondAt, blobR, SEA_Y, BEACH_W,
+  waterAt, shoreLevel, coastDist, pondAt, poolsOf, blobR, SEA_Y, BEACH_W,
 } from './world.js';
 import { hashi, hash01, rng, smooth, clamp, simplex2 } from './noise.js';
 import { airfieldAt } from './airfield.js';
@@ -753,7 +753,7 @@ export class ChunkManager {
     const sw = b.sw;
     let xs = grid(b.x0, b.x1, b.W ? sw : 0, b.E ? sw : 0), zs = grid(b.z0, b.z1, b.S ? sw : 0, b.N ? sw : 0);
     // 地下鉄の入口などの穴: 格子にその辺を足して、中のマスを描かない
-    const holes = groundHoles.filter((h) => h.x1 > b.x0 && h.x0 < b.x1 && h.z1 > b.z0 && h.z0 < b.z1);
+    const holes = [...groundHoles.filter((h) => h.x1 > b.x0 && h.x0 < b.x1 && h.z1 > b.z0 && h.z0 < b.z1), ...poolsOf(info.cx, info.cz)];
     if (holes.length) {
       const addL = (L, vs, a0, a1) => { for (const v of vs) if (v > a0 + 0.05 && v < a1 - 0.05) L.push(v); return [...new Set(L)].sort((p, q) => p - q); };
       xs = addL(xs, holes.flatMap((h) => [h.x0, h.x1]), b.x0, b.x1);

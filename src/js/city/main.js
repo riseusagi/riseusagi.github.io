@@ -1731,7 +1731,9 @@ void main(){
     const t = chunks.segmentHit(head.x, head.y, head.z, _p.x, _p.y, _p.z);
     if (t < 1) _p.lerpVectors(head, _p, Math.max(0.05, t - 0.25 / dist));
     if (!rail.clampCam(_p, head) && !airways.clampCam(_p)) {
-      sinkCam(P.swim && head.y < P.waterY - 0.25, P.waterY ?? -1e9, dt, 0.35);
+      sinkCam(P.swim && P.waterK !== 5 && head.y < P.waterY - 0.25, P.waterY ?? -1e9, dt, 0.35);
+      // 水面すれすれだと、画面の半分だけ水の中になって外が見えてしまう: 上か下のどちらかへ寄せる
+      if (P.swim) { const cq = waterAt(_p.x, _p.z); if (cq && Math.abs(_p.y - cq.level + 0.05) < 0.27) _p.y = cq.level + (_p.y > cq.level - 0.12 ? 0.22 : -0.32); }
       const gh = heightAt(_p.x, _p.z) + 0.3;
       if (_p.y < gh) _p.y = gh;
     }
@@ -1961,7 +1963,7 @@ void main(){
     const wq = waterAt(P.pos.x, P.pos.z);
     const wl = wq ? wq.level : -1e9;
     P.swim = !!wq && wl - heightAt(P.pos.x, P.pos.z) > 1.25 && P.pos.y < wl - 0.6 && !P.dead;
-    if (P.swim) { P.crouch = false; P.waterY = wl; if (!P.swTip) { P.swTip = true; ui.toast(touch ? '泳ぐ: 下を向いて進むと潜る・ジャンプで上へ' : '泳ぐ: C か、下を向いて進むと潜る・Space で上へ', 3.5); } }
+    if (P.swim) { P.crouch = false; P.waterY = wl; P.waterK = wq.kind; if (!P.swTip) { P.swTip = true; ui.toast(touch ? '泳ぐ: 下を向いて進むと潜る・ジャンプで上へ' : '泳ぐ: C か、下を向いて進むと潜る・Space で上へ', 3.5); } }
     let sp = P.swim ? (run ? 4.8 : 3) : P.crouch ? 1.7 : run ? 6.8 : touch ? 4.2 * clamp(mag / 0.8, 0.35, 1) : 4.0;
     if (GM.cheats.feet && !P.swim) sp *= 2.2;
     if (P.aim) sp = Math.min(sp, 2.4);
@@ -2014,7 +2016,10 @@ void main(){
       swimV = vy; P.vel.y += (vy - P.vel.y) * (1 - Math.exp(-4 * dt)) + 9.81 * dt;
     }
     const vyBefore = P.vel.y;
+    const sx0 = P.pos.x, sy0 = P.pos.y, sz0 = P.pos.z;
     const hit = moveHuman(chunks, P, dt, cars);
+    // 潜ったままプールの壁に当たった: 地面の上へ飛び出さず、壁で止まる（水面まで上がればふちに上がれる）
+    if (P.swim && wq.kind === 5 && wl - 1.25 - sy0 > 0.35 && P.pos.y - sy0 > 0.7) { P.pos.set(sx0, Math.max(sy0 + swimV * dt, heightAt(sx0, sz0)), sz0); P.vel.set(0, swimV, 0); }
     // 水は落下のけがを軽くする: 泳げる深さ（1.25m）なら無傷、浅瀬は深さのぶんだけ減る
     const wetD = wq && P.pos.y < wl ? wl - heightAt(P.pos.x, P.pos.z) : 0, hurtK = wetD >= 1.25 ? 0 : 1 - Math.max(0, wetD) / 1.25;
     // 走っている車から飛び降りた: 地面に当たったときにけが（水に落ちればけがなし）

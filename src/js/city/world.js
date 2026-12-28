@@ -552,7 +552,7 @@ function surfH(x, z, u, mask, mm = 0, onRoad = false) {
   if (mask > 0) h += detailHeight(x, z) * mask;
   if (mm > 0) { h += mountainHeight(x, z, mm); if (!onRoad) for (let i = 0; i < terrainCuts.length; i++) h = terrainCuts[i](x, z, h); }
   if (u < 0.36) h += (carve(x, z, h, onRoad) - h) * (1 - smooth(0.28, 0.36, u));
-  if (u >= 0.32) h = carvePond(x, z, h);
+  if (u >= 0.31) { h = carvePond(x, z, h); if (!onRoad) { const p = poolAt(x, z); if (p) return p.L - poolDepth(p, x) - CURB; } }
   return airBlend(x, z, h);
 }
 // 空港: 土地は平らに、まわり AF_M m で元の地形へなじませる
@@ -671,7 +671,56 @@ function pondOf(cx, cz) {
   c.pond = { kind: 4, x: px, z: pz, R0, L: hc + CURB - 0.3, bed: hc - 1.3, seed: hash01(cx, cz, 735) * 40 };
   return c.pond;
 }
-// 水: 水面の高さと種類（1 海 2 湖 3 川 4 池）。t は 1 未満が水の中
+// プール（リゾートのホテルと、高級住宅の裏庭）。x0..x1 が長い辺で、x0 側が浅く、階段で入れる
+// { x0, x1, z0, z1 水の四角、dk まわりの石だたみの幅 [x, z]、L 水面、d0 浅い側・d1 深い側の深さ }
+const NO_POOL = [];
+export function richLot(b, ir, i, n, j, m) { // 高級住宅の敷地と家の位置（districts.js の richHomes と共通）
+  const W = ir.x1 - ir.x0, H = ir.z1 - ir.z0;
+  const lx0 = ir.x0 + W * i / n, lx1 = ir.x0 + W * (i + 1) / n, lz0 = ir.z0 + H * j / m, lz1 = ir.z0 + H * (j + 1) / m;
+  const front = j === 0 ? -1 : 1, cx = (lx0 + lx1) / 2, cz = (lz0 + lz1) / 2; // front: 道の側
+  return { lx0, lx1, lz0, lz1, cz, front, fp: { x: cx + (hash01(Math.round(cx), Math.round(cz), 741) - 0.5) * 4, z: cz - front * 2, hx: Math.min(11, (lx1 - lx0) / 2 - 6), hz: Math.min(8, (lz1 - lz0) / 2 - 8), yaw: 0 } };
+}
+export function poolsOf(cx, cz) {
+  const c = cellInfo(cx, cz);
+  if (c.pools !== undefined) return c.pools;
+  c.pools = NO_POOL; // 下で地面の高さを聞く間は、プールなしの地面
+  const b = c.block;
+  if (!b || c.park || (c.dist !== 'resort' && c.dist !== 'rich')) return NO_POOL;
+  const sw = b.sw, ir = { x0: b.x0 + (b.W ? sw : 0) + 0.5, x1: b.x1 - (b.E ? sw : 0) - 0.5, z0: b.z0 + (b.S ? sw : 0) + 0.5, z1: b.z1 - (b.N ? sw : 0) - 0.5 };
+  const W = ir.x1 - ir.x0, H = ir.z1 - ir.z0, out = [];
+  if (c.fac && W >= 40 && H >= 40) return NO_POOL; // 施設の街区
+  const add = (x, z, hx, hz, dkx, dkz, d0, d1) => {
+    let lo = 1e9, hi = -1e9;
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 2; j++) { const h = smoothHeightAt(x + (i / 2 - 1) * hx, z + (j - 1) * hz) + CURB; lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    if (hi - lo > 0.9) return; // 坂の土地には作らない
+    out.push({ kind: 5, x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, dk: [dkx, dkz], L: lo - 0.12, d0, d1 });
+  };
+  if (c.dist === 'resort') {
+    const ax = W >= H;
+    if ((ax ? H : W) >= 46) add(ax ? (ir.x0 + ir.x1) / 2 : ir.x0 + 34, ax ? ir.z0 + 34 : (ir.z0 + ir.z1) / 2, 9, 4, 3, 2, 1.1, 2.4);
+  } else {
+    const n = W > 60 ? 2 : 1, m = H > 60 ? 2 : 1;
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+      const q = richLot(b, ir, i, n, j, m), pz = q.fp.z - q.front * (q.fp.hz + 6);
+      if (q.fp.hx < 5 || q.fp.hz < 4 || Math.abs(pz - q.cz) >= (q.lz1 - q.lz0) / 2 - 3) continue;
+      add(q.fp.x, pz, 5, 2.5, 1, 1, 1.0, 1.9);
+    }
+  }
+  return c.pools = out.length ? out : NO_POOL;
+}
+function poolAt(x, z) {
+  const P = poolsOf(Math.floor(x / G), Math.floor(z / G));
+  for (let i = 0; i < P.length; i++) { const p = P[i]; if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return p; }
+  return null;
+}
+// プールの底の深さ: 浅い側に 3 段の階段、まん中から深い側へなだらかに下がる
+export const POOL_STEP = 0.45;
+export function poolDepth(p, x) {
+  const d = x - p.x0, k = Math.floor(d / POOL_STEP);
+  return k < 3 ? p.d0 * (k + 1) / 4 : p.d0 + (p.d1 - p.d0) * clamp01((d / (p.x1 - p.x0) - 0.35) / 0.4);
+}
+const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
+// 水: 水面の高さと種類（1 海 2 湖 3 川 4 池 5 プール）。t は 1 未満が水の中
 export const WQ = { kind: 0, level: -1e9, t: 99, src: null };
 export function waterAt(x, z) {
   WQ.kind = 0; WQ.level = -1e9; WQ.t = 99; WQ.src = null;
@@ -685,6 +734,8 @@ export function waterAt(x, z) {
   if (rv && rv.d < rv.hw) { WQ.kind = 1; WQ.level = SEA_Y; WQ.t = rv.d / rv.hw; return WQ; }
   const pd = pondOf(Math.floor(x / G), Math.floor(z / G));
   if (pd) { const t = lakeT(pd, x, z); if (t < 1) { WQ.kind = 4; WQ.level = pd.L; WQ.t = t; WQ.src = pd; return WQ; } }
+  const pl = poolAt(x, z);
+  if (pl) { WQ.kind = 5; WQ.level = pl.L; WQ.t = 0; WQ.src = pl; return WQ; }
   return null;
 }
 // 岸の近くなら、その水の水面（色分け・木を置かない判定用）

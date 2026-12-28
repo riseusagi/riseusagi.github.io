@@ -1,6 +1,6 @@
 // 地区ごとの街区の作り（旧市街・繁華街・工業地帯・港・団地・高級住宅街・下町・リゾート）と施設
 // ChunkManager のメソッドとして chunks.js から取りこむ（this = ChunkManager）
-import { smoothHeightAt, CURB } from './world.js';
+import { smoothHeightAt, CURB, poolsOf, poolDepth, richLot, POOL_STEP } from './world.js';
 import { TILE, roadU } from './textures.js';
 import { makeStatic, l2w, n2w, setTile, walls, roofTop, boxPart, gable, minGround } from './chunks.js';
 import { heliportOf, buildHeliport } from './heliport.js';
@@ -59,6 +59,54 @@ function paint(B, xa, za, xb, zb, col, dy = 0.025) {
     const x0 = xa + (xb - xa) * i / nx, x1 = xa + (xb - xa) * (i + 1) / nx, z0 = za + (zb - za) * j / nz, z1 = za + (zb - za) * (j + 1) / nz;
     mb.face([x0, gy(x0, z0) + dy, z0], [x1, gy(x1, z0) + dy, z0], [x1, gy(x1, z1) + dy, z1], [x0, gy(x0, z1) + dy, z1], 0, 1, 0,
       [x0 / 3, z0 / 3, x1 / 3, z0 / 3, x1 / 3, z1 / 3, x0 / 3, z1 / 3]);
+  }
+}
+// プール（形は world.js の poolsOf）: 石だたみ・ふち石・タイルの壁と底・階段・はしご・水面
+function poolMesh(B, p) {
+  const w = B.walk, { x0, x1, z0, z1, L } = p, ex = p.dk[0], ez = p.dk[1], lane = x1 - x0 > 12;
+  const strip = (xa, za, xb, zb, col, dy) => { // 地面にそう板（6m ごと）
+    const nx = Math.max(1, Math.ceil((xb - xa) / 6)), nz = Math.max(1, Math.ceil((zb - za) / 6)); w.col = col;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = xa + (xb - xa) * i / nx, b = xa + (xb - xa) * (i + 1) / nx, c = za + (zb - za) * j / nz, d = za + (zb - za) * (j + 1) / nz;
+      w.face([a, gy(a, c) + dy, c], [b, gy(b, c) + dy, c], [b, gy(b, d) + dy, d], [a, gy(a, d) + dy, d], 0, 1, 0, [a / 3, c / 3, b / 3, c / 3, b / 3, d / 3, a / 3, d / 3]);
+    }
+  };
+  const ring = (o0x, o0z, o1, col, dy) => { strip(x0 - o0x, z0 - o0z, x1 + o0x, z0 - o1, col, dy); strip(x0 - o0x, z1 + o1, x1 + o0x, z1 + o0z, col, dy); strip(x0 - o0x, z0 - o1, x0 - o1, z1 + o1, col, dy); strip(x1 + o1, z0 - o1, x1 + o0x, z1 + o1, col, dy); };
+  ring(ex, ez, 0.2, [0.93, 0.9, 0.84], 0.03);
+  ring(0.35, 0.35, 0, [1.12, 1.12, 1.1], 0.05); // ふち石
+  const TL = [0.62, 1.0, 1.12], DK = [0.16, 0.42, 0.72], S = 0.8; // 小さなタイル
+  const bot = (x) => L - poolDepth(p, x), rim = (x, z) => gy(x, z) + 0.05;
+  // 長い辺にそった切れ目: 階段、浅い所、坂、深い所
+  const cut = [x0]; for (let k = 1; k <= 3; k++) cut.push(x0 + k * POOL_STEP);
+  const W = x1 - x0; cut.push(x0 + W * 0.35, x0 + W * 0.55, x0 + W * 0.75, x1);
+  for (let k = 0; k < cut.length - 1; k++) {
+    const a = cut[k], b = cut[k + 1], ya = bot(a + 1e-4), yb = bot(b - 1e-4);
+    const bed = (c, d, col) => { w.col = col; w.face([a, ya, c], [b, yb, c], [b, yb, d], [a, ya, d], 0, 1, 0, [a / S, c / S, b / S, c / S, b / S, d / S, a / S, d / S]); };
+    if (lane && k >= 3) { const c1 = z0 + (z1 - z0) / 3, c2 = z0 + (z1 - z0) * 2 / 3, q = 0.13; bed(z0, c1 - q, TL); bed(c1 - q, c1 + q, DK); bed(c1 + q, c2 - q, TL); bed(c2 - q, c2 + q, DK); bed(c2 + q, z1, TL); }
+    else bed(z0, z1, k < 3 ? [0.8, 1.08, 1.12] : TL);
+    if (k < 3) { const y2 = bot(b + 1e-4); w.col = [0.5, 0.85, 1.0]; w.face([b, y2, z0], [b, y2, z1], [b, yb, z1], [b, yb, z0], 1, 0, 0, [z0 / S, y2 / S, z1 / S, y2 / S, z1 / S, yb / S, z0 / S, yb / S]); }
+    for (const [z, n] of [[z0, 1], [z1, -1]]) { // 長い壁（水ぎわに濃い青の帯）
+      const g = L - 0.16;
+      w.col = TL; w.face([a, ya, z], [b, yb, z], [b, Math.max(yb, g), z], [a, Math.max(ya, g), z], 0, 0, n, [a / S, ya / S, b / S, yb / S, b / S, g / S, a / S, g / S]);
+      w.col = DK; w.face([a, g, z], [b, g, z], [b, rim(b, z), z], [a, rim(a, z), z], 0, 0, n, [a / S, g / S, b / S, g / S, b / S, rim(b, z) / S, a / S, rim(a, z) / S]);
+    }
+  }
+  for (const [x, n, y] of [[x0, 1, bot(x0 + 1e-4)], [x1, -1, bot(x1 - 1e-4)]]) {
+    const g = L - 0.16;
+    w.col = TL; w.face([x, y, z0], [x, y, z1], [x, g, z1], [x, g, z0], n, 0, 0, [z0 / S, y / S, z1 / S, y / S, z1 / S, g / S, z0 / S, g / S]);
+    w.col = DK; w.face([x, g, z0], [x, g, z1], [x, rim(x, z1), z1], [x, rim(x, z0), z0], n, 0, 0, [z0 / S, g / S, z1 / S, g / S, z1 / S, rim(x, z1) / S, z0 / S, rim(x, z0) / S]);
+  }
+  // はしご（深い側）
+  const lz = z0 + 1.1, top = gy(x1, lz) + 0.75, ST = [0.95, 0.97, 1.0];
+  for (const o of [-0.25, 0.25]) { cbox(w, { x: x1 - 0.12, z: lz + o, hx: 0.025, hz: 0.025, yaw: 0 }, L - 1.1, top, ST); cbox(w, { x: x1 + 0.12, z: lz + o, hx: 0.24, hz: 0.025, yaw: 0 }, top - 0.05, top, ST); cbox(w, { x: x1 + 0.34, z: lz + o, hx: 0.025, hz: 0.025, yaw: 0 }, gy(x1 + 0.34, lz), top, ST); }
+  for (let k = 0; k < 4; k++) cbox(w, { x: x1 - 0.12, z: lz, hx: 0.03, hz: 0.25, yaw: 0 }, L - 1.0 + k * 0.28, L - 0.96 + k * 0.28, ST);
+  // 水面（深さを頂点ごとに。50 を足すとプールの色になる）
+  const m = B.water; let pa = -1, pb = -1;
+  for (const x of [x0, x0 + POOL_STEP * 3, x0 + W * 0.35, x0 + W * 0.75, x1]) {
+    m.ex[0] = 50 + poolDepth(p, Math.min(x1 - 1e-4, x + 1e-4));
+    const a = m.v(x, L, z0, 0, 1, 0, x / 8, z0 / 8), b = m.v(x, L, z1, 0, 1, 0, x / 8, z1 / 8);
+    if (pa >= 0) m.quad(pa, pb, b, a);
+    pa = a; pb = b;
   }
 }
 // 駐車場（区画線つき）。along: 区画が並ぶ向き 'x' | 'z'
@@ -404,12 +452,9 @@ export const DistrictMethods = {
   richHomes(ch, info, B, ir) {
     const R = B.R, b = info.block;
     const W = ir.x1 - ir.x0, H = ir.z1 - ir.z0;
-    const n = W > 60 ? 2 : 1, m = H > 60 ? 2 : 1;
+    const n = W > 60 ? 2 : 1, m = H > 60 ? 2 : 1, pools = poolsOf(info.cx, info.cz);
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
-      const lx0 = ir.x0 + W * i / n, lx1 = ir.x0 + W * (i + 1) / n, lz0 = ir.z0 + H * j / m, lz1 = ir.z0 + H * (j + 1) / m;
-      const cx = (lx0 + lx1) / 2, cz = (lz0 + lz1) / 2, seed = R() * 100;
-      const front = j === 0 ? -1 : 1; // 道の側
-      const fp = { x: cx + (R() - 0.5) * 4, z: cz - front * 2, hx: Math.min(11, (lx1 - lx0) / 2 - 6), hz: Math.min(8, (lz1 - lz0) / 2 - 8), yaw: 0 };
+      const { lx0, lx1, lz0, lz1, front, fp } = richLot(b, ir, i, n, j, m), seed = R() * 100; R();
       if (fp.hx < 5 || fp.hz < 4) continue;
       const yb = minGround(fp, CURB) - 0.3;
       if (R() < 0.55) {
@@ -428,11 +473,8 @@ export const DistrictMethods = {
         const cnp = { x: fp.x, z: fp.z + front * (fp.hz + 1.2), hx: 2.4, hz: 1.4, yaw: 0 }; slab(B.walk, cnp, yb + 6.4, yb + 6.8, [0.96, 0.95, 0.92]); this.deco(B, cnp, yb + 6.4, yb + 6.8);
       }
       // プール（家の裏）
-      const pz = fp.z - front * (fp.hz + 6);
-      if (Math.abs(pz - cz) < (lz1 - lz0) / 2 - 3) {
-        paint(B, fp.x - 6, pz - 3.5, fp.x + 6, pz + 3.5, [0.9, 0.88, 0.84], 0.03);
-        paint(B, fp.x - 5, pz - 2.5, fp.x + 5, pz + 2.5, [0.25, 0.65, 0.85], 0.05);
-      }
+      const pl = pools.find((p) => p.x0 < fp.x && p.x1 > fp.x && p.z0 > lz0 && p.z1 < lz1);
+      if (pl) poolMesh(B, pl);
       // 車寄せ・生け垣
       const edge = front < 0 ? lz0 : lz1;
       paint(B, fp.x + fp.hx - 3, Math.min(edge, fp.z + front * fp.hz), fp.x + fp.hx + 0.5, Math.max(edge, fp.z + front * fp.hz), [0.8, 0.78, 0.72], 0.02);
@@ -440,7 +482,10 @@ export const DistrictMethods = {
         if (Math.abs(x - (fp.x + fp.hx - 1.2)) < 2.5) continue;
         B.trees.bush.push({ x, y: gy(x, edge - front * 0.8), z: edge - front * 0.8, s: 0.75, yaw: R() * 6, r: 0.8, g: 1, b: 0.8 });
       }
-      for (let t = 0; t < 4; t++) this.tree(B, lx0 + 2 + R() * (lx1 - lx0 - 4), (front < 0 ? lz1 - 3 : lz0 + 3) - R() * 4 * -front, 0.8 + R() * 0.4, R() < 0.35);
+      for (let t = 0; t < 4; t++) {
+        const tx = lx0 + 2 + R() * (lx1 - lx0 - 4), tz = (front < 0 ? lz1 - 3 : lz0 + 3) - R() * 4 * -front, ts = 0.8 + R() * 0.4, tc = R() < 0.35;
+        if (!pl || tx < pl.x0 - 2 || tx > pl.x1 + 2 || tz < pl.z0 - 2 || tz > pl.z1 + 2) this.tree(B, tx, tz, ts, tc); // プールの上には植えない
+      }
       if (b) void 0;
     }
   },
@@ -518,8 +563,7 @@ export const DistrictMethods = {
     fascia(B.neon, along === 'x' ? fp.x : fp.x - 7, along === 'x' ? fp.z - 7 : fp.z, along === 'x' ? 0 : -1, along === 'x' ? -1 : 0, 7, yb + Hh - 3, yb + Hh - 0.7, FSI.hotel);
     // プールとパラソル
     const px = along === 'x' ? cxm : ir.x0 + 34, pz = along === 'x' ? ir.z0 + 34 : czm;
-    paint(B, px - 12, pz - 6, px + 12, pz + 6, [0.93, 0.9, 0.84], 0.03);
-    paint(B, px - 9, pz - 4, px + 9, pz + 4, [0.2, 0.68, 0.88], 0.05);
+    for (const p of poolsOf(info.cx, info.cz)) poolMesh(B, p);
     for (let k = 0; k < 6; k++) {
       const ux = px + (R() - 0.5) * 30, uz = pz + (R() < 0.5 ? -8 : 8) + (R() - 0.5) * 2;
       const y = gy(ux, uz);

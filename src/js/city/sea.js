@@ -92,11 +92,13 @@ export function makeWaterMaterial(uTime) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float wd;\nvarying float vWd;\nvarying vec3 vWatW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWd = wd;\nvWatW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    waterShader(sh, uTime, false, `wDep = vWd; wDeep = vec3(0.010, 0.045, 0.040); wShal = vec3(0.07, 0.17, 0.12);
-  wFoam = smoothstep(0.22, 0.04, vWd + wHt * 0.05) * 0.12;`);
+    waterShader(sh, uTime, false, `float pl = step(40.0, vWd); // プール（wd に 50 を足してある）: 澄んだ青い水、底まで透けて、光のあみ目がゆれる
+  wDep = mix(vWd, (vWd - 50.0) * 0.26, pl); wDeep = mix(vec3(0.010, 0.045, 0.040), vec3(0.01, 0.20, 0.30), pl); wShal = mix(vec3(0.07, 0.17, 0.12), vec3(0.05, 0.38, 0.46), pl);
+  if (pl > 0.5) { float n1 = texture2D(uRip, p / 5.1 + t * vec2(0.035, 0.02)).b, n2 = texture2D(uRip, p.yx / 4.3 - t * vec2(0.025, 0.04)).b; wShal += vec3(0.30, 0.42, 0.40) * pow(1.0 - abs(n1 - n2), 14.0); wG *= 0.7; }
+  wFoam = (1.0 - pl) * smoothstep(0.22, 0.04, vWd + wHt * 0.05) * 0.12;`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWd;');
   };
-  mat.customProgramCacheKey = () => 'water2';
+  mat.customProgramCacheKey = () => 'water3';
   return mat;
 }
 

@@ -77,7 +77,7 @@ export class Leisure {
       const a = Math.random() * TAU, r = 45 + Math.random() * 170;
       const x = fx + Math.cos(a) * r, z = fz + Math.sin(a) * r;
       const q = waterAt(x, z);
-      if (!q || q.kind === 4) continue;
+      if (!q || q.kind >= 4) continue;
       const depth = q.level - heightAt(x, z);
       if (depth < (q.kind === 3 ? 1.15 : 1.0)) continue;
       if (this.boats.some((o) => (o.body.pos.x - x) ** 2 + (o.body.pos.z - z) ** 2 < 45 * 45)) continue;
