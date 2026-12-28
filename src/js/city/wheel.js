@@ -17,6 +17,7 @@ const ART = {
 };
 const pt = (r, a) => `${(Math.sin(a) * r).toFixed(2)} ${(-Math.cos(a) * r).toFixed(2)}`;
 function sector(ri, ro, a0, a1) { // すき間が内がわと外がわで同じ太さになる扇形
+  if (a1 - a0 > 6.28) return [ro, ri].map((r, i) => `M0 ${-r}A${r} ${r} 0 0 ${1 - i} 0 ${r}A${r} ${r} 0 0 ${1 - i} 0 ${-r}Z`).join(''); // 素手だけ: 1 周の輪
   const go = GAP / ro, gi = GAP / ri;
   return `M${pt(ro, a0 + go)}A${ro} ${ro} 0 0 1 ${pt(ro, a1 - go)}L${pt(ri, a1 - gi)}A${ri} ${ri} 0 0 0 ${pt(ri, a0 + gi)}Z`;
 }
@@ -41,26 +42,24 @@ export class WeaponWheel {
     this.pick();
   }
   step(dir) { // 開いている間のマウスホイール: 持っている武器を順に選ぶ
-    const L = this.list, n = L.length; let i = L.indexOf(this.sel || this.api.current());
-    do i = (i + dir + n) % n; while (!(L[i] in this.own));
-    const a = i * Math.PI * 2 / n; this.x = Math.sin(a) * 60; this.y = -Math.cos(a) * 60; this.pick();
+    const L = this.list, n = L.length; const i = (L.indexOf(this.sel || this.api.current()) + dir + n) % n, a = i * Math.PI * 2 / n; this.x = Math.sin(a) * 60; this.y = -Math.cos(a) * 60; this.pick();
   }
   release(cancel = false) {
     clearTimeout(this.timer); if (!this.down) return;
     this.down = false;
     if (!this.open) { if (!cancel) this.api.next(this.dir); return; }
     this.open = false; this.el.classList.remove('in'); this.el.hidden = true;
-    if (!cancel && this.sel && this.sel in this.own) this.api.set(this.sel);
+    if (!cancel && this.sel) this.api.set(this.sel);
   }
   show() {
     if (!this.down || this.open) return;
     clearTimeout(this.timer); this.open = true;
     const G = this.own = { fist: 1, ...this.api.guns() }, C = this.api.clip(), cur = this.api.current();
-    this.list = WEAPON_ORDER.filter((w) => !WEAPONS[w].secret || w in G);
-    const n = this.list.length, st = Math.PI * 2 / n, iw = n > 7 ? 82 : 91;
+    this.list = WEAPON_ORDER.filter((w) => w in G); // 持っている武器だけ。上から時計回りに等分
+    const n = this.list.length, st = Math.PI * 2 / n, iw = n > 7 ? 82 : n > 5 ? 91 : 104;
     const slots = this.list.map((w, i) => {
-      const W = WEAPONS[w], a = i * st, m = (RO + RI) / 2, x = Math.sin(a) * m, y = -Math.cos(a) * m, own = w in G, num = W.melee ? '∞' : own ? `${C[w] ?? Math.min(W.mag, G[w])}<tspan class="r"> / ${Math.max(0, G[w] - (C[w] ?? Math.min(W.mag, G[w])))}</tspan>` : '未所持';
-      return `<g class="s${own ? '' : ' no'}${own && !W.melee && !G[w] ? ' dry' : ''}${w === cur ? ' cur' : ''}" data-w="${w}"><path class="bg" d="${sector(RI, RO, a - st / 2, a + st / 2)}"/><path class="rim" d="${sector(RO + 5, RO + 9, a - st / 2, a + st / 2)}"/>
+      const W = WEAPONS[w], a = i * st, m = (RO + RI) / 2, x = Math.sin(a) * m, y = -Math.cos(a) * m, num = W.melee ? '∞' : `${C[w] ?? Math.min(W.mag, G[w])}<tspan class="r"> / ${Math.max(0, G[w] - (C[w] ?? Math.min(W.mag, G[w])))}</tspan>`;
+      return `<g class="s${!W.melee && !G[w] ? ' dry' : ''}${w === cur ? ' cur' : ''}" data-w="${w}"><path class="bg" d="${sector(RI, RO, a - st / 2, a + st / 2)}"/><path class="rim" d="${sector(RO + 5, RO + 9, a - st / 2, a + st / 2)}"/>
         <svg x="${(x - iw / 2).toFixed(1)}" y="${(y - iw * 0.2 - 9).toFixed(1)}" width="${iw}" height="${iw * 0.4}" viewBox="0 0 120 48">${weaponArt(w)}</svg><text class="am" x="${x.toFixed(1)}" y="${(y + 25).toFixed(1)}">${num}</text></g>`;
     }).join('');
     const S = Math.min(470, this.box.clientHeight * 0.88, this.box.clientWidth * 0.94);
@@ -77,12 +76,12 @@ export class WeaponWheel {
     if (w === this.sel) return;
     this.sel = w; if (w && this.touch && navigator.vibrate) navigator.vibrate(6);
     for (const g of this.g) g.classList.toggle('on', g.dataset.w === w);
-    const v = w || this.api.current(), W = WEAPONS[v], own = v in this.own, C = this.api.clip(), G = this.own;
+    const v = w || this.api.current(), W = WEAPONS[v], C = this.api.clip(), G = this.own;
     this.p.nm.textContent = W.name; this.p.nm.classList.toggle('long', W.name.length > 8); const cl = C[v] ?? Math.min(W.mag || 0, G[v] || 0);
-    this.p.am.innerHTML = W.melee ? '近接' : own ? `${cl}<tspan class="r"> / ${Math.max(0, G[v] - cl)}</tspan>` : '未所持';
+    this.p.am.innerHTML = W.melee ? '近接' : `${cl}<tspan class="r"> / ${Math.max(0, G[v] - cl)}</tspan>`;
     // 威力・連射・射程（いちばん強い武器を 1 とした目安）
     const f = (x) => Math.max(0.06, Math.min(1, x)), dmg = W.rocket ? 1 : f(Math.sqrt((W.dmg * (W.pellets || 1)) / 190)), sp = f(Math.sqrt(0.075 / W.rate)), rg = W.melee ? 0.04 : f(Math.sqrt(W.range / 620));
     this.p.bars.innerHTML = [['威力', dmg], ['連射', sp], ['射程', rg]].map(([t, k], i) => `<text x="-50" y="${25 + i * 15}">${t}</text><rect x="-20" y="${18.500 + i * 15}" width="70" height="5" rx="2.500"/><rect class="v" x="-20" y="${18.500 + i * 15}" width="${(70 * k).toFixed(1)}" height="5" rx="2.500"/>`).join('');
-    this.p.tip.textContent = !w ? '装備中' : !own ? 'ガンショップで買える' : v === this.api.current() ? '装備中' : '離して装備';
+    this.p.tip.textContent = v === this.api.current() ? '装備中' : '離して装備';
   }
 }

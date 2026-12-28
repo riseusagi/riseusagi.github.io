@@ -1356,13 +1356,11 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-wheel .am { font-size: 15px; } .oc-wheel .r { fill: #9fabc2; font-weight: 600; font-size: .8em; }
 .oc-wheel .cur .rim { fill: #5aa2ff; }
 .oc-wheel .dry .am { fill: #ff7a6a; }
-.oc-wheel .no svg { opacity: .26; } .oc-wheel .no .am { fill: #7f8aa0; font-size: 12px; }
 .oc-wheel .s { transition: transform .1s; }
 .oc-wheel .s.on { transform: scale(1.055); }
 .oc-wheel .on .bg { fill: #ffc62e; stroke: #fff0bd; } .oc-wheel .on .rim { fill: #ffc62e; }
 .oc-wheel .on .a { fill: #1a1608; } .oc-wheel .on .b { fill: #54430f; } .oc-wheel .on .c { stroke: #b98f1c; }
 .oc-wheel .on .am, .oc-wheel .on .r { fill: #2a2006; }
-.oc-wheel .on.no .bg { fill: #4a5266; stroke: #8d97ad; } .oc-wheel .on.no .rim { fill: #8d97ad; } .oc-wheel .on.no .am { fill: #dfe5f0; } .oc-wheel .on.no svg { opacity: .5; }
 .oc-wheel .ptr { fill: #ffc62e; }
 .oc-wheel .nm { font-size: 19px; } .oc-wheel .nm.long { font-size: 14.500px; }
 .oc-wheel .no2 { font-size: 27px; }
