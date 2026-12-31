@@ -17,12 +17,11 @@ function rng(seed) { let s = (seed >>> 0) || 1; return () => ((s = (s * 16807) %
 const boxInertia = (m, x, y, z) => new V(m / 3 * (y * y + z * z), m / 3 * (x * x + z * z), m / 3 * (x * x + y * y));
 const COLORS = [[3, 0.4, 0.3], [0.4, 2.6, 0.6], [0.5, 1, 3.2], [3, 2.4, 0.3], [2.6, 0.5, 2.8], [0.4, 2.6, 2.8], [3, 3, 3], [3, 1.2, 0.2]];
 
-const MAX_EV = { hanabi: 8, tornado: 3, hole: 3, kuubaku: 3, carrain: 1, money: 4 }, ROCKS = 14; // 同時に起こす出来事の数・1 秒に降らせる隕石の数（画面が重いときは減らして、あとに回す）
 export class Toys {
   constructor(GM, ctx) {
     this.GM = GM; this.ctx = ctx;
     this.objs = [];     // 置いた物
-    this.events = []; this.wait = []; this.rocks = 0; this.rockT = 1;   // 出来事
+    this.events = [];   // 出来事
     this.surfs = [];    // 面（ジャンプ台・トランポリン）
     this.falling = [];  // 空から落ちてくるお金
     this.serial = 0;
@@ -90,7 +89,7 @@ export class Toys {
     if (o.surf) { const i = this.surfs.indexOf(o.surf); if (i >= 0) this.surfs.splice(i, 1); }
     const i = this.objs.indexOf(o); if (i >= 0) this.objs.splice(i, 1);
   }
-  clear() { this.wait.length = 0; this.rocks = 0; while (this.objs.length) this.removeObj(this.objs[0]); for (const e of this.events) if (e.end) e.end(true); this.events.length = 0; }
+  clear() { while (this.objs.length) this.removeObj(this.objs[0]); for (const e of this.events) if (e.end) e.end(true); this.events.length = 0; }
   mesh(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
   }
@@ -262,7 +261,7 @@ export class Toys {
       e.t += dt; e.next -= dt;
       if (e.next <= 0 && e.t < 20) {
         e.next = 0.5 + r() * 0.6;
-        this.rocks++;
+        this.rock();
       }
       return e.t < 20;
     } };
@@ -439,8 +438,6 @@ export class Toys {
       try { go = e.update(dt); } catch (err) { console.warn(err); }
       if (!go) { if (e.end) e.end(); this.events.splice(i, 1); }
     }
-    if (this.wait.length) for (const code in MAX_EV) if (this.events.filter((e) => e.kind === code).length < MAX_EV[code]) { const i = this.wait.findIndex((w) => w[0] === code); if (i >= 0) this.run(...this.wait.splice(i, 1)[0]); }
-    this.rockT = Math.min(1, this.rockT + Math.min(dt * ROCKS, 0.3) * clamp((0.05 - dt) / 0.025, 0.12, 1)); if (this.rocks > 0 && this.rockT >= 1) { this.rockT -= 1; this.rocks--; this.rock(); }
     // 落ちてくるお金
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const f = this.falling[i]; f.vy -= 9.8 * dt; f.m.position.y += f.vy * dt;
@@ -762,13 +759,6 @@ export class Toys {
   // ---------------------------------------------------------------- 置く・起こす（チート・オンライン）
   // at: { x, z, yaw, s }。remote: ほかの人のチート（爆発・車・お金は持ち主が配るので、ここでは見た目と自分の物への効き目だけ）
   run(code, at, remote) {
-    const cap = MAX_EV[code]; // 重い出来事は同時に起こす数を区切り、残りは順番に起こす
-    if (cap && this.events.filter((e) => e.kind === code).length >= cap) { this.wait.push([code, at, remote]); return true; }
-    const n = this.events.length, ok = this.start(code, at, remote);
-    for (let i = n; i < this.events.length; i++) this.events[i].kind = code;
-    return ok;
-  }
-  start(code, at, remote) {
     const { x, z, yaw, s } = at;
     switch (code) {
       case 'ramp': this.ramp(x, z, yaw, false); break;
@@ -786,7 +776,7 @@ export class Toys {
       case 'clear': this.clear(); break;
       case 'meteor': if (!remote) this.meteors(x, z, s); break;
       case 'kuubaku': this.airstrike(x, z, yaw, remote); break;
-      case 'carrain': if (!remote) { this.carRain(); const e = { t: 0, update: (dt) => (e.t += dt) < 2.5 }; this.events.push(e); } break;
+      case 'carrain': if (!remote) this.carRain(); break;
       case 'money': if (!remote) this.moneyRain(); break;
       default: return false;
     }

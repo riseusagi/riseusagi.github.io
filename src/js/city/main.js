@@ -848,7 +848,7 @@ void main(){
   GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: 0, peace: false, fast: false, punch: false, rainbow: false, bakudan: false, boyon: false, fuwa: false, jet: false, teage: false, carjump: false, hml: false };
   // チートでしか出せないおもちゃ・乗り物（toys.js・funcars.js）
   const toys = GM.toys = new Toys(GM, {
-    makeCar: (type, x, z, yaw) => { try { const c = makeCar(type, CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, yaw, 0); traffic.adopt(c); return keepCar(c); } catch { return null; } },
+    makeCar: (type, x, z, yaw) => { try { const c = makeCar(type, CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, yaw, 0); traffic.adopt(c); return c; } catch { return null; } },
     key: (c) => !GM.paused && keys.has(c),
     touch,
   });
@@ -867,31 +867,13 @@ void main(){
     return { x: fp.x + Math.sin(yaw) * d + Math.cos(yaw) * u, z: fp.z + Math.cos(yaw) * d - Math.sin(yaw) * u, yaw };
   };
   // コードを N 回分入力（RP(N)F）しているあいだ、出す物が重ならないように横 7 列でずらす → [横, 奥]
-  const rep = { f: null, i: 0, n: 0, arm: 0, rides: [] };
+  const rep = { f: null, i: 0, arm: 0 };
   GM.repAt = (s) => { const i = rep.f ? rep.i : 0, c = i % 7; return [(c % 2 ? -1 : 1) * Math.ceil(c / 2) * s, (Math.floor(i / 7) % 9) * (s + 2)]; };
-  // チートで出した車が 60 台をこえたら、だれも乗っていない古い車から片づける（軽量化）
-  const cheatCars = [];
-  const keepCar = (c) => {
-    cheatCars.push(c);
-    for (let i = 0; cheatCars.length > 60 && i < cheatCars.length - 1;) { const o = cheatCars[i]; if (o === P.car || o.occupied) { i++; continue; } cheatCars.splice(i, 1); if (traffic.cars.includes(o)) traffic.remove(o); }
-    return c;
-  };
-  // 残りの回数を進める。1 コマで使う時間を区切って、止まって見えないようにする
-  const repStep = (ms) => {
-    let r = null; const t0 = performance.now();
-    while (rep.f && rep.i < rep.n) {
-      const n0 = rides.list.length; r = rep.f(); rep.i++;
-      if (rides.list.length > n0) { rep.rides.push(rides.list[rides.list.length - 1]); for (let i = 0; rep.rides.length > 20 && i < rep.rides.length - 1;) { const o = rep.rides[i]; if (o === P.car || o.occupied) { i++; continue; } rep.rides.splice(i, 1); if (rides.list.includes(o)) rides.remove(o); } }
-      if (performance.now() - t0 > ms) break;
-    }
-    if (rep.i >= rep.n) rep.f = null;
-    return r;
-  };
   const giveCar = (type, color) => {
     const s = beside(P.car ? 9 : 7);
     GM.seen(type);
     const c = makeCar(type, color, s.x, s.z, s.yaw, 0); c.owned = true; c.cheat = true; traffic.adopt(c); // cheat: オンラインでほかの人も乗れる
-    return keepCar(c);
+    return c;
   };
   // 島に隠してある物と NPC の飛行船（secrets.js）
   const secrets = GM.secrets = new Secrets(GM, {
@@ -1114,8 +1096,9 @@ void main(){
     rep.arm = 0;
     if (net.on && net.role === 'guest' && !net.cfg.cheats) return 'この部屋ではチートコードを使えない（ホストの設定）';
     if (n === 1 || ONCE.has(code)) return f();
-    if (rep.f) return '前のコードをまだ入力している途中';
-    Object.assign(rep, { f, i: 0, n }); const r = repStep(8);
+    // N 回分を、待たずにその場で全部実行する（回数が多いと画面が止まることがある）
+    let r = null; rep.f = f;
+    try { for (rep.i = 0; rep.i < n; rep.i++) r = f(); } finally { rep.f = null; }
     return r && `${r}（×${n.toLocaleString()}）`;
   };
   GM.camShake = (s) => { camS.shake = Math.max(camS.shake, s); };
@@ -2794,7 +2777,7 @@ void main(){
     traffic.update(dt, focus, camera, simTime, night, obstacles, srvC);
     police.update(dt);
     msHit.update(dt); // モビルスーツの体の当たり（人・車）
-    if (rep.f) repStep(net.on ? 0 : 6); toys.update(dt);
+    toys.update(dt);
     // 地震（チート JISHIN）: 画面がゆれ、まわりの車・物がはねる
     if (quakeT > 0) {
       quakeT -= dt;
