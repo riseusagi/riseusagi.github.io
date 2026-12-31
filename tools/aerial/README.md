@@ -8,3 +8,5 @@
    一部だけなら `const [昼, 夜] = await m.tile(x, z, 1.25)`（800m 四方。番号 = 座標 / 800）を `am_<x+100>_<z+100>` / `an_…` で保存
 3. `python tools/aerial/pack.py <元画像のフォルダ>` → `src/js/city/assets/map/` と `aerialidx.js`
 4. `public/js/city/_shoot.js` を消してから公開
+
+一部だけ変えたとき: 2 の「一部だけなら」で撮り、`python tools/aerial/patch.py <元画像のフォルダ> x,z …` で差し替える（引いた地図の段 1〜3 は変わらない）

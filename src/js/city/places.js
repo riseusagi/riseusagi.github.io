@@ -34,6 +34,11 @@ function sidePoint(b, k, inset) {
   void sw;
   return { x: mx, z: b.z0 + inset, fx: 0, fz: -1 };
 }
+// 裏武器屋: 歩道ではなく、駐車場の奥の建物の前（districts.js の msshop と同じ寸法）
+function msFront(b, k) {
+  const f = 'WNES'[k], r = 'ESWN'[k], D = k % 2 ? b.z1 - b.z0 : b.x1 - b.x0, i = (s) => (b['c' + s] ? b.sw : 0);
+  return i(f) + (D - i(f) - i(r)) * 0.8 - 5 - 3.2;
+}
 const shopCache = new Map();
 export function shopAt(cx, cz) {
   const key = cx * 100003 + cz;
@@ -51,7 +56,7 @@ export function shopAt(cx, cz) {
     if (kind && sides.length) {
       const k = sides[Math.floor(hash01(cx, cz, 556) * sides.length)];
       const car = SHOPS[kind].car;
-      const p = sidePoint(b, k, car ? -2.3 : b.sw - 0.7);
+      const p = sidePoint(b, k, car ? -2.3 : kind === 'ms' ? msFront(b, k) : b.sw - 0.7);
       r = { kind, cx, cz, x: p.x, z: p.z, fx: p.fx, fz: p.fz, k, ...SHOPS[kind] };
     }
   }

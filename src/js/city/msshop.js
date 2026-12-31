@@ -58,8 +58,8 @@ export class MsShops {
     const L = this.on.get(k).L, q = this.open(L), { x, y, z } = q, inside = (o, r) => Math.abs(o.x - x) < r && Math.abs(o.z - z) < r;
     for (const m of GM.police.mechs) if (m.own && m.empty && !m.pilot && inside(m.pos, H + 4)) m.gone = true; // 前に買った機体が乗ったまま
     for (const c of GM.allCars()) if (inside(c.body.pos, H + 2)) { const dx = c.body.pos.x - x, dz = c.body.pos.z - z, l = Math.hypot(dx, dz) || 1; c.body.v.set(dx / l * 14, 5, dz / l * 14); }
-    const m = make(x, z, L.yaw); m.pos.set(x, y - DEEP, z); m.rise = () => {}; this.job = { k, q, m, t: 0, s: 0 };
-    GM.faceView(Math.atan2(x - p.x, z - p.z), 0.02); return true;
+    const m = make(x, z, L.yaw + Math.PI); /* 店の前にいる人の方を向く */ m.pos.set(x, y - DEEP, z); m.rise = () => {}; this.job = { k, q, m, t: 0, s: 0 };
+    GM.faceView(Math.atan2(x - p.x, z - p.z), -0.1); return true;
   }
   layer(m, k) { if (m.m) m.m.root.traverse((o) => { if (o.isMesh) o.renderOrder = k; }); }
   finish() { const { m, q } = this.job; this.job = null; m.pos.y = q.y; m.rise = null; m.state = 'walk'; this.layer(m, 0); q.end(); } // 台は駐車場とぴったり同じ高さで止まるので、消しても見た目は変わらない
