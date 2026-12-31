@@ -1,4 +1,5 @@
 // チャンク（100m 四方）の生成・読み込み・破棄。道路・街区・建物・地形・木・小物・当たり判定
+import { towerBox } from './tower.js';
 import { PropPool } from './proppool.js';
 import * as THREE from 'three';
 import {
@@ -320,13 +321,14 @@ export class ChunkManager {
   }
   // 細い線分（カメラ用）が建物に当たる距離 (0..1)
   // pad: 建物の箱を太らせる量（カメラが壁にめり込まないように 0.4。弾は 0 で見た目どおり）
-  segmentHit(ax, ay, az, bx, by, bz, pad = 0.4) {
+  // steel: 塔の鉄骨にも当たるか（弾だけ。カメラと見通しは通りぬける）
+  segmentHit(ax, ay, az, bx, by, bz, pad = 0.4, steel = false) {
     let best = 1;
     const minX = Math.min(ax, bx), maxX = Math.max(ax, bx), minZ = Math.min(az, bz), maxZ = Math.max(az, bz);
     const minY = Math.min(ay, by), maxY = Math.max(ay, by);
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     const test = (s) => {
-      if (!s.building) return;
+      if (!s.building && !(steel && s.steel)) return;
       // 箱のローカル座標で slab テスト
       let t0 = 0, t1 = best;
       const ox = ax - s.c.x, oy = ay - s.c.y, oz = az - s.c.z;
@@ -427,6 +429,7 @@ export class ChunkManager {
     // 壊せる建物（wreck.js）。屋上ヘリポートのビルは中を歩けるので壊れない
     const own = (s) => s.building && !s.deco && s.c.x > x0 && s.c.x < x0 + G && s.c.z > z0 && s.c.z < z0 + G;
     ch.blds = B.statics.filter((s) => own(s) && !s.heliport); ch.bldsX = B.statics.filter((s) => s.building && !s.deco && (s.heliport || !own(s))); ch.decos = B.statics.filter((s) => s.deco);
+    if (B.tower) { ch.twS = B.tower; ch.blds.push(towerBox()); } // 街のシンボルの塔（towerwreck.js）
     ch.ladders = B.ladders.length ? B.ladders : null;
     if (this.M.water) { const wm = this.addMesh(grp, B.water, this.M.water, { receive: false }); if (wm) wm.renderOrder = 2; }
     const T = this.T, t = B.trees, FM = B.wild ? this.M.foliageWild : this.M.foliage;
@@ -1618,8 +1621,8 @@ export class ChunkManager {
     ch.ladL = ['base', 'top'].map((k) => this.pool.add(ch, ch.cx * G, ch.cz * G, g[k], this.M.prop, p[k], { cast: k === 'base' })).filter(Boolean);
   }
   // 建物が壊れたら、その梯子もなくす
-  dropLadders(ch) {
-    if (!ch.ladders || !ch.ladders.some((l) => l.s.dead)) return;
+  dropLadders(ch, all = false) {
+    if (!ch.ladders || !(all || ch.ladders.some((l) => l.s.dead))) return;
     ch.ladders = ch.ladders.filter((l) => !l.s.dead);
     if (!ch.props || !ch.ladL) return;
     for (const l of ch.ladL) { l.kind.lists.delete(l); l.kind.dirty = true; const i = ch.plists.indexOf(l); if (i >= 0) ch.plists.splice(i, 1); }

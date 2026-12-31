@@ -96,7 +96,7 @@ export class BlockWorld extends World {
 // boxes: [{ c: 世界の中心, h: [x, y, z], yaw }] から剛体を作る。yaw: 体の向き
 export function blockBody(boxes, yaw) {
   let M = 0; const o = new V();
-  for (const b of boxes) { b.m = 8 * b.h[0] * b.h[1] * b.h[2]; M += b.m; o.addScaledVector(b.c, b.m); }
+  for (const b of boxes) { b.m = 8 * b.h[0] * b.h[1] * b.h[2] * (b.d || 1); M += b.m; o.addScaledVector(b.c, b.m); }
   o.multiplyScalar(1 / M);
   const q = new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), yaw), qi = q.clone().invert(), I = new V(), shapes = [];
   for (const b of boxes) {

@@ -389,7 +389,7 @@ void main(){
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
   const wreck = GM.wreck = new Wreck(GM, scene, M, chunks); // 建物が壊れる（wreck.js）
-  wreck.onChange = (cx, cz, st) => farCity.record(cx, cz, st);
+  wreck.warm(); wreck.onChange = (cx, cz, st) => farCity.record(cx, cz, st);
   if (touch) wreck.q = 0.5;
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
   GM.save = save;
@@ -1227,7 +1227,7 @@ void main(){
     if (c.air && c.alt > 4 && !force) {
       P.car = null;
       P.pos.set(b.pos.x + b.ax[0].x * (g.W / 2 + 1.2), b.pos.y - 1.2, b.pos.z + b.ax[0].z * (g.W / 2 + 1.2));
-      P.vel.copy(b.v).multiplyScalar(0.85); P.onGround = false; P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
+      P.vel.copy(b.v).multiplyScalar(0.85); P.onGround = false; P.fling = true; P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       camS.yaw = P.yaw; camS.pitch = 0.3; camS.init = false;
       ui.toast(touch ? '飛び降りた！ 「ジャンプ」でパラシュート' : '飛び降りた！ Space でパラシュート', 3);
       doorSound();
@@ -1235,7 +1235,7 @@ void main(){
     }
     if (c.glider) { // たたむ。空中で手を放したら、勢いのまま落ちる（Space でパラシュート）
       const air = !c.landed && !c.thrown && c.alt > 3, vx = b.v.x, vz = b.v.z, vy = c.vy; P.car = null; P.yaw = c.yaw; P.pos.set(b.pos.x, b.pos.y - c.cgH + (c.landed ? 0.05 : 0.2), b.pos.z); P.pos.y = Math.max(P.pos.y, heightAt(P.pos.x, P.pos.z));
-      P.vel.set(vx, air ? vy : 0, vz); if (!air) P.vel.multiplyScalar(0.45); P.onGround = false; camS.yaw = P.yaw; camS.pitch = 0.18; camS.init = false; rides.remove(c);
+      P.vel.set(vx, air ? vy : 0, vz); if (!air) P.vel.multiplyScalar(0.45); else P.fling = true; P.onGround = false; camS.yaw = P.yaw; camS.pitch = 0.18; camS.init = false; rides.remove(c);
       if (air && c.alt > 9) ui.toast(touch ? '手を放した！ 「ジャンプ」でパラシュート' : '手を放した！ Space でパラシュート', 3); return;
     }
     P.vel.copy(b.v).multiplyScalar(fast ? 1 : 0); P.vel.y = 0; // 速く走っていれば車の速さをそのまま引き継ぐ
@@ -1245,7 +1245,7 @@ void main(){
     if (!c.boat && !c.special) traffic.adopt(c);
     else if (c.board && !force && !fast) rides.remove(c); // 手に持つ
     else { c.input.lift = 0; c.input.wheelie = 0; c.input.up = 0; c.input.down = 0; c.input.steer = 0; }
-    if (fast) { c.input.hand = 0; c.input.down = 0; const vx = P.vel.x, vz = P.vel.z; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); P.vel.x += vx; P.vel.z += vz; P.vel.y = 2.2; P.onGround = false; P.fallDmg = jumpOutDmg(c.speed); } // けがは地面に当たったとき
+    if (fast) { c.input.hand = 0; c.input.down = 0; const vx = P.vel.x, vz = P.vel.z; knockPlayer(new V(b.ax[0].x, 0, b.ax[0].z), 1, 1.6); P.vel.x += vx; P.vel.z += vz; P.vel.y = 2.2; P.onGround = false; P.fling = true; } // けがは地面に当たったときの速さで決まる
     camS.yaw = Math.atan2(b.ax[2].x, b.ax[2].z); camS.pitch = 0.18; camS.init = false;
     doorSound();
   }
@@ -1285,13 +1285,13 @@ void main(){
       P.pos.set(b.pos.x - b.ax[0].x * side, b.pos.y, b.pos.z - b.ax[0].z * side);
       P.yaw = Math.atan2(b.ax[2].x, b.ax[2].z);
       const air = c.air && (c.alt || 0) > 4;
-      if (air) { P.vel.copy(b.v).multiplyScalar(0.85); ui.toast(touch ? '飛び降りた！ 「ジャンプ」でパラシュート' : '飛び降りた！ Space でパラシュート', 3); }
+      if (air) { P.vel.copy(b.v).multiplyScalar(0.85); P.fling = true; ui.toast(touch ? '飛び降りた！ 「ジャンプ」でパラシュート' : '飛び降りた！ Space でパラシュート', 3); }
       else {
         P.pos.y = Math.max(P.pos.y - 0.4, heightAt(P.pos.x, P.pos.z));
         const sp = c.speed || 0;
         if (sp > 7) { // 走っている車から飛び降りる: 運転席と同じく転がって大けが
           P.vel.copy(b.v); P.vel.y = 0; // 車の速さをそのまま引き継ぐ
-          const vx = P.vel.x, vz = P.vel.z; knockPlayer(new V(-b.ax[0].x, 0, -b.ax[0].z), 1, 1.6); P.vel.x += vx; P.vel.z += vz; P.vel.y = 2.2; P.fallDmg = jumpOutDmg(sp); // けがは地面に当たったとき
+          const vx = P.vel.x, vz = P.vel.z; knockPlayer(new V(-b.ax[0].x, 0, -b.ax[0].z), 1, 1.6); P.vel.x += vx; P.vel.z += vz; P.vel.y = 2.2; P.fling = true; // けがは地面に当たったときの速さで決まる
         } else P.vel.set(0, 0, 0);
       }
       P.onGround = false;
@@ -2125,7 +2125,10 @@ void main(){
     if (run) P.crouch = false;
     const tvx = dx * sp * mag, tvz = dz * sp * mag;
     const kk = P.onGround ? 1 - Math.exp(-(mag > 0 ? 10 : 14) * dt) : 1 - Math.exp(-(GM.cheats.jet ? 5 : 1.5) * dt);
-    if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
+    if (P.fling && !P.onGround && !P.swim && !GM.cheats.jet) { // 乗り物から飛び出した: 勢いは空気抵抗でだけ少しずつ減る。入力は軽い向きの修正（勢いは止めない）
+      const f = 1 / (1 + 0.0032 * Math.hypot(P.vel.x, P.vel.z) * dt); P.vel.x *= f; P.vel.z *= f;
+      if (P.ragT <= 0 && !P.dead && !P.chute && mag > 0) { const a = Math.min(5 * dt, Math.max(0, sp * mag - P.vel.x * dx - P.vel.z * dz)); P.vel.x += dx * a; P.vel.z += dz * a; }
+    } else if (P.ragT <= 0 && !P.dead) { P.vel.x += (tvx - P.vel.x) * kk; P.vel.z += (tvz - P.vel.z) * kk; }
     else if (P.onGround) { const f = 1 - Math.exp(-4 * dt); P.vel.x -= P.vel.x * f; P.vel.z -= P.vel.z * f; }
     // Space: 地面ではジャンプ。空中（ジャンプ中）にもう一度押すと、目の前に手の届く段差があればよじ登る
     const jumpKey = can && pressed.has('Space');
@@ -2170,15 +2173,21 @@ void main(){
       else if (fwd && q > 0.4) vy = -sp * Math.sin(Math.min(1.4, q)); else if (fwd && dep > 0.3) vy = Math.min(dep * 3, sp * Math.sin(clamp(-q, 0, 1.4)));
       swimV = vy; P.vel.y += (vy - P.vel.y) * (1 - Math.exp(-4 * dt)) + 9.81 * dt;
     }
-    const vyBefore = P.vel.y;
+    const vyBefore = P.vel.y, vhBefore = Math.hypot(P.vel.x, P.vel.z);
     const sx0 = P.pos.x, sy0 = P.pos.y, sz0 = P.pos.z;
     const hit = moveHuman(chunks, P, dt, cars);
     // 潜ったままプールの壁に当たった: 地面の上へ飛び出さず、壁で止まる（水面まで上がればふちに上がれる）
     if (P.swim && wq.kind === 5 && wl - 1.25 - sy0 > 0.35 && P.pos.y - sy0 > 0.7) { P.pos.set(sx0, Math.max(sy0 + swimV * dt, heightAt(sx0, sz0)), sz0); P.vel.set(0, swimV, 0); }
     // 水は落下のけがを軽くする: 泳げる深さ（1.25m）なら無傷、浅瀬は深さのぶんだけ減る
     const wetD = wq && P.pos.y < wl ? wl - heightAt(P.pos.x, P.pos.z) : 0, hurtK = wetD >= 1.25 ? 0 : 1 - Math.max(0, wetD) / 1.25;
-    // 走っている車から飛び降りた: 地面に当たったときにけが（水に落ちればけがなし）
-    if (P.fallDmg > 0 && (P.onGround || P.swim || P.dead)) { if (P.onGround && !P.swim && !P.dead) { if (hurtK > 0) GM.damagePlayer(P.fallDmg * hurtK); GM.thud(P.pos, Math.min(30, P.fallDmg * 0.3)); } P.fallDmg = 0; }
+    // 乗り物から飛び降りた: 地面に着いたときの横の速さでけがをする（パラシュートで勢いを落としていれば無傷、水に落ちてもけがなし）
+    if (P.fling && (P.onGround || P.swim || P.dead)) {
+      P.fling = false;
+      if (P.onGround && !P.swim && !P.dead && vhBefore > (P.chute ? 13 : 7)) {
+        const d = jumpOutDmg(vhBefore); if (P.ragT < 1.2) { P.ragT = 1.2; P.person.lieDir = 1; P.aim = false; }
+        if (hurtK > 0) GM.damagePlayer(d * hurtK); GM.thud(P.pos, Math.min(30, d * 0.3));
+      }
+    }
     if (P.swim) P.onGround = true;
     if (wq && wq.kind === 1) {
       const pcd = coastDist(P.pos.x, P.pos.z);
@@ -2257,7 +2266,7 @@ void main(){
   let ladHint = null;
   function grabLadder(h, auto) {
     const l = h.l; ladHint = null; if (P.em) P.em = null;
-    P.climb = { lad: l, t: 0, from: P.pos.clone(), yaw0: P.yaw, down: h.mode === 'down', hold: auto ? 1 : 2, snd: 0 };
+    P.climb = { lad: l, t: 0, from: P.pos.clone(), yaw0: P.yaw, y1: l.y1, down: h.mode === 'down', hold: auto ? 1 : 2, snd: 0 };
     P.vel.set(0, 0, 0); P.crouch = false; P.aim = false; P.touchAim = false;
   }
   function leaveLadder(push) {
@@ -2268,7 +2277,7 @@ void main(){
   function ladderStep(dt, mz, mag, run) {
     const C = P.climb, l = C.lad, ps = P.person;
     if (P.dead || P.ragT > 0 || P.car || P.mech || P.pass) { P.climb = null; ps.ladder = 0; return false; }
-    if (l.s.dead) { leaveLadder(false); P.onGround = false; return false; } // 建物が壊れて梯子も落ちた
+    if (l.s.dead || l.y1 < C.y1 && P.pos.y > l.y1 - 0.6) { leaveLadder(false); P.onGround = false; return false; } // 建物が壊れて梯子も落ちた
     const cx = l.x + l.nx * LAD_OUT, cz = l.z + l.nz * LAD_OUT, yaw = Math.atan2(-l.nx, -l.nz), topY = l.y1 - 1.05;
     let v = 0;
     ps.sit = 0; ps.bike = 0; ps.chute = 0; ps.lie = 0; ps.air = 0; ps.crouch = 0; ps.speed = 0; ps.aim = 0; ps.climb = 0; ps.gun = 0;
@@ -2306,7 +2315,10 @@ void main(){
   // 塔のエレベーター（tower.js）。乗っている間は体を動かさず、かごと一緒に運ぶ
   function liftStep(dt) {
     const ps = P.person;
-    if (P.dead || P.ragT > 0 || P.car || P.mech || P.pass || !tower.ride) { P.climb = null; tower.ride = null; return false; }
+    if (P.dead || P.ragT > 0 || P.car || P.mech || P.pass || !tower.ride) {
+      const a = tower.at; if (!tower.lift && Math.abs(P.pos.x - a.x) < 1.6 && Math.abs(P.pos.z - a.z) < 1.6) { P.pos.z = a.z - 3.3; P.vel.set(0, 0, -1.5); P.onGround = false; } // 乗っている間に壊れた: 外へ放り出される
+      P.climb = null; tower.ride = null; return false;
+    }
     const st = tower.ride.st, on = tower.step(dt, P.pos), w = on && st !== 'go' && tower.ride.t < 0.9 && tower.ride.t > 0;
     if (st !== 'go') { let d = ((st === 'in' ? 0 : Math.PI) - P.yaw) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; P.yaw += d * Math.min(1, dt * 9); }
     P.vel.set(0, 0, 0); P.onGround = true; P.airVy = 0; P.swim = false;

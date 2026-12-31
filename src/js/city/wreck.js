@@ -9,6 +9,7 @@ import { MeshBuilder } from './meshbuilder.js';
 import { TILE } from './textures.js';
 import { makeStatic } from './chunks.js';
 import { boxBox, BB } from './physics.js';
+import { openTower, supportTower, towerBoxes, towerRest, towerBands, warmTower, nearSteel } from './towerwreck.js';
 import { BlockWorld, blockBody, msBody } from './blocks.js';
 
 const V = THREE.Vector3;
@@ -29,7 +30,7 @@ function touch(a, b, g) {
   return true;
 }
 // 凸多角形を軸 a の値 m で 2 つに切る
-function cut(P, a, m) {
+export function cut(P, a, m) {
   const L = [], H = [];
   for (let i = 0; i < P.length; i++) {
     const p = P[i], q = P[(i + 1) % P.length], dp = p[a] - m, dq = q[a] - m;
@@ -115,7 +116,9 @@ export class Wreck {
     X.S.forEach((s, i) => {
       if (off(s)) return;
       const c = X.cl[i]; if (done.has(c)) return; done.add(c);
-      let W = X.W.get(c); if (!W) { W = this.open(ch, X, c); this.fresh.add(W); } // 元の見た目から外したので、1 マスも壊れなくても必ず作り直す
+      let W = X.W.get(c);
+      if (s.tower && !W) { W = this.open(ch, X, c, false); if (!this.bite(W, h)) return; X.W.set(c, W); this.fresh.add(W); out.push(W); return; } // 塔: 鉄骨のすき間を抜けただけなら、何もしない
+      if (!W) { W = this.open(ch, X, c); this.fresh.add(W); } // 元の見た目から外したので、1 マスも壊れなくても必ず作り直す
       if (this.bite(W, h)) out.push(W);
     });
     return out;
@@ -149,7 +152,8 @@ export class Wreck {
     });
   }
   // 建物をマスに分け、街区のメッシュから三角形を抜きとる
-  open(ch, X, c) {
+  open(ch, X, c, keep = true) {
+    if (X.S[c].tower) { const W = openTower(ch, c, this.GM.tower); if (keep) X.W.set(c, W); return W; }
     if (!X.own) X.own = this.owners(ch, X);
     const W = { ch, G: [], n: 0, polys: [], meshes: [], sts: [], falling: 0, fallAt: 0, id: c, last: null };
     const map = new Map();
@@ -226,7 +230,7 @@ export class Wreck {
   bite(W, h) {
     let n = 0;
     for (const Q of W.G) {
-      const g = this.grid(Q, h[0], h[1], h[2]), R = h[3], cs = Q.cs, z = h.length > 6 ? this.grid(Q, h[4], h[5], h[6]) : g;
+      const g = this.grid(Q, h[0], h[1], h[2]), R = h[3] * (W.tw && h.length < 7 ? 0.8 : 1), cs = Q.cs, z = h.length > 6 ? this.grid(Q, h[4], h[5], h[6]) : g;
       const lo = g.map((v, a) => Math.max(0, Math.floor(Math.min(v, z[a]) - R * 1.2 / cs[a]))), hi = g.map((v, a) => Math.min(Q.n[a] - 1, Math.floor(Math.max(v, z[a]) + R * 1.2 / cs[a])));
       const D = g.map((v, a) => (z[a] - v) * cs[a]), L2 = D[0] * D[0] + D[1] * D[1] + D[2] * D[2];
       for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) for (let i = lo[0]; i <= hi[0]; i++) {
@@ -243,11 +247,13 @@ export class Wreck {
         const c = m.map((v, a) => Math.min(Q.n[a] - 1, Math.floor(v))), q = c[0] + Q.n[0] * (c[2] + Q.n[2] * c[1]);
         if (!Q.dead[q]) { Q.dead[q] = 1; n++; }
       }
+      if (W.tw && !n) { const q = nearSteel(Q, g, z, R); if (q >= 0) { Q.dead[q] = 1; n++; } }
     }
     return n;
   }
   // 支えを調べる。落ちるマス（1）の並び。落ちるものがなければ null。全体が持たなければ .all = true
   support(W, first = false) {
+    if (W.tw) return supportTower(W);
     const D = new Uint8Array(W.n).fill(9), weak = [], info = new Array(W.n);
     let deadV = 0;
     for (const Q of W.G) {
@@ -307,7 +313,7 @@ export class Wreck {
   stash(ch) {
     if (!ch.wr || !ch.wr.W.size) return;
     const key = this.chunks.key(ch.cx, ch.cz), L = [];
-    for (const [id, W] of ch.wr.W) { if (W.fallAt) { this.settle(W); W.fallAt = 0; } this.wait.delete(W); this.dirty.delete(W); L.push([id, W.n, this.bits8(W)]); }
+    for (const [id, W] of ch.wr.W) { if (W.fallAt) { this.settle(W); W.fallAt = 0; } this.wait.delete(W); this.dirty.delete(W); L.push([id, W.n, this.bits8(W)]); if (W.tw && ch.base) this.drawTower(W); } // 塔は街区を読んでいなくても見えるので、最後の形を残す
     this.masks.set(key, { at: (this.store.get(key) || []).length, L });
   }
 
@@ -364,27 +370,27 @@ export class Wreck {
 
   // ------------------------------------------------------------ 見た目と当たり箱を作る
   // on(id): 描くマスか。lay: 階ごとに三角形を分ける（上から順に消していくため）
-  shape(W, on, ox, oz, { rubble = false, lay = false, free = false } = {}) {
+  shape(W, on, ox, oz, { rubble = false, lay = false, free = false, polys = W.polys } = {}) {
     const mk = (o) => { const b = new MeshBuilder(o); b.ox = ox; b.oz = oz; return b; };
     const B = [mk({ color: true, extra: 'atile' }), mk({ color: true }), mk({ color: true })], tl = [];
     const lays = [];
     W.G.forEach((Q, gi) => {
-      const [nx, ny, nz] = Q.n, A = nx * nz, cs = Q.cs, s = Q.s, st = new Uint8Array(nx * ny * nz), cc = new Map();
+      const [nx, ny, nz] = Q.n, A = nx * nz, cs = Q.cs, s = Q.s, st = new Uint8Array(nx * ny * nz), cc = new Map(), jg = W.tw ? 0.45 : 0.62;
       const is = (i, j, k) => i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && st[i + nx * (k + nz * j)] > 0;
       let any = false;
-      this.each(Q, (i, j, k, id, q) => { if ((free || !Q.dead[q]) && on(id)) { st[q] = 1; any = true; } });
+      this.each(Q, (i, j, k, id, q) => { if (Q.air && Q.air[q]) st[q] = 1; else if ((free || !Q.dead[q]) && on(id)) { st[q] = 1; any = true; } });
       const L0 = lays.length; if (lay) for (let j = 0; j < ny; j++) lays.push({ y: s.minY + (j + 1) * cs[1], s, end: 0 });
       if (any) {
         // 壊れたところのとなり（2）
         this.each(Q, (i, j, k, id, q) => {
-          if (st[q] !== 1) return;
+          if (st[q] !== 1 || (Q.air && Q.air[q])) return;
           for (let c = Math.max(0, j - 1); c <= Math.min(ny - 1, j + 1); c++) for (let b = Math.max(0, k - 1); b <= Math.min(nz - 1, k + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(nx - 1, i + 1); a++) if (!st[a + nx * (b + nz * c)]) { st[q] = 2; return; }
         });
         // マスの角: 壊れたところに触れる角はぎざぎざにずらし、すすで黒くする
         const corner = (i, j, k) => {
           const key = i + (nx + 1) * (k + (nz + 1) * j); let r = cc.get(key); if (r) return r;
           let d = 0; for (let c = 0; c < 2; c++) for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) { const u = i - a, v = j - c, w = k - b; if (u >= 0 && v >= 0 && w >= 0 && u < nx && v < ny && w < nz && !is(u, v, w)) d++; }
-          r = d ? [i && i < nx ? (h3(i, j, k, gi) - 0.5) * 0.62 : 0, j && j < ny ? (h3(j, k, i, gi + 7) - 0.5) * 0.5 : 0, k && k < nz ? (h3(k, i, j, gi + 3) - 0.5) * 0.62 : 0, 0.4] : [0, 0, 0, 1];
+          r = d ? [i && i < nx ? (h3(i, j, k, gi) - 0.5) * jg : 0, j && j < ny ? (h3(j, k, i, gi + 7) - 0.5) * 0.5 : 0, k && k < nz ? (h3(k, i, j, gi + 3) - 0.5) * jg : 0, 0.4] : [0, 0, 0, 1];
           cc.set(key, r); return r;
         };
         const T = [0, 0, 0, 0];
@@ -417,8 +423,9 @@ export class Wreck {
           if (x) { const h = hi.slice(); h[a] = mid - 1; split(P, x, lo, h); }
           if (y) { const l = lo.slice(); l[a] = mid; split(P, y, l, hi); }
         };
-        for (const P of W.polys) {
+        for (const P of polys) {
           if (P.g !== gi) continue;
+          if (P.lo) { split(P, P.v, P.lo, P.hi); continue; }
           const lo = [], hi = [];
           for (let a = 0; a < 3; a++) {
             let mn = Infinity, mx = -Infinity; for (const p of P.v) { if (p[a] < mn) mn = p[a]; if (p[a] > mx) mx = p[a]; }
@@ -427,6 +434,7 @@ export class Wreck {
           }
           split(P, P.v, lo, hi);
         }
+        if (W.tw) return; // 塔は鉄骨だけなので、中の断面はない
         // 中の断面と、つき出た床
         const C = TILE.CONCRETE, ex = [C.i, 7, 0, C.fl];
         this.each(Q, (i, j, k, id, q) => {
@@ -494,6 +502,7 @@ export class Wreck {
   rebuild(W) {
     const ch = W.ch; this.dirty.delete(W); this.fresh.delete(W); W.gone = 0; W.rT = this.GM.time; this.wake();
     if (this.chunks.get(ch.cx, ch.cz) !== ch || !ch.base) return;
+    if (W.tw) return this.drawTower(W);
     for (const m of W.meshes) { ch.base.remove(m); m.geometry.dispose(); }
     const { B } = this.shape(W, () => true, ch.cx * 100, ch.cz * 100, { rubble: !W.falling }), M = this.M;
     W.meshes = [[B[0], M.building, true], [B[1], M.neon, false], [B[2], M.walk, true]].map(([b, m, c]) => this.chunks.addMesh(ch.base, b, m, { cast: c })).filter(Boolean);
@@ -523,7 +532,19 @@ export class Wreck {
         add(makeStatic(p[0], g + h * 0.3, p[2], Q.cs[0] / 2, h * 0.3, Q.cs[2] / 2, yaw, { friction: 0.7 }));
       }
     }
-    if (this.onChange) this.onChange(ch.cx, ch.cz, ch.blds.filter((s) => !s.dead).concat(...[...ch.wr.W.values()].map((w) => w.sts.filter((s) => s.building))));
+    if (this.onChange) this.onChange(ch.cx, ch.cz, ch.blds.filter((s) => !s.dead && !s.tower).concat(...[...ch.wr.W.values()].map((w) => w.sts.filter((s) => s.building))));
+  }
+
+  warm() { warmTower(this.GM.tower); }
+  drawTower(W) {
+    // 高さで分けた帯のうち、壊れた所にかかる帯だけを作り直す
+    const { x, z } = W.tw.at, D = W.G[0].dead; let g = W.tw.rest;
+    if (!g || g.userData.W !== W) { g = new THREE.Group(); g.position.set(x, 0, z); g.userData.W = W; W.was = null; W.tw.setRest(g); }
+    for (const b of towerBands(W)) {
+      if (b.m) { g.remove(b.m); b.m.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
+      b.m = this.group(this.shape(W, () => true, x, z, { polys: b.polys }).B, 0, W.mats); g.add(b.m);
+    }
+    W.was = D.slice(); towerRest(W, this.chunks);
   }
 
   // ------------------------------------------------------------ 崩れる
@@ -541,17 +562,21 @@ export class Wreck {
     for (const Q of W.G) this.each(Q, (i, j, k, id, q) => {
       if (Q.dead[q] || !m[id]) return;
       const p = this.world(Q, i + 0.5, j, k + 0.5); if (p[1] < yc - 0.1) return;
-      top[id] = 1; n++; vol += Q.cs[0] * Q.cs[1] * Q.cs[2];
+      top[id] = 1; n++; vol += Q.cv || Q.cs[0] * Q.cs[1] * Q.cs[2];
       const r = (Q.cs[0] + Q.cs[2]) / 4;
       y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1] + Q.cs[1]); x0 = Math.min(x0, p[0] - r); x1 = Math.max(x1, p[0] + r); z0 = Math.min(z0, p[2] - r); z1 = Math.max(z1, p[2] + r);
     });
+    if (W.tw && n) { // 塔: 倒れる軸は、折れた所の太さで決める（展望台や根元の広さではなく）
+      x0 = z0 = Infinity; x1 = z1 = -Infinity;
+      this.each(W.G[0], (i, j, k, id) => { if (top[id] !== 1) return; const p = this.world(W.G[0], i + 0.5, j, k + 0.5); if (p[1] > y0 + 9) return; x0 = Math.min(x0, p[0] - 2); x1 = Math.max(x1, p[0] + 2); z0 = Math.min(z0, p[2] - 2); z1 = Math.max(z1, p[2] + 2); });
+    }
     const F = { W, t: 0, y: 0, v: 0, a: 0, w: 0, mine: W.mine, by: W.by, mode: 'drop', li: -1, dT: 0 };
     if (n) {
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, wd = Math.max(3, Math.min(x1 - x0, z1 - z0)), g = heightAt(cx, cz);
       Object.assign(F, { cx, cz, x0, x1, z0, z1, y0, y1, wd, g, vol, floor: y0 });
       // 傾く向き: 壊れた側
       let dx = 0, dz = 0, c = 0;
-      for (const Q of W.G) this.each(Q, (i, j, k, id, q) => { if (!Q.dead[q]) return; const p = this.world(Q, i + 0.5, j, k + 0.5); if (Math.abs(p[1] - y0) > 9) return; dx += p[0] - cx; dz += p[2] - cz; c++; });
+      for (const Q of W.G) this.each(Q, (i, j, k, id, q) => { if (!Q.dead[q] || (Q.air && Q.air[q])) return; const p = this.world(Q, i + 0.5, j, k + 0.5); if (Math.abs(p[1] - y0) > 9) return; dx += p[0] - cx; dz += p[2] - cz; c++; });
       if (c) { dx /= c; dz /= c; }
       const off = Math.hypot(dx, dz) / wd;
       if (off < 0.02 && W.last) { dx = W.last[0] - cx; dz = W.last[2] - cz; }
@@ -559,10 +584,10 @@ export class Wreck {
       F.ax = new V(dz, 0, -dx); F.dx = dx; F.dz = dz; F.lean = Math.min(1, off * 3);
       F.high = y0 - g > 5;
       // 片側だけ壊れた: 折れ目のふちを軸に倒れる（根元なら建物ごと、途中ならポッキリ折れて上だけが落ちる）
-      if (y1 - y0 > (F.high ? Math.max(7, wd * 0.7) : Math.max(13, wd * 1.6)) && off > (F.high ? 0.05 : 0.09) && (!F.high || !m.all) && vol > 150) F.mode = 'topple';
+      if (W.tw ? y1 - y0 > 20 : y1 - y0 > (F.high ? Math.max(7, wd * 0.7) : Math.max(13, wd * 1.6)) && off > (F.high ? 0.05 : 0.09) && (!F.high || !m.all) && vol > 150) F.mode = 'topple';
       const px = cx + (F.mode === 'topple' ? dx * wd / 2 : 0), pz = cz + (F.mode === 'topple' ? dz * wd / 2 : 0);
       const { B } = this.shape(W, (id) => top[id] === 1, px, pz);
-      F.grp = this.group(B, y0); F.grp.position.set(px, y0, pz); F.py = y0;
+      F.grp = this.group(B, y0, W.mats); F.grp.position.set(px, y0, pz); F.py = y0;
       this.scene.add(F.grp);
       F.top = top; F.H = y1 - y0; F.anchor = F.grp.position.clone(); F.gen = 0;
     } else F.g = W.y0;
@@ -578,9 +603,9 @@ export class Wreck {
     this.falls.push(F);
     this.GM.audio.collapse && this.GM.audio.collapse(new V(F.cx, F.y0, F.cz), clamp(F.vol / 9000, 0.25, 1), 2 + Math.sqrt((F.y1 - F.g) / 4));
   }
-  group(B, y) {
-    const g = new THREE.Group(), M = this.M;
-    [[B[0], M.building, true], [B[1], M.neon, false], [B[2], M.walk, true]].forEach(([b, mt, c]) => { if (b.empty) return; const m = new THREE.Mesh(b.build(), mt); m.castShadow = c; m.receiveShadow = true; m.position.y = -y; g.add(m); });
+  group(B, y, mats = [this.M.building, this.M.neon, this.M.walk]) {
+    const g = new THREE.Group();
+    [[B[0], mats[0], true], [B[1], mats[1], false], [B[2], mats[2], true]].forEach(([b, mt, c]) => { if (b.empty) return; const m = new THREE.Mesh(b.build(), mt); m.castShadow = c; m.receiveShadow = true; m.position.y = -y; if (mt.transparent) m.renderOrder = 3; g.add(m); });
     return g;
   }
   // 落ちる塊に剛体を付ける。script: 真下へつぶれる動き（位置は step が決め、ほかの物を押すだけ）
@@ -593,13 +618,14 @@ export class Wreck {
     else {
       // 下に残りがあれば、折れ目のふちを軸に倒れはじめる。なければそのまま落ちる
       F.hp = new V(F.cx + F.dx * F.wd / 2, F.y0, F.cz + F.dz * F.wd / 2);
-      let sup = !F.high; if (!sup) this.chunks.queryStatics(F.cx - F.wd * 0.4, F.y0 - 1.5, F.cz - F.wd * 0.4, F.cx + F.wd * 0.4, F.y0 + 0.3, F.cz + F.wd * 0.4, (q) => { if (q.building) sup = true; });
+      let sup = !F.high || !!W.tw; if (!sup) this.chunks.queryStatics(F.cx - F.wd * 0.4, F.y0 - 1.5, F.cz - F.wd * 0.4, F.cx + F.wd * 0.4, F.y0 + 0.3, F.cz + F.wd * 0.4, (q) => { if (q.building || q.steel) sup = true; });
       F.hinge = sup; F.hr = F.hp.clone(); F.hl = F.hp.clone().sub(com).applyQuaternion(q0i); F.mode = 'free';
     }
     this.bw.add(body); this.GM.world.add(ghost); this.chunks.movers.push(ghost);
   }
   // 塊のマスを、建物の箱ごとに 1 つの箱で囲む（はみ出した少しのマスは数えない）
   boxes(W, top) {
+    if (W.tw) return towerBoxes(W, top);
     const L = [];
     for (const Q of W.G) {
       const C = Q.n.map((n) => new Array(n).fill(0)); let any = false;
@@ -669,7 +695,7 @@ export class Wreck {
         if (d < nd) { nd = d; near = id; }
         if (d < 0) { lost.push([id, c]); return; }
       }
-      L[1]++; lab[id] = 0; ids.push(id); P[id] = [c[0] * A0[0].x + c[2] * A0[0].z, c[1], c[0] * A0[2].x + c[2] * A0[2].z, i, j, k, c]; cv[id] = Q.cs[0] * Q.cs[1] * Q.cs[2];
+      L[1]++; lab[id] = 0; ids.push(id); P[id] = [c[0] * A0[0].x + c[2] * A0[0].z, c[1], c[0] * A0[2].x + c[2] * A0[2].z, i, j, k, c]; cv[id] = Q.cv || Q.cs[0] * Q.cs[1] * Q.cs[2];
     });
     if (!lost.length && near >= 0 && nd < 1.8) { lost.push([near, P[near][6]]); lab[near] = -1; }
     if (!lost.length && n < 2) return false;
@@ -696,6 +722,7 @@ export class Wreck {
       while (st.length) {
         const id = st.pop(), Q = W.G[QI[id]], nx = Q.n[0], A = nx * Q.n[2], [, , , i, j, k] = P[id]; C.ids.push(id); C.vol += cv[id];
         if (i > 0) go(id - 1); if (i + 1 < nx) go(id + 1); if (k > 0) go(id - nx); if (k + 1 < Q.n[2]) go(id + nx); if (j > 0) go(id - A); if (j + 1 < Q.n[1]) go(id + A);
+        if (W.tw) for (const b of [-1, 0, 1]) for (const c of [-1, 0, 1]) for (const a of [-1, 0, 1]) if (i + a >= 0 && i + a < nx && k + c >= 0 && k + c < Q.n[2] && j + b >= 0 && j + b < Q.n[1]) go(id + a + nx * c + A * b); // 鉄骨はななめにもつながる
         const ad = W.adj.get(id); if (ad) for (let q = 0; q < ad.length; q += 2) go(ad[q]);
       }
       comps.push(C);
@@ -718,7 +745,7 @@ export class Wreck {
       if (i) { W.falling++; this.falls.push(N); }
       N.top = new Uint8Array(W.n); for (const id of C.ids) N.top[id] = 1;
       N.vol = C.vol; N.hinge = i ? false : hinge; if (split) N.gen = gen + 1;
-      N.grp = this.group(this.shape(W, (id) => N.top[id] === 1, F.anchor.x, F.anchor.z, { free: true }).B, F.anchor.y); N.grp.position.copy(g0); N.grp.quaternion.copy(q0); this.scene.add(N.grp);
+      N.grp = this.group(this.shape(W, (id) => N.top[id] === 1, F.anchor.x, F.anchor.z, { free: true }).B, F.anchor.y, W.mats); N.grp.position.copy(g0); N.grp.quaternion.copy(q0); this.scene.add(N.grp);
       const L = this.boxes(W, N.top), { body, ghost, q0i, com } = blockBody(L, L[0].yaw);
       const h = L[0].h; N.wd = Math.max(2, Math.min(...h) * 2); N.H = Math.max(...h) * 2;
       body.F = ghost.F = N; ghost.setKinematic(); N.body = body; N.ghost = ghost; N.q0i = q0i; N.off = com.clone().sub(F.anchor); N.rc = com;
@@ -1145,7 +1172,7 @@ export class Wreck {
     for (const F of this.falls) for (const g of [F.grp, F.low]) if (g) { this.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
     this.falls.length = 0;
     for (const ch of [...this.chunks.chunks.values()]) if (ch.wr && ch.wr.W.size) this.chunks.unload(ch); // 読みなおすと元の形になる
-    this.masks.clear(); this.farQ.clear();
+    this.masks.clear(); this.farQ.clear(); if (this.GM.tower) this.GM.tower.setRest(null);
   }
 }
 const _n = new V(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new V(), _s = new V();

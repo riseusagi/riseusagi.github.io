@@ -47,7 +47,7 @@ export class Arms {
     const GM = this.GM;
     let best = range, hit = { kind: null, t: range, obj: null, head: false };
     // 建物
-    const f = GM.chunks.segmentHit(o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range, 0);
+    const f = GM.chunks.segmentHit(o.x, o.y, o.z, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range, 0, true);
     if (f < 1) { best = f * range; hit = { kind: 'world', t: best, obj: null }; }
     // 地面（坂や丘も、弾の道にそって調べる）
     if (o.y < heightAt(o.x, o.z) - 1.2) {

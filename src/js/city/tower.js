@@ -41,6 +41,15 @@ function floorRects(h, holes, n = 12) {
   }
   return o;
 }
+// 高さ y の柱の場所と強さ [x, z, 強さ]（towerwreck.js の支えの計算）
+export function finSpots(y) {
+  const o = [];
+  for (let k = 0; k < 6; k++) {
+    const { a, u, v } = pt(y, k), w = finW(y, k), t = finT(y, k), n = Math.max(1, Math.round(w / 1.2)), c = Math.cos(a), s = Math.sin(a);
+    for (let i = 0; i < n; i++) { const d = ((i + 0.5) / n - 0.5) * w; o.push([u + c * d, v + s * d, w * t / n]); }
+  }
+  return o;
+}
 const FLOORS = [ // 高さ（上の面）・厚さ・半分の幅・穴
   [TW.deck, 0.5, DECK, [holeOf(LAD[0])]], [TW.roof, 0.8, DECK, [holeOf(LAD[1])]], [TW.top, 0.4, TOP, [holeOf(LAD[2])]], [TW.topRoof, 0.5, TOP, [holeOf(LAD[3])]], [TW.gal, 0.15, GAL, [holeOf(LAD[4])]], [TW.nest, 0.12, NEST, [[-1, 1, 0.38, 0.95]]],
 ];
@@ -48,13 +57,13 @@ const FLOORS = [ // 高さ（上の面）・厚さ・半分の幅・穴
 // ---------------------------------------------------------------- 当たり判定と梯子（chunks.js の施設から）
 const BEDS = [[-12, -25, 3, 1], [-12, 25, 3, 1], [12, 25, 3, 1], [-25, -12, 1, 3], [25, -12, 1, 3], [25, 12, 1, 3]]; // 広場の花壇
 export function buildTower(cm, ch, B, ir, makeStatic, paint) {
-  const { x, z, y } = towerAt();
+  const { x, z, y } = towerAt(), n0 = B.statics.length;
   const ST = (x0, x1, y0, y1, z0, z1, bl) => B.statics.push(makeStatic(x + (x0 + x1) / 2, y + (y0 + y1) / 2, z + (z0 + z1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, 0, bl ? { building: true, heliport: true, friction: 0.5 } : { walkway: true, friction: 0.5 })); // bl: カメラと弾も止まる（鉄骨は隙間だらけなので人と乗り物だけ）
   for (let k = 0; k < 6; k++) { // 羽根はねじれているので、向きを変えた箱を積む。細い柱は下だけ
-    const { u, v, a } = pt(0, k), b = k % 2 ? 1 : 3.8; B.statics.push(makeStatic(x + u, y, z + v, b, k % 2 ? 0.8 : 1.4, b, -a, { walkway: true, friction: 0.5 }));
+    const { u, v, a } = pt(0, k), b = k % 2 ? 1 : 3.8; B.statics.push(makeStatic(x + u, y, z + v, b, k % 2 ? 0.8 : 1.4, b, -a, { walkway: true, steel: true, friction: 0.5 }));
     for (let q = 0, st; q < (k % 2 ? 36 : TW.gal); q += st) {
       st = q < 45 ? 3 : 6; const m = pt(q + st / 2, k), e = Math.min(q + st, TW.gal), da = Math.abs(ang(e, k) - ang(q, k));
-      B.statics.push(makeStatic(x + m.u, y + (q + e) / 2, z + m.v, finW(q, k) / 2 + Math.abs(half(q) - half(e)) / 2, (e - q) / 2, finT(q, k) / 2 + half(q) * da / 2, -m.a, { walkway: true, friction: 0.5 }));
+      B.statics.push(makeStatic(x + m.u, y + (q + e) / 2, z + m.v, finW(q, k) / 2 + Math.abs(half(q) - half(e)) / 2, (e - q) / 2, finT(q, k) / 2 + half(q) * da / 2, -m.a, { walkway: true, steel: true, friction: 0.5 }));
     }
   }
   for (const [t, th, h, hs] of FLOORS) for (const [z0, z1, a, b, c, d] of floorRects(h, hs)) ST((a + c) / 2, (b + d) / 2, t - th, t, z0, z1, 1);
@@ -68,8 +77,8 @@ export function buildTower(cm, ch, B, ir, makeStatic, paint) {
   paint(B, x - 17, z - 17, x + 17, z + 17, P); for (const k of [-1, 1]) { paint(B, x - 17.6, z + k * 17.3 - 0.3, x + 17.6, z + k * 17.3 + 0.3, D, 0.035); paint(B, x + k * 17.3 - 0.3, z - 17, x + k * 17.3 + 0.3, z + 17, D, 0.035); }
   for (const [u, v, a, b] of BEDS) ST(u - a, u + a, -0.6, 0.55, v - b, v + b);
   ch.parkPaths.push({ cx: x, cz: z, ir, r: 15 });
-  const s = { dead: false };
-  for (const [u, v, a, b] of LAD) { const g = y + a, y1 = y + b, n = Math.floor((y1 - g - 0.2) / 0.3); B.ladders.push({ x: x + u, z: z + v, nx: 0, nz: 1, g, y0: y1 - n * 0.3, y1, yaw: 0, s }); }
+  for (const [u, v, a, b] of LAD) { const g = y + a, y1 = y + b, n = Math.floor((y1 - g - 0.2) / 0.3); B.ladders.push({ x: x + u, z: z + v, nx: 0, nz: 1, g, y0: y1 - n * 0.3, y1, yaw: 0, s: { dead: false } }); }
+  B.tower = B.statics.slice(n0); // 壊せる塔の当たり判定（wreck.js）
   for (const [u, v] of [[-20, -36], [20, -36], [-8, -36], [-36, -8], [36, 8], [36, -8], [-20, 36], [20, 36], [-8, 36], [8, 36], [-36, 20], [36, -20], [-36, -20], [36, 20]]) cm.tree(B, x + u, z + v, 0.8, false);
 }
 const pt = (y, k, dr = 0) => { const a = ang(y, k), r = half(y) + dr; return { a, u: Math.cos(a) * r, v: Math.sin(a) * r }; };
@@ -190,20 +199,29 @@ export class SymbolTower {
     const g = this.grp = new THREE.Group(); g.position.set(at.x, at.y, at.z); scene.add(g); g.userData.city = true;
     const N = build(false), F = build(true); this.near = new THREE.Group(); this.far = new THREE.Group(); g.add(this.near, this.far);
     const add = (p, geo, m, cast) => { const o = new THREE.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = cast; p.add(o); return o; };
-    add(this.near, N.body, mat, true); add(this.near, N.win, this.glass, false).renderOrder = 3;
+    const b0 = add(this.near, N.body, mat, true), w0 = add(this.near, N.win, this.glass, false); w0.renderOrder = 3;
     const fm = new THREE.MeshStandardMaterial({ color: 0x5c7686, roughness: 0.3, metalness: 0.4, side: THREE.DoubleSide, emissive: 0xffd9a0, emissiveIntensity: 0 }); this.farWin = fm; fm.onBeforeCompile = fog;
     add(this.far, F.body, mat, false); add(this.far, F.win, fm, false);
-    const sg = add(this.near, new THREE.PlaneGeometry(12, 1.12), this.sign = new THREE.MeshStandardMaterial({ map: signTex(), roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 }), false); sg.rotation.y = Math.PI; sg.position.set(0, 5.5, -9.98); this.sign.emissiveMap = this.sign.map; { const b = add(this.near, sg.geometry, this.sign, false); b.position.set(4.9, 5.26, 2.38); b.scale.setScalar(0.6); } // 裏は梯子をよけて小さく
+    const sg = add(this.near, new THREE.PlaneGeometry(12, 1.12), this.sign = new THREE.MeshStandardMaterial({ map: signTex(), roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 }), false); sg.rotation.y = Math.PI; sg.position.set(0, 5.5, -9.98); this.sign.emissiveMap = this.sign.map; { const b = add(this.near, sg.geometry, this.sign, false); b.position.set(4.9, 5.26, 2.38); b.scale.setScalar(0.6); this.solid = [b0, w0, sg, b]; this.solid.forEach((o, i) => (o.userData.wk = Math.min(i, 2))); } // 裏は梯子をよけて小さく
     // エレベーターのかご
     const S = new Shape(), h = 1.35; S.box(-h, h, 0, 0.12, -h, h, GRY, FLR); S.box(-h, h, 2.6, 2.8, -h, h, WHT); for (const [sx, sz] of C4) S.box(sx * h - 0.06, sx * h + 0.06, 0.1, 2.6, sz * h - 0.06, sz * h + 0.06, ACC); for (const y of [0.95]) for (let q = 0; q < 4; q++) { const [sx, sz] = C4[q], [ex, ez] = C4[(q + 1) % 4]; S.bar([sx * h, y, sz * h], [ex * h, y, ez * h], 0.06, WHT); }
     this.car = new THREE.Group(); add(this.car, S.geo(), mat, true); const W = new Shape(); for (let q = 0; q < 4; q++) { const [sx, sz] = C4[q], [ex, ez] = C4[(q + 1) % 4]; W.quad([sx * h, 0.1, sz * h], [ex * h, 0.1, ez * h], [ex * h, 2.6, ez * h], [sx * h, 2.6, sz * h], [1, 1, 1]); } add(this.car, W.geo(), this.glass, false).renderOrder = 3; this.near.add(this.car);
     // 先端の赤い灯
     this.lamps = [[0, TW.tip + 0.1, -0.8], [GAL, TW.gal + 0.3, GAL], [-GAL, TW.gal + 0.3, -GAL]].map(([x, y, z]) => { const m = new THREE.Mesh(this.lg || (this.lg = new THREE.SphereGeometry(0.28, 8, 6)), this.lm || (this.lm = new THREE.MeshBasicMaterial({ color: 0xff2a18 }))); m.position.set(x, y, z); g.add(m); return m; });
     g.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; }); this.car.matrixAutoUpdate = true;
+    this.mats = [mat, this.glass, this.sign]; this.rest = null; this.lift = true; // rest: 壊れたあとの形
     this.cy = 0; this.v = 0; this.ride = null; this.t = 0;
   }
+  // 壊れたあとの形に差しかえる（wreck.js）。null: 元どおり
+  setRest(g) {
+    if (this.rest) { this.GM.scene.remove(this.rest); this.rest.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
+    this.rest = g; for (const o of this.solid) o.visible = !g;
+    if (g) { g.userData.city = true; this.GM.scene.add(g); } else this.damage(true, () => true);
+  }
+  // lift: エレベーターが動くか、ok(x, y, z): そこがまだ残っているか
+  damage(lift, ok) { this.lift = lift; this.car.visible = lift; if (!lift) { this.ride = null; this.v = 0; } for (const l of this.lamps) l.userData.off = !ok(l.position.x, l.position.y - 0.3, l.position.z); }
   // 近くの乗り口。0: 地上 / 1: 展望台
-  stop(p) { const u = p.x - this.at.x, v = p.z - this.at.z; if (Math.abs(u) > 1.5 || v > -SH || v < -SH - 2.2) return -1; const y = p.y - this.at.y; return Math.abs(y) < 1 ? 0 : Math.abs(y - TW.deck) < 1 ? 1 : -1; }
+  stop(p) { if (!this.lift) return -1; const u = p.x - this.at.x, v = p.z - this.at.z; if (Math.abs(u) > 1.5 || v > -SH || v < -SH - 2.2) return -1; const y = p.y - this.at.y; return Math.abs(y) < 1 ? 0 : Math.abs(y - TW.deck) < 1 ? 1 : -1; }
   begin(k, pos, yaw) { this.ride = { to: k ? 0 : 1, st: 'in', t: 0, from: pos.clone(), yaw }; }
   // 乗っている間の 1 フレーム。pos を動かす。終わったら false
   step(dt, pos) {
@@ -214,9 +232,9 @@ export class SymbolTower {
     return true;
   }
   update(dt, cam, P) {
-    this.t += dt; const d = Math.hypot(cam.x - this.at.x, cam.z - this.at.z), far = d > 620; this.near.visible = !far; this.far.visible = far;
+    this.t += dt; const d = Math.hypot(cam.x - this.at.x, cam.z - this.at.z), far = d > 620; this.near.visible = !far; this.far.visible = far && !this.rest;
     const n = this.uNight.value; this.glass.emissiveIntensity = n * 0.06; this.farWin.emissiveIntensity = n * 0.9; this.sign.emissiveIntensity = 0.15 + n * 0.7;
-    this.lm.color.setRGB(...(this.t % 2 < 1 ? [2.4, 0.16, 0.08] : [0.25, 0.02, 0.01])); for (const l of this.lamps) l.visible = d < 2600;
+    this.lm.color.setRGB(...(this.t % 2 < 1 ? [2.4, 0.16, 0.08] : [0.25, 0.02, 0.01])); for (const l of this.lamps) l.visible = d < 2600 && !l.userData.off;
     if (far) return;
     // かご: 乗っている人の行き先へ。だれも乗っていなければ、近くの人のいる階で待つ
     let to = null; const R = this.ride, net = this.GM.net;
@@ -226,5 +244,7 @@ export class SymbolTower {
     this.car.position.y = this.cy;
   }
 }
+// 塔ぜんたいを囲む箱（wreck.js が「壊せる建物」として数える。当たり判定には使わない）
+export function towerBox() { const { x, y, z } = towerAt(); return { tower: true, building: true, c: { x, y: y + 132, z }, h: [36, 134, 36], ax: [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }], minX: x - 36, maxX: x + 36, minY: y - 2, maxY: y + 266, minZ: z - 36, maxZ: z + 36, dead: false }; }
 export const inTowerCell = (cx, cz) => cx === TOWER_CELL[0] && cz === TOWER_CELL[1];
 export { G };

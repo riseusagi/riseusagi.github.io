@@ -819,7 +819,7 @@ export class Police {
       }
       const a = s.pos, n = _n.copy(a).addScaledVector(s.vel, dt);
       let hit = null, hitMech = false, hitCar = null;
-      const f = GM.segHit(a.x, a.y, a.z, n.x, n.y, n.z);
+      const f = GM.chunks.segmentHit(a.x, a.y, a.z, n.x, n.y, n.z, 0.4, true);
       if (f < 0.999) hit = _h.lerpVectors(a, n, Math.max(0, f - 0.02));
       if (!hit) {
         // 地下（地下鉄の駅・トンネル）では地下の床で当たる。トンネルの外へ出たら（土の中）地上の高さになるので、そこで当たる
