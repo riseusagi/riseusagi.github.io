@@ -8,6 +8,7 @@ import { aimAssist, leadAim, lockAlive } from './aimassist.js';
 import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs } from './msmodel.js';
 import { vulcan } from './vulcan.js';
 import { FIN_HP } from './fins.js';
+import { aimFin, buildFin, poseFin, restFin } from './finmodel.js';
 import { clipPose, packClip, unpackClip } from './msclip.js';
 
 const V = THREE.Vector3;
@@ -88,7 +89,7 @@ export function disposeMs(scene, M) { scene.remove(M.root); if (M.ex) for (const
 
 // 骨の回転だけでは表せない見た目（自分の画面でも、オンラインの影でも同じ式で動かす）
 // x: [構え 0〜1, 特別な動き 0/1, …機体ごと]。座標は機体からの差（m）
-export function applyMs(M, k, x, pos, dt) {
+export function applyMs(M, k, x, pos, dt, rt = dt) { // dt が負: 値をそのまま使う（自分の画面）。rt: 本当に過ぎた時間
   const B = M.bones;
   if (k === 'zeta') { // 変形と、ウェイブライダーの傾き（まん中を軸にまわす）
     const t = clamp(x[2] || 0, 0, 1); M.tfv = dt < 0 ? t : clamp(t, (M.tfv || 0) - dt * 1.3, (M.tfv || 0) + dt * 1.3); morphMs(M, M.tfv);
@@ -102,11 +103,12 @@ export function applyMs(M, k, x, pos, dt) {
     const g = B.bazooka, p = g.userData.p0, w = x[0]; g.position.set(p.x + (4 - p.x) * Math.min(1, w * 1.5), p.y + (4.7 - p.y) * w + Math.sin(w * Math.PI) * 2.5, p.z + (-3.3 - p.z) * w); // 背中から右肩へ
     B.gun.visible = w < 0.3 && !B.saber.visible; // かつぐ間はライフルをしまい、右手でバズーカを握る
     const n = x.length > 30 ? 6 : 0, brk = (x[1] | 0) >> 1; // ファンネル 6 基: 位置 3 ＋ 向き 3。brk: 壊れたもの（ビット）
-    if (n && !M.fn) { M.fn = []; M.ex ||= []; for (let i = 0; i < 6; i++) { const b = B['fn' + i], f = new THREE.Group(), s = b.children.find((o) => o.isMesh), m = new THREE.Mesh(s.geometry, s.material); m.castShadow = true; f.add(m); M.root.parent.add(f); M.ex.push(f); M.fn.push(f); f.position.copy(b.getWorldPosition(_a)); } }
+    if (n && !M.fn) { M.fn = []; M.ex ||= []; for (let i = 0; i < 6; i++) { const f = buildFin(B.fn1, i); f.visible = false; M.root.parent.add(f); M.ex.push(f); M.fn.push(f); } }
+    if (!n) M.fnK = 0; else { if (!M.fnK) { M.root.updateMatrixWorld(true); M.fn.forEach((f, i) => restFin(f, B['fn' + i])); } M.fnK = Math.min(1, (M.fnK || 0) + rt / 0.9); } // 飛び立ってから 0.9 秒でコの字になる
     if (M.fn) M.fn.forEach((f, i) => {
       f.visible = !!n && !(brk >> i & 1); if (!f.visible) return; const o = 2 + i * 6; _u.set(x[o + 3], x[o + 4], x[o + 5]); if (_u.lengthSq() < 0.01) _u.set(0, 0, 1);
       _a.set(pos.x + x[o], pos.y + x[o + 1], pos.z + x[o + 2]); if (dt < 0 || f.position.distanceToSquared(_a) > 90000) f.position.copy(_a); else f.position.lerp(_a, 1 - Math.exp(-14 * dt));
-      _q.setFromUnitVectors(FN_AX, _u.normalize()); if (dt < 0) f.quaternion.copy(_q); else f.quaternion.slerp(_q, 1 - Math.exp(-12 * dt));
+      const q = clamp((M.fnK - 0.25) / 0.75, 0, 1); poseFin(f, q); if (q > 0) aimFin(f, _u.normalize(), 1 - Math.exp(-12 * rt));
     });
     for (let i = 0; i < 6; i++) B['fn' + i].visible = !n && !(brk >> i & 1);
   } else if (k === 'acguy') { for (let i = 0; i < 2; i++) { const t = clamp(x[2 + i] || 0, 0, 1), c = M.claws[i].k; clawMs(M, i, dt < 0 ? t : clamp(t, c - dt * 4, c + dt * 12)); }
@@ -117,7 +119,7 @@ export function applyMs(M, k, x, pos, dt) {
   }
 }
 const WRC = 14;
-const FN_AX = new V(-0.17, 0.92, -0.36).normalize(), UP = new V(0, 1, 0);
+const UP = new V(0, 1, 0);
 
 export class Ms extends Mech {
   constructor(GM, k, x, z, y) {
@@ -396,7 +398,7 @@ export class Ms extends Mech {
           if (t) _c.set(t.pos.x, t.pos.y + t.up, t.pos.z).sub(f.p).normalize(); else if (i < 4) { _c.copy(f.p); _c.x -= this.pos.x; _c.y -= this.pos.y + 10; _c.z -= this.pos.z; _c.normalize(); } else _c.set(Math.sin(this.yaw), 0.2, Math.cos(this.yaw)).normalize();
           f.d.lerp(_c, 1 - Math.exp(-9 * dt)).normalize(); f.t -= dt;
           if (t && f.t <= 0 && l < 40) { f.t = 1.1 + Math.random() * 0.4; const mz = f.p.clone().addScaledVector(f.d, 7); this.shell(mz, 260, { beam: true, r: 5, dmg: 480, snd: 'beam' }, _c.set(t.pos.x, t.pos.y + t.up, t.pos.z).addScaledVector(t.vel || ZERO, f.p.distanceTo(t.pos) / 260).sub(mz).normalize().clone()); GM.audio.beam(mz); }
-          if (Math.random() < 0.6) GM.effects.glow.emit(f.p.x - f.d.x * 5, f.p.y - f.d.y * 5, f.p.z - f.d.z * 5, -f.v.x * 0.1, -f.v.y * 0.1, -f.v.z * 0.1, 0.14, 1, 0.2, 2.4, 3.6, 6, 1, 1, 0);
+          if (Math.random() < 0.6) GM.effects.glow.emit(f.p.x - f.d.x * 1.8, f.p.y - f.d.y * 1.8, f.p.z - f.d.z * 1.8, -f.v.x * 0.1, -f.v.y * 0.1, -f.v.z * 0.1, 0.14, 1, 0.2, 2.4, 3.6, 6, 1, 1, 0);
         });
       } else { this.fnOut = null; this.fnLock = null; }
       this.fnMark(); if (this.fnHp > 0 && !(this.barT > 0)) this.fnHp = Math.min(9000, this.fnHp + 500 * dt); // 受けていない間、バリアの力は戻る
@@ -581,7 +583,7 @@ export class Ms extends Mech {
     const tw = this.tfK; if (!this.wr) { this.wp *= Math.exp(-4 * dt); this.wb *= Math.exp(-4 * dt); }
     this.m.root.rotation.set(tl * tl * 1.48 * (this.fallDir || 1) - this.wp * tw, this.yaw, this.wb * tw, 'YXZ');
     if (tw > 0) this.m.root.position.y += (WRC - _a.set(0, WRC, 0).applyQuaternion(this.m.root.quaternion).y) * tw;
-    applyMs(this.m, this.msk, this.net(), this.pos, -1);
+    applyMs(this.m, this.msk, this.net(), this.pos, -1, dt);
     if (thrust > 0) { this.m.root.updateMatrixWorld(true); this.jetsOn(thrust); }
   }
   // 元のアニメーションを持つ機体（Ζ）: 動き方に合う動きを選び、足りない動きは msclip.js が足す
