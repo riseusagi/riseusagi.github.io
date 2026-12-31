@@ -9,6 +9,7 @@ import { hashi, hash01, rng, smooth, clamp, simplex2 } from './noise.js';
 import { airfieldAt } from './airfield.js';
 import { boreHole, railClear } from './bores.js';
 import { MeshBuilder } from './meshbuilder.js';
+import { LOD, lodMat, lodGroup } from './lodfade.js';
 import { buildRoadEnd } from './roadend.js';
 import { roadU, ROAD_V_M, TILE } from './textures.js';
 import { DistrictMethods } from './districts.js';
@@ -202,6 +203,8 @@ export class ChunkManager {
     const hi = d < this.treeHiR;
     if (ch.treeHi !== hi) { ch.treeHi = hi; for (const m of ch.treeMeshes) m.visible = m.userData.hi === hi; }
     // 建物や山の陰に隠れているチャンクはまるごと描かない（cull）
+    // 遠くの街と入れ替わる帯にかかる街区だけ、粒で消える素材にする（カメラと中心のずれのぶん 40m 早め）
+    if (ch.base) { const lf = d + G * 1.42 + 40 > LOD.uLod.value.x; if (ch.lodF !== lf) { ch.lodF = ch.base.userData.lodF = lf; lodGroup(ch.base, lf); } }
     const show = !ch.occHidden && !ch.srvOnly; // srvOnly: オンラインのホストが、ほかの人のまわりの当たり判定のためだけに読んだチャンク（描かない）
     if (ch.base && ch.base.visible !== show) ch.base.visible = show;
     if (ch.props) { const pv = show && d < this.propVis; if (ch.props.visible !== pv) ch.props.visible = pv; }
@@ -262,6 +265,7 @@ export class ChunkManager {
       else this.buildProps(this.get(cx, cz));
       n++;
     }
+    this.missD = Infinity; for (let i = n; i < want.length; i++) if (want[i][3] === 0) { this.missD = want[i][0]; break; } // まだ読んでいないいちばん近い街区
     this.genTime = performance.now() - t0;
     return want.length;
   }
@@ -359,7 +363,7 @@ export class ChunkManager {
 
   addMesh(grp, mb, mat, { cast = false, receive = true, normals = false } = {}) {
     if (mb.empty) return null;
-    const m = new THREE.Mesh(mb.build(normals), mat);
+    const m = new THREE.Mesh(mb.build(normals), grp.userData.lodF ? lodMat(mat) : mat);
     m.castShadow = cast; m.receiveShadow = receive; m.userData.own = true;
     m.matrixAutoUpdate = false;
     grp.add(m);
@@ -382,6 +386,16 @@ export class ChunkManager {
     if (hi !== null) im.userData.hi = hi;
     grp.add(im);
     return im;
+  }
+
+  // 遠くの街（farcity.js）用: 街区の建物の形だけを、本物と同じ手順で作る。{ bld, statics }
+  farBlock(cx, cz, info) {
+    const mk = (o) => { const b = new MeshBuilder(o); b.ox = cx * G; b.oz = cz * G; return b; };
+    const B = { road: mk(), mark: mk(), walk: mk({ color: true }), ground: mk({ color: true, extra: 'wild', extraSize: 1 }), bld: mk({ color: true, extra: 'atile' }), water: mk({ extra: 'wd', extraSize: 1 }), neon: mk({ color: true }), brC: mk({ color: true }), brS: mk({ color: true }),
+      trees: { dec0: [], dec1: [], con0: [], con1: [], bush: [] }, statics: [], ladders: [], R: rng(hashi(cx, cz, 1234)), far: true, plaza: null };
+    const ch = { cx, cz, treeMeshes: [], details: [], lamps: [], signals: [], house: [], parkPaths: [] };
+    this.buildBlock(ch, info, B); // 道は作らない（建物の形には関係しない）
+    return B;
   }
 
   // ------------------------------------------------------------ 本体
@@ -432,7 +446,6 @@ export class ChunkManager {
         (ch.foreignKeys || (ch.foreignKeys = new Set())).add(k);
       } else ch.index.add(s);
     }
-    if (this.onBase) this.onBase(ch.cx, ch.cz, B.statics); // 遠くの街（farcity.js）が本物の建物の形を覚える
     ch.base = grp;
     grp.userData.city = grp.userData.still = true; this.scene.add(grp);
     this.occInfo(ch, B, grp);
@@ -767,7 +780,8 @@ export class ChunkManager {
     const ds = info.dist, fc = info.fac;
     const plaza = ds === 'ind' || ds === 'port' || fc === 'gas' || fc === 'parking' || fc === 'super' || fc === 'mall' ? [0.62, 0.62, 0.6]
       : ds === 'old' ? [0.93, 0.85, 0.74] : ds === 'ent' ? [0.8, 0.78, 0.8] : info.type === 3 ? [0.96, 0.95, 0.93] : [0.9, 0.88, 0.85];
-    for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
+    B.plaza = plaza; // 遠くの街（farBlock）は、地面を色だけで描くので細かい面を作らない
+    if (!B.far) for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
       const xa = xs[i], xb = xs[i + 1], za = zs[j], zb = zs[j + 1];
       const mx = (xa + xb) / 2, mz = (za + zb) / 2;
       if (holes.length && holes.some((h) => mx > h.x0 && mx < h.x1 && mz > h.z0 && mz < h.z1)) continue;
@@ -784,6 +798,7 @@ export class ChunkManager {
     // 縁石の立ち上がり
     const w = B.walk; w.col = [0.85, 0.84, 0.82];
     const curb = (xa, za, xb, zb, nx, nz) => {
+      if (B.far) return;
       const len = Math.hypot(xb - xa, zb - za), n = Math.max(1, Math.ceil(len / 10));
       for (let k = 0; k < n; k++) {
         const f0 = k / n, f1 = (k + 1) / n;

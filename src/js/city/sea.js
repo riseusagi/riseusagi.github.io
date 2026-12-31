@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { SEA_Y, coastDist, ISLAND_R } from './world.js';
 import { FOGU, WILD_FOG } from './materials.js';
 
-const TN = 240, TS = 30, HALF = TN * TS / 2; // 7.2km 四方を 30m のマスで
+const TN = 240; // 海岸線までの距離を焼くマスの数。1 マス 30m なら 7.2km 四方
 
 // さざ波の模様（くり返しの継ぎ目なし）: rg = 傾き、b = 高さ。風の向きにそろった波をたくさん重ねて作る
 let ripTex = null;
@@ -128,8 +128,10 @@ void main() {
 }
 
 export class Sea {
-  constructor(scene) {
-    this.uTime = { value: 0 };
+  // TS: 1 マスの大きさ（m）。near: 内側を受け持つ細かい海（遠くまで見せるとき、その外側だけを描く）
+  constructor(scene, TS = 30, near = null) {
+    this.TS = TS; this.inner = near;
+    this.uTime = near ? near.uTime : { value: 0 };
     this.texs = [0, 1].map(() => {
       const d = new Uint8Array(TN * TN);
       const t = new THREE.DataTexture(d, TN, TN, THREE.RedFormat, THREE.UnsignedByteType);
@@ -144,6 +146,7 @@ export class Sea {
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uCoast = this.uCoast;
       sh.uniforms.uCoastO = this.uCoastO;
+      if (near) sh.uniforms.uInO = near.uCoastO;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWatW;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWatW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -156,14 +159,16 @@ export class Sea {
   wFoam += smoothstep(27.0, 19.0, off + a.z * 3.0) * smoothstep(0.2, 0.6, fn) * 0.8;
   wFoam += smoothstep(0.62, 0.9, wHt * gust) * smoothstep(0.42, 0.7, fn) * 0.55;`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uCoast; uniform vec2 uCoastO;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uCoast; uniform vec2 uCoastO;' + (near ? ' uniform vec2 uInO;' : ''))
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 vec2 cuv = (vWatW.xz - uCoastO) / ${(TN * TS).toFixed(1)};
-if (cuv.x < 0.0 || cuv.y < 0.0 || cuv.x > 1.0 || cuv.y > 1.0) discard;
+if (cuv.x < 0.0 || cuv.y < 0.0 || cuv.x > 1.0 || cuv.y > 1.0) discard;${near ? `
+vec2 iuv = (vWatW.xz - uInO) / ${(TN * near.TS).toFixed(1)};
+if (iuv.x > 0.0 && iuv.y > 0.0 && iuv.x < 1.0 && iuv.y < 1.0) discard;` : ''}
 float off = texture2D(uCoast, cuv).r * 220.0 - 20.0; // 海岸線から沖への距離(m)
 if (off < -12.0) discard;`);
     };
-    mat.customProgramCacheKey = () => 'sea3';
+    mat.customProgramCacheKey = () => 'sea3' + (near ? 'o' + TS : '');
     const g = new THREE.PlaneGeometry(TN * TS, TN * TS, 1, 1);
     g.rotateX(-Math.PI / 2);
     this.mesh = new THREE.Mesh(g, mat);
@@ -175,10 +180,10 @@ if (off < -12.0) discard;`);
   }
   // 海岸線の距離テクスチャを裏で作り直す（1 フレームに budget ms まで）
   update(dt, camX, camZ, budget = 1.5) {
-    this.uTime.value += dt;
+    const TS = this.TS, HALF = TN * TS / 2, SN = TS * 40; if (!this.inner) this.uTime.value += dt;
     const near = camX * camX + camZ * camZ > (ISLAND_R * 0.62 - HALF - 1500) ** 2 && coastDist(camX, camZ) < HALF + 600;
     if (!near) { this.mesh.visible = false; return; }
-    const cx = Math.round(camX / 1200) * 1200, cz = Math.round(camZ / 1200) * 1200;
+    const cx = Math.round(camX / SN) * SN, cz = Math.round(camZ / SN) * SN;
     const C = this.cur >= 0 ? this.texs[this.cur] : null;
     if (!this.job && (!C || C.cx !== cx || C.cz !== cz)) {
       const bi = this.cur === 0 ? 1 : 0;
@@ -201,6 +206,7 @@ if (off < -12.0) discard;`);
         }
       }
     }
-    this.mesh.visible = this.cur >= 0;
+    this.mesh.visible = this.cur >= 0 && (!this.inner || this.inner.mesh.visible || coastDist(camX, camZ) >= this.inner.TS * TN / 2 + 600);
   }
+  dispose(scene) { scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); for (const t of this.texs) t.t.dispose(); }
 }

@@ -9,6 +9,7 @@ import { Horizon } from './occlusion.js';
 import { createMaterials, FOGU, MSFOG, LEAF } from './materials.js';
 import { FarLand } from './farland.js';
 import { FarCity } from './farcity.js';
+import { LOD, lodUpdate, lodMat } from './lodfade.js';
 import { SymbolTower } from './tower.js';
 import { ATMO_GLSL, SUN_I, atmoJS } from './atmo.js';
 import { installSSR, SSRPass, useDepth } from './ssr.js';
@@ -304,15 +305,14 @@ void main(){
 
   // ---------------------------------------------------------------- 世界
   const M = createMaterials();
-  const sea = new Sea(scene);
+  const sea = new Sea(scene); let seaFar = null; // seaFar: 遠くの街を 2.6km より先まで描くときの、外側の海
   M.water = makeWaterMaterial(sea.uTime, M.night.uNight);
   let edgeToastT = 0;
   const PROPS = createPropGeos();
   const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius, propVis: Q.propVis, treeHiR: Q.treeHiR, detailVis: Q.detailVis });
   chunks.shopOf = (cx, cz) => { const h = homePlace(); return h && h.cx === cx && h.cz === cz ? h : shopAt(cx, cz); };
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
-  const farCity = new FarCity(scene); // 遠くの街を箱で（LOD）
-  chunks.onBase = (cx, cz, st) => farCity.record(cx, cz, st);
+  const farCity = new FarCity(scene, chunks, M.building); // 遠くの街（LOD）: 本物と同じ形・同じ外壁
   const carLod = new CarLOD(scene);
   const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(); // 前のフレームのカメラで、映らない遠くの車を描かない
   const world = new World({ ground: (x, z, y, n = true, nc) => groundAt(x, z, y, n, nc), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
@@ -389,7 +389,7 @@ void main(){
   GM.lineClear = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz) >= 0.999;
   GM.toast = (m, s) => ui.toast(m, s);
   const wreck = GM.wreck = new Wreck(GM, scene, M, chunks); // 建物が壊れる（wreck.js）
-  wreck.onChange = (cx, cz, st) => farCity.record(cx, cz, st, true);
+  wreck.onChange = (cx, cz, st) => farCity.record(cx, cz, st);
   if (touch) wreck.q = 0.5;
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
   GM.save = save;
@@ -2553,6 +2553,8 @@ void main(){
     cine.set(Q, !!(Q.bloom || Q.msaa || Q.ssr)); useDepth(composer, !!Q.ssr || cine.needDepth);
     ssr.set(Q.ssr || 0, [Q.ssrWater, Q.ssrRoad, Q.ssrCar, Q.ssrBldg]);
     { const cd = cloudDefines(Q.clouds ?? 1); if (skyMat.defines.CLOUD_Q !== cd.CLOUD_Q) { skyMat.defines = cd; skyMat.needsUpdate = true; } }
+    farLand.setReach(Q.farCity > 2200 ? Q.farCity + 800 : 3000);
+    if (Q.farCity > 2600 && !seaFar) seaFar = new Sea(scene, 75, sea); else if (!(Q.farCity > 2600) && seaFar) { seaFar.dispose(scene); seaFar = null; }
     chunks.radius = Q.radius; chunks.propVis = Q.propVis; chunks.treeHiR = Q.treeHiR; chunks.detailVis = Q.detailVis;
     peds.maxCiv = Math.round(Q.peds * O.density);
     traffic.density = O.density * Q.cars;
@@ -2798,10 +2800,11 @@ void main(){
     // 世界の読み込み
     const fp = GM.focusPos();
     chunks.update(fp.x, fp.z, P.car && P.car.air ? 8 : 4, srvC);
-    farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 2);
+    lodUpdate(chunks.radius, chunks.missD, Math.hypot(camera.position.x - fp.x, camera.position.z - fp.z), dt);
+    farLand.update(camera.position.x, camera.position.z, LOD.uLod.value.x, 2);
     tower.update(dt, camera.position, P);
-    farCity.update(camera.position.x, camera.position.z, chunks.radius - 25, Q.farCity || 0, GM.night);
-    sea.update(dt, camera.position.x, camera.position.z);
+    farCity.update(camera.position.x, camera.position.z, LOD.uLod.value.x, Q.farCity || 0, Q.farCity > 2600 ? 4 : 3);
+    sea.update(dt, camera.position.x, camera.position.z); if (seaFar) seaFar.update(dt, camera.position.x, camera.position.z, 1);
     sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
 
     // 人
@@ -3012,7 +3015,7 @@ void main(){
     if (dbgView) { camera.position.set(dbgView[0], dbgView[1], dbgView[2]); camera.lookAt(dbgView[3], dbgView[4], dbgView[5]); camera.updateMatrixWorld(); sky.position.copy(camera.position); }
     shopView();
     // 建物の中: 遠くは壁で見えないので、描く距離を短くして軽く
-    { const f = GM.inside ? 90 : wetK ? 320 : camFar0, n = camNear(); if (camera.far !== f || camera.near !== n) { camera.far = f; camera.near = n; camera.updateProjectionMatrix(); } }
+    { const f = GM.inside ? 90 : wetK ? 320 : Math.max(camFar0, (Q.farCity || 0) + 1200), n = camNear(); if (camera.far !== f || camera.near !== n) { camera.far = f; camera.near = n; camera.updateProjectionMatrix(); } }
     { // 小物: 見えている区画の分をまとめる（隠す前に）
       const sc = sun.shadow.camera;
       _vf.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -3038,7 +3041,7 @@ void main(){
     camera.lookAt(P.pos.x, h + 6, P.pos.z);
     sky.position.copy(camera.position);
     updateSky(dt, realT);
-    const fp = P.pos; chunks.update(fp.x, fp.z, 6); farLand.update(camera.position.x, camera.position.z, chunks.radius - 25, 4); sea.update(dt, camera.position.x, camera.position.z, 4);
+    const fp = P.pos; chunks.update(fp.x, fp.z, 6); lodUpdate(chunks.radius, chunks.missD, Math.hypot(camera.position.x - fp.x, camera.position.z - fp.z), dt); farLand.update(camera.position.x, camera.position.z, LOD.uLod.value.x, 4); farCity.update(camera.position.x, camera.position.z, LOD.uLod.value.x, Q.farCity || 0, 8); sea.update(dt, camera.position.x, camera.position.z, 4); if (seaFar) seaFar.update(dt, camera.position.x, camera.position.z, 4);
     sun.target.position.set(fp.x, fp.y, fp.z);
     const dir = sun.userData.dir || skyU.uSun.value;
     sun.position.set(fp.x + dir.x * 300, fp.y + dir.y * 300, fp.z + dir.z * 300);
@@ -3107,6 +3110,7 @@ void main(){
       const m = new THREE.MeshBasicMaterial({ side, transparent, map, vertexColors }); mats.push(m); add(m, vertexColors ? cg : geo);
     }
     for (const o of [rail.subs, rail.elev]) for (const m of Object.values(o.materials())) if (m && m.isMaterial) add(m, m.vertexColors ? cg : geo); // 駅の素材（模様を描くのも、近づいたときではなくここで）
+    for (const m of [M.road, M.roadMark, M.walk, M.ground, M.building, M.neon, M.water, M.foliage, M.foliageWild]) { add(lodMat(m), m.vertexColors ? cg : geo); if (m === M.foliage || m === M.foliageWild) add(lodMat(m), cg, 2); } add(lodMat(M.building, true), cg); // 遠くの街との入れ替わり
     const sp = new THREE.SpriteMaterial({ map: tex }); mats.push(sp); g.add(new THREE.Sprite(sp));
     const old = renderer.getRenderTarget();
     renderer.setRenderTarget(composer.readBuffer); // 描く先で色の出し方が変わるので、本番と同じ所に向けて作る
