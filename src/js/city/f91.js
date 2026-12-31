@@ -142,7 +142,7 @@ export class F91 extends Mech {
     return true;
   }
   hurt(dmg, byPlayer, at) {
-    if (this.dead || !this.ready || (this.pilot && byPlayer) || this.blocks(dmg, at)) return;
+    if (this.dead || !this.ready || (this.pilot && byPlayer && !this.cpu) || this.blocks(dmg, at)) return;
     const GM = this.GM, E = GM.effects;
     if (this.pilot && dmg < 99999) dmg /= 3;
     this.hp -= dmg; this.flinch = Math.min(1, (this.flinch || 0) + dmg / 600);
@@ -198,7 +198,7 @@ export class F91 extends Mech {
       if (o === this || o.dead || !o.ready) continue;
       const x = o.pos.x - this.pos.x, z = o.pos.z - this.pos.z, d = Math.hypot(x, z);
       if (d < (o.isRaf ? 24 : 17) && Math.abs(o.pos.y + (o.isRaf ? 20 : 8) - this.pos.y - 8) < (o.isRaf ? 26 : 15) && x * s + z * c > -2) {
-        o.hurt(o.isRaf ? (this.maxOn ? 1300 : 1100) : this.maxOn ? 3200 : 2400, true, _a.set(o.pos.x - s * 2, o.pos.y + 9, o.pos.z - c * 2).clone());
+        o.hurt(o.isRaf ? (this.maxOn ? 1300 : 1100) : this.maxOn ? 3200 : 2400, !this.cpu, _a.set(o.pos.x - s * 2, o.pos.y + 9, o.pos.z - c * 2).clone());
         if (o.isRaf) { this.vel.x = -x / (d || 1) * 85; this.vel.z = -z / (d || 1) * 85; } // 大きな機体には はじかれて離れる（もう一度踏みこむ）
       }
     }

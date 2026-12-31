@@ -51,6 +51,17 @@ export class Traffic {
     return ROADS[cls].speed * f;
   }
 
+  // レースのコース: { edges: Set('a,i,k'), nodes: Set('cx,cz') }。null で解除。
+  // 始めるときにコースの上の車を片づけ、そのあとは新しく出さず、入る曲がり方も選ばず、横から来た車は交差点の手前で待つ
+  setCourse(C, skip) {
+    this.course = C; if (!C || this.srvGuest) return;
+    for (const c of [...this.cars]) {
+      if (c === skip || c.keep || c.owned || !c.ai) continue; const b = c.body.pos, q = roadQuery(b.x, b.z, 9), e = c.ai.edge;
+      if ((q && this.onCourse(q.a, q.i, segAt(q.a, q.i, q.s))) || (c.ai.state === 'drive' && e && this.onCourse(e.a, e.i, e.k))) this.remove(c);
+    }
+  }
+  onCourse(a, i, k) { return !!this.course && this.course.edges.has(a + ',' + i + ',' + k); }
+
   // ---------------------------------------------------------------- 経路
   newPath(ai, a, i, s, dir, lane) {
     ai.path = []; ai.pi = 0;
@@ -115,6 +126,7 @@ export class Traffic {
     }
     // 袋小路へは入らない（狭い道で折り返せずに詰まり、後ろに渋滞ができる）。もう袋小路の中にいるときだけ、そのまま進む
     if (opts.length > 1) { const ok = opts.filter((o) => !trapped(o.a, o.i, o.k, o.dir)); if (ok.length) { opts.length = 0; opts.push(...ok); } }
+    if (this.course && opts.length) { const ok = opts.filter((o) => !this.onCourse(o.a, o.i, o.k)); if (ok.length) { opts.length = 0; opts.push(...ok); } }
     let next;
     if (!opts.length) next = { a: e.a, i: e.i, k: e.k, dir: -e.dir, kind: 'U' };
     else {
@@ -168,6 +180,7 @@ export class Traffic {
       if (fr < 0.2 || fr > 0.8) continue;
       let dir = Math.random() < 0.5 ? 1 : -1;
       const k0 = segAt(a, i, s);
+      if (this.onCourse(a, i, k0)) continue; // レースのコース
       if (trapped(a, i, k0, dir)) { dir = -dir; if (trapped(a, i, k0, dir)) continue; } // 袋小路では、出ていく車だけ
       const cls = lineClass(i);
       const lane = Math.floor(Math.random() * ROADS[cls].lanes);
@@ -440,7 +453,8 @@ export class Traffic {
       if (p.node) {
         let stop = false;
         const nd = p.node, nq = nodePos(nd.cx, nd.cz, _np), nxw = nq.x, nzw = nq.z;
-        if (nd.sig) {
+        if (this.course && this.course.nodes.has(nd.cx + ',' + nd.cz) && acc > car.speed * car.speed / 14 + 0.5) { stop = true; ai.waitT = 0; } // レースのコースを横切らず、終わるまで待つ
+        else if (nd.sig) {
           const st = signalState(nd.cx, nd.cz, this.time, nd.axis), v = car.speed;
           // 黄: ふつうに止まれる（4m/s²）なら止まる。止まれないほど近ければそのまま行く。
           // 赤: 強いブレーキ（7m/s²）でも止まれないとき（黄で行くと決めて入りかけた車）だけ行く

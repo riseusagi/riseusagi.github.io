@@ -6,6 +6,7 @@ const V = THREE.Vector3;
 // エイムアシスト: 照準を合わせている相手、いなければ照準のすぐ近く（約 7°）の相手を選ぶ。撃つ瞬間の向きを合わせるだけで、弾は曲がらない
 // lock: ロックオン用（少し広めに拾い、歩いている市民は選ばない）
 export function aimAssist(me, far, h, lock = false) {
+  if (me.cpu) return me.cpu.lock(); // CPU が操縦する機体（mscpu.js）
   const GM = me.GM, o = GM.aimRay.o, d = GM.aimRay.d, net = GM.net && GM.net.on ? GM.net : null, L = [];
   const look = (o1, pos, up, vel, size, w) => {
     const x = pos.x - o.x, y = pos.y + up - o.y, z = pos.z - o.z, l = Math.hypot(x, y, z), al = (x * d.x + y * d.y + z * d.z);
@@ -36,6 +37,7 @@ export function leadAim(t, from, out, speed, wait = 0) {
 }
 // ロックオンした相手がまだいるか（me の持ち主から見て far 以内）
 export function lockAlive(me, t, far) {
+  if (me.cpu) { const q = me.cpu.target(); return !!q && !!t && q.o === t.o; }
   const o = t && t.o, GM = me.GM, net = GM.net && GM.net.on ? GM.net : null;
   if (!o || o.dead || o.gone || o.exploded || o.down || o.state === 'dead') return false;
   if (Math.hypot(t.pos.x - me.pos.x, t.pos.y - me.pos.y, t.pos.z - me.pos.z) > far) return false;

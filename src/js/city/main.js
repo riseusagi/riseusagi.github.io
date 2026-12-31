@@ -1945,6 +1945,8 @@ void main(){
     return m.isRaf ? 66 : 60;
   }
   // ジムに乗っているとき: 肩ごしの高いカメラ（右クリックで寄る）
+  // 照準（画面の中心）が機体に隠れないよう、カメラを横へずらす幅（m）。機体の右半分の幅＋ゆとり
+  const CAM_SIDE = { gm: 5.2, f91: 5.7, acguy: 5.4, gouf: 7, god: 6.1, sinanju: 8.1, nu: 6.7, fau: 8.6, xi: 12.4, zeta: 5.4 };
   function mechCamera(dt) {
     const m = P.mech;
     if (camS.front) return mechFrontCam(m, dt);
@@ -1956,7 +1958,11 @@ void main(){
     const head = _l.set(m.pos.x, camS.y + (m.isF91 ? 13.5 : m.isMs ? m.height * 0.87 : 15.5), m.pos.z);
     _d.set(Math.sin(yaw) * Math.cos(pp), -Math.sin(pp), Math.cos(yaw) * Math.cos(pp));
     _r.set(-Math.cos(yaw), 0, Math.sin(yaw));
-    const mz = m.isMs ? Math.max(1, m.height / 17) : 1, wk = m.tfK || 0, dist = lerp(30, 17, aimK) * mz * (1 + 0.1 * wk), side = lerp(4, 8, aimK) * mz * (1 - 0.6 * wk);
+    const mz = m.isMs ? Math.max(1, m.height / 17) : 1, wk = m.tfK || 0, dist = lerp(30, 17, aimK) * mz * (1 + 0.1 * wk), wide = CAM_SIDE[mechKey(m)] || 5.2;
+    // 縦長の画面では横へずらすと機体がはみ出すので、頭の上から見る。変形した機体も、翼の間（頭の上）から見る
+    const over = camera.aspect < 1.05 ? 1 : wk, H = m.height || 17.8; let side = Math.max(wide * (1 + (mechKey(m) === 'sinanju' ? 0.55 : 0.3) * aimK), lerp(4, 8, aimK) * mz) * (1 - over); // 構えると腕と銃が内側へ出る
+    head.y += over * H * (mechKey(m) === 'fau' ? 0.75 : 0.48) + (mechKey(m) === 'sinanju' ? 3.5 * aimK : 0); // シナンジュは銃が長い
+    if (side > 0.1) { const w = chunks.segmentHit(head.x, head.y, head.z, head.x + _r.x * (side + 1), head.y, head.z + _r.z * (side + 1)); if (w < 1) side = Math.max(0, w * (side + 1) - 1); } // 横に建物があるときは、めりこまない所まで
     const pivot = _f.copy(head).addScaledVector(_r, side);
     _p.copy(pivot).addScaledVector(_d, -dist);
     const t = chunks.segmentHit(pivot.x, pivot.y, pivot.z, _p.x, _p.y, _p.z);
@@ -2111,6 +2117,9 @@ void main(){
     if (rideSys && pressed.has('KeyV')) { rideView = rideView ? 0 : 1; ui.toast(rideView ? '視点: 外から' : '視点: 中から', 1.2); }
     if (rideSys && rideSys.rideStep(dt, dx, dz, can ? mag : 0, run, can && pressed.has('KeyE'), can && (pressed.has('Space') || !!(touch && tb.jump && tb.jump.on)))) {
       P.swim = false; P.crouch = false;
+      // 車内で倒されたとき: 立ったまま少しよろけるだけ。ここで時間を減らさないと、動けないまま降りられなくなる
+      if (P.ragT > 0 && !P.dead) { P.ragT = Math.min(P.ragT, 0.8) - dt; if (P.ragT <= 0) { P.ragT = 0; P.inv = Math.max(P.inv, 1.2); } }
+      P.upT = 0;
       const r = rideSys.ride;
       ps.x = P.pos.x; ps.y = P.pos.y; ps.z = P.pos.z; ps.yaw = P.yaw;
       ps.sit = r.sit ? 1 : 0; ps.lie = 0; ps.air = 0; ps.crouch = 0;

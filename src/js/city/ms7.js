@@ -177,7 +177,7 @@ export class Ms extends Mech {
     return true;
   }
   hurt(dmg, byPlayer, at) {
-    if (this.dead || !this.ready || (this.pilot && byPlayer) || this.blocks(dmg, at)) return;
+    if (this.dead || !this.ready || (this.pilot && byPlayer && !this.cpu) || this.blocks(dmg, at)) return;
     const GM = this.GM, E = GM.effects;
     if (this.pilot && dmg < 99999) dmg /= 3;
     this.hp -= dmg; this.flinch = Math.min(1, (this.flinch || 0) + dmg / 600);
@@ -205,6 +205,7 @@ export class Ms extends Mech {
   }
   // ---- 敵を探す（ミサイルとファンネル）: 照準の向きから ang 以内を、近い順に
   foes(far, ang) {
+    if (this.cpu) { const t = this.cpu.lock(); return t ? [t] : []; }
     const GM = this.GM, net = GM.net && GM.net.on ? GM.net : null, L = [], d = _u.copy(this.aimV).sub(_c.copy(this.pos)).normalize(), cs = Math.cos(ang);
     const add = (o, p, up, v, w) => { const x = p.x - this.pos.x, y = p.y + up - this.pos.y - 9, z = p.z - this.pos.z, l = Math.hypot(x, y, z); if (l < far && l > 4 && (x * d.x + y * d.y + z * d.z) / l > cs) L.push({ o, pos: p, up, vel: v, s: l * w }); };
     for (const m of net ? GM.police.mechs.concat(net.sync.mechList()) : GM.police.mechs) if (m !== this && m.ready && !m.dead && !m.gone && !(m.empty && !m.netProxy)) add(m, m.pos, m.isRaf ? 22 : 9, m.vel || (m.netProxy && m.netProxy.vel), 0.4);
@@ -240,7 +241,7 @@ export class Ms extends Mech {
     if (this.gn % 4 === 0) { GM.crime(0, mz, 'gun'); if (GM.net && GM.net.on) GM.net.shot('rifle', mz, p); }
     this.recoil = Math.max(this.recoil || 0, 0.25);
   }
-  gatFlush(dt) { this.gfT = (this.gfT || 0) - dt; if (this.gfT > 0 || !this.gatD.size) return; this.gfT = 0.25; for (const [o, q] of this.gatD) if (!o.dead && q.d) o.hurt(q.d, true, q.p.clone()); this.gatD.clear(); }
+  gatFlush(dt) { this.gfT = (this.gfT || 0) - dt; if (this.gfT > 0 || !this.gatD.size) return; this.gfT = 0.25; for (const [o, q] of this.gatD) if (!o.dead && q.d) o.hurt(q.d, !this.cpu, q.p.clone()); this.gatD.clear(); }
   use(w) {
     if (w.t === 'beam') this.beam(w);
     else if (w.t === 'gat') this.gat(w);
@@ -267,7 +268,7 @@ export class Ms extends Mech {
       if (o === this || o.dead || !o.ready) continue;
       const x = o.pos.x - this.pos.x, z = o.pos.z - this.pos.z, d = Math.hypot(x, z);
       if (d < (o.isRaf ? 26 : 18) * Math.max(1, g) && Math.abs(o.pos.y + (o.isRaf ? 20 : 8) - this.pos.y - 8) < (o.isRaf ? 26 : 16) && x * s + z * c > -2) {
-        o.hurt(o.isRaf ? raf : dmg, true, _a.set(o.pos.x - s * 2, o.pos.y + 9, o.pos.z - c * 2).clone());
+        o.hurt(o.isRaf ? raf : dmg, !this.cpu, _a.set(o.pos.x - s * 2, o.pos.y + 9, o.pos.z - c * 2).clone());
         if (o.isRaf) { this.vel.x = -x / (d || 1) * 80; this.vel.z = -z / (d || 1) * 80; }
       }
     }
@@ -302,7 +303,7 @@ export class Ms extends Mech {
   }
   // ロックオンの目印（自分の画面だけ）
   fnMark() {
-    const t = this.spOn && this.pilot ? this.fnLock : null; if (!t) { if (this.mark) this.mark.visible = false; return; }
+    const t = this.spOn && this.pilot && !this.cpu ? this.fnLock : null; if (!t) { if (this.mark) this.mark.visible = false; return; }
     if (!this.mark) {
       const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 128; g.lineCap = 'round';
       for (const [col, w] of [['rgba(0,0,0,0.8)', 17], ['#ff1208', 10]]) { g.strokeStyle = col; g.lineWidth = w; for (let i = 0; i < 4; i++) { g.save(); g.translate(64, 64); g.rotate(i * Math.PI / 2); g.beginPath(); g.moveTo(-52, -26); g.lineTo(-52, -52); g.lineTo(-26, -52); g.stroke(); g.restore(); } }
@@ -340,7 +341,7 @@ export class Ms extends Mech {
       for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283; GM.effects.glow.emit(n.x + Math.cos(a) * 3 * c, n.y + Math.sin(a) * 3, n.z - Math.cos(a) * 3 * s, this.vel.x * 0.75, this.vel.y * 0.75, this.vel.z * 0.75, 0.25, 2.4, 0.4, 5, 1.4, 3.6, 0.9, 1, 0); }
       for (const o of GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs) {
         if (o === this || o.dead || !o.ready || o.gone || r.h.has(o) || !(o.near(n, o.isRaf ? 8 : 7) || o.near(this.axis(0, _x), 7))) continue;
-        r.h.add(o); GM.boom(n.clone(), 9, true, 1.4); o.hurt(S.dmg * (o.isRaf ? 0.5 : 1), true, n.clone()); this.spark(n, 60, 50, [5, 1.6, 4], 1.4, 0.4); GM.camShake(1);
+        r.h.add(o); GM.boom(n.clone(), 9, true, 1.4); o.hurt(S.dmg * (o.isRaf ? 0.5 : 1), !this.cpu, n.clone()); this.spark(n, 60, 50, [5, 1.6, 4], 1.4, 0.4); GM.camShake(1);
         if (o.isRaf) { this.vel.multiplyScalar(-0.5); this.wsp = 0; r.t = 9; }
       }
       if (r.t > (T && !r.h.size ? 2 : r.h.size ? 0.5 : 0.9)) this.ram = null;
@@ -358,7 +359,7 @@ export class Ms extends Mech {
     if (!h.kind || h.kind === 'ped') { GM.toast('ワイヤーが届かない（220m まで）', 1.4); return; }
     const p = o.clone().addScaledVector(d, h.t);
     this.spE = 0; this.wire = { p, t: 0, o: h.kind === 'mech' ? h.obj : null }; GM.audio.saber(this.pos); this.spark(p, 16, 14, [3, 4, 6], 0.4);
-    if (this.wire.o) this.wire.o.hurt(900, true, p.clone());
+    if (this.wire.o) this.wire.o.hurt(900, !this.cpu, p.clone());
   }
   unhook() { if (!this.wire) return; const w = this.wire; this.wire = null; if (!w.o && this.pos.y > w.p.y - 24) this.vel.y = Math.max(this.vel.y, 18); this.GM.audio.servo(this.pos, 1); }
   specials(dt, C) {
@@ -437,7 +438,7 @@ export class Ms extends Mech {
       q.end = q.t; const at = e.clone();
       if (m || f < 0.999) {
         GM.boom(at.clone(), 14, true, 2.6); if (f < 0.999 && GM.wreck) GM.wreck.pierce(at, q.d.clone(), 6.5, 45, { byPlayer: true });
-        if (m) { m.hurt(m.isRaf ? 3000 : 7000, true, at.clone()); if (m.isRaf) { this.vel.copy(q.d).multiplyScalar(-70); } }
+        if (m) { m.hurt(m.isRaf ? 3000 : 7000, !this.cpu, at.clone()); if (m.isRaf) { this.vel.copy(q.d).multiplyScalar(-70); } }
         this.spark(at, 90, 70, [6, 3, 0.9], 1.8, 0.6); GM.camShake(1.2); this.dust(at.x, at.z, 20, 12);
       }
     }

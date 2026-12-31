@@ -283,17 +283,23 @@ export class Places {
     if (J.fare && GM.peds.list.includes(J.fare)) { J.fare.tag = null; J.fare.state = 'walk'; }
     if (J.gang) for (const p of J.gang) { p.tag = null; }
     if (J.end) J.end();
+    if (J.kind === 'race') GM.traffic.setCourse(null);
     for (const c of this.jobCars) { c.keep = false; if (c.exploded) GM.traffic.adopt(c); else GM.traffic.adoptDriving(c); }
     this.jobCars = [];
     for (const m of this.cps) GM.scene.remove(m);
     this.cps = [];
     if (P_frozen(GM)) GM.P.freeze = 0;
     GM.ui.jobEnd();
+    if (J.sure && !ok) { if (silent) { GM.reward(J.pay, `${J.name}の報酬`); return; } ok = true; msg = `${msg || J.name}　報酬 ¥${J.pay.toLocaleString()}`; } // 報酬が確定したあと（heavyjobs.js の連続迎撃）
     if (silent) return;
     if (ok) GM.jobDone(J, msg);
     else GM.banner('失敗', msg || J.name, 'fail');
   }
 
+  // チェックポイントの柱: 次（n = 0）は濃い紫、次の次（1）は細い水色、その先は隠す。ゴールは白
+  cpLook(m, n, goal) {
+    m.visible = n < 2; m.material.color.set(goal ? 0xffffff : n ? 0x5fd0ff : 0xb06aff); m.material.opacity = n ? 0.6 : 1; m.material.depthTest = !n; m.renderOrder = n ? 5 : 0; /* 次の次は、曲がり角の先でも建物ごしに見える */ m.scale.set(n ? 3.4 : 5, n ? 60 : 45, n ? 3.4 : 5); // 次の次は遠いので、少し高くして見つけやすく
+  }
   // レース: 道の交差点をたどってコースを作る
   setupRace(J) {
     const GM = this.GM, car = GM.P.car, b = car.body, f = b.ax[2];
@@ -339,13 +345,18 @@ export class Places {
       if (j % 2 === 1 || j === nodes.length - 1) cpIdx.push(pts.length - 1);
     }
     J.name = 'ストリートレース'; J.pts = pts; J.cp = cpIdx; J.ci = 0; J.stage = -1; J.timer = 3.5; J.pay = [3000, 1200, 500, 0];
+    // コースから街の車をどける（traffic.js）
+    const ek = new Set([rq.a + ',' + rq.i + ',' + k]), nk = new Set(nodes.map((n) => n[0] + ',' + n[1]));
+    nk.add(rq.a === 0 ? rq.i + ',' + (dir > 0 ? k : k + 1) : (dir > 0 ? k : k + 1) + ',' + rq.i); // スタートの後ろの交差点も
+    for (let j = 1; j < nodes.length; j++) { const [px, pz] = nodes[j - 1], [qx, qz] = nodes[j]; ek.add(px === qx ? '0,' + px + ',' + Math.min(pz, qz) : '1,' + pz + ',' + Math.min(px, qx)); }
+    GM.traffic.setCourse({ edges: ek, nodes: nk }, car);
     J.info = 'スタートまで…';
     // チェックポイントの柱
     for (let j = 0; j < cpIdx.length; j++) {
       const q = pts[cpIdx[j]];
       const m = this.beam(j === cpIdx.length - 1 ? 0xffffff : 0xb06aff, 5, 45);
       m.position.set(q.x, heightAt(q.x, q.z), q.z);
-      m.visible = j === 0;
+      this.cpLook(m, j, j === cpIdx.length - 1);
       GM.scene.add(m); this.cps.push(m);
     }
     // ライバル（後ろに並ぶ）
@@ -461,7 +472,7 @@ export class Places {
         if (pay > 0) this.endJob(true, `${place} 位 ¥${pay.toLocaleString()}`); else this.endJob(false, `${place} 位（賞金なし）`);
         return;
       }
-      this.cps[J.ci].visible = true;
+      for (let j = J.ci; j < Math.min(J.ci + 2, J.cp.length); j++) this.cpLook(this.cps[j], j - J.ci, j === J.cp.length - 1);
     }
     // ライバル
     for (const c of J.rivals) {
@@ -480,6 +491,7 @@ export class Places {
     let place = 1; for (const c of J.rivals) if (c.rival.done || prog(c.rival.ci, c.body.pos) > me) place++;
     J.info = `${place} 位 / 4　チェックポイント ${J.ci} / ${J.cp.length}`;
     J.target = { x: cq.x, z: cq.z, col: 0xb06aff, r: 6, label: 'チェックポイント' };
+    const c2 = pts[J.cp[J.ci + 1]]; J.target2 = c2 ? { x: c2.x, z: c2.z, col: 0x5fd0ff } : null; // 次の次（地図の印）
     GM.ui.jobInfo(J);
   }
 }

@@ -310,7 +310,14 @@ export class UI {
   overlays(c, s, near) {
     const GM = this.GM, P = GM.P, pl = GM.places;
     // GPS の道すじ
-    if (pl.route && pl.route.length) {
+    const RJ = pl.job && pl.job.kind === 'race' && pl.job.pts ? pl.job : null;
+    if (RJ) { // レース: ゴールまでのコース全体。次のチェックポイントまでは濃く、その先はうすい水色（案内の線は出さない）
+      const fp = GM.focusPos(), N = RJ.pts, e = RJ.cp[RJ.ci] ?? N.length - 1, b0 = RJ.ci ? RJ.cp[RJ.ci - 1] : 0; let n = b0, bd = 1e9;
+      for (let i = b0; i <= e; i++) { const d = (N[i].x - fp.x) ** 2 + (N[i].z - fp.z) ** 2; if (d < bd) { bd = d; n = i; } }
+      c.lineJoin = c.lineCap = 'round';
+      const ln = (i0, i1, col, me) => { c.beginPath(); if (me) c.moveTo(fp.x, fp.z); else c.moveTo(N[i0].x, N[i0].z); for (let i = me ? Math.min(i0 + 1, i1) : i0; i <= i1; i++) c.lineTo(N[i].x, N[i].z); c.strokeStyle = 'rgba(10,14,22,0.85)'; c.lineWidth = 8 / s; c.stroke(); c.strokeStyle = col; c.lineWidth = 5 / s; c.stroke(); };
+      if (e < N.length - 1) ln(e, N.length - 1, '#5fd0ff'); ln(n, e, '#c48aff', true);
+    } else if (pl.route && pl.route.length) {
       c.strokeStyle = pl.target && pl.target.col === 0xb06aff ? '#c48aff' : pl.waypoint && pl.target === pl.waypoint ? '#ff5ad8' : '#ffd24a';
       c.lineJoin = 'round'; c.globalAlpha = 0.9;
       c.beginPath(); const fp = GM.focusPos(); c.moveTo(fp.x, fp.z); for (const q of pl.route) c.lineTo(q.x, q.z); const rc = c.strokeStyle; c.strokeStyle = 'rgba(10,14,22,0.85)'; c.lineWidth = 8 / s; c.stroke(); c.strokeStyle = rc; c.lineWidth = 5 / s; c.stroke(); c.globalAlpha = 1; // 写真の上でも見えるように黒い縁
@@ -340,6 +347,7 @@ export class UI {
     if (GM.net && GM.net.on) for (const r of GM.net.remotes.values()) if (r.st) this.blip(c, r.pos.x, r.pos.z, '#5dff8a', 5.5, s);
     // 目的地
     const t = pl.target;
+    const t2 = pl.job && pl.job.target2; if (t2) { c.beginPath(); c.arc(t2.x, t2.z, 5.5 / s, 0, 7); c.fillStyle = '#5fd0ff'; c.fill(); c.lineWidth = 2 / s; c.strokeStyle = '#fff'; c.stroke(); } // レース: 次の次のチェックポイント
     const w = pl.waypoint; if (w) this.pin(c, w.x, w.z, '#' + w.col.toString(16).padStart(6, '0'), s, Math.min(1, (performance.now() - (this._pinT || -1e4)) / 180), this._rot === Math.PI ? Math.min(2, devicePixelRatio || 1) : 1);
     if (t && t !== w) this.blip(c, t.x, t.z, t.col === 0xff4a4a ? '#ff4a4a' : t.col === 0xb06aff ? '#c48aff' : '#ffd24a', 6.5, s);
     void P;
