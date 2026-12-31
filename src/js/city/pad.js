@@ -14,17 +14,20 @@ const LAY = {
   base: { 0: A, 1: B, 2: X, 3: Y, 5: RT, 7: LT, 8: BACK, 9: START, 10: L3 },
   car: { 0: A, 1: LT, 2: X, 3: Y, 5: RT, 7: RB, 8: LB, 9: START, 10: B },
   sl: { 0: DOWN, 1: RIGHT, 2: LEFT, 3: UP, 5: RB, 7: LB, 8: BACK, 9: START, 10: R3 },
+  mech: { 0: A, 1: B, 2: X, 3: Y, 5: RT, 7: LT, 8: RB, 9: START, 10: L3 }, // SL＋L / R は下降
   menu: { 0: A, 1: B, 2: X, 3: Y, 4: LB, 5: RB, 7: RT, 8: LT, 9: START, 10: L3 },
 };
 // 右の Joy-Con は文字があるので、A ジャンプ・B しゃがむ・X 操作・Y 乗る に合わせる
-const layR = { base: { ...LAY.base, 1: X, 2: B }, menu: { ...LAY.menu, 1: X, 2: B } };
+LAY.slm = { ...LAY.sl, 8: LB };
+const layR = { mech: { ...LAY.mech, 1: X, 2: B }, base: { ...LAY.base, 1: X, 2: B }, menu: { ...LAY.menu, 1: X, 2: B } };
 const hand = (g) => (/057e.*2006|joy-?con \(?l\)?(?!\w|\+|\/)/i.test(g.id) ? 'L' : /057e.*2007|joy-?con \(?r\)?(?!\w)/i.test(g.id) ? 'R' : '');
 // 乗り物ごとの割り当て。h 押している間のキー、p 押した瞬間のキー、l / r マウスの左・右
 const MAP = {
   foot: { [A]: { h: 'Space', p: 'Space' }, [B]: { h: 'KeyC', p: 'KeyC' }, [X]: { h: 'KeyE', p: ['KeyE', 'KeyR'] }, [Y]: { p: 'KeyF' }, [RT]: { l: 1 }, [LT]: { r: 1 }, [DOWN]: { p: 'KeyV' } },
   car: { [A]: { l: 1 }, [B]: { r: 1, h: 'KeyH' }, [X]: { h: 'KeyE', p: ['KeyE', 'KeyR'] }, [Y]: { p: 'KeyF' }, [RB]: { h: 'Space' }, [LB]: { h: 'ShiftLeft' }, [UP]: { p: 'KeyV' }, [R3]: { h: 'KeyC' }, [RIGHT]: { h: 'KeyJ' } },
-  mech: { [A]: { h: 'Space' }, [B]: { h: 'KeyC' }, [X]: { p: 'KeyE' }, [Y]: { p: 'KeyF' }, [RT]: { l: 1 }, [LT]: { r: 1 }, [RB]: { h: 'KeyR', p: 'KeyR' }, [LB]: { h: 'KeyZ' }, [UP]: { p: 'KeyV' }, [RIGHT]: { p: 'KeyX' }, [L3]: { h: 'ShiftLeft' } },
-  raf: { [A]: { h: 'Space' }, [B]: { h: 'ShiftLeft' }, [Y]: { p: 'KeyF' }, [RT]: { l: 1 }, [LT]: { r: 1 }, [UP]: { p: 'KeyV' } },
+  // MS: ZR 射撃・ZL サーベル・R 上昇・L 下降、ほかの武装は A（特別な装備）B（頭部バルカン）X（構えて撃つ 2 つ目の武器）
+  mech: { [RT]: { l: 1 }, [LT]: { p: 'KeyE' }, [RB]: { h: 'Space' }, [LB]: { h: 'KeyC' }, [A]: { h: 'KeyR', p: 'KeyR' }, [B]: { h: 'KeyZ' }, [RIGHT]: { p: 'KeyX' }, [X]: { l: 1, r: 1 }, [Y]: { p: 'KeyF' }, [R3]: { r: 1 }, [UP]: { p: 'KeyV' }, [L3]: { h: 'ShiftLeft' } },
+  raf: { [RT]: { l: 1 }, [LT]: { r: 1 }, [RB]: { h: 'Space' }, [LB]: { h: 'ShiftLeft' }, [Y]: { p: 'KeyF' }, [UP]: { p: 'KeyV' } },
   pass: { [Y]: { p: 'KeyF' } },
   free: { [A]: { h: 'Space' }, [B]: { h: 'KeyQ' }, [RB]: { h: 'ShiftLeft' } },
   photo: { [RT]: { l: 1 }, [A]: { l: 1 }, [LT]: { r: 1 }, [Y]: { p: 'KeyF' }, [B]: { p: 'KeyF' }, [LEFT]: { p: 'KeyA' }, [RIGHT]: { p: 'KeyD' } },
@@ -34,9 +37,9 @@ const LS = '左スティック', RS = '右スティック';
 const WORD = {
   foot: { 'W/S': LS, 'A/D': LS, 'A/D/S': LS, WASD: LS, Space: A, Shift: '倒しきると', 左クリック: RT, 右クリック: LT, マウス: RS, F: Y, E: X, R: X, C: B, Q: RB, G: LB, Tab: BACK },
   car: { 'W/S': [RT, LT], 'A/D': LS, 'A/D/S': LS, WASD: LS, 'Space/Shift': [RB, LB], Space: RB, Shift: LB, 左クリック: A, 右クリック: B, マウス: RS, W: RT, S: LT, F: Y, E: X, R: X, V: UP, B: LEFT, C: R3, H: B, Tab: BACK },
-  mech: { WASD: LS, 'W/S': LS, 'A/D': LS, Space: A, Shift: '倒しきると', 左クリック: RT, 右クリック: LT, マウス: RS, S: 'スティック下', F: Y, E: X, R: RB, Q: B, C: B, X: RIGHT, Z: LB, V: UP, Tab: BACK },
+  mech: { WASD: LS, 'W/S': LS, 'A/D': LS, Space: RB, Shift: '倒しきると', 左クリック: RT, 右クリック: R3, マウス: RS, S: 'スティック下', F: Y, E: LT, R: A, Q: LB, C: LB, X: RIGHT, Z: B, V: UP, Tab: BACK },
 };
-WORD.raf = { ...WORD.mech, Shift: B }; WORD.pass = WORD.photo = WORD.free = WORD.foot;
+WORD.raf = { ...WORD.mech, Shift: LB, 右クリック: LT }; WORD.pass = WORD.photo = WORD.free = WORD.foot;
 const TOK = /WASD|W\/S|A\/D\/S|A\/D|Space\/Shift|Space|Shift|左クリック|右クリック|マウス|Tab|(?<![\p{L}0-9\-.])[A-Z](?![A-Za-z0-9\-])/gu;
 const LETTER = /^[A-Z]$/;
 
@@ -60,9 +63,9 @@ export class Pad {
   name(b) {
     if (!this.one) return (NAMES[this.style] || NAMES.xbox)[b];
     const T = ONE[this.one], f = (l) => { const k = Object.keys(l).find((i) => l[i] === b); return k === undefined ? null : T[k]; }, m = this.api.mode();
-    return f(this.lays(this.nameLay || (m === 'car' ? LAY.car : LAY.base))) || `SL＋${f(LAY.sl) || ''}`;
+    return f(this.lays(this.nameLay || LAY[m === 'car' ? m : m === 'mech' || m === 'raf' ? 'mech' : 'base'])) || `SL＋${f((this.nameLay ? this.nameLay === LAY.mech : m === 'mech' || m === 'raf') ? LAY.slm : LAY.sl) || ''}`;
   }
-  lays(l) { return this.one !== 'R' ? l : l === LAY.base ? layR.base : l === LAY.menu ? layR.menu : l; }
+  lays(l) { return this.one !== 'R' ? l : l === LAY.base ? layR.base : l === LAY.mech ? layR.mech : l === LAY.menu ? layR.menu : l; }
   // 決定・戻る: A と B。文字のない左の Joy-Con 1 本は、右のボタンが決定
   get ok() { return this.one === 'L' ? B : A; }
   get no() { return this.one === 'L' ? A : B; }
@@ -82,7 +85,7 @@ export class Pad {
       return { V, ax: [-(l.axes[1] || 0), l.axes[0] || 0, r.axes[1] || 0, -(r.axes[0] || 0)] };
     }
     if (this.one) {
-      const md = this.api.mode(), sl = !menu && raw(g, 4) > 0.5, lay = this.lays(menu ? LAY.menu : sl ? LAY.sl : md === 'car' ? LAY.car : LAY.base);
+      const md = this.api.mode(), sl = !menu && raw(g, 4) > 0.5, lay = this.lays(menu ? LAY.menu : sl ? (md === 'mech' || md === 'raf' ? LAY.slm : LAY.sl) : LAY[md === 'car' ? md : md === 'mech' || md === 'raf' ? 'mech' : 'base']);
       for (let i = 0; i < 11; i++) { // 押した時の割り当てのまま、離すまで変えない
         const v = i === 7 ? Math.max(raw(g, 6), raw(g, 7)) : i === 6 ? 0 : raw(g, i);
         if (v > 0.5) { if (this.lat[i] === undefined) this.lat[i] = lay[i] ?? -1; if (this.lat[i] >= 0) V[this.lat[i]] = 1; } else delete this.lat[i];
@@ -102,6 +105,7 @@ export class Pad {
   text(t, soft) {
     if (!this.on || typeof t !== 'string') return t;
     const w = WORD[this.api.mode()] || WORD.foot, nm = (v) => (this.one && v === LS ? 'スティック' : this.one && v === RS ? 'SL＋スティック' : Array.isArray(v) ? v.map((b) => this.name(b)).join('/') : typeof v === 'number' ? this.name(v) : v);
+    if (this.api.mode() === 'mech') t = t.replace(/右クリックで構えて左クリック/g, this.name(X));
     return t.replace(/Space で(、?)パラシュート/g, (_, c) => `${this.name(A)} で${c}パラシュート`).replace(TOK, (k, i, s) => {
       if (w[k] === undefined || (soft && LETTER.test(k) && !/^ (で|を|キー|長押し)/.test(s.slice(i + 1)))) return k;
       if (/^(ビ|メ|十)/.test(s.slice(i - 1, i))) return k;
@@ -230,7 +234,7 @@ export class Pad {
     let lay = LAY.base; const n = (b) => { this.nameLay = lay; const s = this.name(b); this.nameLay = null; return s; }, use = (l) => { lay = l; return ''; };
     return `${use(LAY.base)}${one ? '<p class="oc-note">Joy-Con 1 本の横持ち。SL を押している間、スティックは視点になります（構えている間は押さなくても視点）</p>' : ''}<h5>歩き</h5><table class="oc-keys">${row(LS, '移動（倒しきると走る）') + row(RS, '視点') + row(n(RT), '攻撃・撃つ') + row(n(LT), '構える') + row(n(A), 'ジャンプ・よじ登る・パラシュート') + row(n(B), 'しゃがむ・潜る') + row(n(X), '店に入るなどの操作、リロード') + row(n(Y), '乗る・降りる') + row(`${n(RB)} 長押し`, `武器の一覧（${RS}で選ぶ）。短く押すと次の武器`) + row(`${n(LB)} 長押し`, '動作の一覧。短く押すと前の動作') + row(`${n(LEFT)} / ${n(RIGHT)}`, '武器を変える')}</table>
       <h5>車・乗り物</h5><table class="oc-keys">${use(LAY.car)}${row(`${n(RT)} / ${n(LT)}`, 'アクセル / ブレーキ・バック') + row(LS, 'ハンドル') + row(n(RB), 'サイドブレーキ・上昇・跳ぶ') + row(n(LB), 'ニトロ・下降') + row(n(A), '砲撃など乗り物の攻撃') + row(n(B), 'クラクション') + row(n(X), '店に入る、車を起こす') + row(`${n(UP)} / ${n(LEFT)}`, '視点の切り替え / ラジオ') + row(n(R3), '後ろを見る') + row(n(Y), '降りる')}</table>
-      <h5>モビルスーツ</h5><table class="oc-keys">${use(LAY.base)}${row(LS, '移動（倒しきるとブースト）') + row(`${n(A)} / ${n(B)}`, '上昇 / 下降') + row(n(RT), '攻撃') + row(n(LT), '構える') + row(n(X), '格闘') + row(n(RB), '特別な装備') + row(n(LB), '頭部バルカン') + row(n(RIGHT), '変形') + row(n(UP), '視点の切り替え') + row(n(Y), '降りる')}</table>
-      <h5>共通</h5><table class="oc-keys">${row(n(START), '一時停止') + row(n(BACK), 'スマホ') + use(LAY.menu) + row(`${n(this.ok)} / ${n(this.no)}`, 'メニューの決定 / 戻る') + row(`${n(LB)} / ${n(RB)}`, 'タブの切り替え')}</table>`;
+      <h5>モビルスーツ</h5><table class="oc-keys">${use(LAY.mech)}${row(LS, '移動（倒しきるとブースト）') + row(n(RT), 'ビームライフルなどの射撃') + row(n(LT), 'サーベルなどの格闘') + row(`${n(RB)} / ${n(LB)}`, '上昇 / 下降') + row(n(A), '特別な装備（ファンネルなど）') + row(n(B), '頭部バルカン') + row(n(RIGHT), '変形（変形が別にある機体）') + row(n(X), 'もう 1 つの武器（バズーカなど）') + row(n(R3), '構える') + row(n(UP), '視点の切り替え') + row(n(Y), '降りる')}</table>
+      <h5>共通</h5><table class="oc-keys">${use(LAY.base)}${row(n(START), '一時停止') + row(n(BACK), 'スマホ') + use(LAY.menu) + row(`${n(this.ok)} / ${n(this.no)}`, 'メニューの決定 / 戻る') + row(`${n(LB)} / ${n(RB)}`, 'タブの切り替え')}</table>`;
   }
 }
