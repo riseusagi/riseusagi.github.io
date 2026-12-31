@@ -659,7 +659,6 @@ void main(){
   GM.callMech = (i) => {
     const o = (CS.ms || [])[i]; if (!o) return;
     if (P.car || P.mech || P.pass || P.dead || GM.inside || rail.ride || rail.under || airways.ride) { ui.toast('外を歩いているときに呼べる', 2); return; }
-    if (police.level > 0) { ui.toast('追われているときは呼べない', 2); return; }
     if (!GM.spend(1000)) return;
     for (const m of police.mechs) if (m.reg === o && !m.pilot) m.gone = true; // 前に呼んだ同じ機体は片づける
     const s = beside(o.k === 'raf' ? 26 : 18); newMech(o, s.x, s.z, s.yaw + Math.PI);
@@ -683,7 +682,6 @@ void main(){
   }
   GM.callCar = (i) => {
     const o = CS.cars[i]; if (!o) return;
-    if (police.level > 0) { ui.toast('追われているときは呼べない', 2); return; }
     if (!GM.spend(200)) return;
     const sp = roadSpawnNear(30, 70);
     if (!sp) { CS.money += 200; ui.toast('近くに道がない', 2); return; }
