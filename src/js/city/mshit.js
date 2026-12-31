@@ -135,11 +135,11 @@ export function msNear(m, p, pad = 0) {
 // ---------------------------------------------------------------- 人と車
 const L = []; // 今いる機体
 export class MechHit {
-  constructor(GM, world) { this.GM = GM; this.world = world; this.crush = new Set(); world.onCrush = (o) => { if (o.userData) this.crush.add(o.userData); }; }
+  constructor(GM, world) { this.GM = GM; this.world = world; this.crush = new Set(); world.onCrush = (o) => { const c = o.userData; if (c && c.spec) this.crush.add(c); }; }
   // 1 フレームに 1 回、機体が動いたあと・物理の前
   update(dt) {
     const GM = this.GM, W = this.world, old = L.slice(); L.length = 0;
-    for (const c of this.crush) if (!c.exploded && !c.netProxy) GM.hurtCar(c, dt * 900, !!GM.P.mech); this.crush.clear(); // 上から踏まれている車
+    const cr = [...this.crush]; this.crush.clear(); for (const c of cr) if (c.spec && !c.exploded && !c.netProxy) GM.hurtCar(c, dt * 900, !!GM.P.mech); // 上から踏まれている車
     for (const m of GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs) if (!m.gone && sync(m, dt)) L.push(m);
     for (const m of old) if (!L.includes(m)) this.drop(m);
     const dyn = []; if (L.length) for (const b of W.bodies) if (!b.kinematic && !b.ms) dyn.push(b);
