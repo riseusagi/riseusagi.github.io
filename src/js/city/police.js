@@ -6,6 +6,7 @@ import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
 import { Mech } from './mech.js';
 import { DomSquad } from './dom.js';
+import { finSeg } from './fins.js';
 
 const V = THREE.Vector3;
 const _a = { x: 0, z: 0 }, _b = { x: 0, z: 0 }, _lp = { x: 0, z: 0, dx: 0, dz: 0 };
@@ -880,6 +881,9 @@ export class Police {
       // ジムの弾は味方のジムに当たらない（警察のジムどうし。人が乗った機体どうしは当たる）
       const fromMech = !!(s.from && s.from.isMech);
       const canHit = (m) => m !== s.from && (!fromMech || s.from.isRaf || !!m.pilot || !!s.from.pilot);
+      // ν のファンネル: 当たった 1 基だけが壊れる
+      let hitFin = null;
+      if (!hit) { const q = finSeg(GM, s.from || (s.byPlayer ? P.mech : null), a, n, s.rocket ? 0.8 : 0.4); if (q) { hitFin = q.obj; hit = _h.lerpVectors(a, n, q.t / (a.distanceTo(n) || 1)); } }
       // ジムは弾の通り道（1.2m きざみ）で調べる（速い弾・重いときにすり抜けない）
       if (!hit) {
         const steps = Math.max(1, Math.ceil(a.distanceTo(n) / 1.2));
@@ -917,7 +921,8 @@ export class Police {
         }
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech, car: hitCar });
-          for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && m.isRaf && !s.inF.includes(m)) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
+          if (hitFin) hitFin.hurt(s.dmg || 700, !!s.byPlayer, hit);
+          else for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && m.isRaf && !s.inF.includes(m)) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);
         continue;

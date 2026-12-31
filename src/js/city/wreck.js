@@ -11,6 +11,7 @@ import { makeStatic } from './chunks.js';
 import { boxBox, BB } from './physics.js';
 import { openTower, supportTower, towerBoxes, towerRest, towerBands, warmTower, nearSteel } from './towerwreck.js';
 import { BlockWorld, blockBody, msBody } from './blocks.js';
+import { towerRide, leaveTower, hangLift } from './towerride.js';
 
 const V = THREE.Vector3;
 const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -59,7 +60,7 @@ export class Wreck {
     chunks.onLoaded = (ch) => this.replay(ch); chunks.onUnload = (ch) => this.stash(ch);
     this.masks = new Map(); this.farQ = new Map(); this.farT = 0; this.hT = 0; this.hN = 0; // masks: 読みこみをやめた街区の壊れた形、farQ: 遠くで壊れた街区（遠景に写す）
     // 倒れるビルの物理（blocks.js）。chunks.movers: 弾・カメラ・人が当たる動く塊
-    const bw = this.bw = new BlockWorld(chunks); this.ms = new Map(); this.acc = 0; this.sendT = 0; chunks.movers = [];
+    const bw = this.bw = new BlockWorld(chunks); this.ms = new Map(); this.acc = 0; this.sendT = 0; chunks.movers = []; this.inTw = null; chunks.inTw = () => this.inTw;
     chunks.onHuman = (h, dt, floor) => this.human(h, dt, floor);
     bw.onStatic = (F, p, sp, v) => this.hitBuilding(F, p, sp, v);
     bw.onGround = (F, p, sp) => this.hitGround(F, p, sp);
@@ -952,10 +953,13 @@ export class Wreck {
     if (E.audio.explosion) E.audio.explosion(new V(F.cx, F.g, F.cz));
   }
   // 人が倒れるビルに当たる・上に乗る（actors.js の moveHuman から）。戻り値: 床の高さ
+  hangLift(h) { return hangLift(this, h); }
   human(h, dt, floor) {
+    { const f = towerRide(this, h, dt); if (f !== null) return f; } // 塔の部屋の中にいたまま落ちる（towerride.js）
     const p = h.pos, v = h.vel, r = h.r || 0.3, GM = this.GM, me = h === GM.P; let on = null;
     h.mvT = (h.mvT || 0) - dt;
     for (const b of this.chunks.movers) {
+      if (h.twOut > GM.time && b.F && b.F.W.tw) continue; // 塔の部屋から出たところ
       if (p.x < b.min.x - 1 || p.x > b.max.x + 1 || p.z < b.min.z - 1 || p.z > b.max.z + 1 || p.y > b.max.y + 1 || p.y + 1.8 < b.min.y) continue;
       const A = b.ax;
       for (const s of b.shapes) for (const e of [r, 1.35]) {
@@ -1183,7 +1187,7 @@ export class Wreck {
     for (const F of this.falls) for (const g of [F.grp, F.low]) if (g) { this.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
     this.falls.length = 0;
     for (const ch of [...this.chunks.chunks.values()]) if (ch.wr && ch.wr.W.size) this.chunks.unload(ch); // 読みなおすと元の形になる
-    this.masks.clear(); this.farQ.clear(); if (this.GM.tower) this.GM.tower.setRest(null);
+    leaveTower(this, this.GM.P, 0); this.masks.clear(); this.farQ.clear(); if (this.GM.tower) this.GM.tower.setRest(null);
   }
 }
 const _n = new V(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new V(), _s = new V();

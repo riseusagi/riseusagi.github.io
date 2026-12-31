@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { heightAt, floorAt } from './world.js';
 import { clamp } from './noise.js';
+import { finRay } from './fins.js';
 
 const V = THREE.Vector3;
 export const WEAPONS = {
@@ -129,6 +130,8 @@ export class Arms {
     }
     // ジム
     for (const MK of GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs) { if (MK === ignore) continue; const t = MK.rayHit(o, d, best); if (t > tmin && t < best) { best = t; hit = { kind: 'mech', t, obj: MK }; } }
+    // ν のファンネル（自分のものは除く）
+    { const q = finRay(GM, !ignore || ignore === GM.P ? GM.P.mech || ignore : ignore, o, d, best); if (q && q.t > tmin) { best = q.t; hit = { kind: 'fin', t: best, obj: q.obj }; } }
     // 電車の乗客
     if (GM.rail) { const hp = GM.rail.rayPassengers(o, d, best, tmin); if (hp) { best = hp.t; hit = hp; } }
     // オンラインの相手
@@ -179,6 +182,7 @@ export class Arms {
       if (byPlayer && p.role === 'cop') GM.P.shotCop = true;
       return dead ? 2 : 1;
     }
+    if (h.kind === 'fin') { h.obj.hurt(dmg * 0.6, byPlayer, point); this.ping(point, 0.8); return 1; }
     if (h.kind === 'pas') { // 電車の乗客
       const r = GM.rail.hurtPassenger(h.car, h.obj, dmg * (h.head ? 2.6 : 1), _n.set(dir.x, 0, dir.z).normalize());
       E.smoke.emit(point.x, point.y, point.z, dir.x * 1.5, 0.6, dir.z * 1.5, 0.5, 0.15, 0.6, 0.45, 0.42, 0.4, 0.35, 1.5, 0);

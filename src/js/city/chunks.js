@@ -357,6 +357,7 @@ export class ChunkManager {
     this.queryStatics(minX, minY, minZ, maxX, maxY, maxZ, test);
     // 倒れているとちゅうのビル（wreck.js）
     if (this.movers) for (const b of this.movers) {
+      if (b.F && b.F.W.tw && b.F.W === this.inTw()) continue; // 塔の部屋の中にいる: 塊の箱の中なので、カメラを止めない
       if (b.max.x < minX || b.min.x > maxX || b.max.y < minY || b.min.y > maxY || b.max.z < minZ || b.min.z > maxZ) continue;
       for (const s of b.shapes) { _mv.c = s.wc; _mv.ax = b.ax; _mv.h = s.h; test(_mv); }
     }

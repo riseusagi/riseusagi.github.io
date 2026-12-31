@@ -203,7 +203,7 @@ export function moveHuman(chunks, h, dt, cars) {
       const vn = (v.x - b.v.x) * wx + (v.z - b.v.z) * wz; if (vn < 0) { v.x -= vn * wx; v.z -= vn * wz; }
     }
   }
-  if (chunks.movers && chunks.movers.length) floor = chunks.onHuman(h, dt, floor); else h.onMover = null; // 倒れるビル（wreck.js）
+  if (chunks.movers && (chunks.movers.length || h.twr)) floor = chunks.onHuman(h, dt, floor); else h.onMover = null; // 倒れるビル（wreck.js）
   { const f0 = floor; floor = msHuman(h, r, tall, floor, y0); if (floor > f0 || !MSH.e) roofCar = floor > f0 ? null : roofCar; else MSH.e = null; // モビルスーツ（mshit.js）
     if (MSH.sp > HIT.speed) { HIT.speed = MSH.sp; HIT.car = null; HIT.ms = MSH.m; HIT.nx = MSH.nx; HIT.nz = MSH.nz; }
     if (v.y > 0 && p.y + tall > MSH.ceil) { p.y = Math.min(p.y, Math.max(MSH.ceil - tall, tf)); v.y = 0; } }

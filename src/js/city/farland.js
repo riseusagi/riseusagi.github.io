@@ -1,8 +1,9 @@
 // 遠くの山（未開拓地）を見せる低解像度の地形。チャンクが読み込まれていない外側だけに描く
 import * as THREE from 'three';
-import { smoothHeightAt, wildAt, waterAt, coastDist, airSink } from './world.js';
+import { smoothHeightAt, wildAt, waterAt, coastDist, airSink, roadQuery, roadHeight } from './world.js';
 import { wildFog } from './materials.js';
 import { lodPatch } from './lodfade.js';
+import { leafTint } from './farwild.js';
 
 const TEX = [0.446, 0.488, 0.386]; // 近くの地面の模様（groundTex）の平均の色。遠くは模様がないので、その分を頂点の色に掛ける
 
@@ -101,12 +102,13 @@ export class FarLand {
           // 湖・川は水面の高さで水の色に（海は Sea が描く）
           const q = waterAt(x, z);
           const wet = q && q.kind !== 1 && h < q.level;
-          const hh = wet ? q.level : h;
+          let hh = wet ? q.level : h;
+          { const r = roadQuery(x, z, 45); if (r) hh = Math.min(hh, roadHeight(x, z)); } // 遠くの道（farwild.js）が地面に隠れないように
           // 内側（チャンクと重なるところ）は少し沈めてはみ出さないようにする
           P[k * 3] = x - J.cx; P[k * 3 + 1] = hh - 2.5 - (Math.max(dx, dz) - 120) * 0.012; P[k * 3 + 2] = z - J.cz;
           Nn[k * 3] = wet ? 0 : nx; Nn[k * 3 + 1] = wet ? 1 : ny; Nn[k * 3 + 2] = wet ? 0 : nz;
           const c = wet ? [0.1, 0.22, 0.25] : this.colorFn(x, z, ny, h, Math.max(w, 0.09));
-          const t = wet ? [1, 1, 1] : TEX; Cc[k * 3] = c[0] * t[0]; Cc[k * 3 + 1] = c[1] * t[1]; Cc[k * 3 + 2] = c[2] * t[2];
+          const t = wet ? [1, 1, 1] : TEX; const lc = wet ? c : leafTint([c[0] * t[0], c[1] * t[1], c[2] * t[2]], x, z, w, ny, h); Cc[k * 3] = lc[0]; Cc[k * 3 + 1] = lc[1]; Cc[k * 3 + 2] = lc[2];
           // 海岸の近くも描く（海との間にすき間ができないように）
           Ww[k] = Math.max(Math.min(1, w * 2.5), coastDist(x, z) < 1600 ? 0.5 : 0);
         }

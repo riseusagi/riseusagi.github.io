@@ -527,8 +527,11 @@ export class NetSync {
     for (const k of ['mat', 'eyeMat', 'bladeMat', 'haloMat', 'hiltMat']) if (M[k]) M[k].dispose();
     x.m = null;
   }
+  // ほかの人の ν のファンネルに当てた（壊すのは持ち主）
+  finHurt(x, i, dmg) { this.net.out({ t: 'mh', to: x.owner, from: this.me, n: x.n, dmg: Math.round(clamp(dmg, 0, 8000)), f: i + 1 }, true); }
   mechHurtIn(m) {
     const q = this.GM.police.mechs.find((o) => o.nid === m.n);
+    if (m.f) { if (q && q.finHurt && num(m.f)) q.finHurt((m.f | 0) - 1, clamp(Number(m.dmg) || 0, 0, 8000)); return; }
     if (q && !q.dead) q.hurt(m.one === 1 && this.net.cfg.cheats !== false ? 99999 : clamp(Number(m.dmg) || 0, 0, 8000), false, new V(q.pos.x, q.pos.y + 9, q.pos.z));
   }
 

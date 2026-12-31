@@ -7,6 +7,7 @@ import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim, lockAlive } from './aimassist.js';
 import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs } from './msmodel.js';
 import { vulcan } from './vulcan.js';
+import { FIN_HP } from './fins.js';
 import { clipPose, packClip, unpackClip } from './msclip.js';
 
 const V = THREE.Vector3;
@@ -100,14 +101,14 @@ export function applyMs(M, k, x, pos, dt) {
   } else if (k === 'nu') {
     const g = B.bazooka, p = g.userData.p0, w = x[0]; g.position.set(p.x + (4 - p.x) * Math.min(1, w * 1.5), p.y + (4.7 - p.y) * w + Math.sin(w * Math.PI) * 2.5, p.z + (-3.3 - p.z) * w); // 背中から右肩へ
     B.gun.visible = w < 0.3 && !B.saber.visible; // かつぐ間はライフルをしまい、右手でバズーカを握る
-    const n = x.length > 30 ? 6 : 0; // ファンネル 6 基: 位置 3 ＋ 向き 3
+    const n = x.length > 30 ? 6 : 0, brk = (x[1] | 0) >> 1; // ファンネル 6 基: 位置 3 ＋ 向き 3。brk: 壊れたもの（ビット）
     if (n && !M.fn) { M.fn = []; M.ex ||= []; for (let i = 0; i < 6; i++) { const b = B['fn' + i], f = new THREE.Group(), s = b.children.find((o) => o.isMesh), m = new THREE.Mesh(s.geometry, s.material); m.castShadow = true; f.add(m); M.root.parent.add(f); M.ex.push(f); M.fn.push(f); f.position.copy(b.getWorldPosition(_a)); } }
     if (M.fn) M.fn.forEach((f, i) => {
-      f.visible = !!n; if (!n) return; const o = 2 + i * 6; _u.set(x[o + 3], x[o + 4], x[o + 5]); if (_u.lengthSq() < 0.01) _u.set(0, 0, 1);
+      f.visible = !!n && !(brk >> i & 1); if (!f.visible) return; const o = 2 + i * 6; _u.set(x[o + 3], x[o + 4], x[o + 5]); if (_u.lengthSq() < 0.01) _u.set(0, 0, 1);
       _a.set(pos.x + x[o], pos.y + x[o + 1], pos.z + x[o + 2]); if (dt < 0 || f.position.distanceToSquared(_a) > 90000) f.position.copy(_a); else f.position.lerp(_a, 1 - Math.exp(-14 * dt));
       _q.setFromUnitVectors(FN_AX, _u.normalize()); if (dt < 0) f.quaternion.copy(_q); else f.quaternion.slerp(_q, 1 - Math.exp(-12 * dt));
     });
-    for (let i = 0; i < 6; i++) B['fn' + i].visible = !n;
+    for (let i = 0; i < 6; i++) B['fn' + i].visible = !n && !(brk >> i & 1);
   } else if (k === 'acguy') { for (let i = 0; i < 2; i++) { const t = clamp(x[2 + i] || 0, 0, 1), c = M.claws[i].k; clawMs(M, i, dt < 0 ? t : clamp(t, c - dt * 4, c + dt * 12)); }
   } else if (k === 'gouf') {
     const on = x.length >= 5;
@@ -171,6 +172,15 @@ export class Ms extends Mech {
       GM.toast(this.name + ' がこわれた！', 3);
     }
   }
+  // ファンネルが撃たれた。1 基ずつ壊れ、修理するまで戻らない
+  get fnLeft() { let n = 6; for (let i = 0; i < 6; i++) if ((this.fnB || 0) >> i & 1) n--; return n; }
+  finHurt(i, dmg, at) {
+    const f = this.fnOut && this.fnOut[i], GM = this.GM; if (!f || !(dmg > 0) || (this.fnB || 0) >> i & 1) return;
+    f.hp -= dmg; this.spark(at || f.p, 8, 12, [6, 3.6, 1.4], 0.3); if (f.hp > 0) return;
+    this.fnB = (this.fnB || 0) | 1 << i; GM.effects.explode(f.p.clone(), new V()); GM.audio.explosion(f.p);
+    const n = this.fnLeft; if (!n) { this.spOn = false; this.spE = 1; }
+    if (this.pilot) GM.toast(n ? `ファンネルが落とされた（残り ${n} 基）` : 'ファンネルをすべて失った（修理で戻る）', 1.8);
+  }
   stopAll() { this.spOn = false; this.fnOut = null; this.fnLock = null; if (this.mark) this.mark.visible = false; this.wire = null; this.gf = null; this.pslash = null; this.salvo = null; this.wr = false; this.ram = null; this.jobs.length = 0; if (this.m) this.arms(false); }
   arms(on) { const B = this.m.bones; if (B.saber) { B.saber.visible = on; if (B.gun) B.gun.visible = !on; } }
   board() { this.pilot = true; this.empty = false; this.leave = false; this.state = 'walk'; this.fireT = this.subT = 0.2; this.vel.set(0, 0, 0); this.stopAll(); this.GM.audio.servo(this.pos, 1.5); this.GM.audio.boost(this.pos, 0.8); }
@@ -181,7 +191,8 @@ export class Ms extends Mech {
     if (S.fly) L.push(`ブースト ${Math.round(this.boostE * 100)}%`);
     if (S.tf) L.push(this.wr ? `ウェイブライダー　${Math.round(this.vel.length() * 3.6)} km/h` : '変形 OK');
     else if (S.fl && this.wr) L.push(`飛行形態　${Math.round(this.vel.length() * 3.6)} km/h`);
-    else if (this.msk === 'nu' && this.spOn) L.push(this.fnLock ? `ファンネル 攻撃中 ${Math.round(this.fnLock.pos.distanceTo(this.pos))}m` : `ファンネル バリア ${Math.round(this.fnHp / 90)}%`);
+    else if (this.msk === 'nu' && !this.fnLeft) L.push('ファンネル なし（修理で戻る）');
+    else if (this.msk === 'nu' && this.spOn) L.push(`残り ${this.fnLeft} 基`, this.fnLock ? `ファンネル 攻撃中 ${Math.round(this.fnLock.pos.distanceTo(this.pos))}m` : this.fnLeft < 4 ? 'ファンネル バリアなし（4 基必要）' : `ファンネル バリア ${Math.round(this.fnHp / 90)}%`);
     else if (S.r) L.push(`${S.r} ${this.lite ? `装備が戻るまで ${Math.ceil((1 - this.spE) * S.cd)} 秒` : this.spOn ? `残り ${Math.ceil(this.spE * S.on)} 秒` : this.spE >= 0.99 ? 'OK' : `あと ${Math.ceil((1 - this.spE) * S.cd)} 秒`}`);
     return L.join('　');
   }
@@ -265,6 +276,7 @@ export class Ms extends Mech {
     const GM = this.GM, k = this.msk, S = this.S; if (!S.r) return;
     if (S.tf) { this.morph(); return; }
     if (k === 'gouf' && this.wire) { this.unhook(); return; }
+    if (k === 'nu' && !this.fnLeft) { GM.toast('ファンネルが残っていない（修理で戻る）', 1.6); return; }
     if (k === 'nu' && this.spOn) { this.fnAim(); return; }
     if (this.spOn) { if (S.on) this.spOn = false; return; }
     if (this.lite) { GM.toast('装備はもう捨てた', 1.4); return; }
@@ -370,12 +382,14 @@ export class Ms extends Mech {
     // ν: ファンネル。ロックオンした相手を囲んで撃ち続け、ロックオンしていない間は集まってバリアを張る。時間の制限はない
     if (k === 'nu') {
       if (this.spOn) {
-        if (!this.fnOut) { this.m.root.updateMatrixWorld(true); this.fnOut = []; for (let i = 0; i < 6; i++) { const p = B['fn' + i].getWorldPosition(new V()); this.fnOut.push({ p, d: new V(0, 1, 0), v: new V((i - 2.5) * 6, 24, 0), t: 0.4 + i * 0.18 }); } this.fnAge = 0; }
+        if (!this.fnOut) { this.m.root.updateMatrixWorld(true); this.fnOut = []; for (let i = 0; i < 6; i++) { const p = B['fn' + i].getWorldPosition(new V()); this.fnOut.push({ p, d: new V(0, 1, 0), v: new V((i - 2.5) * 6, 24, 0), t: 0.4 + i * 0.18, hp: FIN_HP }); } this.fnAge = 0; }
         this.fnScan = (this.fnScan || 0) - dt; if (this.fnScan <= 0) { this.fnScan = 0.3; if (this.fnLock && !lockAlive(this, this.fnLock, 1600)) { const o = this.fnLock.o; this.fnLock = null; GM.toast(o.dead || o.exploded || o.down || o.state === 'dead' ? '目標を撃破' : '目標を見失った', 1.4); } }
         if (C.maxH) { this.fnHold = (this.fnHold || 0) + dt; if (this.fnHold > 0.6 && this.fnAge > 0.8) { this.spOn = false; this.fnHold = -9; GM.toast('フィン・ファンネルを戻した', 1.4); } } else this.fnHold = 0; // 長押しで背中へ戻す
         this.fnAge = (this.fnAge || 0) + dt; const K = this.fnLock, far = K && K.o.isRaf ? 17 : 26; this.fnMode = K ? 1 : 0; // ラフレシアは I フィールドの内側へもぐりこんで撃つ
-        this.fnOut.forEach((f, i) => {
-          const a = i / 6 * 6.283 + this.t * (this.fnMode ? 0.9 : 1.6), t = K;
+        const nf = this.fnLeft; let rk = 0;
+        this.fnOut.forEach((f, k6) => {
+          if ((this.fnB || 0) >> k6 & 1) return; const i = rk++; f.j = i; // 残っているものだけで並びなおす
+          const a = i / nf * 6.283 + this.t * (this.fnMode ? 0.9 : 1.6), t = K;
           if (t) _a.set(t.pos.x + Math.cos(a) * far, t.pos.y + t.up + 8 + Math.sin(a * 1.7) * 9, t.pos.z + Math.sin(a) * far); else if (i < 4) B.barrier.localToWorld(_a.copy(this.m.tetra[i])); else _a.set(this.pos.x + Math.cos(this.yaw) * (i === 4 ? 10 : -10), this.pos.y + 13, this.pos.z - Math.sin(this.yaw) * (i === 4 ? 10 : -10)); // 守り: 4 基は四面体の頂点、残りの 2 基は機体の両わき
           _b.copy(_a).sub(f.p); const l = _b.length(), sp = Math.min(130, l * 4); _b.multiplyScalar(sp / (l || 1)); if (!t) _b.add(this.vel); f.v.lerp(_b, 1 - Math.exp(-6 * dt)); f.p.addScaledVector(f.v, dt);
           const gh = groundInfo(f.p.x, f.p.z, false).h + 3; if (f.p.y < gh) f.p.y = gh;
@@ -386,7 +400,7 @@ export class Ms extends Mech {
         });
       } else { this.fnOut = null; this.fnLock = null; }
       this.fnMark(); if (this.fnHp > 0 && !(this.barT > 0)) this.fnHp = Math.min(9000, this.fnHp + 500 * dt); // 受けていない間、バリアの力は戻る
-      this.barT = Math.max(0, (this.barT || 0) - dt); const g = B.barrier, in4 = !!this.fnOut && this.fnMode === 0 && this.fnOut.every((f, i) => i > 3 || f.p.distanceToSquared(g.localToWorld(_a.copy(this.m.tetra[i]))) < 100), on = in4 && this.barT > 0; this.barOK = in4; g.visible = on; if (on) { const f = Math.min(1, this.barT / 0.6); this.m.barMat.opacity = 0.05 * f + Math.max(0, this.barT - 0.5) * 0.4; this.m.barLine.opacity = 0.75 * f; } // 膜が見えるのは攻撃を受けたときだけ（防ぐ力はいつもある）
+      this.barT = Math.max(0, (this.barT || 0) - dt); const g = B.barrier, in4 = !!this.fnOut && this.fnMode === 0 && this.fnLeft > 3 && this.fnOut.every((f, i) => (this.fnB || 0) >> i & 1 || !(f.j < 4) || f.p.distanceToSquared(g.localToWorld(_a.copy(this.m.tetra[f.j]))) < 100), on = in4 && this.barT > 0; this.barOK = in4; g.visible = on; if (on) { const f = Math.min(1, this.barT / 0.6); this.m.barMat.opacity = 0.05 * f + Math.max(0, this.barT - 0.5) * 0.4; this.m.barLine.opacity = 0.75 * f; } // 膜が見えるのは攻撃を受けたときだけ（防ぐ力はいつもある）
     }
     if (k === 'sinanju' && this.spOn && this.speed > 20) for (let i = 0; i < 4; i++) GM.effects.glow.emit(this.pos.x + (Math.random() - 0.5) * 6, this.pos.y + 3 + Math.random() * 18, this.pos.z + (Math.random() - 0.5) * 6, this.vel.x * 0.2, this.vel.y * 0.2, this.vel.z * 0.2, 0.55, 1.7, 0.2, 6, 0.6, 0.4, 0.8, 1, 0); // 赤い光の尾
     // 捨てた装備が落ちていく
@@ -435,7 +449,7 @@ export class Ms extends Mech {
   }
   // オンラインへ送る値（applyMs が読む）
   net() {
-    const r = Math.round, L = [r((this.S.tf ? this.cv ? this.cv.sub : 0 : this.subK) * 100) / 100, this.spOn ? 1 : 0], q = this.pos;
+    const r = Math.round, L = [r((this.S.tf ? this.cv ? this.cv.sub : 0 : this.subK) * 100) / 100, (this.spOn ? 1 : 0) + (this.msk === 'nu' ? (this.fnB || 0) * 2 : 0)], q = this.pos;
     if (this.fnOut) for (const f of this.fnOut) L.push(r((f.p.x - q.x) * 10) / 10, r((f.p.y - q.y) * 10) / 10, r((f.p.z - q.z) * 10) / 10, r(f.d.x * 100) / 100, r(f.d.y * 100) / 100, r(f.d.z * 100) / 100);
     if (this.S.claw) L.push(r(this.cw[0] * 100) / 100, r(this.cw[1] * 100) / 100);
     if (this.S.fl) L.push(r(this.tfK * 100) / 100, r(clamp((this.vel.length() - 150) / 80, 0, 1) * 100) / 100);

@@ -6,6 +6,7 @@ import { groundInfo, waterAt } from './world.js';
 import { findPath } from './police.js';
 import { clamp } from './noise.js';
 import { msFog } from './materials.js';
+import { finPick } from './fins.js';
 
 const V = THREE.Vector3;
 const HEIGHT = 18;
@@ -496,9 +497,10 @@ export class Mech {
     const tv = P.car ? P.car.body.v : P.vel;
     const tof = d / 160;
     const pm = P.mech, ty = pm ? 9 : 1, dc = pm && pm.isF91 ? pm.decoy(Math.random() * 99) : null; // 残像にだまされる
-    if (dc) fp = dc;
-    const vx = dc ? 0 : pm ? (pm.vel ? pm.vel.x : 0) : tv.x, vz = dc ? 0 : pm ? (pm.vel ? pm.vel.z : 0) : tv.z;
-    _n.set(fp.x + vx * tof - mz.x, fp.y + ty - mz.y, fp.z + vz * tof - mz.z).normalize();
+    const fq = dc ? null : finPick(GM, this, 14, 350, 0.35); // ν のファンネルもねらう
+    if (dc) fp = dc; if (fq) fp = fq.pos;
+    const vx = fq ? fq.vel.x : dc ? 0 : pm ? (pm.vel ? pm.vel.x : 0) : tv.x, vz = fq ? fq.vel.z : dc ? 0 : pm ? (pm.vel ? pm.vel.z : 0) : tv.z;
+    _n.set(fp.x + vx * tof - mz.x, fp.y + (fq ? 0 : ty) - mz.y, fp.z + vz * tof - mz.z).normalize();
     GM.police.addShell(mz, _n.clone().multiplyScalar(160), { from: this, beam: true, g: 0, r: 7.5, byPlayer: false, snd: 'beam' });
     for (let k = 0; k < 16; k++) GM.effects.glow.emit(mz.x, mz.y, mz.z, _n.x * 9 + (Math.random() - 0.5) * 5, _n.y * 9 + (Math.random() - 0.5) * 5, _n.z * 9 + (Math.random() - 0.5) * 5, 0.18, 2.4, 0.4, 4.5, 1.2, 3.6, 1, 1.5, 0);
     GM.audio.beam(mz);

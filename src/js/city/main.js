@@ -9,6 +9,7 @@ import { Horizon } from './occlusion.js';
 import { createMaterials, FOGU, MSFOG, LEAF } from './materials.js';
 import { FarLand } from './farland.js';
 import { FarCity } from './farcity.js';
+import { FarWild } from './farwild.js';
 import { LOD, lodUpdate, lodMat } from './lodfade.js';
 import { SymbolTower } from './tower.js';
 import { ATMO_GLSL, SUN_I, atmoJS } from './atmo.js';
@@ -24,7 +25,7 @@ import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager, topAtW } from './chunks.js';
 import { Wreck } from './wreck.js';
 import { World, boxBox } from './physics.js';
-import { MechHit } from './mshit.js';
+import { MechHit, msNear, msRay } from './mshit.js';
 import { hasVulcan } from './vulcan.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, segFrac, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
 import { Vehicle, nitroPush, nitroSweep, NITRO_V } from './vehicle.js';
@@ -318,6 +319,7 @@ void main(){
   const chunks = new ChunkManager(scene, M, { props: PROPS, trees: createTreeGeos() }, { radius: Q.radius, propVis: Q.propVis, treeHiR: Q.treeHiR, detailVis: Q.detailVis });
   chunks.shopOf = (cx, cz) => { const h = homePlace(); return h && h.cx === cx && h.cz === cz ? h : shopAt(cx, cz); };
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
+  const farWild = new FarWild(scene); // 遠くの田舎の道と森
   const farCity = new FarCity(scene, chunks, M.building); // 遠くの街（LOD）: 本物と同じ形・同じ外壁
   const carLod = new CarLOD(scene), blinkers = new Blinkers(scene); let blinkCar = null;
   const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(); // 前のフレームのカメラで、映らない遠くの車を描かない
@@ -627,7 +629,7 @@ void main(){
     ui.toast(`${(CARS[c.type] || c.spec).name} を登録した`, 2); save();
   };
   // MS の修理・登録・呼び出し（店の画面は ui.js の msGarage）。登録は車とは別に 8 機まで
-  GM.repairMech = (m, quiet) => { m.hp = m.maxHp = m.maxHp || 4200; m.healed = true; if (m.isMs) { m.guardE = 1; m.guardOff = 0; if (m.purged) m.spE = 1; } if (m.isF91) { m.guard = 1; m.guardOff = 0; } if (!quiet) ui.toast('修理した', 1.5); };
+  GM.repairMech = (m, quiet) => { m.hp = m.maxHp = m.maxHp || 4200; m.healed = true; m.fnB = 0; if (m.isMs) { m.guardE = 1; m.guardOff = 0; if (m.purged) m.spE = 1; } if (m.isF91) { m.guard = 1; m.guardOff = 0; } if (!quiet) ui.toast('修理した', 1.5); };
   GM.registerMech = (m) => {
     const L = CS.ms ||= [];
     if (L.length >= 12) { ui.toast('登録できるのは 12 機まで（スマホで手放せます）', 2.5); return; }
@@ -846,7 +848,7 @@ void main(){
   GM.cheats = { god: false, ammo: false, jump: false, slow: false, feet: false, moon: false, nitro: 0, peace: false, fast: false, punch: false, rainbow: false, bakudan: false, boyon: false, fuwa: false, jet: false, teage: false, carjump: false, hml: false };
   // チートでしか出せないおもちゃ・乗り物（toys.js・funcars.js）
   const toys = GM.toys = new Toys(GM, {
-    makeCar: (type, x, z, yaw) => { try { const c = makeCar(type, CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, yaw, 0); traffic.adopt(c); return c; } catch { return null; } },
+    makeCar: (type, x, z, yaw) => { try { const c = makeCar(type, CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, yaw, 0); traffic.adopt(c); return keepCar(c); } catch { return null; } },
     key: (c) => !GM.paused && keys.has(c),
     touch,
   });
@@ -861,14 +863,35 @@ void main(){
     return `${I.name} が降りてくる`;
   };
   const beside = (d) => {
-    const yaw = GM.viewYaw(), fp = P.car ? P.car.body.pos : P.pos;
-    return { x: fp.x + Math.sin(yaw) * d, z: fp.z + Math.cos(yaw) * d, yaw };
+    const yaw = GM.viewYaw(), fp = P.car ? P.car.body.pos : P.pos, [u, v] = GM.repAt(d < 10 ? 4.5 : d * 1.15); d += v;
+    return { x: fp.x + Math.sin(yaw) * d + Math.cos(yaw) * u, z: fp.z + Math.cos(yaw) * d - Math.sin(yaw) * u, yaw };
+  };
+  // コードを N 回分入力（RP(N)F）しているあいだ、出す物が重ならないように横 7 列でずらす → [横, 奥]
+  const rep = { f: null, i: 0, n: 0, arm: 0, rides: [] };
+  GM.repAt = (s) => { const i = rep.f ? rep.i : 0, c = i % 7; return [(c % 2 ? -1 : 1) * Math.ceil(c / 2) * s, (Math.floor(i / 7) % 9) * (s + 2)]; };
+  // チートで出した車が 60 台をこえたら、だれも乗っていない古い車から片づける（軽量化）
+  const cheatCars = [];
+  const keepCar = (c) => {
+    cheatCars.push(c);
+    for (let i = 0; cheatCars.length > 60 && i < cheatCars.length - 1;) { const o = cheatCars[i]; if (o === P.car || o.occupied) { i++; continue; } cheatCars.splice(i, 1); if (traffic.cars.includes(o)) traffic.remove(o); }
+    return c;
+  };
+  // 残りの回数を進める。1 コマで使う時間を区切って、止まって見えないようにする
+  const repStep = (ms) => {
+    let r = null; const t0 = performance.now();
+    while (rep.f && rep.i < rep.n) {
+      const n0 = rides.list.length; r = rep.f(); rep.i++;
+      if (rides.list.length > n0) { rep.rides.push(rides.list[rides.list.length - 1]); for (let i = 0; rep.rides.length > 20 && i < rep.rides.length - 1;) { const o = rep.rides[i]; if (o === P.car || o.occupied) { i++; continue; } rep.rides.splice(i, 1); if (rides.list.includes(o)) rides.remove(o); } }
+      if (performance.now() - t0 > ms) break;
+    }
+    if (rep.i >= rep.n) rep.f = null;
+    return r;
   };
   const giveCar = (type, color) => {
     const s = beside(P.car ? 9 : 7);
     GM.seen(type);
     const c = makeCar(type, color, s.x, s.z, s.yaw, 0); c.owned = true; c.cheat = true; traffic.adopt(c); // cheat: オンラインでほかの人も乗れる
-    return c;
+    return keepCar(c);
   };
   // 島に隠してある物と NPC の飛行船（secrets.js）
   const secrets = GM.secrets = new Secrets(GM, {
@@ -1076,12 +1099,24 @@ void main(){
     '05A0A4': () => { giveCar('van', 0xe8e8e8); return 'バンが出てきた'; },
     'EC4AD8': () => { giveCar('suv', [0x1d1f24, 0x6b6f75, 0x2f4a6b][Math.floor(Math.random() * 3)]); return 'SUV が出てきた'; },
   };
+  const ONCE = new Set(['55E688', 'BDE762', 'DE39FB', 'C1C6DF', '901C52', '860F3E', '128D61', '69CA74', '018C9D', '9D8CEC', '5FDFA1', '6AB7AB', 'B79C3A']); // 1 機だけのものと片づけ: 何回入れても 1 回と同じなので 1 回で済ませる
   GM.cheat = (raw) => {
-    const code = String(raw || '').toUpperCase().replace(/[\s　_-]/g, '');
+    let code = String(raw || '').normalize('NFKC').toUpperCase().replace(/[\s　_-]/g, ''), n = 1;
+    // RP(N)F: 続けて入れたコードを N 回入力したことにする。RP(N)F だけなら、次に入れるコードに効く
+    const q = /^RP(\d+)F(.*)$/.exec(code);
+    if (q) {
+      n = Number(q[1]); code = q[2];
+      if (n < 1 || n > 1000) return '回数は 1〜1,000 回まで';
+      if (!code) { rep.arm = n; return `次に入れるコードを ${n.toLocaleString()} 回分入力する`; }
+    } else if (rep.arm) n = rep.arm;
     const f = CHEATS[code];
     if (!f) return null;
+    rep.arm = 0;
     if (net.on && net.role === 'guest' && !net.cfg.cheats) return 'この部屋ではチートコードを使えない（ホストの設定）';
-    return f();
+    if (n === 1 || ONCE.has(code)) return f();
+    if (rep.f) return '前のコードをまだ入力している途中';
+    Object.assign(rep, { f, i: 0, n }); const r = repStep(8);
+    return r && `${r}（×${n.toLocaleString()}）`;
   };
   GM.camShake = (s) => { camS.shake = Math.max(camS.shake, s); };
   GM.segHit = (ax, ay, az, bx, by, bz) => chunks.segmentHit(ax, ay, az, bx, by, bz);
@@ -1352,7 +1387,7 @@ void main(){
   function repairableMech() {
     let best = null, bd = 9;
     for (const m of police.mechs) {
-      if (m.isDom || !m.ready || m.dead || m.pilot || !m.empty || m.gone || m.netProxy || m.hp >= (m.maxHp || 4200)) continue;
+      if (m.isDom || !m.ready || m.dead || m.pilot || !m.empty || m.gone || m.netProxy || (m.hp >= (m.maxHp || 4200) && !m.fnB)) continue;
       const d = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z);
       if (d < bd && P.pos.y > m.pos.y - 3 && P.pos.y < m.pos.y + 6) { bd = d; best = m; }
     }
@@ -1387,12 +1422,25 @@ void main(){
     if (!m.own) police.stoleMech(); // 登録して呼んだ自分の機体は、盗んだことにならない
     doorSound();
   }
+  // 降りる場所: 右わきから順に、機体の外で、どの部品からも 2.2m 以上離れ、頭の上にも何もなく、建物にも当たらない所
+  function mechExitSpot(m, out) {
+    const o = new V(), d = new V(), all = police.mechs.filter((q) => q !== m && q.pos.distanceTo(m.pos) < 90).concat(m); let first = null;
+    for (let r = 6; r < 60; r += 1.5) for (let k = 0; k < 12; k++) {
+      const a = m.yaw + Math.PI / 2 + (k & 1 ? -1 : 1) * Math.ceil(k / 2) * Math.PI / 6, sx = Math.sin(a), sz = Math.cos(a), x = m.pos.x + sx * r, z = m.pos.z + sz * r, y = Math.max(heightAt(x, z), m.pos.y) + 0.1;
+      let ok = true; for (const h of [0.35, 1, 1.7]) if (ok && all.some((q) => msNear(q, o.set(x, y + h, z), 2.2))) ok = false;
+      if (!ok || msRay(m, o.set(x + sx * 40, y + 1, z + sz * 40), d.set(-sx, 0, -sz), 40) > 0 || all.some((q) => msRay(q, o.set(x, y + 1, z), d.set(0, 1, 0), 40) > 0)) continue; // 外から見通せる = 機体の中ではない
+      if (!first) first = [x, y, z];
+      chunks.queryStatics(x - 0.4, y + 0.4, z - 0.4, x + 0.4, y + 1.8, z + 0.4, (s) => { if (!s.dead) ok = false; });
+      if (ok) return out.set(x, y, z);
+    }
+    if (first) return out.set(...first);
+    const x = m.pos.x + Math.cos(m.yaw) * 4.5, z = m.pos.z - Math.sin(m.yaw) * 4.5; return out.set(x, Math.max(heightAt(x, z), m.pos.y) + 0.1, z);
+  }
   function exitMech(force, destroyed) {
     const m = P.mech; if (!m) return;
     P.mech = null;
     if (destroyed) { m.pilot = false; m.ctl = null; } else m.unboard();
-    const x = m.pos.x + Math.cos(m.yaw) * 4.5, z = m.pos.z - Math.sin(m.yaw) * 4.5;
-    P.pos.set(x, Math.max(heightAt(x, z), m.pos.y) + 0.1, z); P.vel.set(0, 0, 0);
+    mechExitSpot(m, P.pos); P.vel.set(0, 0, 0);
     P.yaw = m.yaw; camS.yaw = m.yaw; camS.pitch = 0.18; camS.init = false;
     if (destroyed && m.isRaf && !P.dead && !GM.cheats.god) { // ラフレシアは逃げられない: 爆発でパイロットも死ぬ（体は操縦席の高さから落ちる）
       P.pos.set(m.pos.x + Math.cos(m.yaw) * 19, m.pos.y + 32, m.pos.z - Math.sin(m.yaw) * 19); if (m.vel) P.vel.copy(m.vel).multiplyScalar(0.3).clampLength(0, 14); wasted();
@@ -2350,7 +2398,8 @@ void main(){
   function liftStep(dt) {
     const ps = P.person;
     if (P.dead || P.ragT > 0 || P.car || P.mech || P.pass || !tower.ride) {
-      const a = tower.at; if (!tower.lift && Math.abs(P.pos.x - a.x) < 1.6 && Math.abs(P.pos.z - a.z) < 1.6) { P.pos.z = a.z - 3.3; P.vel.set(0, 0, -1.5); P.onGround = false; } // 乗っている間に壊れた: 外へ放り出される
+      const a = tower.at; if (!P.dead && !tower.lift && !P.car && !P.mech && wreck.hangLift(P)) { P.climb = null; tower.ride = null; P.onGround = true; return false; } // かごごと落ちる
+      if (!tower.lift && Math.abs(P.pos.x - a.x) < 1.6 && Math.abs(P.pos.z - a.z) < 1.6) { P.pos.z = a.z - 3.3; P.vel.set(0, 0, -1.5); P.onGround = false; } // 乗っている間に壊れた: 外へ放り出される
       P.climb = null; tower.ride = null; return false;
     }
     const st = tower.ride.st, on = tower.step(dt, P.pos), w = on && st !== 'go' && tower.ride.t < 0.9 && tower.ride.t > 0;
@@ -2698,7 +2747,7 @@ void main(){
     const rj = !P.car && !P.mech && !P.pass && !P.dead && !here && !fish && !inRail && !(rp && (rp.go || rp.ride)) ? repairableMech() : null;
     if (rj && (touch ? !!(tb.act && tb.act.on) : keys.has('KeyE'))) {
       const mx = rj.maxHp || 4200;
-      rj.hp = Math.min(mx, rj.hp + MECH_REPAIR * dt);
+      rj.hp = Math.min(mx, rj.hp + MECH_REPAIR * dt); if (rj.hp >= mx) rj.fnB = 0;
       rj.repT = (rj.repT || 0) - dt;
       if (rj.repT <= 0) {
         rj.repT = 0.12;
@@ -2745,7 +2794,7 @@ void main(){
     traffic.update(dt, focus, camera, simTime, night, obstacles, srvC);
     police.update(dt);
     msHit.update(dt); // モビルスーツの体の当たり（人・車）
-    toys.update(dt);
+    if (rep.f) repStep(net.on ? 0 : 6); toys.update(dt);
     // 地震（チート JISHIN）: 画面がゆれ、まわりの車・物がはねる
     if (quakeT > 0) {
       quakeT -= dt;
@@ -2853,6 +2902,7 @@ void main(){
     farLand.update(camera.position.x, camera.position.z, LOD.uLod.value.x, 2);
     tower.update(dt, camera.position, P);
     farCity.update(camera.position.x, camera.position.z, LOD.uLod.value.x, Q.farCity || 0, Q.farCity > 2600 ? 4 : 3);
+    farWild.update(camera.position.x, camera.position.z, LOD.uLod.value.x, Q.farCity || 0, Q.radius, 1.2);
     sea.update(dt, camera.position.x, camera.position.z); if (seaFar) seaFar.update(dt, camera.position.x, camera.position.z, 1);
     sigT -= dt; if (sigT <= 0) { sigT = 0.2; chunks.updateSignals(simTime, fp.x, fp.z); }
 
@@ -3091,7 +3141,7 @@ void main(){
     camera.lookAt(P.pos.x, h + 6, P.pos.z);
     sky.position.copy(camera.position);
     updateSky(dt, realT);
-    const fp = P.pos; chunks.update(fp.x, fp.z, 6); lodUpdate(chunks.radius, chunks.missD, Math.hypot(camera.position.x - fp.x, camera.position.z - fp.z), dt); farLand.update(camera.position.x, camera.position.z, LOD.uLod.value.x, 4); farCity.update(camera.position.x, camera.position.z, LOD.uLod.value.x, Q.farCity || 0, 8); sea.update(dt, camera.position.x, camera.position.z, 4); if (seaFar) seaFar.update(dt, camera.position.x, camera.position.z, 4);
+    const fp = P.pos; chunks.update(fp.x, fp.z, 6); lodUpdate(chunks.radius, chunks.missD, Math.hypot(camera.position.x - fp.x, camera.position.z - fp.z), dt); farLand.update(camera.position.x, camera.position.z, LOD.uLod.value.x, 4); farCity.update(camera.position.x, camera.position.z, LOD.uLod.value.x, Q.farCity || 0, 8); farWild.update(camera.position.x, camera.position.z, LOD.uLod.value.x, Q.farCity || 0, Q.radius, 4); sea.update(dt, camera.position.x, camera.position.z, 4); if (seaFar) seaFar.update(dt, camera.position.x, camera.position.z, 4);
     sun.target.position.set(fp.x, fp.y, fp.z);
     const dir = sun.userData.dir || skyU.uSun.value;
     sun.position.set(fp.x + dir.x * 300, fp.y + dir.y * 300, fp.z + dir.z * 300);

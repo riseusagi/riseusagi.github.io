@@ -17,11 +17,12 @@ function rng(seed) { let s = (seed >>> 0) || 1; return () => ((s = (s * 16807) %
 const boxInertia = (m, x, y, z) => new V(m / 3 * (y * y + z * z), m / 3 * (x * x + z * z), m / 3 * (x * x + y * y));
 const COLORS = [[3, 0.4, 0.3], [0.4, 2.6, 0.6], [0.5, 1, 3.2], [3, 2.4, 0.3], [2.6, 0.5, 2.8], [0.4, 2.6, 2.8], [3, 3, 3], [3, 1.2, 0.2]];
 
+const MAX_EV = { hanabi: 8, tornado: 3, hole: 3, kuubaku: 3, carrain: 1, money: 4 }, ROCKS = 14; // 同時に起こす出来事の数・1 秒に降らせる隕石の数（画面が重いときは減らして、あとに回す）
 export class Toys {
   constructor(GM, ctx) {
     this.GM = GM; this.ctx = ctx;
     this.objs = [];     // 置いた物
-    this.events = [];   // 出来事
+    this.events = []; this.wait = []; this.rocks = 0; this.rockT = 1;   // 出来事
     this.surfs = [];    // 面（ジャンプ台・トランポリン）
     this.falling = [];  // 空から落ちてくるお金
     this.serial = 0;
@@ -89,7 +90,7 @@ export class Toys {
     if (o.surf) { const i = this.surfs.indexOf(o.surf); if (i >= 0) this.surfs.splice(i, 1); }
     const i = this.objs.indexOf(o); if (i >= 0) this.objs.splice(i, 1);
   }
-  clear() { while (this.objs.length) this.removeObj(this.objs[0]); for (const e of this.events) if (e.end) e.end(true); this.events.length = 0; }
+  clear() { this.wait.length = 0; this.rocks = 0; while (this.objs.length) this.removeObj(this.objs[0]); for (const e of this.events) if (e.end) e.end(true); this.events.length = 0; }
   mesh(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
   }
@@ -248,17 +249,20 @@ export class Toys {
     this.events.push(e);
   }
   // 隕石（20 秒。まわりに落ちて爆発。砲弾のしくみで飛ばす＝オンラインでも見える）
+  rock() {
+    const GM = this.GM, r = Math.random, fp = GM.focusPos();
+    const a = r() * TAU, d = 30 + r() * 150, tx = fp.x + Math.cos(a) * d, tz = fp.z + Math.sin(a) * d, ty = heightAt(tx, tz);
+    const from = new V(tx + (r() - 0.5) * 200, ty + 260, tz + (r() - 0.5) * 200);
+    const v = new V(tx, ty, tz).sub(from).normalize().multiplyScalar(140);
+    GM.police.addShell(from, v, { g: 0, r: 10, dmg: 1200, byPlayer: false, meteor: true, pow: 1.4, snd: '', life: 6 });
+  }
   meteors(x, z, seed) {
-    const r = rng(seed), GM = this.GM;
+    const r = rng(seed);
     const e = { t: 0, next: 0, update: (dt) => {
       e.t += dt; e.next -= dt;
       if (e.next <= 0 && e.t < 20) {
         e.next = 0.5 + r() * 0.6;
-        const fp = GM.focusPos();
-        const a = r() * TAU, d = 30 + r() * 150, tx = fp.x + Math.cos(a) * d, tz = fp.z + Math.sin(a) * d, ty = heightAt(tx, tz);
-        const from = new V(tx + (r() - 0.5) * 200, ty + 260, tz + (r() - 0.5) * 200);
-        const v = new V(tx, ty, tz).sub(from).normalize().multiplyScalar(140);
-        GM.police.addShell(from, v, { g: 0, r: 10, dmg: 1200, byPlayer: false, meteor: true, pow: 1.4, snd: '', life: 6 });
+        this.rocks++;
       }
       return e.t < 20;
     } };
@@ -334,7 +338,7 @@ export class Toys {
     }, end: () => { GM.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); } };
     this.events.push(e);
   }
-  // ブラックホール（14 秒。まわりの物を吸いこみ、最後に吐き出す）
+  // ブラックホール（14 秒。まわりの物を吸いこみ、最後に吐き出す。建物は近い所から順にはがれて吸いこまれ、支えを失えば崩れる）
   blackhole(x, z, remote) {
     const GM = this.GM, M = this.mats;
     const c = new V(x, heightAt(x, z) + 26, z);
@@ -342,6 +346,19 @@ export class Toys {
     const core = new THREE.Mesh(new THREE.SphereGeometry(4, 24, 16), M.hole); g.add(core);
     const disk = new THREE.Mesh(new THREE.RingGeometry(5, 13, 48), M.ring); disk.rotation.x = Math.PI / 2 - 0.35; g.add(disk);
     const disk2 = new THREE.Mesh(new THREE.RingGeometry(4.2, 6, 48), M.ring); disk2.rotation.x = -0.2; g.add(disk2);
+    // はがれた壁のかけら（渦を巻きながら穴へ落ちる）
+    const N = 140, im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.rubble || (M.rubble = new THREE.MeshStandardMaterial({ color: 0xb4aea4, roughness: 0.95 })), N), bits = [], O = new THREE.Object3D();
+    im.count = 0; im.frustumCulled = false; im.castShadow = false; GM.scene.add(im); let tear = 0;
+    const rip = (reach) => { // 穴から見て最初に当たる壁を 1 か所はがす
+      const a = Math.random() * TAU, y = -0.95 + Math.random() * 1.35, h = Math.sqrt(Math.max(0, 1 - y * y));
+      const q = new V(c.x + Math.cos(a) * h * reach, c.y + y * reach, c.z + Math.sin(a) * h * reach), t = GM.segHit(c.x, c.y, c.z, q.x, q.y, q.z, 0);
+      if (!(t < 0.999)) return false;
+      q.lerpVectors(c, q, Math.max(0, t)); if (q.y < heightAt(q.x, q.z) + 0.8) return false; // 地面
+      const R = 6 - 2.5 * clamp(q.distanceTo(c) / 60, 0, 1);
+      if (!remote && !GM.wreck.raze(q, R, { byPlayer: false, quiet: true })) return false; // ほかの人の画面には wreck が同じ壊れ方を送る
+      for (let i = 0; i < 9 && bits.length < N; i++) bits.push({ p: new V(q.x + (Math.random() - 0.5) * R, q.y + (Math.random() - 0.5) * R, q.z + (Math.random() - 0.5) * R), v: new V((Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6), s: 0.4 + Math.random() * 1.3, a: Math.random() * 6, w: (Math.random() - 0.5) * 8 });
+      return true;
+    };
     const e = { t: 0, update: (dt) => {
       e.t += dt;
       const k = clamp(e.t / 2, 0, 1);
@@ -353,11 +370,21 @@ export class Toys {
         if (b.kinematic) continue;
         _v.subVectors(c, b.pos); const d = _v.length();
         if (d > 130 || d < 0.1) continue;
-        const f = Math.min(40, 2600 / (d * d + 40)) * k;
+        const f = Math.min(40, 2600 / (d * d + 40)) * k; if (b.sleeping && f < 2) continue; // 遠くに停まっている車は、摩擦に負けて動かないので起こさない（軽量化）
         b.v.addScaledVector(_v.multiplyScalar(1 / d), f * dt * 3);
         if (d < 7) b.v.multiplyScalar(0.9);
         if (b.sleeping) b.wake();
       }
+      if (e.t > 1.5 && e.t < 13 && dt > 0 && (tear -= dt) <= 0 && GM.wreck.falls.length + GM.wreck.wait.size < 6) { // 落ちている塊が多いあいだは休む（軽量化）
+        tear = 0.24; const reach = 16 + 44 * clamp((e.t - 1.5) / 9, 0, 1); for (let i = 0; i < 5; i++) if (rip(reach)) break; }
+      for (let i = bits.length - 1; i >= 0; i--) {
+        const b = bits[i]; _v.subVectors(c, b.p); const d = _v.length() || 1; _v.multiplyScalar(1 / d);
+        if (d < 4) { bits.splice(i, 1); continue; }
+        b.v.addScaledVector(_v, 45 * dt); b.v.x += -_v.z * 14 * dt; b.v.z += _v.x * 14 * dt; b.v.multiplyScalar(Math.exp(-0.9 * dt)); // 横へも引いて渦にする
+        b.p.addScaledVector(b.v, dt); b.a += b.w * dt;
+      }
+      bits.forEach((b, i) => { O.position.copy(b.p); O.rotation.set(b.a, b.a * 0.7, 0); O.scale.set(b.s, b.s * 0.7, b.s * 0.9).multiplyScalar(clamp(b.p.distanceTo(c) / 12, 0.2, 1)); O.updateMatrix(); im.setMatrixAt(i, O.matrix); });
+      im.count = bits.length; im.instanceMatrix.needsUpdate = true;
       const P = GM.P;
       if (!P.car && !P.dead) {
         _v.subVectors(c, P.pos); const d = _v.length();
@@ -369,7 +396,7 @@ export class Toys {
         return false;
       }
       return true;
-    }, end: () => { GM.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); } };
+    }, end: () => { GM.scene.remove(g, im); im.geometry.dispose(); im.dispose(); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); } };
     this.events.push(e);
   }
   // 車の雨（まわりの空から車が降ってくる）
@@ -412,6 +439,8 @@ export class Toys {
       try { go = e.update(dt); } catch (err) { console.warn(err); }
       if (!go) { if (e.end) e.end(); this.events.splice(i, 1); }
     }
+    if (this.wait.length) for (const code in MAX_EV) if (this.events.filter((e) => e.kind === code).length < MAX_EV[code]) { const i = this.wait.findIndex((w) => w[0] === code); if (i >= 0) this.run(...this.wait.splice(i, 1)[0]); }
+    this.rockT = Math.min(1, this.rockT + Math.min(dt * ROCKS, 0.3) * clamp((0.05 - dt) / 0.025, 0.12, 1)); if (this.rocks > 0 && this.rockT >= 1) { this.rockT -= 1; this.rocks--; this.rock(); }
     // 落ちてくるお金
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const f = this.falling[i]; f.vy -= 9.8 * dt; f.m.position.y += f.vy * dt;
@@ -733,6 +762,13 @@ export class Toys {
   // ---------------------------------------------------------------- 置く・起こす（チート・オンライン）
   // at: { x, z, yaw, s }。remote: ほかの人のチート（爆発・車・お金は持ち主が配るので、ここでは見た目と自分の物への効き目だけ）
   run(code, at, remote) {
+    const cap = MAX_EV[code]; // 重い出来事は同時に起こす数を区切り、残りは順番に起こす
+    if (cap && this.events.filter((e) => e.kind === code).length >= cap) { this.wait.push([code, at, remote]); return true; }
+    const n = this.events.length, ok = this.start(code, at, remote);
+    for (let i = n; i < this.events.length; i++) this.events[i].kind = code;
+    return ok;
+  }
+  start(code, at, remote) {
     const { x, z, yaw, s } = at;
     switch (code) {
       case 'ramp': this.ramp(x, z, yaw, false); break;
@@ -750,7 +786,7 @@ export class Toys {
       case 'clear': this.clear(); break;
       case 'meteor': if (!remote) this.meteors(x, z, s); break;
       case 'kuubaku': this.airstrike(x, z, yaw, remote); break;
-      case 'carrain': if (!remote) this.carRain(); break;
+      case 'carrain': if (!remote) { this.carRain(); const e = { t: 0, update: (dt) => (e.t += dt) < 2.5 }; this.events.push(e); } break;
       case 'money': if (!remote) this.moneyRain(); break;
       default: return false;
     }
@@ -761,7 +797,8 @@ export class Toys {
     const GM = this.GM, P = GM.P;
     const yaw = GM.viewYaw ? GM.viewYaw() : P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw; // 向きはカメラの向き
     const fp = P.car ? P.car.body.pos : P.pos; // 位置はプレイヤー基準
-    const at = { x: Math.round((fp.x + Math.sin(yaw) * d) * 100) / 100, z: Math.round((fp.z + Math.cos(yaw) * d) * 100) / 100, yaw: Math.round(yaw * 1000) / 1000, s: (Math.random() * 2147483646 + 1) | 0 };
+    const [u, w] = GM.repAt(d < 15 ? 8 : 26); d += w; // N 回分の入力（RP(N)F）では、重ならないようにずらす
+    const at = { x: Math.round((fp.x + Math.sin(yaw) * d + Math.cos(yaw) * u) * 100) / 100, z: Math.round((fp.z + Math.cos(yaw) * d - Math.sin(yaw) * u) * 100) / 100, yaw: Math.round(yaw * 1000) / 1000, s: (Math.random() * 2147483646 + 1) | 0 };
     this.run(code, at, false);
     if (GM.net && GM.net.on) GM.net.out({ t: 'cx', id: GM.net.id, c: code, ...at }, true);
   }

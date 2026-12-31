@@ -6,6 +6,7 @@
 // 3 機（ガイア・マッシュ・オルテガ）は DomSquad がまとめて動かし、ときどきジェットストリームアタック（縦一列の突撃）。
 // モデルは tools/bbmodel_city.py で変換した assets/dom.json。肩アーマー（rightarm/leftarm）は X 軸だけ回し、二の腕（4/14）は自由。
 import { msRay, msNear } from './mshit.js';
+import { finPick } from './fins.js';
 import * as THREE from 'three';
 import { waterAt, heightAt } from './world.js';
 import { findPath } from './police.js';
@@ -170,7 +171,7 @@ export class Dom {
     this.GM.audio.saber(this.pos); this.GM.audio.boost(this.pos, 0.5);
   }
   fireBazooka(target, tv) {
-    const GM = this.GM, B = this.m.bones;
+    const GM = this.GM, B = this.m.bones, fq = finPick(GM, this, 14, 350, 0.35); if (fq) { target = fq.pos; tv = fq.vel; } // ν のファンネルもねらう
     B.bone13.getWorldPosition(_h);
     // 動いている相手は飛ぶ時間ぶん先をねらう（2 回くり返して合わせる）＋重力で落ちる分だけ上へ
     let tof = _h.distanceTo(target) / SHELL_V;

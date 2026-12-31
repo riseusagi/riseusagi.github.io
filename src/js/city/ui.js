@@ -960,7 +960,7 @@ export class UI {
   msGarage() {
     const GM = this.GM, m = GM.P.mech;
     if (!m || m.dead || !m.m) { this.close(); return; }
-    const k = mechKey(m), mx = m.maxHp || 4200, hurt = Math.max(0, 1 - m.hp / mx), fix = hurt > 0.001 || m.purged ? 500 + Math.round(hurt * 450) * 10 : 0;
+    const k = mechKey(m), mx = m.maxHp || 4200, hurt = Math.max(0, 1 - m.hp / mx), fix = hurt > 0.001 || m.purged || m.fnB ? 500 + Math.round(hurt * 450) * 10 : 0;
     const wanted = GM.police.level > 0 && (GM.police.mechMode || GM.police.zeon);
     this._revert = null; // 開き直しても、見ている向きはそのまま
     const e = this.open(`<h3>MS の修理・登録</h3><p class="oc-note">${MECH_NAME(k)}　耐久 ${Math.ceil((1 - hurt) * 100)}%</p>

@@ -219,7 +219,22 @@ export class SymbolTower {
     if (g) { g.userData.city = true; this.GM.scene.add(g); } else this.damage(true, () => true);
   }
   // lift: エレベーターが動くか、ok(x, y, z): そこがまだ残っているか
-  damage(lift, ok) { this.lift = lift; this.car.visible = lift; if (!lift) { this.ride = null; this.v = 0; } for (const l of this.lamps) l.userData.off = !ok(l.position.x, l.position.y - 0.3, l.position.z); }
+  damage(lift, ok) {
+    this.lift = lift; if (lift) this.hang(null); const R = this.ride;
+    if (!lift) { // 動いているかごから下が無事なら、そのまま地上まで降ろす。かごの所が落ちたら、かごごと落ちる（liftStep）
+      const go = !!R && R.st === 'go' || !!this.brk, open = (a, c) => { for (let y = a; y < c; y += 2) for (const u of [-1, 1]) for (const v of [-1, 1]) if (!ok(u, y, v)) return false; return true; };
+      const here = go && open(this.cy + 1, this.cy + 3); this.brk = here; if (R) R.hold = 0;
+      if (!here) { this.ride = null; this.v = 0; }
+      else if (open(1, this.cy + 1)) { if (R) R.to = 0; } else if (open(this.cy + 3, TW.ceil)) { if (R) R.to = 1; } // 下が無事なら地上へ、だめなら展望台へ
+      else if (R) { R.hold = 4; this.v = 0; } // 上も下も切れている: かごは止まる
+    } else this.brk = false;
+    this.car.visible = lift || !!this.brk || !!this.hung; for (const l of this.lamps) l.userData.off = !ok(l.position.x, l.position.y - 0.3, l.position.z);
+  }
+  // かごが塊といっしょに落ちている（towerride.js）。p: 足もとからの位置、null: おわり
+  hang(p, q) {
+    if (!p) { if (this.hung) { this.hung = false; this.car.position.set(0, this.cy, 0); this.car.quaternion.identity(); this.car.visible = this.lift; } return; }
+    this.hung = true; this.car.visible = true; this.car.position.copy(p); this.car.quaternion.copy(q);
+  }
   // 近くの乗り口。0: 地上 / 1: 展望台
   stop(p) { if (!this.lift) return -1; const u = p.x - this.at.x, v = p.z - this.at.z; if (Math.abs(u) > 1.5 || v > -SH || v < -SH - 2.2) return -1; const y = p.y - this.at.y; return Math.abs(y) < 1 ? 0 : Math.abs(y - TW.deck) < 1 ? 1 : -1; }
   begin(k, pos, yaw) { this.ride = { to: k ? 0 : 1, st: 'in', t: 0, from: pos.clone(), yaw }; }
@@ -227,18 +242,19 @@ export class SymbolTower {
   step(dt, pos) {
     const R = this.ride, { x, y, z } = this.at; R.t += dt; const lv = (k) => (k ? TW.deck : 0);
     if (R.st === 'in') { const wait = Math.abs(this.cy - lv(1 - R.to)) > 0.02; if (wait) R.t = 0; const k = smooth(0, 1, R.t / 0.9); pos.set(lerp(R.from.x, x, k), y + lv(1 - R.to) + 0.12 * k, lerp(R.from.z, z, k)); if (k >= 1) { R.st = 'go'; R.t = 0; } } // かごが来てから乗る
+    else if (R.st === 'go' && R.hold > 0) { pos.set(x, y + this.cy + 0.12, z); if ((R.hold -= dt) <= 0) { this.ride = null; this.brk = false; this.car.visible = false; return false; } }
     else if (R.st === 'go') { pos.set(x, y + this.cy + 0.12, z); if (Math.abs(this.cy - lv(R.to)) < 0.02) { R.st = 'out'; R.t = 0; } }
-    else { const k = smooth(0, 1, R.t / 0.9); pos.set(x, y + lv(R.to) + 0.12 * (1 - k), lerp(z, z - SH - 1.7, k)); if (k >= 1) { this.ride = null; return false; } }
+    else { const k = smooth(0, 1, R.t / 0.9); pos.set(x, y + lv(R.to) + 0.12 * (1 - k), lerp(z, z - SH - 1.7, k)); if (k >= 1) { this.ride = null; if (this.brk) { this.brk = false; this.car.visible = false; } return false; } }
     return true;
   }
   update(dt, cam, P) {
     this.t += dt; const d = Math.hypot(cam.x - this.at.x, cam.z - this.at.z), far = d > 620; this.near.visible = !far; this.far.visible = far && !this.rest;
     const n = this.uNight.value; this.glass.emissiveIntensity = n * 0.06; this.farWin.emissiveIntensity = n * 0.9; this.sign.emissiveIntensity = 0.15 + n * 0.7;
     this.lm.color.setRGB(...(this.t % 2 < 1 ? [2.4, 0.16, 0.08] : [0.25, 0.02, 0.01])); for (const l of this.lamps) l.visible = d < 2600 && !l.userData.off;
-    if (far) return;
+    if (far || this.hung) return;
     // かご: 乗っている人の行き先へ。だれも乗っていなければ、近くの人のいる階で待つ
     let to = null; const R = this.ride, net = this.GM.net;
-    if (R) to = R.st === 'in' ? (R.to ? 0 : TW.deck) : R.to ? TW.deck : 0;
+    if (R && R.hold > 0) to = null; else if (R) to = R.st === 'in' ? (R.to ? 0 : TW.deck) : R.to ? TW.deck : 0;
     else { let r = null; if (net && net.on) for (const q of net.remotes.values()) if (q.st && q.st.lf) r = q; if (r) { this.cy = clamp(r.pos.y - this.at.y - 0.12, 0, TW.deck); this.v = 0; } else if (d < 60) to = P.pos.y - this.at.y > 60 ? TW.deck : 0; }
     if (to !== null) { const g = to - this.cy, w = Math.min(R && R.st !== 'in' ? 11 : 24, Math.sqrt(2 * 5 * Math.abs(g)) + 0.15), tv = Math.sign(g) * w; this.v += clamp(tv - this.v, -9 * dt, 9 * dt); if (Math.abs(g) < 0.03 || Math.abs(this.v * dt) >= Math.abs(g) && Math.sign(this.v) === Math.sign(g)) { this.cy = to; this.v = 0; } else this.cy += this.v * dt; }
     this.car.position.y = this.cy;

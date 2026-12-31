@@ -5,6 +5,7 @@ import { Ms, MS } from './ms7.js';
 import { F91 } from './f91.js';
 import { Raf } from './raf.js';
 import { clamp, lerp } from './noise.js';
+import { finPick } from './fins.js';
 
 const V = THREE.Vector3, R = Math.random, _e = new V(), _q = new V(), _p = new V();
 // 出てくる順（だんだん強くなる）
@@ -53,7 +54,17 @@ export class Cpu {
     return { o, pos: o.body ? o.body.pos : o.pos, up: P.mech ? (P.mech.isRaf ? 24 : (P.mech.height || 17) * 0.55) : 1, vel: o.body ? o.body.v : o.vel };
   }
   // aimassist.js から呼ばれる。腕前の分だけずれた所をねらう
-  lock() { const t = this.los && this.target(); if (!t) return null; const dc = t.o.decoy && R() < 0.5 ? t.o.decoy(R() * 99) : null; if (dc) { t.pos = dc.clone(); t.vel = null; } t.p = new V(t.pos.x, t.pos.y + t.up, t.pos.z).add(this.err); return t; }
+  // main: 本体だけをねらう（ν のファンネルの相手を選ぶとき）
+  lock(main) {
+    if (!main && this.finOK()) { const f = this.fin; return { o: f, pos: f.pos, up: 0, vel: f.vel, p: f.pos.clone().addScaledVector(this.err, 0.6) }; }
+    const t = this.los && this.target(); if (!t) return null; const dc = t.o.decoy && R() < 0.5 ? t.o.decoy(R() * 99) : null; if (dc) { t.pos = dc.clone(); t.vel = null; } t.p = new V(t.pos.x, t.pos.y + t.up, t.pos.z).add(this.err); return t;
+  }
+  // プレイヤーの ν のファンネルを、ときどきねらう（自分が攻められているときは多め）
+  finOK() { return !!this.fin && !this.fin.dead; }
+  pickFin(dt) {
+    if ((this.fnT = (this.fnT || 0) - dt) > 0) return; this.fnT = 1 + R();
+    const m = this.m, o = this.GM.P.mech; this.fin = o && o.fnOut ? finPick(this.GM, m, m.isRaf ? 30 : (m.height || 17) * 0.75, 500, o.fnLock && o.fnLock.o === m ? 0.65 : 0.35) : null;
+  }
   // 自分に向かってくる弾があるか（あれば、よける向き）
   threat() {
     const m = this.m, c = _p.set(m.pos.x, m.pos.y + 9, m.pos.z);
@@ -71,7 +82,7 @@ export class Cpu {
     const m = this.m, GM = this.GM, tp = this.tp.set(T.pos.x, T.pos.y + T.up, T.pos.z), dx = T.pos.x - m.pos.x, dz = T.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
     if ((this.losT -= dt) <= 0) { this.losT = 0.2; this.los = GM.lineClear(m.pos.x, m.pos.y + 30, m.pos.z, tp.x, tp.y + 3, tp.z); }
     if ((this.erT -= dt) <= 0) { this.erT = 0.35 + R() * 0.4; const r = 2.5 * clamp(d / 150, 0.4, 2); this.err.set((R() - 0.5) * 2 * r, (R() - 0.5) * r, (R() - 0.5) * 2 * r); }
-    C.beam = false; C.camYaw = Math.atan2(dx, dz); C.aim.copy(tp).add(this.err);
+    C.beam = false; C.camYaw = Math.atan2(dx, dz); C.aim.copy(this.finOK() ? this.fin.pos : tp).add(this.err);
     if ((this.mvT -= dt) <= 0) { this.mvT = 1.2 + R() * 2; if (R() < 0.5) this.side *= -1; this.rush = R() < 0.35; this.alt = 4 + R() * 26; }
     const f = !this.los || d > this.S.far ? 1 : this.rush ? (d > 35 ? 1 : 0) : d < this.S.near ? -0.7 : 0, l = this.side * (this.los ? 0.7 : 0.4);
     const x = ux * f + uz * l, z = uz * f - ux * l, n = Math.max(1, Math.hypot(x, z)); C.mx = x / n; C.mz = z / n;
@@ -83,6 +94,7 @@ export class Cpu {
     const m = this.m, GM = this.GM, C = m.ctl ||= { aim: new V() }, S = this.S, lv = this.lv, D = MS[this.k], T = this.target(); this.t += dt;
     C.up = C.down = C.boost = C.fire = C.aiming = C.slash = C.max = C.maxH = C.morph = false; C.mx = C.mz = 0; C.camYaw = m.yaw; C.camPitch = 0; C.aim.set(m.pos.x + Math.sin(m.yaw) * 60, m.pos.y + 12, m.pos.z + Math.cos(m.yaw) * 60);
     if (!T || m.state !== 'walk') return;
+    this.pickFin(dt);
     if (m.isRaf) return this.stepRaf(dt, C, T);
     const fly = !D || D.fly, H = m.height || 17, tp = this.tp.set(T.pos.x, T.pos.y + T.up, T.pos.z), dx = T.pos.x - m.pos.x, dz = T.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, dy = T.pos.y - m.pos.y, wr = !!m.wr;
     if ((this.losT -= dt) <= 0) { this.losT = 0.2; const e = _e.set(m.pos.x, m.pos.y + H * 0.75, m.pos.z); this.los = GM.lineClear(e.x, e.y, e.z, tp.x, tp.y + (T.o.isMech ? 3 : 0.5), tp.z); }

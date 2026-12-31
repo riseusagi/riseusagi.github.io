@@ -6,6 +6,7 @@ import { heightAt, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { buildRaf, tealMat, ROOTS } from './rafmodel.js';
 import { aimAssist, leadAim } from './aimassist.js';
+import { finsOf } from './fins.js';
 import { RafDoom, HOLD } from './rafdoom.js';
 
 const V = THREE.Vector3;
@@ -198,7 +199,7 @@ export class Raf {
       T.cool -= dt; T.prev.copy(T.tip);
       if (T.st === 3) { // 飛んでくる弾を落としにいく（弾の少し先をねらって追いかける）
         const s = T.shell; T.t += dt;
-        if (!s || !C || T.t > 3 || !GM.police.shells.includes(s)) { if (s) s.swat = false; T.st = 0; T.shell = null; T.vel.set(0, 0, 0); continue; }
+        if (!s || !C || T.t > 3 || (s.isFin ? s.dead : !GM.police.shells.includes(s))) { if (s) s.swat = false; T.st = 0; T.shell = null; T.vel.set(0, 0, 0); continue; }
         const D = T.tip.distanceTo(s.pos), v = 330;
         _a.copy(s.pos).addScaledVector(s.vel, Math.min(0.5, D / (v + s.vel.length()))); // 出会う所
         _b.subVectors(_a, T.root); if (_b.length() > REACH) _a.copy(T.root).addScaledVector(_b, REACH / _b.length());
@@ -237,6 +238,7 @@ export class Raf {
   }
   // 脳波コントロールの守り: 向かってくるミサイル・ロケット・砲弾（ビームは除く）に、いちばん近い触手を 1 本ずつ向ける
   guard() {
+    this.finGuard();
     const S = this.GM.police.shells;
     for (const s of S) {
       if (s.beam || s.from === this || s.swat || (s.byPlayer && !s.ghost && !this.cpu)) continue;
@@ -254,6 +256,14 @@ export class Raf {
       if (!best) return;
       best.st = 3; best.t = 0; best.shell = s; s.swat = true;
     }
+  }
+  // 近くに来た敵の ν のファンネルも、触手が 1 基ずつ自動でたたき落とす
+  finGuard() {
+    const now = this.T.t; if (now < (this.finT || 0)) return;
+    let F = null, B = null, bd = (REACH - 5) ** 2;
+    for (const f of finsOf(this.GM, this)) { if (f.swat) continue; const p = f.pos; for (const T of this.T.L) { if (T.st === 3) continue; const d = T.root.distanceToSquared(p); if (d < bd) { bd = d; F = f; B = T; } } }
+    if (!F) return;
+    this.finT = now + 0.8; B.st = 3; B.t = 0; B.shell = F; F.swat = true;
   }
   // I フィールドの内側（同じ 20m の柱）。ここから撃たれたビームは防げない
   inField(p) {
@@ -294,6 +304,7 @@ export class Raf {
   lead(from, out, speed, wait) { return this.lock ? leadAim(this.lock, from, out, speed, wait) : out.copy(this.aim); }
   // 弾を空中で落とす（爆発は見た目だけ）
   swat(s) {
+    if (s.isFin) { s.swat = false; s.hurt(8000, !this.cpu, s.pos.clone()); return; }
     const GM = this.GM, po = GM.police, p = s.pos.clone(), i = po.shells.indexOf(s);
     if (i >= 0) { GM.scene.remove(s.mesh); po.shells.splice(i, 1); }
     GM.effects.explode(p, _a.set(0, 0, 0)); const now = performance.now(); if (now - (this.swSnd || 0) > 70) { this.swSnd = now; GM.audio.explosion(p); }
