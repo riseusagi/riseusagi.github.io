@@ -420,6 +420,7 @@ export class Police {
   }
   addMech(x, z) {
     const GM = this.GM;
+    if (this.waveHp) { const m = new Mech(GM, x, z); m.wave = true; m.hp = m.maxHp = this.waveHp; this.mechs.push(m); this.waveL.push(m); return; } // 仕事（heavyjobs.js）の敵
     this.mechSpawned = (this.mechSpawned || 0) + 1;
     {
       this.mechs.push(new Mech(GM, x, z));
@@ -485,7 +486,7 @@ export class Police {
       this.mechAge += dt; this.mechNext -= dt;
       if (this.mechAge >= MECH_TIME) { this.mechRetreat(); return; }
       const want = Math.min(3, 1 + Math.floor(this.mechAge / 35));
-      let alive = 0; for (const m of this.mechs) if (!m.isDom && !m.dead && !m.leave && !m.pilot && !m.empty) alive++;
+      let alive = 0; for (const m of this.mechs) if (!m.isDom && !m.wave && !m.dead && !m.leave && !m.pilot && !m.empty) alive++;
       const spawned = this.mechSpawned || 0;
       if (alive < want && this.mechNext <= 0 && spawned < 3 && !this.zeon) { this.mechNext = 6; this.spawnMech(); }
       else if (spawned >= 3 && alive === 0) {
@@ -497,7 +498,7 @@ export class Police {
       }
     }
     for (const m of [...this.mechs]) {
-      if (!m.isDom && !this.mechMode && !m.dead && !m.pilot && !m.empty) m.leave = true;
+      if (!m.isDom && !m.wave && !this.mechMode && !m.dead && !m.pilot && !m.empty) m.leave = true;
       // 乗り捨てたジムは遠く（700m）で片づける
       if (m.empty && !m.pilot) { const fp = this.GM.focusPos(); if (Math.hypot(m.pos.x - fp.x, m.pos.z - fp.z) > 700) m.gone = true; }
       if (!m.isDom && m.dead && !m.counted) { m.counted = true; this.mechNext = Math.max(this.mechNext, 15); }
@@ -507,7 +508,7 @@ export class Police {
         const dx = m.pos.x - o.pos.x, dz = m.pos.z - o.pos.z, dd = dx * dx + dz * dz;
         if (dd < 144 && dd > 1e-4) { const k = (12 - Math.sqrt(dd)) * 0.5 * Math.min(1, dt * 4) / Math.sqrt(dd); m.pos.x += dx * k; m.pos.z += dz * k; }
       }
-      m.update(dt);
+      if (m.rise) m.rise(dt); else m.update(dt); // rise: 裏武器屋の地下から昇ってくる途中（msshop.js）
       if (m.gone) { m.dispose(); this.mechs.splice(this.mechs.indexOf(m), 1); }
     }
   }

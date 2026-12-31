@@ -139,7 +139,7 @@ export class Mech {
       this.fallDir = Math.random() < 0.5 ? 1 : -1;
       if (this.pilot) { this.GM.mechEject(true); this.GM.toast('ジムがこわれた！', 3); return; }
       if (this.empty) return;
-      if (byPlayer) { this.GM.reward(10000, 'ジムをたおした！'); this.GM.police.addHeat(15); }
+      if (byPlayer && !this.wave) { this.GM.reward(10000, 'ジムをたおした！'); this.GM.police.addHeat(15); }
       this.GM.toast('ジムをたおした！', 3);
     }
   }

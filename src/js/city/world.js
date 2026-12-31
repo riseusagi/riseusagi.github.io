@@ -1,4 +1,5 @@
 // 世界の定義（すべて座標からの決定的な関数）: 都市度・地形の高さ・道路網・街区・信号・地名
+import { msShopOf } from './mslot.js';
 import { simplex2, hash01, smooth } from './noise.js';
 import { airfieldAt, paveAt, AF_M } from './airfield.js';
 
@@ -536,9 +537,9 @@ export function cellInfo(cx, cz) {
     // 段差（縁石）がある辺: 道路側、または隣が田園
     b.cW = W || !nb(-1, 0); b.cE = E || !nb(1, 0); b.cS = S || !nb(0, -1); b.cN = N || !nb(0, 1);
     c.block = b;
-    if (cx === TOWER_CELL[0] && cz === TOWER_CELL[1]) c.fac = 'tower'; else if (!c.park) c.fac = facilityOf(cx, cz, type, c.dist, b);
+    if (cx === TOWER_CELL[0] && cz === TOWER_CELL[1]) c.fac = 'tower'; else if (msShopOf(cx, cz)) { c.fac = 'msshop'; c.park = false; } else if (!c.park) c.fac = facilityOf(cx, cz, type, c.dist, b);
     if (c.fac === 'school' || c.fac === 'church' || c.dist === 'danchi' || c.dist === 'rich' || c.dist === 'resort') c.lawn = true;
-    if (c.dist === 'ind' || c.dist === 'port' || c.fac === 'gas' || c.fac === 'parking' || c.fac === 'super' || c.fac === 'mall') c.lawn = false;
+    if (c.dist === 'ind' || c.dist === 'port' || c.fac === 'gas' || c.fac === 'parking' || c.fac === 'msshop' || c.fac === 'super' || c.fac === 'mall') c.lawn = false;
   }
   if (cellCache.size > 120000) cellCache.clear();
   cellCache.set(key, c);

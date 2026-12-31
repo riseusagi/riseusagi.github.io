@@ -676,6 +676,7 @@ export class Peds {
       case 'dead':
         p.deadT += dt;
         break;
+      case 'mark': want = p.goal; spd = Math.hypot(p.goal.x - p.pos.x, p.goal.z - p.pos.z) < 0.6 ? 0 : p.speed; break; // 狙撃の仕事の標的（heavyjobs.js）
       case 'hail': // タクシーを待つ人
         ps.hands = 0.5 + Math.sin(performance.now() * 0.006) * 0.2;
         p.yaw = Math.atan2(tp.x - p.pos.x, tp.z - p.pos.z);

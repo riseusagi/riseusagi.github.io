@@ -816,7 +816,7 @@ export class ChunkManager {
     if (b.cN) curb(b.x0, b.z1, b.x1, b.z1, 0, 1);
 
     const ir = { x0: b.x0 + (b.W ? sw : 0) + 0.5, x1: b.x1 - (b.E ? sw : 0) - 0.5, z0: b.z0 + (b.S ? sw : 0) + 0.5, z1: b.z1 - (b.N ? sw : 0) - 0.5 };
-    const shop = this.shopOf ? this.shopOf(info.cx, info.cz) : null; setShop(shop); // 入れる店の看板（signs.js）
+    const shop = this.shopOf ? this.shopOf(info.cx, info.cz) : null; setShop(shop && shop.kind !== 'ms' ? shop : null); // 入れる店の看板（signs.js）
     if (info.park) this.park(ch, info, B, ir);
     else if (info.fac && this.facility(ch, info, B, ir)) { /* 施設 */ }
     else switch (info.dist) {

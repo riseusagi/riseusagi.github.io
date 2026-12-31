@@ -6,6 +6,7 @@ import { makeStatic, l2w, n2w, setTile, walls, roofTop, boxPart, gable, minGroun
 import { hotelBase, poolSide } from './hotel.js';
 import { heliportOf, buildHeliport } from './heliport.js';
 import { buildTower } from './tower.js';
+import { MS_LOTS } from './mslot.js';
 import { fascia, sleeve, smallSign, billboard, shopfronts, gasPole, parkSign, shopSign, FSI } from './signs.js';
 
 const TAU = Math.PI * 2;
@@ -675,6 +676,15 @@ export const DistrictMethods = {
           this.bx(B, g, yb, yb + lv * 3, TILE.PARKING, TILE.CONCRETE, [0.92, 0.9, 0.86], [0.55, 0.55, 0.55], seed);
           { const p = at(0, 4); parkSign(B.neon, p[0], p[1], fx, fz, yb + 4, yb + 6); }
         }
+        return true;
+      }
+      case 'msshop': { // 裏武器屋（看板とハッチは msshop.js）
+        lot(-fw / 2 + 1, 1, fw / 2 - 1, fd - 1);
+        const o = box(0, fd * 0.8, 11, 5), yb = minGround(o, CURB) - 0.3; this.bx(B, o, yb, yb + 5.2, TILE.OFFICE, TILE.ROOF, [0.88, 0.92, 0.96], [0.6, 0.6, 0.6], seed);
+        const q = at(0, fd * 0.8 - 5.2), q2 = box(0, fd * 0.8 - 4.95, 8.2, 0.18); cbox(B.walk, q2, yb + 5.2, yb + 8.9, [0.1, 0.11, 0.13]);
+        for (const k of [-1, 1]) { const p = at(k * fw * 0.42, fd * 0.2), y = gy(p[0], p[1]); cbox(B.walk, { x: p[0], z: p[1], hx: 0.1, hz: 0.1, yaw: 0 }, y, y + 9, [0.5, 0.5, 0.52]); cbox(B.neon, { x: p[0], z: p[1], hx: 0.6, hz: 0.35, yaw: 0 }, y + 9, y + 9.25, [1, 0.95, 0.8]); }
+        const hp = at(0, fd * 0.4), lr = rect(-fw / 2 + 1, 1, fw / 2 - 1, fd - 1);
+        MS_LOTS.set(info.cx + ',' + info.cz, { hatch: hp, lot: lr, u: [roadU('plain', 0.06), roadU('plain', 0.94)], sign: [q[0], yb + 7.05, q[1]], yaw: Math.atan2(fx, fz) });
         return true;
       }
       case 'police': case 'fire': {

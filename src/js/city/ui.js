@@ -36,6 +36,9 @@ import { RIDES } from './aircraft.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
 import { applyMods, applyFinish, MOD_DEF, SHOP, PAINT_ROWS, FINISH_ROW, modCost, randomLook, packMods, cleanPlate, stance, settle } from './tuning.js';
 import { MECH_NAME, mechKey } from './msreg.js';
+import { msShopOf } from './mslot.js';
+import { MS_INFO, msCredit } from './msmodel.js';
+import { HEAVY } from './heavyjobs.js';
 import { openModelBook, bookCount } from './modelbook.js';
 
 const ROAD_COL = ['#d7dbe2', '#b3bac4', '#8a929d', '#68707b'];
@@ -581,6 +584,7 @@ export class UI {
     ];
     body.innerHTML = `${J ? `<div class="oc-cur">いまの仕事: <b>${J.name}</b> <button type="button" data-cancel>やめる</button></div>` : ''}
       <div class="oc-list">${jobs.map(([k, n, d]) => `<button type="button" class="oc-item" data-job="${k}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
+      <h4>高難度　<small>とても難しいが、報酬が大きい</small></h4><div class="oc-list">${Object.entries(HEAVY).map(([k, h]) => `<button type="button" class="oc-item" data-job="${k}"><b>${h.name}　${yen(h.pay)}</b><span>${h.desc}</span></button>`).join('')}</div>
       <p class="oc-note">終わった仕事 ${GM.CS.jobs} 件。報酬の一部はサイトのコインにもなります</p>
       <div class="oc-row"><button type="button" data-jg-exchange="yen" data-jg-to="coin">両替（お金 ⇄ コイン・アリーナのソウル）</button></div>
       <p class="oc-note">釣った魚 ${GM.CS.fish ? GM.CS.fish.n : 0} 匹（${GM.CS.fish ? Object.keys(GM.CS.fish.best).length : 0}/${FISH_KINDS.length} 種類）。水の前で E（スマホは「釣り」）</p>`;
@@ -672,6 +676,7 @@ export class UI {
     else if (s.kind === 'hospital') this.simpleShop('病院', '傷の手当て', [['治療', 200, '体力 全回復', () => GM.heal(999)]]);
     else if (s.kind === 'garage') { if (GM.P.mech) this.msGarage(); else this.garage(); }
     else if (s.kind === 'dealer') this.dealer(s);
+    else if (s.kind === 'ms') this.msShop(s);
     else if (s.kind === 'home') this.home();
     if (s.kind === 'food' || s.kind === 'cloth') this.robButton(s);
   }
@@ -897,7 +902,7 @@ export class UI {
     this._revert = null; // 開き直しても、見ている向きはそのまま
     const e = this.open(`<h3>MS の修理・登録</h3><p class="oc-note">${MECH_NAME(k)}　耐久 ${Math.ceil((1 - hurt) * 100)}%</p>
       <div class="oc-gbody"><div class="oc-list"><button type="button" class="oc-item buy" data-fix ${fix && !wanted ? '' : 'disabled'}><b>修理</b><span>${wanted ? 'モビルスーツに追われているあいだは直せない' : fix ? '耐久を全回復。シールドや装備も元に戻す' : '傷んでいるところはない'}</span><em>${yen(fix)}</em></button>
-      <button type="button" class="oc-item buy" data-reg ${m.reg ? 'disabled' : ''}><b>${m.reg ? '登録済み' : 'この機体を登録'}</b><span>${m.reg ? 'スマホの「車」から呼べます' : 'スマホの「車」からいつでも呼べる（最大 8 機）'}</span><em>${yen(0)}</em></button></div></div>
+      <button type="button" class="oc-item buy" data-reg ${m.reg ? 'disabled' : ''}><b>${m.reg ? '登録済み' : 'この機体を登録'}</b><span>${m.reg ? 'スマホの「車」から呼べます' : 'スマホの「車」からいつでも呼べる（最大 12 機）'}</span><em>${yen(0)}</em></button></div></div>
       <div class="oc-gfoot"><span class="oc-wallet">${yen(GM.CS.money)}</span></div>`, 'shop garage' + (this.box.clientHeight > this.box.clientWidth * 0.9 ? ' port' : '') + (this.box.clientHeight < 560 ? ' low' : ''));
     if (!GM.shopMech) GM.shopMech = GM.mechShopView(m);
     this._revert = () => { GM.shopMech = null; };
@@ -915,6 +920,12 @@ export class UI {
     };
     e.onpointerup = e.onpointercancel = (ev) => { pts.delete(ev.pointerId); pd = 0; };
     e.onwheel = (ev) => { if (ev.target === e) { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.1 : 1 / 1.1); } };
+  }
+  // 裏武器屋
+  msShop(s) {
+    const GM = this.GM, L = msShopOf(s.cx, s.cz); if (!L) return; const own = (k) => (GM.CS.ms || []).some((o) => o.k === k);
+    const e = this.open(`<h3>裏武器屋</h3><p class="oc-note">買った機体は店の地下から出てきます。登録もされ、スマホの「車」からいつでも呼べます。品ぞろえは店ごとに違います</p><div class="oc-list">${L.ms.map(([k, p]) => `<button type="button" class="oc-item buy" data-t="${k}" ${own(k) ? 'disabled' : ''}><b>${MECH_NAME(k)}</b><span>${own(k) ? '購入済み　' : ''}${MS_INFO[k] ? msCredit(MS_INFO[k]) : k === 'f91' ? '3D モデル: JUSTGAME（CC BY 4.0・改変）' : ''}</span><em>${yen(p)}</em></button>`).join('')}</div><p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
+    e.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { const [k, p] = L.ms.find((o) => o[0] === b.dataset.t); if (!own(k) && GM.buyMech(k, p)) this.close(); }; });
   }
   dealer(s) {
     const GM = this.GM;

@@ -5,6 +5,8 @@ import { hash01, rng, clamp } from './noise.js';
 import { findPath, navDrive, nodeXZ } from './police.js';
 import { Vehicle } from './vehicle.js';
 import { CARS, SPORT_COLORS } from './cars.js';
+import { msShopOf } from './mslot.js';
+import { HEAVY } from './heavyjobs.js';
 
 const V = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -17,6 +19,7 @@ export const SHOPS = {
   garage: { name: '修理・塗装', icon: '修', col: '#4aa8ff', car: true },
   dealer: { name: '車屋', icon: '車', col: '#5aff8a' },
   hospital: { name: '病院', icon: '病', col: '#ff5a6a' },
+  ms: { name: '裏武器屋', icon: '裏', col: '#b48aff' },
   home: { name: 'セーフハウス', icon: '家', col: '#a4ffcf' },
 };
 
@@ -43,7 +46,8 @@ export function shopAt(cx, cz) {
     if (c.type === 3) kind = h < 0.03 ? 'gun' : h < 0.065 ? 'cloth' : h < 0.115 ? 'food' : h < 0.135 ? 'dealer' : h < 0.16 ? 'garage' : h < 0.175 ? 'hospital' : null;
     else if (c.type === 2) kind = h < 0.025 ? 'gun' : h < 0.05 ? 'cloth' : h < 0.095 ? 'food' : h < 0.135 ? 'garage' : h < 0.155 ? 'dealer' : h < 0.17 ? 'hospital' : null;
     else if (c.type === 1) kind = h < 0.03 ? 'food' : h < 0.055 ? 'garage' : h < 0.065 ? 'gun' : null;
-    const sides = [b.W, b.N, b.E, b.S].map((v, k) => (v ? k : -1)).filter((k) => k >= 0);
+    let sides = [b.W, b.N, b.E, b.S].map((v, k) => (v ? k : -1)).filter((k) => k >= 0);
+    if (msShopOf(cx, cz)) { kind = 'ms'; const o = [3, 1, 0, 2].filter((k) => sides.includes(k)), w = (k) => b.cl['WNES'[k]]; o.sort((p, q) => w(p) - w(q)); sides = o.slice(0, 1); } // 展示場の正面（districts.js と同じ選び方）
     if (kind && sides.length) {
       const k = sides[Math.floor(hash01(cx, cz, 556) * sides.length)];
       const car = SHOPS[kind].car;
@@ -230,8 +234,9 @@ export class Places {
     if (this.job) this.endJob(false, null, true);
     if (kind === 'race' && !P.car) { GM.toast('レースは車に乗ってから', 2.5); return false; }
     if (kind === 'taxi' && (!P.car || P.car.type !== 'taxi')) { GM.toast('タクシー（黄色い車）に乗ってから', 2.5); return false; }
-    const J = { kind, t: 0, stage: 0, timer: 0, target: null };
-    if (kind === 'delivery') {
+    let J = { kind, t: 0, stage: 0, timer: 0, target: null };
+    if (HEAVY[kind]) { J = GM.heavy.start(kind); if (!J) return false; }
+    else if (kind === 'delivery') {
       J.name = '配達';
       const a = this.sidewalkSpot(120, 260);
       J.target = { x: a.x, z: a.z, col: 0xffd24a, r: 2.5, label: '荷物を受け取る' };
@@ -272,7 +277,8 @@ export class Places {
     this.job = null;
     if (J.fare && GM.peds.list.includes(J.fare)) { J.fare.tag = null; J.fare.state = 'walk'; }
     if (J.gang) for (const p of J.gang) { p.tag = null; }
-    for (const c of this.jobCars) { c.keep = false; GM.traffic.adoptDriving(c); }
+    if (J.end) J.end();
+    for (const c of this.jobCars) { c.keep = false; if (c.exploded) GM.traffic.adopt(c); else GM.traffic.adoptDriving(c); }
     this.jobCars = [];
     for (const m of this.cps) GM.scene.remove(m);
     this.cps = [];
@@ -361,7 +367,8 @@ export class Places {
     const fp = GM.focusPos();
     J.t += dt;
     const near = (q, r) => Math.hypot(q.x - fp.x, q.z - fp.z) < r;
-    if (J.kind === 'delivery') {
+    if (J.upd) J.upd(dt);
+    else if (J.kind === 'delivery') {
       if (J.stage === 0 && near(J.target, 2.6) && (!P.car || P.car.speed < 4)) {
         const b = this.sidewalkSpot(500, 1000, J.target);
         const path = findPath(J.target.x, J.target.z, b.x, b.z, 5000);
