@@ -121,7 +121,7 @@ export class Raf {
     return y > -1 && y < 36 && dx * dx + dz * dz < r * r;
   }
   hurt(dmg, byPlayer, at) {
-    if (this.dead || !this.ready || (this.pilot && byPlayer)) return;
+    if (this.dead || !this.ready || (this.pilot && byPlayer && !this.cpu)) return;
     const GM = this.GM, E = GM.effects;
     this.hp -= dmg; this.flinch = Math.min(1, this.flinch + dmg / 1200);
     if (this.pilot) { GM.ui.hurt(clamp(dmg / 2500, 0.1, 0.5)); GM.camShake(clamp(dmg / 1200, 0.2, 1)); }
@@ -205,10 +205,11 @@ export class Raf {
     if (C && C.fire && this.next <= 0) { // 手のあいた触手から順に突きだす
       let best = null;
       for (const T of L) if (T.st === 0 && T.cool <= 0 && (!best || T.root.distanceToSquared(this.aim) < best.root.distanceToSquared(this.aim))) best = T;
-      if (best) this.strike(best), this.next = 0.075;
+      if (best) this.strike(best), this.next = this.cpu ? 0.34 : 0.075; // CPU（mscpu.js）は間隔をあける。同じ連射だと数秒で落とされる
+
     }
     this.next -= dt;
-    if (C && C.beam && this.fireT <= 0) { this.fireT = 0.11; this.beam(look); }
+    if (C && C.beam && this.fireT <= 0) { this.fireT = this.cpu ? 0.28 : 0.11; this.beam(look); }
     if (C) this.guard();
     for (const T of L) {
       T.cool -= dt; T.prev.copy(T.tip);
@@ -255,7 +256,7 @@ export class Raf {
   guard() {
     const S = this.GM.police.shells;
     for (const s of S) {
-      if (s.beam || s.from === this || s.swat || (s.byPlayer && !s.ghost)) continue;
+      if (s.beam || s.from === this || s.swat || (s.byPlayer && !s.ghost && !this.cpu)) continue;
       const home = s.home && (s.home === this || s.home.me);
       const cx = this.pos.x - s.pos.x, cy = this.pos.y + 20 - s.pos.y, cz = this.pos.z - s.pos.z, d2 = cx * cx + cy * cy + cz * cz;
       if (d2 > (home ? 260 * 260 : 190 * 190)) continue;
@@ -333,13 +334,13 @@ export class Raf {
     if (!h.kind) return false;
     const p = T.prev.clone().addScaledVector(dir, h.t), E = GM.effects, o = h.obj, net = GM.net;
     T.tip.copy(p);
-    if (h.kind === 'mech') o.hurt(1560, true, p);
+    if (h.kind === 'mech') o.hurt(1560, !this.cpu, p);
     else if (h.kind === 'car') {
-      GM.hurtCar(o, 3600, true); if (o.health <= 0 && !o.boat && !o.exploded) GM.explodeCar(o, true);
+      GM.hurtCar(o, 3600, true); if (o.health <= 0 && !o.boat && !o.exploded) GM.explodeCar(o, !this.cpu);
       if (o.dentBlast) o.dentBlast(p, 0.9);
       const b = o.body, k = Math.min(1, 2200 / (b.mass || 1500)); if (!b.kinematic) { b.v.addScaledVector(dir, 15 * k); b.v.y += 6 * k; b.w.x += (Math.random() - 0.5) * 3 * k; b.w.z += (Math.random() - 0.5) * 3 * k; if (b.sleeping) b.wake(); }
-    } else if (h.kind === 'heli') GM.police.hurtHeli(1200, true);
-    else if (h.kind === 'ped') GM.peds.hurt(o, 900, { byPlayer: true, dir: _c.set(dir.x, 0, dir.z).normalize().clone(), knock: 7 });
+    } else if (h.kind === 'heli') GM.police.hurtHeli(1200, !this.cpu);
+    else if (h.kind === 'ped') GM.peds.hurt(o, 900, { byPlayer: !this.cpu, dir: _c.set(dir.x, 0, dir.z).normalize().clone(), knock: 7 });
     else if (h.kind === 'remote') net.hit(o, 360, { car: h.car, melee: !h.car });
     else if (h.kind === 'npc') net.world.hurt(h, h.sub === 'ped' ? 900 : 1800, dir, { knock: 4 });
     else if (h.kind !== 'world' && h.kind !== 'ground') GM.arms.impact(h, p, dir, 900, true);

@@ -15,7 +15,7 @@ const yen = (n) => '¥' + n.toLocaleString('ja-JP');
 export const HEAVY = {
   convoy: { name: '現金輸送車の強奪', pay: 600000, desc: '護衛つきの輸送車を止めて奪い、★★★★★ の中を受け渡し場所まで運ぶ' },
   escort: { name: '要人の護送', pay: 500000, desc: '要人を車に乗せて長い道のりを運ぶ。武装した車が次々に襲ってくる（車が必要）' },
-  siege: { name: '巨大兵器の連続迎撃', pay: 1000000, desc: '4 回に分けて降りてくる敵のモビルスーツ、計 10 機を 8 分以内に全滅させる。そのあとは強敵が 1 機ずつ現れ、たおすたびに報酬が 25 万円ずつ増える' },
+  siege: { name: '巨大兵器の連続迎撃', pay: 1000000, desc: '4 回に分けて降りてくる敵のモビルスーツ、計 10 機を 8 分以内に全滅させる。そのあとは強敵が 1 機ずつ現れ、たおすたびに報酬が 50 万円ずつ増えて全回復する。最後の 1 機をたおすと、その機体が手に入る' },
   snipe: { name: '一発だけの狙撃', pay: 300000, desc: '屋上から、人混みを歩く標的を狙う。弾は 1 発、時間は 45 秒' },
 };
 // 道の上の場所（向きは to の方、なければ道なり）
@@ -177,7 +177,7 @@ export class HeavyJobs {
     const L = J.ms.filter((m) => !m.dead && !m.gone && !m.pilot && !m.empty);
     if (!L.length) {
       J.target = null;
-      if (J.wave >= 4) { J.sure = true; J.ph = 0; J.next = 12; J.timer = 0; GM.banner('100 万円 確定', 'ここからは強敵が 1 機ずつ来る。たおすたびに +25 万円', 'ok'); return; }
+      if (J.wave >= 4) { J.sure = true; J.ph = 0; J.next = 12; J.timer = 0; GM.banner('100 万円 確定', 'ここからは強敵が 1 機ずつ来る。たおすたびに +50 万円と全回復', 'ok'); return; }
       if ((J.next -= dt) <= 0) {
         const n = N[J.wave]; GM.police.waveHp = HP[J.wave]; GM.police.waveL = J.ms; J.wave++; J.next = 6;
         for (let i = 0; i < n; i++) GM.police.spawnMech();
@@ -190,20 +190,27 @@ export class HeavyJobs {
     this.info(J, `第 ${J.wave} 波 / 4　残り ${L.length} 機`);
   }
 
+  // 強敵を倒すたびに全回復: 自分の体力、乗っている機体・車、降りているときは近くの自分の機体
+  healAll(J) {
+    const GM = this.GM, P = GM.P; if (P.dead) return;
+    P.hp = P.maxHp; if (P.car && !P.car.exploded) P.car.repair();
+    for (const m of GM.police.mechs) if (!m.dead && !m.gone && !m.netProxy && !m.cpu && !J.ms.includes(m) && (m === P.mech || (m.reg && Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z) < 300))) GM.repairMech(m, true);
+  }
+
   // 4 波のあと: プレイヤーのように戦う機体が 1 機ずつ来る（mscpu.js）。ここから先は、負けても時間切れでも、それまでの報酬がもらえる（places.js の endJob）
   duelStep(J, dt) {
     const GM = this.GM, N = CPU_ORDER.length, m = J.foe;
     if (m && (m.dead || m.gone)) {
       J.foe = null; J.target = null; if (!m.dead) { J.next = 3; return; } // 読みこめなかったとき: 同じ相手をもう一度
-      J.ph++; J.pay += 250000; J.timer = 0; J.next = 15; GM.banner(`${m.name} 撃破`, `報酬 ${yen(J.pay)}`, 'ok');
-      if (J.ph >= N) return this.win(J, '強敵をすべて撃破した');
+      J.ph++; J.pay += 500000; J.timer = 0; J.next = 15; this.healAll(J); GM.banner(`${m.name} 撃破`, `全回復　報酬 ${yen(J.pay)}`, 'ok');
+      if (J.ph >= N) return this.win(J, GM.giftMech('raf') ? 'ラフレシアを手に入れた（スマホの「車」から呼べる）' : '強敵をすべて撃破した');
       return;
     }
     if (!m) {
       if ((J.next -= dt) > 0) { this.info(J, `フェーズ ${J.ph + 1} / ${N} まで ${Math.ceil(J.next)} 秒　確定 ${yen(J.pay)}`); return; }
       const fp = GM.focusPos(); let x = fp.x + 150, z = fp.z;
       for (let i = 0; i < 24; i++) { const a = R() * TAU, d = 130 + R() * 70, X = fp.x + Math.cos(a) * d, Z = fp.z + Math.sin(a) * d; x = X; z = Z; if (GM.mechFloor(X, Z, 6) - heightAt(X, Z) < 1.5) break; } // ビルのない所へ降りる
-      J.foe = spawnCpu(GM, CPU_ORDER[J.ph], x, z, 0.25 + 0.75 * J.ph / (N - 1)); J.ms.push(J.foe); J.timer = 300; GM.banner(`フェーズ ${J.ph + 1}`, J.foe.name, 'fail');
+      J.foe = spawnCpu(GM, CPU_ORDER[J.ph], x, z, 0.25 + 0.75 * J.ph / (N - 1)); J.ms.push(J.foe); J.timer = J.foe.isRaf ? 480 : 300; GM.banner(J.foe.isRaf ? '最終フェーズ' : `フェーズ ${J.ph + 1}`, J.foe.name, 'fail');
       return;
     }
     if ((J.timer -= dt) <= 0) return this.lose('時間切れ');

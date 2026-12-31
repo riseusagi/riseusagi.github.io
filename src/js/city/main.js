@@ -623,13 +623,14 @@ void main(){
     ui.toast(`${(CARS[c.type] || c.spec).name} を登録した`, 2); save();
   };
   // MS の修理・登録・呼び出し（店の画面は ui.js の msGarage）。登録は車とは別に 8 機まで
-  GM.repairMech = (m) => { m.hp = m.maxHp = m.maxHp || 4200; m.healed = true; if (m.isMs) { m.guardE = 1; m.guardOff = 0; if (m.purged) m.spE = 1; } if (m.isF91) { m.guard = 1; m.guardOff = 0; } ui.toast('修理した', 1.5); };
+  GM.repairMech = (m, quiet) => { m.hp = m.maxHp = m.maxHp || 4200; m.healed = true; if (m.isMs) { m.guardE = 1; m.guardOff = 0; if (m.purged) m.spE = 1; } if (m.isF91) { m.guard = 1; m.guardOff = 0; } if (!quiet) ui.toast('修理した', 1.5); };
   GM.registerMech = (m) => {
     const L = CS.ms ||= [];
     if (L.length >= 12) { ui.toast('登録できるのは 12 機まで（スマホで手放せます）', 2.5); return; }
     const o = { k: mechKey(m) }; if (m.noSell) o.n = 1;
     L.push(o); m.reg = o; ui.toast(`${MECH_NAME(o.k)} を登録した`, 2); save();
   };
+  GM.giftMech = (k) => { const L = CS.ms ||= []; if (L.some((o) => o.k === k)) return false; L.push({ k }); save(); return true; }; // ほうび（heavyjobs.js）。もう持っていれば増やさない。12 機の上限をこえても受け取れる
   GM.buyMech = (k, price) => { // 裏武器屋（ui.js の msShop）
     const L = CS.ms ||= []; if (L.length >= 12) { ui.toast('登録できるのは 12 機まで（スマホで手放せます）', 2.5); return false; }
     if (!GM.spend(price)) return false;
