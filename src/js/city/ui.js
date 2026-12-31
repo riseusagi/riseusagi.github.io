@@ -704,6 +704,7 @@ export class UI {
       <h4>視点の感度</h4><input type="range" min="20" max="250" value="${Math.round(O.sens * 100)}" data-sens>
       <h4>コントローラーの視点の感度</h4><input type="range" min="30" max="250" value="${Math.round((O.padSens ?? 1) * 100)}" data-psens>
       <h4>コントローラーの視点の上下</h4>${seg('padInv', [['0', 'ふつう'], ['1', '逆にする']])}
+      <h4>コントローラーのボタンの表示</h4>${seg('padSty', [['auto', '自動'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['nin', '任天堂']])}
       <h4>コントローラーの振動</h4>${seg('padVib', [['1', 'あり'], ['0', 'なし']])}
       <h4>チートコード</h4>${CHEAT_FORM}
       <h4>操作</h4>

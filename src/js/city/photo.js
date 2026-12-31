@@ -28,7 +28,7 @@ export class Photo {
   // コントローラーを使っている間は、下の案内をそのボタン名に
   keysText(pad) {
     const e = this.el.querySelector('p.keys'); if (!e) return; this._keys = this._keys || e.innerHTML; const n = (i) => pad.name(i);
-    e.innerHTML = pad.on ? `十字左右 ポーズ　右スティック 向き　十字上下 寄る・引く　<b>${n(7)} 撮る</b>　${n(6)} 3 秒後に撮る　${n(3)} 終わる` : this._keys;
+    e.innerHTML = pad.on ? `${n(14)} / ${n(15)} ポーズ　${pad.one ? 'スティック' : '右スティック'} 向き　${n(12)} / ${n(13)} 寄る・引く　<b>${n(7)} 撮る</b>　${n(6)} 3 秒後に撮る　${n(3)} 終わる` : this._keys;
   }
   zoom(d) { this.dist = clamp(this.dist * (d > 0 ? 1.14 : 1 / 1.14), 1.5, 14); }
   // カメラ: 自分（と近くの友達）を中心に、見る向きの反対側へ下がる

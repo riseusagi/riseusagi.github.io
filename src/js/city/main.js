@@ -96,7 +96,7 @@ async function boot() {
   const QK = touch ? 'qT' : 'quality';
   // 初めて遊ぶとき: 性能の低い PC（4 コア以下かメモリ 4GB 以下）は「低」から
   const weakPC = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
-  CS.opt = Object.assign({ quality: weakPC ? 'low' : 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1, autoRes: '1', padSens: 1, padInv: '0', padVib: '1' }, CS.opt || {});
+  CS.opt = Object.assign({ quality: weakPC ? 'low' : 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1, autoRes: '1', padSens: 1, padInv: '0', padVib: '1', padSty: 'auto' }, CS.opt || {});
   const save = () => { CS.hour = GM.hour; const fp = GM.focusPos(); if (isFinite(fp.x)) CS.at = [Math.round(fp.x), Math.round(fp.z)]; CS.armor = Math.round(P.armor); J.save(); };
 
   // ---------------------------------------------------------------- 画面

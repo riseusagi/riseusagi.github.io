@@ -1,12 +1,22 @@
 // コントローラー（Gamepad API の標準配置）。ボタンは今のキー・マウスの入力に読みかえ、スティックとトリガーは倒した量のまま渡す
 // 使っている間だけ on（キー・マウス・画面に触れると戻る）。画面の案内もボタンの名前に変える
-const DEAD = 0.18, FULL = 0.94;
+const DEAD = 0.18;
 const [A, B, X, Y, LB, RB, LT, RT, BACK, START, L3, R3, UP, DOWN, LEFT, RIGHT] = Array.from({ length: 16 }, (_, i) => i);
 const NAMES = {
   xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'ビュー', 'メニュー', 'L3', 'R3', '十字上', '十字下', '十字左', '十字右'],
   ps: ['×', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'クリエイト', 'オプション', 'L3', 'R3', '十字上', '十字下', '十字左', '十字右'],
   nin: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '－', '＋', 'L3', 'R3', '十字上', '十字下', '十字左', '十字右'],
 };
+// Joy-Con 1 本の横持ち（レールが上）。ブラウザは横向きに直して渡す: 0 下・1 右・2 左・3 上、4 SL、5 SR、6 ZL / 7 ZR、8 L / R、9 －/＋、10 スティック押し
+// スティックが 1 本でボタンも足りないので、SL を押している間は別の割り当て（スティックは視点、4 つのボタンは十字）になる
+const ONE = { L: ['◀', '▼', '▲', '▶', 'SL', 'SR', 'ZL', 'ZL', 'L', '－', 'スティック押し'], R: ['A', 'X', 'B', 'Y', 'SL', 'SR', 'ZR', 'ZR', 'R', '＋', 'スティック押し'] };
+const LAY = {
+  base: { 0: A, 1: B, 2: X, 3: Y, 5: RT, 7: LT, 8: BACK, 9: START, 10: L3 },
+  car: { 0: A, 1: LT, 2: X, 3: Y, 5: RT, 7: RB, 8: LB, 9: START, 10: B },
+  sl: { 0: DOWN, 1: RIGHT, 2: LEFT, 3: UP, 5: RB, 7: LB, 8: BACK, 9: START, 10: R3 },
+  menu: { 0: A, 1: B, 2: X, 3: Y, 4: LB, 5: RB, 7: RT, 8: LT, 9: START, 10: L3 },
+};
+const hand = (g) => (/057e.*2006|joy-?con \(?l\)?(?!\w|\+|\/)/i.test(g.id) ? 'L' : /057e.*2007|joy-?con \(?r\)?(?!\w)/i.test(g.id) ? 'R' : '');
 // 乗り物ごとの割り当て。h 押している間のキー、p 押した瞬間のキー、l / r マウスの左・右
 const MAP = {
   foot: { [A]: { h: 'Space', p: 'Space' }, [B]: { h: 'KeyC', p: 'KeyC' }, [X]: { h: 'KeyE', p: ['KeyE', 'KeyR'] }, [Y]: { p: 'KeyF' }, [RT]: { l: 1 }, [LT]: { r: 1 }, [DOWN]: { p: 'KeyV' } },
@@ -33,7 +43,7 @@ export class Pad {
   constructor(GM, box, ui, api) {
     this.GM = GM; this.box = box; this.ui = ui; this.api = api;
     this.on = false; this.x = this.y = this.mag = 0; this.lt = this.rt = 0; this.keys = new Set(); this.l = this.r = false;
-    this.was = []; this.block = new Set(); this.md = ''; this.style = 'xbox'; this.rep = {}; this.sh = 0; this.told = false;
+    this.was = []; this.block = new Set(); this.md = ''; this.style = 'xbox'; this.one = ''; this.lat = {}; this.rep = {}; this.sh = 0; this.told = false;
     const off = (e) => { if (this.on && e.isTrusted !== false) this.set(false); };
     addEventListener('keydown', off); box.addEventListener('pointerdown', off, true);
     let mv = 0; addEventListener('mousemove', (e) => { if (!this.on || e.isTrusted === false) return; mv += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0); if (mv > 60) { mv = 0; this.set(false); } });
@@ -45,11 +55,49 @@ export class Pad {
     this.ui.relabel();
   }
   idle() { this.x = this.y = this.mag = this.lt = this.rt = 0; this.keys.clear(); this.l = this.r = false; }
-  name(b) { return (NAMES[this.style] || NAMES.xbox)[b]; }
+  name(b) {
+    if (!this.one) return (NAMES[this.style] || NAMES.xbox)[b];
+    const T = ONE[this.one], f = (l) => { const k = Object.keys(l).find((i) => l[i] === b); return k === undefined ? null : T[k]; }, m = this.api.mode();
+    return f(this.nameLay || (m === 'car' ? LAY.car : LAY.base)) || `SL＋${f(LAY.sl) || ''}`;
+  }
+  // 決定・戻る: 任天堂の並びでは右のボタンが決定
+  get ok() { return this.style === 'nin' ? B : A; }
+  get no() { return this.style === 'nin' ? A : B; }
+  // どのコントローラーかを見分ける（設定でボタンの表示を選んでいれば、そちら）
+  detect(g, pair) {
+    const f = this.GM.CS.opt.padSty, id = g.id, one = pair ? '' : hand(g);
+    const s = one || pair ? 'nin' : f && f !== 'auto' ? f : /054c|dualsense|dualshock|playstation/i.test(id) || /^wireless controller/i.test(id) ? 'ps' : /057e|20d6|nintendo|switch|joy-?con|pro controller/i.test(id) ? 'nin' : 'xbox';
+    if (s !== this.style || one !== this.one) { this.style = s; this.one = one; this.lat = {}; this.was = []; if (this.on) this.ui.relabel(); }
+  }
+  // 標準配置の 16 個のボタン（0〜1）とスティック 4 軸にそろえる
+  read(g, pair, menu) {
+    const raw = (p, i) => { const b = p.buttons[i]; return b ? (typeof b === 'object' ? Math.max(b.value || 0, b.pressed ? 1 : 0) : b) : 0; }, tr = (p, i) => { const b = p.buttons[i]; return b ? (typeof b === 'object' ? b.value || (b.pressed ? 1 : 0) : b) : 0; };
+    const V = new Array(16).fill(0), ax = [0, 1, 2, 3].map((i) => g.axes[i] || 0);
+    if (pair) { // 左右が別々に見えるブラウザ: 横持ち用に回された向きを戻して 1 つにする
+      const [l, r] = pair, put = (p, m) => { for (const i in m) V[m[i]] = raw(p, +i); };
+      put(l, { 0: LEFT, 1: DOWN, 2: UP, 3: RIGHT, 6: LT, 8: LB, 9: BACK, 10: L3 }); put(r, { 0: B, 1: Y, 2: A, 3: X, 7: RT, 8: RB, 9: START, 10: R3 });
+      return { V, ax: [-(l.axes[1] || 0), l.axes[0] || 0, r.axes[1] || 0, -(r.axes[0] || 0)] };
+    }
+    if (this.one) {
+      const md = this.api.mode(), sl = !menu && raw(g, 4) > 0.5, lay = menu ? LAY.menu : sl ? LAY.sl : md === 'car' ? LAY.car : LAY.base;
+      for (let i = 0; i < 11; i++) { // 押した時の割り当てのまま、離すまで変えない
+        const v = i === 7 ? Math.max(raw(g, 6), raw(g, 7)) : i === 6 ? 0 : raw(g, i);
+        if (v > 0.5) { if (this.lat[i] === undefined) this.lat[i] = lay[i] ?? -1; if (this.lat[i] >= 0) V[this.lat[i]] = 1; } else delete this.lat[i];
+      }
+      const look = !menu && (sl || md === 'photo' || (md === 'foot' && V[LT] > 0.5)); // 構えている間もスティックは視点
+      return { V, ax: look ? [0, 0, ax[0], ax[1]] : [ax[0], ax[1], 0, 0] };
+    }
+    for (let i = 0; i < 16; i++) V[i] = i === LT || i === RT ? tr(g, i) : raw(g, i);
+    if (g.mapping !== 'standard' && this.style === 'nin') { // 並べ直さないブラウザ: 12 と 13 はホームと撮影。十字は最後の軸に入る
+      V[UP] = V[DOWN] = V[LEFT] = V[RIGHT] = 0; const h = g.axes.length >= 10 ? g.axes[9] : 9;
+      if (h >= -1.05 && h <= 1.05) { const n = Math.round((h + 1) * 3.5); V[UP] = n === 7 || n <= 1 ? 1 : 0; V[RIGHT] = n >= 1 && n <= 3 ? 1 : 0; V[DOWN] = n >= 3 && n <= 5 ? 1 : 0; V[LEFT] = n >= 5 && n <= 7 ? 1 : 0; }
+    }
+    return { V, ax };
+  }
   // 案内の文を、いまの割り当てのボタン名に。soft: お知らせ・チャットも通る所なので、1 文字のキーは「F で」の形だけ
   text(t, soft) {
     if (!this.on || typeof t !== 'string') return t;
-    const w = WORD[this.api.mode()] || WORD.foot, nm = (v) => (Array.isArray(v) ? v.map((b) => this.name(b)).join('/') : typeof v === 'number' ? this.name(v) : v);
+    const w = WORD[this.api.mode()] || WORD.foot, nm = (v) => (this.one && v === LS ? 'スティック' : this.one && v === RS ? 'SL＋スティック' : Array.isArray(v) ? v.map((b) => this.name(b)).join('/') : typeof v === 'number' ? this.name(v) : v);
     return t.replace(/Space で(、?)パラシュート/g, (_, c) => `${this.name(A)} で${c}パラシュート`).replace(TOK, (k, i, s) => {
       if (w[k] === undefined || (soft && LETTER.test(k) && !/^ (で|を|キー|長押し)/.test(s.slice(i + 1)))) return k;
       if (/^(ビ|メ|十)/.test(s.slice(i - 1, i))) return k;
@@ -61,16 +109,18 @@ export class Pad {
     const L = navigator.getGamepads ? navigator.getGamepads() : []; let g = null;
     for (const p of L) if (p && p.connected && p.buttons.length >= 10 && (!g || p.timestamp > g.timestamp)) g = p;
     if (!g) { if (this.on) this.set(false); return; }
-    const st = (i) => { const x = g.axes[i] || 0, y = g.axes[i + 1] || 0, m = Math.hypot(x, y), k = m < DEAD ? 0 : Math.min(1, (m - DEAD) / (FULL - DEAD)) / m; return [x * k, y * k, m < DEAD ? 0 : Math.min(1, (m - DEAD) / (FULL - DEAD))]; };
-    const ls = st(0), rs = st(2), val = (i) => { const b = g.buttons[i]; return b ? (typeof b === 'object' ? Math.max(b.value || 0, b.pressed ? (i === LT || i === RT ? b.value || 1 : 1) : 0) : b) : 0; };
+    const jl = [...L].find((p) => p && p.connected && hand(p) === 'L'), jr = [...L].find((p) => p && p.connected && hand(p) === 'R'), pair = hand(g) && jl && jr ? [jl, jr] : null;
+    this.detect(g, pair);
+    const menu = !this.api.started() || this.GM.paused, { V, ax } = this.read(g, pair, menu), FULL = this.style === 'nin' ? 0.85 : 0.94; // Joy-Con は端まで倒しても 1 に届かないことがある
+    const st = (i) => { const x = ax[i], y = ax[i + 1], m = Math.hypot(x, y), k = m < DEAD ? 0 : Math.min(1, (m - DEAD) / (FULL - DEAD)) / m; return [x * k, y * k, m < DEAD ? 0 : Math.min(1, (m - DEAD) / (FULL - DEAD))]; };
+    const ls = st(0), rs = st(2), val = (i) => V[i];
     const now = []; for (let i = 0; i < 16; i++) now[i] = val(i) > (i === LT || i === RT ? 0.25 : 0.5);
     if (document.hidden) { this.idle(); this.was = now; return; }
     if (!this.on && (ls[2] > 0.3 || rs[2] > 0.3 || now.some((v, i) => v && !this.was[i]))) {
-      this.style = /054c|dualsense|dualshock|playstation/i.test(g.id) || /^wireless controller/i.test(g.id) ? 'ps' : /057e|nintendo|joy-?con|pro controller/i.test(g.id) ? 'nin' : 'xbox';
       this.set(true); if (!this.told && this.api.started()) { this.told = true; this.ui.toast('コントローラーで操作中。ボタンの一覧はスマホの「設定」にあります', 4); }
     }
     if (!this.on) { this.was = now; return; }
-    const menu = !this.api.started() || this.GM.paused, md = menu ? 'menu' : this.api.mode();
+    const md = menu ? 'menu' : this.api.mode();
     // 場面が変わったとき、押したままのボタンは離すまで効かせない（アクセルを踏んだまま降りて撃つ、など）
     if (md !== this.md) { this.md = md; for (let i = 0; i < 16; i++) if (now[i]) this.block.add(i); this.ui.relabel(); }
     for (const i of this.block) if (!now[i]) this.block.delete(i);
@@ -79,8 +129,8 @@ export class Pad {
     if (menu) { this.endWheels(true); this.menu(dt, ls, rs, dn, hit); this.was = now; return; }
     this.game(dt, md, ls, rs, dn, hit, up, val); this.was = now;
     // 振動: 画面の揺れが強まった瞬間
-    const s = this.api.shake(), V = g.vibrationActuator;
-    if (s > this.sh + 0.12 && V && V.playEffect && this.GM.CS.opt.padVib !== '0') V.playEffect('dual-rumble', { duration: 90 + Math.min(1, s) * 260, strongMagnitude: Math.min(1, s * 0.8), weakMagnitude: Math.min(1, s * 0.5) }).catch(() => {});
+    const s = this.api.shake(), H = g.vibrationActuator;
+    if (s > this.sh + 0.12 && H && H.playEffect && this.GM.CS.opt.padVib !== '0') H.playEffect('dual-rumble', { duration: 90 + Math.min(1, s) * 260, strongMagnitude: Math.min(1, s * 0.8), weakMagnitude: Math.min(1, s * 0.5) }).catch(() => {});
     this.sh = s;
   }
   endWheels(cancel) { for (const w of [this.api.wheel, this.api.act]) if (w.padDown) { w.padDown = false; w.release(cancel || !this.api.canWheel()); } }
@@ -108,6 +158,8 @@ export class Pad {
     }
     if ((md === 'car' && hit(LEFT)) || (md === 'pass' && hit(LEFT))) api.radio();
     if ((md === 'photo' || md === 'car') && (dn(DOWN) || (md === 'photo' && dn(UP)))) api.zoom((dn(DOWN) ? 1 : -1) * dt * 8);
+    // スティックが 1 本のときは、曲がった方へ視点もゆっくり回す
+    if (this.one && !rs[2] && ls[2] && (md === 'foot' || md === 'mech' || md === 'raf')) api.look(ls[0] * dt * 1.1, 0);
     if (rs[2] > 0) { const k = rs[2] ** 0.9 * Number(this.GM.CS.opt.padSens ?? 1) * dt, inv = this.GM.CS.opt.padInv === '1' ? -1 : 1; api.look(rs[0] * k * 3.3, rs[1] * k * 2.3 * inv); }
   }
 
@@ -128,7 +180,7 @@ export class Pad {
       if (same) for (const e of L) { const r = e.getBoundingClientRect(), d = (r.left + r.width / 2 - this.at.x) ** 2 + (r.top + r.height / 2 - this.at.y) ** 2; if (d < bd) { bd = d; b = e; } }
       this.rootEl = R; this.tab = ui.phoneTab; this.focus(b || (map ? null : L.find((e) => e.matches('.btn-primary, .oc-item')) || L[0]) || null);
     }
-    if (hit(START) || hit(B) || hit(BACK)) {
+    if (hit(START) || hit(this.no) || hit(BACK)) {
       const f = document.activeElement; if (f && /INPUT|TEXTAREA/.test(f.tagName)) f.blur();
       const x = R.matches('.mbk') ? R.querySelector('.mbk-x') : null; if (x) x.click(); else if (ui.isOpen) ui.close(); else if (hit(START)) { const g = R.querySelector('.btn-primary'); if (g) g.click(); }
       this.focus(null); return;
@@ -139,7 +191,7 @@ export class Pad {
       const M = ui.bigMap, z = (dn(RT) ? 1 : 0) - (dn(LT) ? 1 : 0);
       if (ls[2] || z) { const v = 700 * dt * (map.width / Math.max(1, map.clientWidth)) / M.scale; M.cx -= ls[0] * v; M.cz += ls[1] * v; if (z) M.scale = Math.max(0.014, Math.min(2.4, M.scale * Math.exp(z * dt * 1.8))); ui.drawBig(); if (ls[2]) this.focus(null), this.at = null; }
       this.cross(map);
-      if (!this.f && hit(A)) { const p = this.GM.places, w = p.waypoint, near = w && Math.hypot(w.x - M.cx, w.z - M.cz) * M.scale < 14; p.waypoint = near ? null : { x: M.cx, z: M.cz, col: 0xff5ad8, r: 4, label: '目印' }; ui._pinT = performance.now(); p.aim(); ui.drawBig(); return; }
+      if (!this.f && hit(this.ok)) { const p = this.GM.places, w = p.waypoint, near = w && Math.hypot(w.x - M.cx, w.z - M.cz) * M.scale < 14; p.waypoint = near ? null : { x: M.cx, z: M.cz, col: 0xff5ad8, r: 4, label: '目印' }; ui._pinT = performance.now(); p.aim(); ui.drawBig(); return; }
       if (hit(X)) { const f = this.GM.focusPos(); M.cx = f.x; M.cz = f.z; ui.drawBig(); }
     }
     if (rs[2]) { let e = this.f || R; while (e && e !== this.box && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; const S = e && e !== this.box ? e : [...R.querySelectorAll('*')].find((q) => q.scrollHeight > q.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(q).overflowY)); if (S) S.scrollTop += rs[1] * 1100 * dt; }
@@ -150,7 +202,7 @@ export class Pad {
     if (dx && f && f.type === 'range') { if (dx > 0) f.stepUp(Math.max(1, Math.round((f.max - f.min) / (f.step || 1) / 25))); else f.stepDown(Math.max(1, Math.round((f.max - f.min) / (f.step || 1) / 25))); f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); return; }
     if (dx && f && f.tagName === 'SELECT') { f.selectedIndex = Math.max(0, Math.min(f.options.length - 1, f.selectedIndex + dx)); f.dispatchEvent(new Event('change', { bubbles: true })); return; }
     if (dx || dy) this.go(R, dx, dx ? 0 : dy);
-    if (hit(A) && this.f) { const e = this.f; this.mark(e); if (/^(text|search|number|)$/.test(e.type || '') && /INPUT|TEXTAREA/.test(e.tagName)) e.focus(); else if (e.type !== 'range') e.click(); }
+    if (hit(this.ok) && this.f) { const e = this.f; this.mark(e); if (/^(text|search|number|)$/.test(e.type || '') && /INPUT|TEXTAREA/.test(e.tagName)) e.focus(); else if (e.type !== 'range') e.click(); }
   }
   // 向いた方のいちばん近い物へ
   go(R, dx, dy) {
@@ -170,10 +222,11 @@ export class Pad {
   }
   // 設定の画面に出す一覧
   table() {
-    const n = (b) => this.name(b), row = (k, t) => `<tr><td>${k}</td><td>${t}</td></tr>`;
-    return `<h5>歩き</h5><table class="oc-keys">${row(LS, '移動（倒しきると走る）') + row(RS, '視点') + row(n(RT), '攻撃・撃つ') + row(n(LT), '構える') + row(n(A), 'ジャンプ・よじ登る・パラシュート') + row(n(B), 'しゃがむ・潜る') + row(n(X), '店に入るなどの操作、リロード') + row(n(Y), '乗る・降りる') + row(`${n(RB)} 長押し`, `武器の一覧（${RS}で選ぶ）。短く押すと次の武器`) + row(`${n(LB)} 長押し`, '動作の一覧。短く押すと前の動作') + row('十字左右', '武器を変える')}</table>
-      <h5>車・乗り物</h5><table class="oc-keys">${row(`${n(RT)} / ${n(LT)}`, 'アクセル / ブレーキ・バック') + row(LS, 'ハンドル') + row(n(RB), 'サイドブレーキ・上昇・跳ぶ') + row(n(LB), 'ニトロ・下降') + row(n(A), '砲撃など乗り物の攻撃') + row(n(B), 'クラクション') + row(n(X), '店に入る、車を起こす') + row('十字上 / 十字左', '視点の切り替え / ラジオ') + row(n(R3), '後ろを見る') + row(n(Y), '降りる')}</table>
-      <h5>モビルスーツ</h5><table class="oc-keys">${row(LS, '移動（倒しきるとブースト）') + row(`${n(A)} / ${n(B)}`, '上昇 / 下降') + row(n(RT), '攻撃') + row(n(LT), '構える') + row(n(X), '格闘') + row(n(RB), '特別な装備') + row(n(LB), '頭部バルカン') + row('十字右', '変形') + row('十字上', '視点の切り替え') + row(n(Y), '降りる')}</table>
-      <h5>共通</h5><table class="oc-keys">${row(n(START), '一時停止') + row(n(BACK), 'スマホ') + row(`${n(A)} / ${n(B)}`, 'メニューの決定 / 戻る') + row(`${n(LB)} / ${n(RB)}`, 'タブの切り替え')}</table>`;
+    const row = (k, t) => `<tr><td>${k}</td><td>${t}</td></tr>`, one = this.one, LS = one ? 'スティック' : '左スティック', RS = one ? 'SL＋スティック' : '右スティック';
+    let lay = LAY.base; const n = (b) => { this.nameLay = lay; const s = this.name(b); this.nameLay = null; return s; }, use = (l) => { lay = l; return ''; };
+    return `${use(LAY.base)}${one ? '<p class="oc-note">Joy-Con 1 本の横持ち。SL を押している間、スティックは視点になります（構えている間は押さなくても視点）</p>' : ''}<h5>歩き</h5><table class="oc-keys">${row(LS, '移動（倒しきると走る）') + row(RS, '視点') + row(n(RT), '攻撃・撃つ') + row(n(LT), '構える') + row(n(A), 'ジャンプ・よじ登る・パラシュート') + row(n(B), 'しゃがむ・潜る') + row(n(X), '店に入るなどの操作、リロード') + row(n(Y), '乗る・降りる') + row(`${n(RB)} 長押し`, `武器の一覧（${RS}で選ぶ）。短く押すと次の武器`) + row(`${n(LB)} 長押し`, '動作の一覧。短く押すと前の動作') + row(`${n(LEFT)} / ${n(RIGHT)}`, '武器を変える')}</table>
+      <h5>車・乗り物</h5><table class="oc-keys">${use(LAY.car)}${row(`${n(RT)} / ${n(LT)}`, 'アクセル / ブレーキ・バック') + row(LS, 'ハンドル') + row(n(RB), 'サイドブレーキ・上昇・跳ぶ') + row(n(LB), 'ニトロ・下降') + row(n(A), '砲撃など乗り物の攻撃') + row(n(B), 'クラクション') + row(n(X), '店に入る、車を起こす') + row(`${n(UP)} / ${n(LEFT)}`, '視点の切り替え / ラジオ') + row(n(R3), '後ろを見る') + row(n(Y), '降りる')}</table>
+      <h5>モビルスーツ</h5><table class="oc-keys">${use(LAY.base)}${row(LS, '移動（倒しきるとブースト）') + row(`${n(A)} / ${n(B)}`, '上昇 / 下降') + row(n(RT), '攻撃') + row(n(LT), '構える') + row(n(X), '格闘') + row(n(RB), '特別な装備') + row(n(LB), '頭部バルカン') + row(n(RIGHT), '変形') + row(n(UP), '視点の切り替え') + row(n(Y), '降りる')}</table>
+      <h5>共通</h5><table class="oc-keys">${row(n(START), '一時停止') + row(n(BACK), 'スマホ') + use(LAY.menu) + row(`${n(this.ok)} / ${n(this.no)}`, 'メニューの決定 / 戻る') + row(`${n(LB)} / ${n(RB)}`, 'タブの切り替え')}</table>`;
   }
 }
