@@ -787,7 +787,8 @@ export class Toys {
     const GM = this.GM, P = GM.P;
     const yaw = GM.viewYaw ? GM.viewYaw() : P.car ? Math.atan2(P.car.body.ax[2].x, P.car.body.ax[2].z) : P.yaw; // 向きはカメラの向き
     const fp = P.car ? P.car.body.pos : P.pos; // 位置はプレイヤー基準
-    const [u, w] = GM.repAt(d < 15 ? 8 : 26); d += w; // N 回分の入力（RP(N)F）では、重ならないようにずらす
+    const [u, w] = code === 'hole' ? [0, 0] : GM.repAt(d < 15 ? 8 : 26); // ブラックホールは並べず、同じ所に重ねる
+    d += w; // N 回分の入力（RP(N)F）では、重ならないようにずらす
     const at = { x: Math.round((fp.x + Math.sin(yaw) * d + Math.cos(yaw) * u) * 100) / 100, z: Math.round((fp.z + Math.cos(yaw) * d - Math.sin(yaw) * u) * 100) / 100, yaw: Math.round(yaw * 1000) / 1000, s: (Math.random() * 2147483646 + 1) | 0 };
     this.run(code, at, false);
     if (GM.net && GM.net.on) GM.net.out({ t: 'cx', id: GM.net.id, c: code, ...at }, true);
