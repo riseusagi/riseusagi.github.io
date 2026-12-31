@@ -132,6 +132,16 @@ export class Wreck {
   // 三角形がどの箱のものか（壁・屋根・屋上の設備・看板）
   owners(ch, X) {
     const all = X.S.concat(ch.bldsX || []);
+    // 壁から張り出した板（ベランダ・手すり）: まるごと 1 つの建物のすぐ外にある飾りは、その建物の一部として壊れる
+    const juts = []; for (const d of ch.decos || []) {
+      if (d.slope || d.tilt) continue; let bi = -1, bd = 1.8;
+      X.S.forEach((s, i) => {
+        if (s.tower || d.minY < s.minY + 2 || d.maxY > s.maxY + 1.5) return; let q = 0;
+        for (const [u, w] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const x = d.c.x + d.ax[0].x * d.h[0] * u + d.ax[2].x * d.h[2] * w - s.c.x, z = d.c.z + d.ax[0].z * d.h[0] * u + d.ax[2].z * d.h[2] * w - s.c.z; q = Math.max(q, Math.hypot(Math.max(0, Math.abs(x * s.ax[0].x + z * s.ax[0].z) - s.h[0]), Math.max(0, Math.abs(x * s.ax[2].x + z * s.ax[2].z) - s.h[2]))); }
+        if (q < bd) { bd = q; bi = i; }
+      });
+      if (bi >= 0 && bd > 0.3) juts.push([d, bi]);
+    }
     return [ch.mBld, ch.mNeon, ch.mWalk].map((m, kind) => {
       if (!m) return null;
       const I = m.geometry.index.array, P = m.geometry.attributes.position.array, O = new Int16Array(I.length / 3).fill(-1), ox = ch.cx * 100, oz = ch.cz * 100;
@@ -147,6 +157,7 @@ export class Wreck {
           const q = d + (y > s.maxY ? (y - s.maxY) * 0.05 : y < s.minY ? s.minY - y : 0);
           if (q < best) { best = q; O[t] = i < X.S.length ? i : -1; }
         }
+        if (kind === 2) for (const [d, i] of juts) { if (y < d.minY - 0.05 || y > d.maxY + 0.05 || x < d.minX - 0.1 || x > d.maxX + 0.1 || z < d.minZ - 0.1 || z > d.maxZ + 0.1) continue; const u = x - d.c.x, w = z - d.c.z; if (Math.abs(u * d.ax[0].x + w * d.ax[0].z) < d.h[0] + 0.06 && Math.abs(u * d.ax[2].x + w * d.ax[2].z) < d.h[2] + 0.06) { O[t] = i; break; } }
       }
       return O;
     });

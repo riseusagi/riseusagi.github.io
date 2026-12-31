@@ -6,6 +6,7 @@ const { renderer, chunks, sun, hemi } = C, scene = sun.parent;
 export const A = window.AE = { THREE, S, done: 0, total: 0, stop: false, log: [] };
 const url = (n) => performance.getEntriesByType('resource').map((e) => e.name).find((x) => x.includes('/js/city/' + n + '.js'));
 const W = await import(url('world'));
+const { LOD } = await import(url('lodfade'));
 export function init(hour = 10.5) {
   C.setHour(hour);
   return new Promise((ok) => setTimeout(() => {
@@ -99,6 +100,7 @@ function gradeNight(g, px) {
   g.putImageData(im, 0, 0);
 }
 export async function tile(tx, tz, mpp) {
+  LOD.uLod.value.set(1e6, 2e6); if (chunks.M.night.uFarDim) chunks.M.night.uFarDim.value = 0; // 近くと遠くの街の入れ替えと、夜の遠いビルを暗くする処理を止める
   const x0 = tx * N, z0 = tz * N, need = new Set(), pad = 1, L = [];
   for (let j = -pad; j < N + pad; j++) for (let i = -pad; i < N + pad; i++) { need.add(key(x0 + i, z0 + j)); }
   for (const ch of [...chunks.chunks.values()]) if (!need.has(key(ch.cx, ch.cz))) chunks.unload(ch);

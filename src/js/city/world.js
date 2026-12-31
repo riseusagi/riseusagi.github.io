@@ -106,11 +106,23 @@ export function urban(x, z) {
   return u < 0 ? 0 : u;
 }
 
-export function baseHeight(x, z, u) {
+// 街は平ら・田園は起伏、の切りかわり（0 田園 〜 1 街）。街らしさをそのまま使うと、境目や川ぞいで道が崖のような坂になるので、
+// 300m おきの値を 3 次 B スプラインで結んで、数百 m かけてなだらかに変える
+const FD = 300, FN = 220, fGrid = new Float32Array(FN * FN).fill(-1);
+function flatAt(i, j) {
+  const I = i + FN / 2, J = j + FN / 2; if (I < 0 || J < 0 || I >= FN || J >= FN) return 0;
+  const q = J * FN + I; let v = fGrid[q]; if (v < 0) v = fGrid[q] = smooth(0.3, 0.62, urban(i * FD, j * FD)); return v;
+}
+function flatness(x, z) {
+  const X = x / FD, Z = z / FD, i = Math.floor(X), j = Math.floor(Z), s = X - i, t = Z - j, s2 = s * s, s3 = s2 * s, t2 = t * t, t3 = t2 * t;
+  const a0 = (1 - 3 * s + 3 * s2 - s3) / 6, a1 = (4 - 6 * s2 + 3 * s3) / 6, a2 = (1 + 3 * s + 3 * s2 - 3 * s3) / 6, a3 = s3 / 6;
+  const row = (n) => a0 * flatAt(i - 1, n) + a1 * flatAt(i, n) + a2 * flatAt(i + 1, n) + a3 * flatAt(i + 2, n);
+  return ((1 - 3 * t + 3 * t2 - t3) * row(j - 1) + (4 - 6 * t2 + 3 * t3) * row(j) + (1 + 3 * t + 3 * t2 - 3 * t3) * row(j + 1) + t3 * row(j + 2)) / 6;
+}
+export function baseHeight(x, z, u, f = smooth(0.3, 0.62, u)) {
   const h = 24 * simplex2(x * 0.00042 + 1.7, z * 0.00042 + 9.2)
     + 9 * simplex2(x * 0.0012 - 4.1, z * 0.0012 + 2.3)
     + 3 * simplex2(x * 0.0033 + 7.7, z * 0.0033 - 6.6);
-  const f = smooth(0.3, 0.62, u);
   let m = simplex2(x * 0.00025 - 5.5, z * 0.00025 + 3.3);
   m = m > 0 ? 42 * m * Math.sqrt(m) : 0;
   return islandH(h * (1 - 0.82 * f) + m * (1 - f), coastDist(x, z), x, z);
@@ -265,7 +277,18 @@ function nodeRaw(ix, iz) {
   if (!RAIL_I[0].has(ix * 6) && !RAIL_I[1].has(iz * 6) && !airfieldAt(x, z, 650) && !(x * x + z * z > (COAST_IN - 1500) ** 2 && coastDist(x, z) < 1100) && urban(x, z) < 0.28) {
     let dx = ND_MAX * 1.6 * simplex2(x * 0.0008 + 7.3, z * 0.0008 - 3.1), dz = ND_MAX * 1.6 * simplex2(x * 0.0008 - 19.7, z * 0.0008 + 11.9);
     const l0 = Math.hypot(dx, dz); if (l0 > ND_MAX) { dx *= ND_MAX / l0; dz *= ND_MAX / l0; }
-    // 4 方向（+x −x +z −z）に、街に当たるまでの長さ
+    const { av, mn } = cityGap(x, z, dx, dz);
+    if (mn >= 100) {
+      const l = Math.hypot(dx, dz), k = Math.min(1, 0.36 * mn / l);
+      v = { dx: dx * k, dz: dz * k, av };
+    }
+  }
+  if (nrCache.size > 40000) nrCache.clear();
+  nrCache.set(key, v);
+  return v;
+}
+// 4 方向（+x −x +z −z）に、街に当たるまでの長さ
+function cityGap(x, z, dx, dz) {
     const av = [600, 600, 600, 600];
     let mn = 600;
     for (let q = 0; q < 4; q++) {
@@ -276,25 +299,18 @@ function nodeRaw(ix, iz) {
       }
       mn = Math.min(mn, av[q]);
     }
-    if (mn >= 100) {
-      const l = Math.hypot(dx, dz), k = Math.min(1, 0.36 * mn / l);
-      v = { dx: dx * k, dz: dz * k, av };
-    }
-  }
-  if (nrCache.size > 40000) nrCache.clear();
-  nrCache.set(key, v);
-  return v;
+    return { av, mn };
 }
 // 線 a,i の、600m 区間 j（交差点 j〜j+1）: 両端の位置 s0,s1（世界の座標）・横のずれ p0,p1・縦のずれ l0,l1・街に当たるまでの長さ
 const SPN = 1 << 12, spI = new Int32Array(SPN), spJ = new Int32Array(SPN), spV = new Array(SPN).fill(null);
 function lineSpan(a, i, j) {
   const h = (Math.imul(i, 40503) ^ Math.imul(j, 9973) ^ (a << 11)) & (SPN - 1), c = spV[h];
   if (c !== null && spI[h] === i && spJ[h] === j && c.a === a) return c;
-  const i6 = i / 6, A = a === 0 ? nodeD(i6, j) : nodeD(j, i6), B = a === 0 ? nodeD(i6, j + 1) : nodeD(j + 1, i6);
+  const i6 = i / 6, A = a === 0 ? nodeL(i6, j) : nodeL(j, i6), B = a === 0 ? nodeL(i6, j + 1) : nodeL(j + 1, i6);
   const p0 = a === 0 ? A.dx : A.dz, p1 = a === 0 ? B.dx : B.dz, l0 = a === 0 ? A.dz : A.dx, l1 = a === 0 ? B.dz : B.dx;
   const g0 = A.av ? A.av[a === 0 ? 2 : 0] : 600, g1 = B.av ? B.av[a === 0 ? 3 : 1] : 600, s0 = j * ART + l0, s1 = (j + 1) * ART + l1;
   const bow = !RAIL_I[a].has(i) && g0 >= 600 && g1 >= 600 && (A.av || B.av) ? 150 * simplex2(i * 5.13 + a * 31.7, j * 2.37 + 9.1) : 0;
-  const v = { a, bow, zero: !A.av && !B.av, s0, s1, p0, p1, l0, l1, g0, g1, L0: g0 >= 600 ? s1 - s0 : g0 - l0, L1: g1 >= 600 ? s1 - s0 : g1 + l1 };
+  const v = { a, j, lk: undefined, bow, zero: !A.av && !B.av, s0, s1, p0, p1, l0, l1, g0, g1, L0: g0 >= 600 ? s1 - s0 : g0 - l0, L1: g1 >= 600 ? s1 - s0 : g1 + l1 };
   spI[h] = i; spJ[h] = j; spV[h] = v;
   return v;
 }
@@ -328,14 +344,128 @@ export function nodePos(cx, cz, out = { x: 0, z: 0 }) {
   else { out.x = cx * G; out.z = cz * G; }
   return out;
 }
+// ---- 湖をよける: 岸から少し離れた線にそって道を曲げる（線路は動かさない）
+const LKK = 1, shoreCache = new Map(); // LKK: 道のかたむきの上限
+// 岸から m 外側の点の並び [x, z, …]
+function shorePts(lk, m) {
+  let c = shoreCache.get(lk); if (!c) shoreCache.set(lk, c = new Map());
+  let P = c.get(m); if (P) return P;
+  P = []; for (let q = 0; q < 144; q++) { const a = q / 144 * Math.PI * 2, r = blobR(lk, a) + m; P.push(lk.x + Math.cos(a) * r, lk.z + Math.sin(a) * r); }
+  c.set(m, P); return P;
+}
+function lakesIn(x0, x1, z0, z1, out = []) {
+  for (let iz = Math.floor((z0 - 600) / LK); iz <= Math.floor((z1 + 600) / LK); iz++) for (let ix = Math.floor((x0 - 600) / LK); ix <= Math.floor((x1 + 600) / LK); ix++) {
+    const lk = lakeCell(ix, iz); if (!lk) continue; const r = lk.R0 * 1.42 + 60;
+    if (lk.x + r > x0 && lk.x - r < x1 && lk.z + r > z0 && lk.z - r < z1) out.push(lk);
+  }
+  return out;
+}
+const lakeGap = (i) => ROADS[lineClass(i)].hw + 16;
+// 交差点が湖の中・すぐそばなら、4 方向の道が岸をよけられる所まで動かす
+const nlCache = new Map();
+function nodeL(ix, iz) {
+  const key = ix * 100003 + iz; let v = nlCache.get(key); if (v !== undefined) return v;
+  v = nodeD(ix, iz);
+  const x = ix * ART, z = iz * ART, lks = lakesIn(x - 500, x + 500, z - 500, z + 500);
+  if (lks.length && !(Math.abs(x) > 1e6)) {
+    const i = ix * 6, k = iz * 6, arm = [segExists(0, i, k), segExists(0, i, k - 1), segExists(1, k, i), segExists(1, k, i - 1)];
+    if ((arm[0] || arm[1]) && (arm[2] || arm[3])) {
+      const P = []; for (const lk of lks) P.push(shorePts(lk, Math.max(lakeGap(i), lakeGap(k)) + 6));
+      const bad = (X, Z) => {
+        let b = 0;
+        for (let n = 0; n < lks.length; n++) {
+          const lk = lks[n], S = P[n], d = Math.hypot(X - lk.x, Z - lk.z) - blobR(lk, Math.atan2(Z - lk.z, X - lk.x)); if (d < 60) b += 60 - d;
+          const u = [-1e9, -1e9, -1e9, -1e9], w = [-1e9, -1e9, -1e9, -1e9];
+          for (let q = 0; q < S.length; q += 2) {
+            const dx = S[q] - X, dz = S[q + 1] - Z, ax = Math.abs(dx), az = Math.abs(dz), g = dz > 0 ? 0 : 1, h = dx > 0 ? 2 : 3;
+            if (az < 700) { u[g] = Math.max(u[g], dx - LKK * az); w[g] = Math.max(w[g], -dx - LKK * az); }
+            if (ax < 700) { u[h] = Math.max(u[h], dz - LKK * ax); w[h] = Math.max(w[h], -dz - LKK * ax); }
+          }
+          for (let g = 0; g < 4; g++) if (arm[g]) b += Math.max(0, Math.min(u[g], w[g]) + 30);
+        }
+        return b;
+      };
+      if (bad(x + v.dx, z + v.dz) > 0) {
+        const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => { const w = nodeD(ix + a, iz + b); return [a * ART + w.dx, b * ART + w.dz, a]; });
+        const av = cityGap(x, z, 0, 0).av; // 街までの長さ: その手前で元の線に戻れるように
+        let best = Infinity, bx = v.dx, bz = v.dz;
+        for (let dz = -480; dz <= 480; dz += 30) for (let dx = -480; dx <= 480; dx += 30) {
+          let c = 0.5 * Math.hypot(dx, dz) + 0.5 * Math.hypot(dx - v.dx, dz - v.dz); if (c >= best) continue;
+          for (const [nx, nz, h] of nb) { const L = h ? Math.abs(nx - dx) : Math.abs(nz - dz), D = h ? Math.abs(nz - dz) : Math.abs(nx - dx); c += 500 * Math.max(0, 1.5 * D / Math.max(L, 60) - 0.9); }
+          for (let q = 0; q < 4; q++) if (av[q] < 600 && arm[q === 0 ? 2 : q === 1 ? 3 : q === 2 ? 0 : 1]) { const t = q === 0 ? dx : q === 1 ? -dx : q === 2 ? dz : -dz, D = Math.abs(q < 2 ? dz : dx); c += 500 * Math.max(0, 1.5 * D / Math.max(av[q] - t, 20) - 0.9) + (t > av[q] * 0.5 ? 4000 : 0); }
+          if (c >= best) continue; c += 25 * bad(x + dx, z + dz); if (c >= best) continue;
+          if (urban(x + dx, z + dz) >= 0.28 || airfieldAt(x + dx, z + dz, 260)) c += 4000;
+          if (c < best) { best = c; bx = dx; bz = dz; }
+        }
+        v = { dx: bx, dz: bz, av, lake: true };
+      }
+    }
+  }
+  if (nlCache.size > 40000) nlCache.clear();
+  nlCache.set(key, v); return v;
+}
+// 交差点から交差点までの道の、よけたあとのずれ（10m ごと）。よけなくてよければ null
+const runCache = new Map();
+function lakeRun(a, i, j) {
+  const L = i * G, z0 = j * ART - 500, z1 = j * ART + 1100;
+  if (!(a === 0 ? lakesIn(L - 560, L + 560, z0 - 1200, z1 + 1200) : lakesIn(z0 - 1200, z1 + 1200, L - 560, L + 560)).length) return null;
+  let jA = j, jB = j + 1; while (j - jA < 3 && !crossAt(a, i, jA * 6)) jA--; while (jB - j < 4 && !crossAt(a, i, jB * 6)) jB++;
+  const key = ((i + 5000) * 2 + a) * 40000 + jA + 20000; let R = runCache.get(key); if (R !== undefined) return R;
+  R = null;
+  const S0 = lineSpan(a, i, jA).s0, S1 = lineSpan(a, i, jB - 1).s1, n = Math.ceil((S1 - S0) / 10), H = (S1 - S0) / n, base = new Float64Array(n + 1), M = lakeGap(i);
+  const lks = a === 0 ? lakesIn(L - 560, L + 560, S0, S1) : lakesIn(S0, S1, L - 560, L + 560);
+  if (lks.length) {
+    for (let q = 0; q <= n; q++) base[q] = lineOffset0(a, i, Math.min(S0 + q * H, S1 - 1e-3));
+    let cur = base, hit = false;
+    for (const lk of lks) {
+      let on = false;
+      for (let q = 0; q <= n && !on; q++) { const s = S0 + q * H, p = L + cur[q], dx = (a === 0 ? p : s) - lk.x, dz = (a === 0 ? s : p) - lk.z; if (Math.hypot(dx, dz) < blobR(lk, Math.atan2(dz, dx)) + M) on = true; }
+      if (!on) continue;
+      const P = shorePts(lk, M + 3); let best = null, bu = Infinity;
+      for (const sg of [1, -1]) {
+        const g = new Float64Array(n + 1).fill(-1e9);
+        for (let q = 0; q < P.length; q += 2) { const s = P[a === 0 ? q + 1 : q], p = (P[a === 0 ? q : q + 1] - L) * sg, c = Math.round((s - S0) / H); if (c >= 0 && c <= n) g[c] = Math.max(g[c], p); else { const o = c < 0 ? 0 : n; g[o] = Math.max(g[o], p - LKK * Math.abs(c - o) * H); } }
+        for (let q = 1; q <= n; q++) g[q] = Math.max(g[q], g[q - 1] - LKK * H);
+        for (let q = n - 1; q >= 0; q--) g[q] = Math.max(g[q], g[q + 1] - LKK * H);
+        let u = 0; for (let q = 0; q <= n; q++) { const c = cur[q] * sg, e = Math.max(0, g[q] - c); u = Math.max(u, e); if (q === 0 || q === n) u += e * 6; g[q] = (c + e) * sg; }
+        if (u < bu) { bu = u; best = g; }
+      }
+      cur = best; hit = true;
+    }
+    if (hit) {
+      // ならして、交差点では元のまま（まっすぐ直角）に戻す
+      const d = new Float64Array(n + 1); let t = d; for (let q = 0; q <= n; q++) t[q] = cur[q] - base[q];
+      for (let w = 0; w < 3; w++) { const o = new Float64Array(n + 1); for (let q = 0; q <= n; q++) { let sum = 0; for (let e = -2; e <= 2; e++) sum += t[clampI(q + e, n)]; o[q] = sum / 5; } t = o; }
+      const eA = crossAt(a, i, jA * 6), eB = crossAt(a, i, jB * 6);
+      for (let q = 0; q <= n; q++) t[q] *= (eA ? smooth(0, 60, q * H) : 1) * (eB ? smooth(0, 60, (n - q) * H) : 1);
+      R = { S0, H, n, d: t };
+    }
+  }
+  if (runCache.size > 4000) runCache.clear();
+  runCache.set(key, R); return R;
+}
+const clampI = (q, n) => (q < 0 ? 0 : q > n ? n : q);
+function runAt(R, s) { // なめらかな補間
+  const t = (s - R.S0) / R.H, q = Math.floor(t), f = t - q, D = R.d, n = R.n, a = D[clampI(q - 1, n)], b = D[clampI(q, n)], c = D[clampI(q + 1, n)], d = D[clampI(q + 2, n)];
+  return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+}
+// 線路のずれ（湖の上はまっすぐ渡る）
+export function railOffset(a, i, s) { const c = lineClass(i); return c > 1 ? 0 : lineWig(a, i, s, c, plainSpan(a, i, Math.floor(s / ART)), plainSpan); }
+const plainSpan = (a, i, j) => ({ s0: j * ART, s1: (j + 1) * ART, l0: 0, bow: 0 });
 export function lineOffset(a, i, s) {
+  if (i % 6 !== 0) return 0;
+  const v = spanAt(a, i, s);
+  if (v.lk === undefined) v.lk = lakeRun(a, i, v.j);
+  return v.lk === null ? lineOffset0(a, i, s) : lineOffset0(a, i, s) + runAt(v.lk, s);
+}
+function lineOffset0(a, i, s) {
   const c = lineClass(i);
   if (c > 1) return 0;
   const v = spanAt(a, i, s);
   if (v.zero) return lineWig(a, i, s, c, v);
   return lineWig(a, i, s, c, v) + v.p0 * (1 - smooth(0, v.L0, s - v.s0)) + v.p1 * smooth(v.s1 - v.L1, v.s1, s);
 }
-function lineWig(a, i, s, c, v) {
+function lineWig(a, i, s, c, v, sp = lineSpan) {
   const n = Math.floor(s / 50), f = s / 50 - n;
   const p0 = lineSample(a, i, n), p1 = lineSample(a, i, n + 1);
   if (p0.r === 0 && p1.r === 0) return 0;
@@ -344,7 +474,7 @@ function lineWig(a, i, s, c, v) {
   if (c === 0) {
     const j0 = Math.floor(Math.round((v.s0 - v.l0) / ART) / 2) * 2;
     if (!crossAt(a, i, j0 * 6 + 6)) {
-      const s0 = lineSpan(a, i, j0).s0, fl = (s - s0) / (lineSpan(a, i, j0 + 1).s1 - s0), e = Math.sin(Math.PI * fl);
+      const s0 = sp(a, i, j0).s0, fl = (s - s0) / (sp(a, i, j0 + 1).s1 - s0), e = Math.sin(Math.PI * fl);
       const A = 40 + 150 * (p0.w + (p1.w - p0.w) * f);
       const n1 = simplex2(i * 3.17 + a * 11.3 + 40, s * 0.0008);
       return e * e * r * (A * n1 + 30 * n2);
@@ -565,7 +695,7 @@ export function forestDensity(x, z) {
 
 // ---------------------------------------------------------------- 地面の問い合わせ
 function surfH(x, z, u, mask, mm = 0, onRoad = false) {
-  let h = baseHeight(x, z, u);
+  let h = landHeight(x, z, u);
   if (mask > 0 && x * x + z * z > (COAST_IN - 300) ** 2) { const cd = coastDist(x, z); if (cd < 800) mask *= smooth(BEACH_W + 20, 800, cd); }
   if (mask > 0) h += detailHeight(x, z) * mask;
   if (mm > 0) { h += mountainHeight(x, z, mm); if (!onRoad) for (let i = 0; i < terrainCuts.length; i++) h = terrainCuts[i](x, z, h); }
@@ -578,8 +708,22 @@ function airBlend(x, z, h) {
   const aq = airfieldAt(x, z);
   return aq ? (aq.d <= 0 ? aq.af.H : aq.af.H + (h - aq.af.H) * smooth(0, AF_M, aq.d)) : h;
 }
+// 湖のまわりの土地と道は、水面より 1.4m 以上高くする（岸から 45m までは平ら、その先は 9% でもとの土地へ下る）
+function landHeight(x, z, u) {
+  const h = baseHeight(x, z, 0, flatness(x, z));
+  let top = -1e9;
+  for (const lk of lakes9(x, z)) {
+    const dx = x - lk.x, dz = z - lk.z, up = lk.L + 1.4 + 3; if (h > up) continue;
+    const d0 = Math.sqrt(dx * dx + dz * dz); if (lk.L + 4.4 - 0.09 * (d0 - lk.R0 * 1.42 - 45) < h) continue;
+    top = Math.max(top, lk.L + 1.4 - 0.09 * Math.max(0, d0 - blobR(lk, Math.atan2(dz, dx)) - 45));
+  }
+  const rv = riverQuery(x, z, 170); if (rv && rv.L > SEA_Y + 0.05) top = Math.max(top, rv.L + 1.4 - 0.09 * Math.max(0, rv.d - rv.hw - 15)); // 川も同じ
+  if (top < h - 3) return h;
+  const t = Math.max(0, 3 - Math.abs(top - h)) / 3, m = Math.max(h, top) + t * t * 0.75; // なめらかな最大値
+  return m;
+}
 // 道の高さ（路面・橋・線路の見た目はこれで作る。baseHeight のままだと空港の近くで実際の地面とずれて、車が沈む）
-export function roadHeight(x, z) { return airBlend(x, z, baseHeight(x, z, urban(x, z))); }
+export function roadHeight(x, z) { return airBlend(x, z, landHeight(x, z, urban(x, z))); }
 // 地面のメッシュ用: 空港の土地の中（ふちから 6m より内側）は、空港の見た目（airport.js）の下へ沈める（重なってちらつかないように）
 export function airSink(x, z) { const aq = airfieldAt(x, z, 0); return aq && aq.d < -6 ? -8 : 0; }
 // 地面のメッシュの四角を描かないか（4 すみとも空港の土地の中）
@@ -616,13 +760,19 @@ function lakeT(lk, x, z) {
   return d / blobR(lk, Math.atan2(dz, dx));
 }
 function nearestLake(x, z) {
-  const ix = Math.floor(x / LK), iz = Math.floor(z / LK);
+  if (x === nkX && z === nkZ) return nkV;
   let best = null, bt = 99;
-  for (let j = iz - 1; j <= iz + 1; j++) for (let i = ix - 1; i <= ix + 1; i++) {
-    const lk = lakeCell(i, j); if (!lk) continue;
-    const t = lakeT(lk, x, z); if (t < bt) { bt = t; best = lk; }
-  }
-  return best ? { lk: best, t: bt } : null;
+  for (const lk of lakes9(x, z)) { const t = lakeT(lk, x, z); if (t < bt) { bt = t; best = lk; } }
+  nkX = x; nkZ = z;
+  return nkV = best ? { lk: best, t: bt } : null;
+}
+let nkX = NaN, nkZ = NaN, nkV = null;
+// まわり 3×3 区画の湖
+const l9 = new Map(); let l9K = NaN, l9V = null;
+function lakes9(x, z) {
+  const ix = Math.floor(x / LK), iz = Math.floor(z / LK), key = ix * 100003 + iz; if (key === l9K) return l9V;
+  let v = l9.get(key); if (!v) { v = []; for (let j = iz - 1; j <= iz + 1; j++) for (let i = ix - 1; i <= ix + 1; i++) { const lk = lakeCell(i, j); if (lk) v.push(lk); } l9.set(key, v); }
+  l9K = key; return l9V = v;
 }
 
 // 川: 島の中ほどから海へ向かって曲がりくねる折れ線（読み込み時に作る）
@@ -660,9 +810,11 @@ const RCELL = 400, rIndex = new Map();
 })();
 const RV = { d: 0, L: 0, hw: 0, river: null, tx: 0, tz: 0 };
 // 最寄りの川（中心線からの距離 d、水面 L、半幅 hw）。maxM より遠ければ null
+let rvX = NaN, rvZ = NaN, rvB = 0;
 export function riverQuery(x, z, maxM = 260) {
   const l = rIndex.get(Math.floor(x / RCELL) * 100003 + Math.floor(z / RCELL));
   if (!l) return null;
+  if (x === rvX && z === rvZ) return rvB < maxM ? RV : null; // 同じ場所は続けて何度も聞かれる
   let best = 1e9;
   for (let n = 0; n < l.length; n += 2) {
     const R = RIVERS[l[n]], p = R.pts[l[n + 1]], q = R.pts[l[n + 1] + 1];
@@ -672,6 +824,7 @@ export function riverQuery(x, z, maxM = 260) {
     const hw = p.hw + (q.hw - p.hw) * t;
     if (d - hw < best) { best = d - hw; RV.d = d; RV.hw = hw; RV.L = p.L + (q.L - p.L) * t; RV.river = R; const il = 1 / Math.sqrt(ll); RV.tx = ex * il; RV.tz = ez * il; }
   }
+  rvX = x; rvZ = z; rvB = best;
   return best < maxM ? RV : null;
 }
 // 公園の池（市街地の公園セルの半分ほど）
@@ -826,8 +979,8 @@ function roadEndDist(x, z) {
   const i0 = Math.floor(x / ART) * 6, j0 = Math.floor(z / ART) * 6;
   for (let q = 0; q <= 6; q += 6) {
     const i = i0 + q, j = j0 + q;
-    if (Math.abs(x - i * G) < 430 && !segExists(0, i, segAt(0, i, z))) m = Math.min(m, lineDist(0, i, x, z, 22));
-    if (Math.abs(z - j * G) < 430 && !segExists(1, j, segAt(1, j, x))) m = Math.min(m, lineDist(1, j, z, x, 22));
+    if (Math.abs(x - i * G) < 620 && !segExists(0, i, segAt(0, i, z))) m = Math.min(m, lineDist(0, i, x, z, 22));
+    if (Math.abs(z - j * G) < 620 && !segExists(1, j, segAt(1, j, x))) m = Math.min(m, lineDist(1, j, z, x, 22));
   }
   return m;
 }

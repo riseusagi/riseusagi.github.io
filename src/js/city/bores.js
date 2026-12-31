@@ -1,6 +1,6 @@
 // 高架線が山で道からはなれて、トンネル・切り通しを通る所。線の曲げ方・トンネルの範囲・地面の削り方を決める（見た目は elevated.js）
 // 山の中では道の上をはずれて斜面へ入り（bend）、レールより 8.5m 以上高い地面が続く所がトンネル（bore）になる
-import { G, lineOffset, wildness, smoothHeightAt, terrainCuts, floorHooks, groundHooks, SURF } from './world.js';
+import { G, railOffset, wildness, smoothHeightAt, terrainCuts, floorHooks, groundHooks, SURF } from './world.js';
 import { smooth } from './noise.js';
 
 const RAMP = 480, COVER = 8.5, MINLEN = 50, HW = 5.2;
@@ -10,7 +10,7 @@ const lines = [];
 
 // 道の中心からのずれ（線の i*G から測った横の位置）。曲がりのない所は道のまま
 export function railShift(L, s) {
-  const off = lineOffset(L.a, L.i, s);
+  const off = railOffset(L.a, L.i, s);
   if (L.bend) for (const b of L.bend) if (s > b.a && s < b.d) { const w = smooth(b.a, b.b, s) * smooth(b.d, b.c, s); return off + (b.D - off) * w; }
   return off;
 }

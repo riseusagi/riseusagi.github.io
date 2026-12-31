@@ -6,6 +6,7 @@ import { clamp } from './noise.js';
 import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim, lockAlive } from './aimassist.js';
 import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs } from './msmodel.js';
+import { vulcan } from './vulcan.js';
 import { clipPose, packClip, unpackClip } from './msclip.js';
 
 const V = THREE.Vector3;
@@ -20,8 +21,8 @@ export const MS = {
     hp: 8000, guard: 10000, walk: 13, boost: 76, air: 30, up: 40, fly: true, cap: 34000, jets: [['body', 1.3, 2, 3], ['body', -1.3, 2, 3]],
     main: RIFLE([2.2, -7.3, -4.6], -1.16), sub: { t: 'baz', arm: '', b: ['bazooka'], p: [[0, -5.6, 0]], sp: 170, r: 11, dmg: 3000, cd: 1.5, pow: 1.6 },
     saber: 2600, r: 'ファンネル', on: Infinity, cd: 18,
-    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック バズーカ・E サーベル・R フィン・ファンネル（敵に照準を合わせて R でロックオンすると、その敵を撃ち続ける・何もない方へ R で解除してバリア・R 長押しで戻す）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 バズーカ・サーベル・ファンネル（敵に照準を合わせて押すとロックオンして撃ち続ける・何もない方へ押すと解除してバリア・長押しで戻す）',
+    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック バズーカ・E サーベル・R フィン・ファンネル（敵に照準を合わせて R でロックオンすると、その敵を撃ち続ける・何もない方へ R で解除してバリア・R 長押しで戻す）・Z 頭部バルカン・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 バズーカ・サーベル・ファンネル（敵に照準を合わせて押すとロックオンして撃ち続ける・何もない方へ押すと解除してバリア・長押しで戻す）・バルカン',
   },
   sinanju: {
     hp: 7600, guard: 9000, walk: 14, boost: 98, air: 34, up: 46, fly: true, cap: 34000, agile: 1.3, jets: [['wingL', 0, 0.5, 3], ['wingR', 0, 0.5, 3], ['body', 0, 1.5, 3.5]],
@@ -35,15 +36,15 @@ export const MS = {
     main: RIFLE([0.1, -8.3, -13.2], -0.53, { r: 8, dmg: 1700, cd: 0.46 }), sub: { t: 'beam', arm: '', b: ['armR1', 'armL1'], p: [[0, 3.5, -3.5], [0, 3.5, -3.5]], sp: 420, r: 10, dmg: 2000, cd: 1.4, pow: 1.5, big: 1 },
     saber: 2600, r: 'ファンネルミサイル', rb: 'ミサイル', on: 0, cd: 10, fl: 1.1, // fl 飛行形態への変形にかかる秒（X）
     wr: { jets: [['wingL', 0, -4.5, 4.5], ['wingR', 0, -4.5, 4.5], ['body', 0, 2.5, 4.5], ['body', 0, 0.8, 4]], free: true, slow: 60, sp: 130, fwd: 180, boost: 245, ram: 290, dmg: 4600 }, // free 飛行機のようにではなく、スティックで前後左右へ動く
-    pc: 'WASD 移動・Shift ブースト（前へはとても速い）・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック 2 門の大型ビーム・E サーベル・R ファンネル・ミサイル（18 発が敵を追いかける）・X 変形（飛行形態: WASD で前後左右・Shift 最高速・Space 上昇・Q 下降・E 体当たり・もう一度 X で戻る）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト。前へはとても速い）・上昇・下降・攻撃 ライフル・構えて攻撃 大型ビーム・サーベル・ミサイル（18 発が敵を追いかける）・変形（飛行形態: スティックで前後左右・倒しきると最高速・上昇・下降・体当たり・もう一度 変形 で戻る）',
+    pc: 'WASD 移動・Shift ブースト（前へはとても速い）・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック 2 門の大型ビーム・E サーベル・R ファンネル・ミサイル（18 発が敵を追いかける）・X 変形（飛行形態: WASD で前後左右・Shift 最高速・Space 上昇・Q 下降・E 体当たり・もう一度 X で戻る）・Z 頭部バルカン・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト。前へはとても速い）・上昇・下降・攻撃 ライフル・構えて攻撃 大型ビーム・サーベル・ミサイル（18 発が敵を追いかける）・変形（飛行形態: スティックで前後左右・倒しきると最高速・上昇・下降・体当たり・もう一度 変形 で戻る）・バルカン',
   },
   god: {
     hp: 9000, walk: 17, boost: 78, air: 42, jump: 46, jumps: 2, cap: 40000, agile: 1.4, jets: [['body', 0.8, 1.5, 2.2], ['body', -0.8, 1.5, 2.2]],
     main: { t: 'punch', dmg: 1700 }, sub: { t: 'gat', arm: '', b: ['body'], p: [[1.1, 1.4, -2.2], [-1.1, 1.4, -2.2]], dmg: 55, cd: 0.075, range: 700, spread: 0.007 },
     saber: 3000, r: '必殺技', on: 0, cd: 10,
-    pc: 'WASD 移動・Shift 高速走行・Space ジャンプ（空中でもう 1 回）・左クリック 連続格闘・右クリックで構えて左クリック マシンキャノン・E 剣・R 必殺技（右手に力をためて突っこむ。ビルも壊す）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきると高速走行）・ジャンプ（空中でもう 1 回）・攻撃 連続格闘・構えて攻撃 マシンキャノン・剣・必殺技（ビルも壊す）',
+    pc: 'WASD 移動・Shift 高速走行・Space ジャンプ（空中でもう 1 回）・左クリック 連続格闘・右クリックで構えて左クリック マシンキャノン・E 剣・R 必殺技（右手に力をためて突っこむ。ビルも壊す）・Z 頭部バルカン・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきると高速走行）・ジャンプ（空中でもう 1 回）・攻撃 連続格闘・構えて攻撃 マシンキャノン・剣・必殺技（ビルも壊す）・バルカン',
   },
   gouf: {
     hp: 7000, guard: 8000, walk: 12, boost: 46, air: 24, jump: 32, jumps: 1, cap: 30000, jets: [['body', 0.6, 1.4, 1.9], ['body', -0.6, 1.4, 1.9]], sword: true,
@@ -57,8 +58,8 @@ export const MS = {
     main: RIFLE([3.3, -10.6, -6.9], -1.11, { sp: 360, r: 9, dmg: 2600, cd: 0.95, pow: 1.5, big: 1 }), sub: { t: 'gat', arm: 'LR', phi: -1.15, b: ['armsR', 'armsL'], p: [[4.4, -8.8, -4.8], [-4.4, -8.8, -3.8]], dmg: 95, cd: 0.07, range: 900, spread: 0.008, beam: true },
     lite: { sub: RIFLE([3.3, -10.6, -6.9], -1.11, { sp: 420, r: 11, dmg: 3400, cd: 1.6, pow: 1.8, big: 1 }), boost: 100, up: 46, agile: 1.3 },
     saber: 2600, r: '一斉射撃', on: 0, cd: 45,
-    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ビーム・マグナム・右クリックで構えて左クリック 両腕のガトリング・E サーベル・R 一斉射撃（撃ち切ると装備を捨てて速くなる）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ビーム・マグナム・構えて攻撃 両腕のガトリング・サーベル・一斉射撃（撃ち切ると装備を捨てて速くなる）',
+    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ビーム・マグナム・右クリックで構えて左クリック 両腕のガトリング・E サーベル・R 一斉射撃（撃ち切ると装備を捨てて速くなる）・Z 頭部バルカン・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ビーム・マグナム・構えて攻撃 両腕のガトリング・サーベル・一斉射撃（撃ち切ると装備を捨てて速くなる）・バルカン',
   },
   acguy: {
     hp: 7000, walk: 11, boost: 38, air: 20, jump: 28, jumps: 1, swim: 34, cap: 30000, jets: [['body', 1.2, 1.5, 4], ['body', -1.2, 1.5, 4]], short: 0.75,
@@ -75,8 +76,8 @@ export const MS = {
       main: { t: 'beam', arm: '', b: ['root'], p: [[0, 13.3, -14.2]], sp: 480, r: 7, dmg: 1300, cd: 0.32 }, sub: { t: 'beam', arm: '', b: ['root'], p: [[0, 8.4, -20.6]], sp: 620, r: 11, dmg: 3600, cd: 1.7, pow: 1.8, big: 1 },
       jets: [['root', 3.4, 14.6, 5], ['root', -3.4, 14.6, 5], ['root', 2.2, 10.8, 6.2], ['root', -2.2, 10.8, 6.2]], slow: 60, sp: 120, fwd: 170, boost: 230, ram: 285, dmg: 4200,
     },
-    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリック 構える・E サーベル・R 変形（ウェイブライダー: 見ている方へ飛ぶ・Shift 最高速・S 減速・E 体当たり・もう一度 R で戻る）・V 視点・F 降りる',
-    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・サーベル・変形（ウェイブライダー: 見ている方へ飛ぶ・スティックを倒しきると最高速・手前で減速・体当たり・もう一度 変形 で戻る）',
+    pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリック 構える・E サーベル・R 変形（ウェイブライダー: 見ている方へ飛ぶ・Shift 最高速・S 減速・E 体当たり・もう一度 R で戻る）・Z 頭部バルカン・V 視点・F 降りる',
+    sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・サーベル・変形（ウェイブライダー: 見ている方へ飛ぶ・スティックを倒しきると最高速・手前で減速・体当たり・もう一度 変形 で戻る）・バルカン',
   },
 };
 
@@ -391,7 +392,7 @@ export class Ms extends Mech {
     // 捨てた装備が落ちていく
     for (let i = this.deb.length - 1; i >= 0; i--) { const q = this.deb[i]; q.t += dt; q.v.y -= 20 * dt; q.g.position.addScaledVector(q.v, dt); const y = groundInfo(q.g.position.x, q.g.position.z, false).h + 2; if (q.g.position.y < y) { q.g.position.y = y; q.v.set(0, 0, 0); q.w.set(0, 0, 0); if (!q.n) { q.n = 1; this.dust(q.g.position.x, q.g.position.z, 14, 6); } } q.g.rotation.x += q.w.x * dt; q.g.rotation.z += q.w.z * dt; if (q.t > 7) { GM.scene.remove(q.g); this.deb.splice(i, 1); } }
     for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j[0] -= dt; if (j[0] <= 0) { this.jobs.splice(i, 1); this.m.root.updateMatrixWorld(true); j[1](); } }
-    this.gatFlush(dt);
+    this.gatFlush(dt); vulcan(this, dt, !!C.vul && this.pilot && this.state === 'walk' && !this.empty);
   }
   purge() { // 装備を切り離す
     const B = this.m.bones, GM = this.GM; this.purged = true; this.m.root.updateMatrixWorld(true);
@@ -447,7 +448,7 @@ export class Ms extends Mech {
     const GM = this.GM, C = this.pilot && this.ctl ? this.ctl : {}, S = this.S, H = this.height, X = this.msk === 'sinanju' && this.spOn ? 1 : 0, ag = (this.lite ? S.lite.agile : S.agile || 1) * (1 + 0.4 * X);
     this.t += dt; const eye = H * 0.72;
     if (C.aim) this.aimV.copy(C.aim); else this.aimV.set(this.pos.x + Math.sin(this.yaw) * 60, this.pos.y + eye, this.pos.z + Math.cos(this.yaw) * 60);
-    this.lock = C.fire && this.pilot && this.state === 'walk' ? aimAssist(this, 900, eye) : null; if (this.lock) this.aimV.copy(this.lock.p);
+    this.lock = (C.fire || C.vul) && this.pilot && this.state === 'walk' ? aimAssist(this, 900, eye) : null; if (this.lock) this.aimV.copy(this.lock.p);
     this.guardT = Math.max(0, this.guardT - dt); this.carry = Math.max(0, this.carry - dt); this.ramT = Math.max(0, this.ramT - dt);
     if (S.claw) for (let i = 0; i < 2; i++) { // 爪は攻撃する手だけ飛び出し、1 秒ほどでしまう
       if (this.pslash != null && this.sw === (i ? 'pR' : 'pL')) { if (!this.cw[i]) GM.audio.servo(this.pos, 1.8); this.cwT[i] = 0.7; } else this.cwT[i] = Math.max(0, this.cwT[i] - dt);

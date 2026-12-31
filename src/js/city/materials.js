@@ -97,13 +97,13 @@ export function makeBuildingMaterial(atlas, night) {
   });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = night.uNight;
-    sh.uniforms.uLitFrac = night.uLitFrac;
+    sh.uniforms.uLitFrac = night.uLitFrac; sh.uniforms.uFarDim = night.uFarDim; // uFarDim は地図の撮影だけ 0 にする
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 atile;\nflat varying vec4 vTile;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvTile = atile;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-flat varying vec4 vTile; uniform float uNight; uniform float uLitFrac;
+flat varying vec4 vTile; uniform float uNight; uniform float uLitFrac; uniform float uFarDim;
 vec4 gProps; float gWr; float gAA; vec2 gWin; vec2 gAuv; vec2 gGx; vec2 gGy;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`)
       .replace('#include <map_fragment>', `
@@ -124,7 +124,7 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   gWr = hash12(gWin + vTile.y * 31.7);
   sampledDiffuseColor.rgb *= 1.0 - gProps.r * 0.35 * mix(gWr, 0.5, gAA);
   diffuseColor *= sampledDiffuseColor;
-  diffuseColor.rgb *= 1.0 - 0.68 * smoothstep(0.5, 1.0, uNight) * smoothstep(90.0, 450.0, length(vViewPosition)); // 夜は足もとだけ明るくし、遠くのビルの壁は暗いまま（窓明かりの夜景を保つ）
+  diffuseColor.rgb *= 1.0 - uFarDim * smoothstep(0.5, 1.0, uNight) * smoothstep(90.0, 450.0, length(vViewPosition)); // 夜は足もとだけ明るくし、遠くのビルの壁は暗いまま（窓明かりの夜景を保つ）
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * max(gProps.g, 0.04);')
       // 凹凸はアトラスの中の位置で読む（ふつうの uv はタイルの外へはみ出す）。ガラスの面は平ら（枠の凹凸をにじませない）で、1 枚ずつほんの少しだけ傾ける。遠くは凹凸を消し、残ったゆらぎは粗さにまわす（反射がちらつかない）
@@ -203,7 +203,7 @@ function roadWet(m, wetU) {
 }
 
 export function createMaterials() {
-  const night = { uNight: { value: 0 }, uLitFrac: { value: 0.35 } };
+  const night = { uNight: { value: 0 }, uLitFrac: { value: 0.35 }, uFarDim: { value: 0.68 } };
   const wetU = { value: 0 };
   const roadTex = makeRoadAtlas();
   const walkTex = makeSidewalkTex();

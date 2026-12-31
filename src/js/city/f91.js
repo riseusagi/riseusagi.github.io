@@ -6,6 +6,7 @@ import { groundInfo } from './world.js';
 import { clamp } from './noise.js';
 import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim } from './aimassist.js';
+import { vulcan } from './vulcan.js';
 import { loadF91Asset, buildF91, setMaxLook, F91_H } from './f91model.js';
 
 const V = THREE.Vector3;
@@ -200,7 +201,7 @@ export class F91 extends Mech {
     const GM = this.GM, C = this.pilot && this.ctl ? this.ctl : {}, B = this.m.bones, X = this.maxOn ? 1 : 0;
     this.t += dt;
     if (C.aim) this.aimV.copy(C.aim); else this.aimV.set(this.pos.x + Math.sin(this.yaw) * 60, this.pos.y + 11, this.pos.z + Math.cos(this.yaw) * 60);
-    this.lock = C.fire && this.pilot && this.state === 'walk' ? aimAssist(this, 900, 11) : null; if (this.lock) this.aimV.copy(this.lock.p); // 撃つときだけ、照準の近くの相手へ合わせる
+    this.lock = (C.fire || C.vul) && this.pilot && this.state === 'walk' ? aimAssist(this, 900, 11) : null; if (this.lock) this.aimV.copy(this.lock.p); // 撃つときだけ、照準の近くの相手へ合わせる
     if (C.max && this.pilot) this.toggleMax();
     if (this.maxOn) { this.maxE -= dt / MAX_T; if (this.maxE <= 0) { this.maxE = 0; this.maxOn = false; GM.toast('最大稼働 終了', 1.6); GM.audio.servo(this.pos, 1.5); } } else this.maxE = Math.min(1, this.maxE + dt / MAX_CD);
     this.guardT = Math.max(0, this.guardT - dt);
@@ -248,7 +249,7 @@ export class F91 extends Mech {
       const vsWant = !!C.aiming && !sl;
       this.vsK = clamp(this.vsK + (vsWant ? dt * 4 : -dt * 3), 0, 1);
       this.aimHold = C.fire ? 0.9 : Math.max(0, (this.aimHold || 0) - dt); aim = vsWant ? 0 : this.aimHold > 0 ? 1 : 0;
-      this.fireT -= dt; this.vsT -= dt;
+      this.fireT -= dt; this.vsT -= dt; vulcan(this, dt, !!C.vul && this.pilot);
       const on = Math.abs(wrapA(faceYaw - this.yaw)) < 0.35;
       if (C.fire && !sl && on) {
         if (vsWant) { if (this.vsK >= 1 && this.vsT <= 0) { this.vsT = X ? 0.75 : 1.25; this.fireT = 0.3; this.m.root.updateMatrixWorld(true); this.vsbr(); } }

@@ -90,6 +90,38 @@ const angTo = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos
 // ---------------------------------------------------------------- 人の移動（建物・小物・車に当たる）
 // h: { pos, vel, r, onGround }。cars: 近くの車。戻り値: 車にはねられたらその情報
 const HIT = { car: null, speed: 0, nx: 0, nz: 0 };
+// 傾いた車（横転・前のめり・裏返し）と人: 箱の向きのまま調べる。戻り値 = 乗れる面の高さ（なければ -Infinity）
+const TL = [0, 0, 0], TD = [0, 0, 0];
+function tippedCar(c, h, r, floor, y0) {
+  const b = c.body, A = b.ax, p = h.pos, v = h.vel; let top = -Infinity;
+  const loc = (sh, y) => { const x = p.x - sh.wc.x, q = y - sh.wc.y, z = p.z - sh.wc.z; for (let k = 0; k < 3; k++) TL[k] = x * A[k].x + q * A[k].y + z * A[k].z; };
+  const shove = (nx, nz, d) => {
+    p.x += nx * d; p.z += nz * d; const close = b.v.x * nx + b.v.z * nz; if (close > HIT.speed) { HIT.speed = close; HIT.car = c; HIT.nx = nx; HIT.nz = nz; }
+    const vn = (v.x - b.v.x) * nx + (v.z - b.v.z) * nz; if (vn < 0) { v.x -= vn * nx; v.z -= vn * nz; }
+  };
+  for (const sh of b.shapes) {
+    // 足もと: ひざの高さから真下へ
+    const up = Math.max(p.y, y0) + 0.55; loc(sh, up); let t0 = -1e9, t1 = 1e9, ax = 0, out = false;
+    for (let k = 0; k < 3 && !out; k++) {
+      const d = -A[k].y, H = sh.h[k]; if (Math.abs(d) < 1e-6) { out = Math.abs(TL[k]) > H; continue; }
+      const a = (-H - TL[k]) / d, e = (H - TL[k]) / d, n = Math.min(a, e); if (n > t0) { t0 = n; ax = k; } t1 = Math.min(t1, Math.max(a, e));
+    }
+    if (!out && t0 <= t1 && t0 > 0 && t0 < up - p.y + 0.5 && Math.abs(A[ax].y) > 0.8 && v.y <= 0.5) top = Math.max(top, up - t0);
+    // 横: 体の 3 か所
+    for (const q of [0.65, 1.1, 1.55]) {
+      loc(sh, p.y + q); let d2 = 0; for (let k = 0; k < 3; k++) { const H = sh.h[k]; TD[k] = TL[k] - (TL[k] < -H ? -H : TL[k] > H ? H : TL[k]); d2 += TD[k] * TD[k]; }
+      if (d2 >= r * r) continue;
+      if (d2 > 1e-8) {
+        const nx = A[0].x * TD[0] + A[1].x * TD[1] + A[2].x * TD[2], nz = A[0].z * TD[0] + A[1].z * TD[1] + A[2].z * TD[2], d = Math.sqrt(d2), l = Math.hypot(nx, nz); if (l < d * 0.45) continue; // ほぼ真下・真上
+        shove(nx / l, nz / l, Math.min(r, (r - d) * d / l));
+      } else { // 中に入っている: いちばん近い横の面から出す
+        let bk = -1, bd = 1e9, sg = 1; for (let k = 0; k < 3; k++) { const l = Math.hypot(A[k].x, A[k].z); if (l < 0.4) continue; const d = (sh.h[k] - Math.abs(TL[k])) / l; if (d < bd) { bd = d; bk = k; sg = Math.sign(TL[k]) || 1; } }
+        if (bk >= 0) { const l = Math.hypot(A[bk].x, A[bk].z); shove(A[bk].x / l * sg, A[bk].z / l * sg, Math.min(0.6, bd + r)); }
+      }
+    }
+  }
+  return top;
+}
 export function moveHuman(chunks, h, dt, cars) {
   const p = h.pos, v = h.vel, r = h.r || 0.3;
   if (h.msr) msCarry(h); // モビルスーツの足などに乗っている
@@ -142,6 +174,7 @@ export function moveHuman(chunks, h, dt, cars) {
     const qx = p.x - b.pos.x, qz = p.z - b.pos.z;
     if (qx * qx + qz * qz > 49) continue;
     const A0 = b.ax[0], A1 = b.ax[1], A2 = b.ax[2];
+    if (A1.y < 0.9) { const t = tippedCar(c, h, r, floor, y0); if (t > floor) { floor = t; roofCar = c; roofTop = t; } continue; } // 横転・前のめり・裏返し
     for (const sh of b.shapes) {
       const ox = p.x - sh.wc.x, oy = p.y + 0.9 - sh.wc.y, oz = p.z - sh.wc.z;
       const ly = ox * A1.x + oy * A1.y + oz * A1.z;
