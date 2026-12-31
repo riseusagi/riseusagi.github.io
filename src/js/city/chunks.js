@@ -1487,7 +1487,7 @@ export class ChunkManager {
     const info = cellInfo(cx, cz);
     const R = rng(hashi(cx, cz, 999));
     const x0 = cx * G, z0 = cz * G;
-    const L = { lamp: [], signal: [], hydrant: [], trash: [], bench: [], mailbox: [], pole: [], streetTree: [], pool: [], poolWalk: [], lensR: [], lensY: [], lensG: [] };
+    const L = { lamp: [], signal: [], hydrant: [], trash: [], bench: [], mailbox: [], pole: [], streetTree: [], pool: [], poolWalk: [], lensR: [], lensY: [], lensG: [], pedPole: [], pedBox: [], pedR: [], pedG: [] };
     const statics = [];
     const P = this.P;
     const addProp = (kind, x, z, yaw, extra) => {
@@ -1575,12 +1575,22 @@ export class ChunkManager {
       const add = (x, z, yaw, axis) => {
         const { it } = addProp('signal', x, z, yaw, { axis });
         for (const k of ['lensR', 'lensY', 'lensG']) L[k].push({ x, y: it.y, z, yaw, parts: it.parts, sx: 1, s: 1 });
-        ch.signals.push({ axis, idx: L.lensR.length - 1 });
+        ch.signals.push({ axis, idx: L.lensR.length - 1 }); return it;
       };
-      if (A.S) add(X - hwV - o, Z + hwH + o, 0, 0);
-      if (A.N) add(X + hwV + o, Z - hwH - o, Math.PI, 0);
-      if (A.W) add(X + hwV + o, Z + hwH + o, Math.PI / 2, 1);
-      if (A.E) add(X - hwV - o, Z - hwH - o, -Math.PI / 2, 1);
+      // 角（sx, sz）の柱に、そこへ渡ってくる人へ向けた歩行者信号をつける。車の信号の柱がない角には低い柱を立てる
+      ch.peds = [];
+      const ped = (it, sx, sz) => {
+        const ew = sz > 0 ? A.N : A.S, ns = sx > 0 ? A.E : A.W; if (!ew && !ns) return; // その角に横断歩道がない
+        const x = X + sx * (hwV + o), z = Z + sz * (hwH + o); if (!it) it = addProp('pedPole', x, z, 0, {}).it; if (it.skip) return;
+        for (const [on, yaw, axis] of [[ew, sx * Math.PI / 2, 1], [ns, sz > 0 ? 0 : Math.PI, 0]]) if (on) {
+          for (const k of ['pedBox', 'pedR', 'pedG']) L[k].push({ x, y: it.y, z, yaw, parts: it.parts, sx: 1, s: 1 });
+          ch.peds.push(axis);
+        }
+      };
+      ped(A.S && add(X - hwV - o, Z + hwH + o, 0, 0), -1, 1);
+      ped(A.N && add(X + hwV + o, Z - hwH - o, Math.PI, 0), 1, -1);
+      ped(A.W && add(X + hwV + o, Z + hwH + o, Math.PI / 2, 1), 1, 1);
+      ped(A.E && add(X - hwV - o, Z - hwH - o, -Math.PI / 2, 1), -1, -1);
     }
 
     // 描くのは proppool.js（見えているチャンクの分を種類ごとにまとめる）。grp は「見えているか」だけを持つ
@@ -1589,7 +1599,11 @@ export class ChunkManager {
     put(P.lamp.geo, M.prop, L.lamp);
     put(P.lamp.bulb, M.bulb, L.lamp, { cast: false });
     put(P.signal.geo, M.prop, L.signal);
-    ch.lensMeshes = null;
+    ch.lensMeshes = ch.pedMeshes = null;
+    if (L.pedBox.length) {
+      put(P.pedPole.geo, M.prop, L.pedPole); put(P.pedBox, M.prop, L.pedBox, { cast: false });
+      ch.pedMeshes = [put(P.pedR, M.lens, L.pedR, { cast: false, receive: false, color: true }), put(P.pedG, M.lens, L.pedG, { cast: false, receive: false, color: true })];
+    }
     if (L.lensR.length) {
       ch.lensMeshes = [
         put(P.lensR, M.lens, L.lensR, { cast: false, receive: false, color: true }),
@@ -1639,6 +1653,14 @@ export class ChunkManager {
         mr.setColorAt(s.idx, _c.setRGB(st === 2 ? 6 : 0.12, st === 2 ? 0.25 : 0.02, st === 2 ? 0.12 : 0.02));
         my.setColorAt(s.idx, _c.setRGB(st === 1 ? 6 : 0.12, st === 1 ? 3.2 : 0.08, st === 1 ? 0.2 : 0.02));
         mg.setColorAt(s.idx, _c.setRGB(st === 0 ? 0.2 : 0.02, st === 0 ? 5 : 0.1, st === 0 ? 2.6 : 0.06));
+      }
+      if (ch.pedMeshes) { // 歩行者信号: 人が渡り始めてよい間は青、残り 5 秒は青の点滅、ほかは赤（actors.js の渡り方と同じ）
+        const [pr, pg] = ch.pedMeshes, W = [0, 1].map((ax) => (signalState(ch.cx, ch.cz, t, ax) ? 0 : signalState(ch.cx, ch.cz, t + 5, ax) ? 2 : 1));
+        ch.peds.forEach((ax, i) => {
+          const w = W[ax], g = w === 1 || (w === 2 && t % 0.8 < 0.4);
+          pr.setColorAt(i, _c.setRGB(w ? 0.12 : 5, w ? 0.02 : 0.22, w ? 0.02 : 0.12)); pg.setColorAt(i, _c.setRGB(g ? 0.2 : 0.02, g ? 4.4 : 0.09, g ? 2.6 : 0.06));
+        });
+        pr.instanceColor.needsUpdate = pg.instanceColor.needsUpdate = true;
       }
       mr.instanceColor.needsUpdate = my.instanceColor.needsUpdate = mg.instanceColor.needsUpdate = true;
     }

@@ -159,7 +159,7 @@ class Skids {
 
 // ---------------------------------------------------------------- 本体
 // 壊れたときの手応え（この速さ m/s 未満では壊れずに止まる）
-export const BREAK_SPEED = { lamp: 6, signal: 8, hydrant: 3.5, trash: 1.2, bench: 2.2, mailbox: 1.2, pole: 13, streetTree: 7, cone: 0.5 };
+export const BREAK_SPEED = { lamp: 6, signal: 8, pedPole: 4, hydrant: 3.5, trash: 1.2, bench: 2.2, mailbox: 1.2, pole: 13, streetTree: 7, cone: 0.5 };
 
 export class Effects {
   constructor({ scene, M, props, world, audio }) {

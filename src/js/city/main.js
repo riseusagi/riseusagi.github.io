@@ -1555,13 +1555,13 @@ void main(){
       sun.color.copy(skyU.uSunCol.value).multiplyScalar(1 / Math.max(0.001, sunUp)); sun.intensity = 3.1 * smooth(-0.03, 0.14, e) * shade * (1 - cloudShade * 0.7);
       sun.userData.dir = sd;
     } else {
-      sun.color.setRGB(0.55, 0.65, 0.95); sun.intensity = 0.22 * nightF * smooth(0, 0.2, skyU.uMoon.value.y) * shade;
+      sun.color.setRGB(0.55, 0.65, 0.95); sun.intensity = 0.5 * nightF * smooth(0, 0.2, skyU.uMoon.value.y) * shade;
       sun.userData.dir = skyU.uMoon.value;
     }
-    mixC(hemi.color, [0.14, 0.16, 0.22], [0.62, 0.67, 0.74], dayF);
-    mixC(hemi.groundColor, [0.06, 0.055, 0.065], [0.42, 0.39, 0.33], dayF);
-    hemi.intensity = (0.48 + 0.62 * dayF) * (1 + (1 - shade) * 0.5);
-    scene.environmentIntensity = 0.15 + 0.55 * dayF;
+    mixC(hemi.color, [0.21, 0.24, 0.33], [0.62, 0.67, 0.74], dayF);
+    mixC(hemi.groundColor, [0.12, 0.115, 0.135], [0.42, 0.39, 0.33], dayF);
+    hemi.intensity = 1.1 * (1 + (1 - shade) * 0.5);
+    scene.environmentIntensity = 0.24 + 0.46 * dayF;
     // リアルな光: 日差しを強く暖かく、空からの光は弱く青く（日なたと日かげの差をはっきり）
     if (Q.look) {
       const k = dayF * (1 - over0(ov, W));

@@ -61,6 +61,20 @@ export function createPropGeos() {
   };
   const lensGeo = (y) => new THREE.CylinderGeometry(0.115, 0.115, 0.04, 14).rotateX(Math.PI / 2).translate(6.0, y, -0.16);
   P.lensR = lensGeo(5.92); P.lensY = lensGeo(5.55); P.lensG = lensGeo(5.18);
+  // 歩行者信号: 灯器（-Z を向く。車の信号の柱につける）と、赤い立つ人・青い歩く人の形の灯。角に柱がない三差路には低い柱を立てる
+  P.pedPole = {
+    geo: mergeColored([{ geo: new THREE.CylinderGeometry(0.06, 0.08, 3.1, 8).translate(0, 1.55, 0), color: 0x3a3e42 }]),
+    half: [0.09, 1.55, 0.09], cy: 1.55, mass: 90,
+  };
+  P.pedBox = mergeColored([
+    { geo: new THREE.BoxGeometry(0.36, 0.74, 0.16), matrix: M4(0, 2.7, -0.3), color: 0x1b1d1f },
+    { geo: new THREE.BoxGeometry(0.07, 0.07, 0.24), matrix: M4(0, 2.94, -0.12), color: 0x3a3e42 }, { geo: new THREE.BoxGeometry(0.07, 0.07, 0.24), matrix: M4(0, 2.46, -0.12), color: 0x3a3e42 },
+    ...[3.06, 2.7].map((y) => ({ geo: new THREE.BoxGeometry(0.36, 0.025, 0.12), matrix: M4(0, y, -0.43), color: 0x1b1d1f })),
+  ]);
+  const figure = (y, L) => mergeColored([{ geo: new THREE.CircleGeometry(0.036, 10).rotateY(Math.PI), matrix: M4(0, y + 0.105, -0.386), color: 0xffffff },
+    ...L.map(([x, dy, w, h, r]) => ({ geo: new THREE.PlaneGeometry(w, h).rotateY(Math.PI), matrix: M4(x, y + dy, -0.386, 0, 0, r), color: 0xffffff }))]);
+  P.pedR = figure(2.87, [[0, 0.01, 0.075, 0.11, 0], [-0.055, 0.005, 0.022, 0.11, 0], [0.055, 0.005, 0.022, 0.11, 0], [-0.02, -0.09, 0.03, 0.11, 0], [0.02, -0.09, 0.03, 0.11, 0]]);
+  P.pedG = figure(2.51, [[0, 0.01, 0.06, 0.11, 0], [-0.055, 0.015, 0.022, 0.1, -0.6], [0.055, 0.015, 0.022, 0.1, 0.6], [-0.035, -0.085, 0.03, 0.12, -0.5], [0.035, -0.085, 0.03, 0.12, 0.5]]);
   // 消火栓
   P.hydrant = {
     geo: mergeColored([

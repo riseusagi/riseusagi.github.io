@@ -124,6 +124,7 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   gWr = hash12(gWin + vTile.y * 31.7);
   sampledDiffuseColor.rgb *= 1.0 - gProps.r * 0.35 * mix(gWr, 0.5, gAA);
   diffuseColor *= sampledDiffuseColor;
+  diffuseColor.rgb *= 1.0 - 0.68 * smoothstep(0.5, 1.0, uNight) * smoothstep(90.0, 450.0, length(vViewPosition)); // 夜は足もとだけ明るくし、遠くのビルの壁は暗いまま（窓明かりの夜景を保つ）
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * max(gProps.g, 0.04);')
       // 凹凸はアトラスの中の位置で読む（ふつうの uv はタイルの外へはみ出す）。ガラスの面は平ら（枠の凹凸をにじませない）で、1 枚ずつほんの少しだけ傾ける。遠くは凹凸を消し、残ったゆらぎは粗さにまわす（反射がちらつかない）
@@ -147,7 +148,7 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
   totalEmissiveRadiance = wc * gProps.r * lit * uNight * (0.35 + 0.5 * hue);
 }`);
   };
-  m.customProgramCacheKey = () => 'bldg-atlas-v5' + (m.normalMap ? 'n' : '');
+  m.customProgramCacheKey = () => 'bldg-atlas-v6' + (m.normalMap ? 'n' : '');
   return m;
 }
 

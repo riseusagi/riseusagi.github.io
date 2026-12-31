@@ -866,6 +866,21 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-keys td:first-child { white-space: nowrap; font: 700 13px var(--pixel); color: #fff; width: 1%; }
 .oc-mapwrap { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 220px; }
 .oc-bigmap { flex: 1; width: 100%; min-height: 200px; border-radius: 12px; touch-action: none; cursor: crosshair; background: #121a22; }
+.oc-mapbox { position: relative; flex: 1; min-height: 0; display: flex; }
+.oc-find { position: relative; z-index: 3; flex: none; margin: 0 0 8px; }
+.oc-find input { width: 100%; box-sizing: border-box; padding: 9px 14px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.08); color: #fff; font: 500 16px var(--sans); }
+.oc-find input:focus { outline: 2px solid #5a7cff; outline-offset: 0; }
+.oc-found { position: absolute; left: 0; right: 0; top: calc(100% + 4px); max-height: min(46vh, 340px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; background: rgba(12,16,26,.97); box-shadow: 0 14px 34px rgba(0,0,0,.55); }
+.oc-found[hidden] { display: none; }
+.oc-found i { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; color: #111; font: 700 12px var(--sans); font-style: normal; }
+.oc-found button { border: 0; border-radius: 8px; background: none; color: #fff; font-family: var(--sans); cursor: pointer; }
+.oc-found button:hover, .oc-found button:focus-visible { background: rgba(255,255,255,.12); }
+.oc-hit { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left; font-size: 15px; }
+.oc-hit b { flex: none; max-width: 60%; }
+.oc-hit span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #9fabc2; font-size: 12.5px; }
+.oc-hit em { flex: none; color: #ffd24a; font-style: normal; font-weight: 700; font-size: 13.5px; }
+.oc-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.oc-quick button { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: rgba(255,255,255,.08); font-size: 14px; }
 .oc-mapbar { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
 .oc-mapbar button { background: rgba(10,14,22,.8); }
 .oc-legend { position: absolute; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 16px); padding: 6px 10px; border-radius: 10px; background: rgba(10,14,22,.78); font-size: 11.5px; color: #cfd6e6; pointer-events: none; }

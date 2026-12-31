@@ -37,6 +37,7 @@ import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
 import { applyMods, applyFinish, MOD_DEF, SHOP, PAINT_ROWS, FINISH_ROW, modCost, randomLook, packMods, cleanPlate, stance, settle } from './tuning.js';
 import { MECH_NAME, mechKey } from './msreg.js';
 import { msShopOf } from './mslot.js';
+import { MapSearch, QUICK } from './mapsearch.js';
 import { MS_INFO, msCredit } from './msmodel.js';
 import { HEAVY } from './heavyjobs.js';
 import { openModelBook, bookCount } from './modelbook.js';
@@ -502,10 +503,11 @@ export class UI {
   mapTab(body) {
     const GM = this.GM, B = this.bigMap, fp = GM.focusPos();
     B.cx = fp.x; B.cz = fp.z;
-    body.innerHTML = `<div class="oc-mapwrap"><canvas class="oc-bigmap"></canvas>
+    body.innerHTML = `<div class="oc-mapwrap"><form class="oc-find"><input type="search" name="q" placeholder="検索（ダイナー、武器屋、駅、地名など）" autocomplete="off" spellcheck="false" maxlength="30" aria-label="地図を検索"><div class="oc-found" hidden></div></form><div class="oc-mapbox"><canvas class="oc-bigmap"></canvas>
       <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-n></button><button type="button" data-w>目印を消す</button></div>
       <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}</div>
-      <p class="oc-maphint">地図を押すとすぐに目印が刺さります。ドラッグで移動</p></div>`;
+      <p class="oc-maphint">地図を押すとすぐに目印が刺さります。ドラッグで移動</p></div></div>`;
+    this.mapFind(body);
     const cv = body.querySelector('canvas');
     this.bigMapCv = cv;
     const fit = () => { const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * Math.min(2, devicePixelRatio || 1)); cv.height = Math.round(r.height * Math.min(2, devicePixelRatio || 1)); this.drawBig(); };
@@ -546,6 +548,25 @@ export class UI {
       down = null; GM.places.aim(); this.drawBig(); // 道すじもすぐに出す
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  }
+  // 検索欄: 選ぶと目印を刺して、そこを地図に出す
+  mapFind(body) {
+    const GM = this.GM, B = this.bigMap, S = (this.finder ||= new MapSearch(GM)), form = body.querySelector('.oc-find'), inp = form.elements.q, box = form.querySelector('.oc-found'); let L = [], t = 0;
+    const go = (o) => { if (!o) return; GM.places.waypoint = { x: o.x, z: o.z, col: 0xff5ad8, r: 4, label: o.name }; B.cx = o.x; B.cz = o.z; B.scale = Math.max(B.scale, 0.35); box.hidden = true; inp.blur(); GM.places.aim(); this.drawBig(); };
+    const km = (d) => (d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`);
+    const show = () => {
+      const q = inp.value.trim(); box.hidden = false; box.scrollTop = 0;
+      if (!q) { box.innerHTML = `<div class="oc-quick">${QUICK.map((c, i) => `<button type="button" data-q="${i}"><i style="background:${c.col}">${c.icon}</i>${c.name}</button>`).join('')}</div>`; box.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { inp.value = QUICK[b.dataset.q].name; show(); }; }); return; }
+      L = S.find(q);
+      box.innerHTML = L.map((o, i) => `<button type="button" class="oc-hit" data-i="${i}"><i style="background:${o.col}">${o.icon}</i><b>${esc(o.name)}</b><span>${esc(o.sub)}</span><em>${o.dir} ${km(o.d)}</em></button>`).join('') || `<p class="oc-note">${S.names ? '見つかりません' : '地名を読みこみ中…'}</p>`;
+      box.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => go(L[b.dataset.i]); });
+    };
+    const load = () => { if (!inp.isConnected) return; if (S.index()) { if (inp.value.trim() && !box.hidden) show(); } else setTimeout(load, 16); };
+    inp.onfocus = () => { show(); if (!S.names) load(); };
+    inp.oninput = () => { clearTimeout(t); t = setTimeout(show, 140); };
+    inp.onkeydown = (e) => { if (e.key === 'Escape') { box.hidden = true; inp.blur(); } };
+    form.onsubmit = (e) => { e.preventDefault(); clearTimeout(t); show(); if (inp.value.trim()) go(L[0]); };
+    body.querySelector('.oc-bigmap').addEventListener('pointerdown', () => { box.hidden = true; inp.blur(); }, true);
   }
   drawBig() {
     const cv = this.bigMapCv; if (!cv) return;
