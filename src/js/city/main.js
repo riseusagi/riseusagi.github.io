@@ -863,12 +863,10 @@ void main(){
     return `${I.name} が降りてくる`;
   };
   const beside = (d) => {
-    const yaw = GM.viewYaw(), fp = P.car ? P.car.body.pos : P.pos, [u, v] = GM.repAt(d < 10 ? 4.5 : d * 1.15); d += v;
-    return { x: fp.x + Math.sin(yaw) * d + Math.cos(yaw) * u, z: fp.z + Math.cos(yaw) * d - Math.sin(yaw) * u, yaw };
+    const yaw = GM.viewYaw(), fp = P.car ? P.car.body.pos : P.pos;
+    return { x: fp.x + Math.sin(yaw) * d, z: fp.z + Math.cos(yaw) * d, yaw };
   };
-  // コードを N 回分入力（RP(N)F）しているあいだ、出す物が重ならないように横 7 列でずらす → [横, 奥]
-  const rep = { f: null, i: 0, arm: 0 };
-  GM.repAt = (s) => { const i = rep.f ? rep.i : 0, c = i % 7; return [(c % 2 ? -1 : 1) * Math.ceil(c / 2) * s, (Math.floor(i / 7) % 9) * (s + 2)]; };
+  let repArm = 0; // RP(N)F だけ入れたとき: 次に入れるコードの回数
   const giveCar = (type, color) => {
     const s = beside(P.car ? 9 : 7);
     GM.seen(type);
@@ -1089,16 +1087,15 @@ void main(){
     if (q) {
       n = Number(q[1]); code = q[2];
       if (n < 1 || n > 1000) return '回数は 1〜1,000 回まで';
-      if (!code) { rep.arm = n; return `次に入れるコードを ${n.toLocaleString()} 回分入力する`; }
-    } else if (rep.arm) n = rep.arm;
+      if (!code) { repArm = n; return `次に入れるコードを ${n.toLocaleString()} 回分入力する`; }
+    } else if (repArm) n = repArm;
     const f = CHEATS[code];
     if (!f) return null;
-    rep.arm = 0;
+    repArm = 0;
     if (net.on && net.role === 'guest' && !net.cfg.cheats) return 'この部屋ではチートコードを使えない（ホストの設定）';
     if (n === 1 || ONCE.has(code)) return f();
     // N 回分を、待たずにその場で全部実行する（回数が多いと画面が止まることがある）
-    let r = null; rep.f = f;
-    try { for (rep.i = 0; rep.i < n; rep.i++) r = f(); } finally { rep.f = null; }
+    let r = null; for (let i = 0; i < n; i++) r = f();
     return r && `${r}（×${n.toLocaleString()}）`;
   };
   GM.camShake = (s) => { camS.shake = Math.max(camS.shake, s); };
