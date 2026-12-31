@@ -386,7 +386,10 @@ export class NetSync {
       } else e.x = m.isMs ? m.net() : m.isF91 ? [m.maxOn ? 1 : 0, r2(m.vsK)] : [r2(M.mat.emissiveIntensity)];
       out.push(e);
     }
-    if (out.length) net.out({ t: 'm', id: this.me, L: out }, false);
+    // 1 通は小さく（大きいと回線で分けられ、1 つ欠けると全部の機体が止まって見える）
+    let L1 = [], len = 0; const send = () => { if (L1.length) net.out({ t: 'm', id: this.me, L: L1 }, false); L1 = []; len = 0; };
+    for (const e of out) { const n = JSON.stringify(e).length; if (len + n > 1050) send(); L1.push(e); len += n; }
+    send();
   }
   mechIn(m) {
     const own = m.id;
@@ -466,7 +469,14 @@ export class NetSync {
       x.R.draw(x.pos, dt);
       return;
     }
-    if (x.obj.isMs) { applyMs(M, x.obj.msk, e && e.length >= 2 ? e : [0, 0], x.pos, dt); return; }
+    if (x.obj.isMs) {
+      applyMs(M, x.obj.msk, e && e.length >= 2 ? e : [0, 0], x.pos, dt);
+      if (x.obj.msk === 'nu' && e && e.length >= 2) { // ファンネルが新しく壊れた: 撃った人・見ている人の画面でも爆発させる（遅れて届いた古い知らせでは二度爆発しない）
+        const b = (e[1] | 0) >> 1, nb = b & ~(x.fnB ?? b); x.fnB = b ? (x.fnB || 0) | b : 0;
+        if (nb && M.fn) M.fn.forEach((f, i) => { if (nb >> i & 1) { this.GM.effects.explode(f.position, this._v.set(0, 0, 0)); this.GM.audio.explosion(f.position); } });
+      }
+      return;
+    }
     if (x.kind === 3) { if (e && e.length >= 2) { x.vk = (x.vk || 0) + (clamp(e[1], 0, 1) - (x.vk || 0)) * k; setVsbr(M, x.vk); x.fk = (x.fk || 0) + ((e[0] === 1 ? 1 : 0) - (x.fk || 0)) * (1 - Math.exp(-8 * dt)); setMaxLook(M, x.fk); } x.obj.echo.update(dt, !!(e && e[0] === 1) && !x.obj.dead, x.pos); return; }
     if (e) {
       if (x.kind && e.length >= 9) {
@@ -491,7 +501,7 @@ export class NetSync {
     // 渡せないときも返事をする（返さないと相手は「乗りこんでいます…」のまま待ち続ける）
     const no = !q || q.gone || !q.ready ? 'ジムが見つからなかった' : q.dead || q.state === 'fall' ? 'ジムがこわれている' : q.pilot || q === GM.P.mech ? 'もうだれかが乗っている' : q.state === 'drop' ? 'ジムが降りてくる途中' : '';
     if (no) { net.out({ t: 'mn', to: m.from, from: this.me, n: m.n, r: no }, true); return; }
-    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), e: q.empty ? 1 : 0, k: q.isMs ? 10 + MS_KEYS.indexOf(q.msk) : q.isF91 ? 3 : q.isRaf ? 2 : 0 }, true);
+    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), fb: q.fnB || 0, e: q.empty ? 1 : 0, k: q.isMs ? 10 + MS_KEYS.indexOf(q.msk) : q.isF91 ? 3 : q.isRaf ? 2 : 0 }, true);
     q.gone = true; // police.update が片づける
     if (q.m) q.m.root.visible = false;
   }
@@ -504,6 +514,7 @@ export class NetSync {
     this.mPend = null;
     const raf = m.k === 2, q = MS_KEYS[m.k - 10] ? new Ms(GM, MS_KEYS[m.k - 10], m.p[0], m.p[2], m.p[1]) : m.k === 3 ? new F91(GM, m.p[0], m.p[2], m.p[1]) : raf ? new Raf(GM, m.p[0], m.p[2], m.p[1]) : new Mech(GM, m.p[0], m.p[2]);
     q.pos.y = m.p[1]; q.yaw = num(m.yaw) ? m.yaw : 0; q.hp = clamp(Number(m.hp) || 4200, 1, raf ? 12000 : m.k === 3 || q.isMs ? q.maxHp : 4200);
+    if (q.msk === 'nu' && num(m.fb)) q.fnB = m.fb & 63; // 壊れたファンネルは、乗る人が変わっても戻らない
     q.state = 'walk'; q.empty = true; q.leave = false; q.noSell = true; // もとはほかの人の機体なので売れない
     GM.police.mechs.push(q);
     // 形を読みこんだら乗る（近くにいて、ほかの物に乗っていなければ）

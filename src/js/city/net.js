@@ -23,6 +23,7 @@ import { Voice, addVoiceSlots, openVoiceSlots, packSdp, unpackSdp } from './voic
 const API = 'https://jg2-market.vercel.app/api/net';
 const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
 const SEND_HZ = 12;
+const VER = (/[?&]v=([0-9a-f]+)/.exec(import.meta.url) || [])[1] || ''; // ゲームの版（build.py が付ける。更新のたびに変わる）
 const V = THREE.Vector3;
 const rid = () => Math.random().toString(36).slice(2, 8);
 // サーバー設定（ホストが決めて、みんなに配る）
@@ -179,7 +180,7 @@ export class Net {
     if (this.role === 'guest') { this.say('ホストとの接続が切れた'); this.leave(true); this.GM.toast('オンライン: ホストとの接続が切れた', 3); return; }
     if (p.id) { this.relay(p, { t: 'bye', id: p.id }); this.removeRemote(p.id); }
   }
-  hello() { return { t: 'h', id: this.id, name: this.name(), look: this.GM.CS.look, host: this.role === 'host' ? 1 : 0 }; }
+  hello() { return { t: 'h', id: this.id, name: this.name(), look: this.GM.CS.look, host: this.role === 'host' ? 1 : 0, v: VER }; }
   sendTo(peer, m, reliable) {
     const ch = reliable ? peer.dr : peer.dc || peer.dr;
     if (ch && ch.readyState === 'open') { try { ch.send(JSON.stringify(m)); } catch { /* いっぱい */ } }
@@ -221,7 +222,7 @@ export class Net {
         peer.id = m.id;
         // 新しい人に、いまいる人たちと時刻を教える
         this.sendTo(peer, this.hello(), true);
-        for (const r of this.remotes.values()) this.sendTo(peer, { t: 'h', id: r.id, name: r.name, look: r.look }, true);
+        for (const r of this.remotes.values()) this.sendTo(peer, { t: 'h', id: r.id, name: r.name, look: r.look, v: r.ver }, true);
         this.sendTo(peer, { t: 'w', hour: GM.hour }, true);
         this.sync.welcome(peer); // 時刻・天気・電車・壊れた物（参加者は自分の世界を片づけてから合わせる）
         this.sendTo(peer, { t: 'cfg', c: this.cfg }, true); // サーバー設定
@@ -229,6 +230,8 @@ export class Net {
       if (this.role === 'guest' && m.host === 1) this.hostId = m.id; // サーバー（ホスト）の ID: 車・人はここが持つ
       const known = this.remotes.has(m.id);
       const r = this.remote(m.id);
+      r.ver = typeof m.v === 'string' ? m.v.slice(0, 12) : '';
+      if (!known && VER && r.ver !== VER) setTimeout(() => { const s = `${r.name} とゲームの版がちがう。2 人ともページを読み込み直すと直る`; this.say(s); GM.toast(s, 6); }, 3000); // 開きっぱなしの古い画面: 新しい動きが伝わらない
       r.name = cleanName(m.name); r.look = safeLook(m.look);
       r.person = makePerson(r.look); r.person.look = r.look;
       if (r.tag) r.tag.textContent = r.name;
