@@ -25,6 +25,11 @@ export class Photo {
   open() { if (this.on) return; this.on = true; this.i = 1; this.dist = 3.6; this.timer = 0; this.shoot = false; this.el.hidden = false; this.box = this.el.parentElement; this.box.classList.add('photo'); this.pose(0); }
   close() { if (!this.on) return; this.on = false; this.el.hidden = true; this.box.classList.remove('photo'); this.p.card.hidden = true; this.GM.P.em = null; this.timer = 0; this.onClose && this.onClose(); }
   pose(d) { const n = POSES.length; this.i = (this.i + d + n) % n; const e = POSES[this.i]; this.p.ps.textContent = e.name; this.start(e.id); }
+  // コントローラーを使っている間は、下の案内をそのボタン名に
+  keysText(pad) {
+    const e = this.el.querySelector('p.keys'); if (!e) return; this._keys = this._keys || e.innerHTML; const n = (i) => pad.name(i);
+    e.innerHTML = pad.on ? `十字左右 ポーズ　右スティック 向き　十字上下 寄る・引く　<b>${n(7)} 撮る</b>　${n(6)} 3 秒後に撮る　${n(3)} 終わる` : this._keys;
+  }
   zoom(d) { this.dist = clamp(this.dist * (d > 0 ? 1.14 : 1 / 1.14), 1.5, 14); }
   // カメラ: 自分（と近くの友達）を中心に、見る向きの反対側へ下がる
   camera(cam, camS, dt) {

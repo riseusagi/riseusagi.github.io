@@ -94,7 +94,7 @@ export class UI {
   show(on) { this.el.hud.hidden = !on; }
 
   // ------------------------------------------------------------ 小さな表示
-  toast(msg, sec = 2.5) { this.el.toast.textContent = msg; this.el.toast.classList.add('on'); this.toastT = sec; }
+  toast(msg, sec = 2.5) { this.el.toast.textContent = this.GM.pad ? this.GM.pad.text(msg, true) : msg; this.el.toast.classList.add('on'); this.toastT = sec; }
   // ラジオの曲名（乗った時・曲が変わった時。地名と同じ出方）
   song(name) { this.el.song.querySelector('b').textContent = name; this.el.song.querySelector('span').textContent = '♪ ラジオ'; this.el.song.classList.add('on'); this.songT = 4; }
   area(name, sub) { this.el.area.querySelector('b').textContent = name; this.el.area.querySelector('span').textContent = sub || ''; this.el.area.classList.add('on'); this.areaT = 4; }
@@ -105,10 +105,10 @@ export class UI {
   }
   // 乗り物の操作説明（乗っている間ずっと）。仕事の欄と知らせは、この下へずらす
   help(t) {
-    const e = this.el.help, h = this.el.hud; if (this._ht === t) return; this._ht = t; e.hidden = !t; e.textContent = t || '';
+    const e = this.el.help, h = this.el.hud; if (this._ht === t) return; this._ht = t; e.hidden = !t; e.textContent = (this.GM.pad ? this.GM.pad.text(t) : t) || '';
     if (!this._hro && window.ResizeObserver) { this._hro = new ResizeObserver(() => h.style.setProperty('--help-b', e.hidden ? '0px' : `${e.offsetTop + e.offsetHeight}px`)); this._hro.observe(e); }
   }
-  prompt(t) { if (this._pt === t) return; this._pt = t; this.el.prompt.hidden = !t; if (t) this.el.prompt.textContent = t; }
+  prompt(t) { if (this._pt === t) return; this._pt = t; this.el.prompt.hidden = !t; if (t) this.el.prompt.textContent = this.GM.pad ? this.GM.pad.text(t) : t; }
   stars(n, up) {
     const S = this.el.stars.children;
     for (let i = 0; i < 5; i++) S[i].classList.toggle('on', i < n);
@@ -155,7 +155,7 @@ export class UI {
       e.cross.classList.add('veh'); e.cross.classList.toggle('wait', !va.ready); e.cross.classList.toggle('aim', va.aim);
     } else {
       if (e.cross.classList.contains('veh')) { e.cross.classList.remove('veh', 'wait'); e.cross.style.left = ''; e.cross.style.top = ''; }
-      e.cross.hidden = !!GM.scoped || !!(va && va.hide) || !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && GM.mouseLocked)));
+      e.cross.hidden = !!GM.scoped || !!(va && va.hide) || !(!P.car && !P.dead && (P.aim || (P.weapon !== 'fist' && (GM.mouseLocked || GM.pad.on))));
       e.cross.classList.toggle('aim', P.aim);
     }
     // 仕事の時計
@@ -702,12 +702,16 @@ export class UI {
       <h4>音量</h4><input type="range" min="0" max="100" value="${Math.round(O.volume * 100)}" data-vol>
       <h4>車内ラジオの音量</h4><input type="range" min="0" max="100" value="${Math.round(GM.radio.vol * 100)}" data-rvol>
       <h4>視点の感度</h4><input type="range" min="20" max="250" value="${Math.round(O.sens * 100)}" data-sens>
+      <h4>コントローラーの視点の感度</h4><input type="range" min="30" max="250" value="${Math.round((O.padSens ?? 1) * 100)}" data-psens>
+      <h4>コントローラーの視点の上下</h4>${seg('padInv', [['0', 'ふつう'], ['1', '逆にする']])}
+      <h4>コントローラーの振動</h4>${seg('padVib', [['1', 'あり'], ['0', 'なし']])}
       <h4>チートコード</h4>${CHEAT_FORM}
       <h4>操作</h4>
       <table class="oc-keys"><tr><td>WASD</td><td>移動（車: アクセル・ブレーキ・ハンドル）</td></tr><tr><td>Shift</td><td>走る</td></tr><tr><td>Space</td><td>ジャンプ（車: サイドブレーキ）</td></tr>
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
       <tr><td>1〜7 / マウスホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr><tr><td>Q 長押し</td><td>武器の一覧を開き、マウスを倒して選んで離すと持ちかえる（短く押すと前の武器）</td></tr><tr><td>G 長押し</td><td>動作の一覧（手を振る・踊る・スケボーなど。短く押すと前に使った動作）</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>, / .</td><td>ウィンカー（左 / 右）。ゆっくり曲がるときは自動で出る</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
       <tr><td>V</td><td>乗り物の視点を切り替える（前からも見られる）</td></tr><tr><td>B</td><td>車内ラジオ オン/オフ</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
+      <details class="oc-qd oc-padk"${GM.pad.on ? ' open' : ''}><summary>コントローラーの操作</summary>${GM.pad.table()}</details>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
     body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
     const qd = body.querySelector('.oc-qd'); qd.ontoggle = () => { this.qdOpen = qd.open; };
@@ -722,6 +726,7 @@ export class UI {
     body.querySelectorAll('.oc-seg[data-k]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
     body.querySelector('[data-vol]').oninput = (ev) => { O.volume = Number(ev.target.value) / 100; GM.applyOpt(); GM.save(); };
     body.querySelector('[data-rvol]').oninput = (ev) => GM.radio.setVol(Number(ev.target.value) / 100);
+    body.querySelector('[data-psens]').oninput = (ev) => { O.padSens = Number(ev.target.value) / 100; GM.save(); };
     body.querySelector('[data-sens]').oninput = (ev) => { O.sens = Number(ev.target.value) / 100; GM.save(); };
     this.bindCheat(body);
     body.querySelector('[data-unstuck]').onclick = () => { this.close(); GM.unstuck(); };
