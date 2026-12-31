@@ -24,6 +24,7 @@ import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager, topAtW } from './chunks.js';
 import { Wreck } from './wreck.js';
 import { World, boxBox } from './physics.js';
+import { MechHit } from './mshit.js';
 import { G, groundInfo, groundAt, smoothHeightAt, heightAt, roadQuery, lanePoint, segFrac, placeName, streetName, TYPE_NAME, SURF_MU, SEA_Y, coastDist, waterAt, floorAt } from './world.js';
 import { Vehicle, nitroPush, nitroSweep, NITRO_V } from './vehicle.js';
 import { CARS, SPORT_COLORS, CAR_COLORS } from './cars.js';
@@ -373,6 +374,7 @@ void main(){
     chunks.queryStatics(x - 1, -1e4, z - 1, x + 1, y, z + 1, (st) => { if (!st.building || st.maxY <= h || !inStatic(st, x, z, 1)) return; const t = topAtW(st, x, z); if (t <= y && t > h) h = t; });
     return h;
   };
+  const msHit = GM.msHit = new MechHit(GM, world);
   const boats = (GM.boats = []);
   let rides = null; // ヘリ・バイク・自転車（rides.js）
   GM.allCars = () => { const L = traffic.cars.concat(police.cars, places.jobCars, boats, amb.list, rides ? rides.list : []); if (P.car && !L.includes(P.car)) L.push(P.car); return L; };
@@ -2236,6 +2238,7 @@ void main(){
       GM.damagePlayer((sp2 - 4) * 5.5);
       GM.thud(P.pos, sp2);
     }
+    if (!hit.car && hit.ms && hit.speed > 6 && !P.dead && P.inv <= 0) { const s2 = Math.min(18, hit.speed); knockPlayer(new V(hit.nx, 0, hit.nz), s2 * 0.5, 1.5); GM.damagePlayer((s2 - 5) * 3); GM.thud(P.pos, s2); } // モビルスーツの足に蹴られた
     // 着地の衝撃
     if (P.onGround && !P.swim && hurtK > 0 && vyBefore < -10.5 && !(P.softT > 0)) { GM.damagePlayer((-vyBefore - 10.5) * 9 * hurtK); if (vyBefore * hurtK < -14) knockPlayer(new V(Math.sin(P.yaw), 0, Math.cos(P.yaw)), 0.5, 1.2); }
     if (P.pos.y < -200) { const s = places.sidewalkSpot(5, 30); placePlayer(s.x, s.z); }
@@ -2730,6 +2733,7 @@ void main(){
     for (const c of police.cars) obstacles.push(c);
     for (const c of places.jobCars) obstacles.push(c);
     if (net.on) for (const c of net.cars()) obstacles.push(c);
+    for (const m of police.mechs) if (m.ready && !m.dead && !m.isRaf && m.pos.y < heightAt(m.pos.x, m.pos.z) + 3) obstacles.push(m.obst || (m.obst = { isFoot: true, body: { pos: m.pos, v: m.vel || (m.vel0 = new V()) }, spec: { geo: { L: 6, W: 6 } }, speed: 0 })); // 足もとに車が突っこまない
     // オンラインはホストがサーバー: ホストはみんなのまわり（srvC）の車・人を出して動かし、参加者は自分では出さない
     const srvC = net.on && net.role === 'host' ? net.world.remotes().map((r) => r.pos) : null;
     traffic.srvGuest = peds.srvGuest = net.on && net.role === 'guest';
@@ -2739,6 +2743,7 @@ void main(){
     if (srvC) for (const r of net.world.remotes()) if (!r.car && r.st && !r.st.car && !r.st.pass) obstacles.push(r.obst || (r.obst = { body: { pos: r.pos, v: r.vel }, spec: { geo: { L: 0.6, W: 0.6 } }, speed: 0 })); // 歩いているほかの人の前で止まる
     traffic.update(dt, focus, camera, simTime, night, obstacles, srvC);
     police.update(dt);
+    msHit.update(dt); // モビルスーツの体の当たり（人・車）
     toys.update(dt);
     // 地震（チート JISHIN）: 画面がゆれ、まわりの車・物がはねる
     if (quakeT > 0) {

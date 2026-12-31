@@ -1,6 +1,7 @@
 // 人: 当たり判定つきの移動、歩道を歩く人・逃げる人・警官・ギャング、落ちたお金
 import { inBore } from './bores.js';
 import * as THREE from 'three';
+import { msCarry, msHuman, msStand, MSH } from './mshit.js';
 import { G, cellInfo, heightAt, floorAt, groundInfo, nodeSignalized, signalState, walkBlocks } from './world.js';
 import { clamp, damp } from './noise.js';
 import { makePerson, randomLook, copLook, stepAnim } from './human.js';
@@ -91,6 +92,7 @@ const angTo = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos
 const HIT = { car: null, speed: 0, nx: 0, nz: 0 };
 export function moveHuman(chunks, h, dt, cars) {
   const p = h.pos, v = h.vel, r = h.r || 0.3;
+  if (h.msr) msCarry(h); // モビルスーツの足などに乗っている
   // 車の屋根に乗っている: 車といっしょに動く（前のフレームの車からの相対位置を、いまの車に当てはめる）
   if (h.ride) {
     const R = h.ride, b = R.car.body;
@@ -133,7 +135,7 @@ export function moveHuman(chunks, h, dt, cars) {
     const vn = v.x * wx + v.z * wz; if (vn < 0) { v.x -= vn * wx; v.z -= vn * wz; }
   });
   if (v.y > 0 && p.y + tall > ceil) { p.y = Math.min(p.y, Math.max(ceil - tall, tf)); v.y = 0; }
-  HIT.car = null; HIT.speed = 0;
+  HIT.car = null; HIT.ms = null; HIT.speed = 0;
   let roofCar = null, roofTop = -Infinity;
   if (cars) for (const c of cars) {
     const b = c.body;
@@ -169,6 +171,9 @@ export function moveHuman(chunks, h, dt, cars) {
     }
   }
   if (chunks.movers && chunks.movers.length) floor = chunks.onHuman(h, dt, floor); else h.onMover = null; // 倒れるビル（wreck.js）
+  { const f0 = floor; floor = msHuman(h, r, tall, floor, y0); if (floor > f0 || !MSH.e) roofCar = floor > f0 ? null : roofCar; else MSH.e = null; // モビルスーツ（mshit.js）
+    if (MSH.sp > HIT.speed) { HIT.speed = MSH.sp; HIT.car = null; HIT.ms = MSH.m; HIT.nx = MSH.nx; HIT.nz = MSH.nz; }
+    if (v.y > 0 && p.y + tall > MSH.ceil) { p.y = Math.min(p.y, Math.max(MSH.ceil - tall, tf)); v.y = 0; } }
   const snap = h.onGround ? 0.42 : 0.03;
   if (v.y <= 0 && p.y <= floor + snap) { p.y = floor; v.y = 0; h.onGround = true; }
   else h.onGround = false;
@@ -186,6 +191,7 @@ export function moveHuman(chunks, h, dt, cars) {
     v.x += bv.x; v.z += bv.z; if (bv.y > 0) v.y += bv.y;
     h.ride = null;
   }
+  msStand(h, h.onGround && !!MSH.e);
   // 急な山の斜面: 登れずにずり落ちる
   if (h.onGround && floor === tf) {
     const g = groundInfo(p.x, p.z, true);
@@ -738,6 +744,7 @@ export class Peds {
     } else if (near || !p.onGround || lying || p.vel.y !== 0) {
       const hit = moveHuman(GM.chunks, p, dt, p.far < 40 || p.netNear ? cars : null);
       if (hit.car && hit.speed > 3.2) this.runOver(p, hit);
+      else if (hit.ms && hit.speed > 6 && p.state !== 'dead' && p.state !== 'down') { p.vel.x += hit.nx * 5; p.vel.z += hit.nz * 5; p.vel.y = 2.5; this.hurt(p, 20, { byPlayer: hit.ms === GM.P.mech, dir: _a.set(hit.nx, 0, hit.nz), knock: 0 }); if (p.state !== 'dead') { p.state = 'down'; p.timer = 3; } }
     } else {
       p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
       p.roadT -= dt; if (p.roadT <= 0) { p.roadT = 0.5 + Math.random() * 0.3; p.pos.y = heightAt(p.pos.x, p.pos.z); }

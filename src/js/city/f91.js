@@ -112,23 +112,6 @@ export class F91 extends Mech {
   }
   get lag() { return this.echo ? this.echo.lag : null; } // 最大稼働中: 敵とミサイルがねらう残像の位置
   decoy(n) { return this.echo ? this.echo.decoy(this.pos, n) : null; }
-  rayHit(o, d, best) {
-    if (!this.ready || this.dead) return -1;
-    const px = this.pos.x - o.x, pz = this.pos.z - o.z, dxz = d.x * d.x + d.z * d.z; let hit = -1;
-    for (const [y0, y1, r] of [[0, 7.5, 2.4], [7.5, 15.5, 3]]) {
-      if (dxz < 1e-6) { if (px * px + pz * pz < r * r) { const t = ((d.y > 0 ? y0 : y1) + this.pos.y - o.y) / d.y; if (t > 0 && (hit < 0 || t < hit)) hit = t; } continue; }
-      const t0 = (px * d.x + pz * d.z) / dxz, cx = d.x * t0 - px, cz = d.z * t0 - pz, q = r * r - cx * cx - cz * cz;
-      if (q < 0) continue;
-      const t = t0 - Math.sqrt(q / dxz), y = o.y + d.y * t - this.pos.y;
-      if (t > 0 && t < best + 4 && y >= y0 && y <= y1 && (hit < 0 || t < hit)) hit = t;
-    }
-    return hit;
-  }
-  near(p, pad = 0) {
-    if (!this.ready || this.dead) return false;
-    const y = p.y - this.pos.y, dx = p.x - this.pos.x, dz = p.z - this.pos.z, r = (y < 7.5 ? 2.4 : 3.2) + pad;
-    return y > -1 && y < 15.8 && dx * dx + dz * dz < r * r;
-  }
   // 左腕のビームシールド: 正面（左右 75°）からの攻撃を防ぐ。防いだぶん弱り、使いきるとしばらく出せない
   blocks(dmg, at) {
     if (!this.pilot || !at || this.guardOff > 0 || dmg >= 99999) return false; // 切りかかっている間も左腕で防ぐ

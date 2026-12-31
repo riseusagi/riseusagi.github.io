@@ -1,5 +1,6 @@
 // ジム（全高 18m）。戦車に乗ると警察が出してくる隠し要素。
 // モデルは tools/bbmodel_city.py で Blockbench から変換した assets/gm.json（骨ごとの三角形）
+import { msRay, msNear } from './mshit.js';
 import * as THREE from 'three';
 import { groundInfo, waterAt } from './world.js';
 import { findPath } from './police.js';
@@ -99,31 +100,9 @@ export class Mech {
     });
   }
   // 撃たれた位置: 足もとから頭までの太い柱で近似
-  rayHit(o, d, best) {
-    if (!this.ready || this.dead) return -1;
-    let hitT = -1;
-    for (const [y0, y1, r] of [[0, 8, 1.6], [8, 17.5, 3.2]]) {
-      // 縦の線分と光線の最近点
-      const px = this.pos.x - o.x, pz = this.pos.z - o.z;
-      const dxz = d.x * d.x + d.z * d.z; if (dxz < 1e-6) continue;
-      const t0 = (px * d.x + pz * d.z) / dxz;
-      if (t0 < 0 || t0 > best + 4) continue;
-      const cx = o.x + d.x * t0 - this.pos.x, cz = o.z + d.z * t0 - this.pos.z;
-      if (cx * cx + cz * cz > r * r) continue;
-      const t = t0 - Math.sqrt(r * r - cx * cx - cz * cz) / Math.sqrt(dxz);
-      const y = o.y + d.y * t - this.pos.y;
-      if (y < y0 || y > y1 || t <= 0) continue;
-      if (hitT < 0 || t < hitT) hitT = t;
-    }
-    return hitT;
-  }
+  rayHit(o, d, best) { return msRay(this, o, d, best); } // 見た目どおり（mshit.js）
   // 点が体に近いか（砲弾）
-  near(p, pad = 0) {
-    if (!this.ready || this.dead) return false;
-    const y = p.y - this.pos.y, dx = p.x - this.pos.x, dz = p.z - this.pos.z;
-    const r = (y < 8 ? 2.2 : 3.6) + pad;
-    return y > -1 && y < 18 && dx * dx + dz * dz < r * r;
-  }
+  near(p, pad = 0) { return msNear(this, p, pad); } // 見た目どおり（mshit.js）
   hurt(dmg, byPlayer, at) {
     if (this.dead || !this.ready) return;
     // 自分が乗っているジムは自分の攻撃では傷つかない
@@ -422,11 +401,6 @@ export class Mech {
       if (this.state === 'walk' && stand && this.aimK > 0.85 && Math.abs(wrapA(toYaw - this.yaw)) < 0.15 && this.fireT <= 0 && !P.dead && !GM.playerDown()) { this.fireT = 3 + Math.random() * 1.6; this.fire(fp, d); }
     }
     // 足もとの車をふみつぶす
-    if (this.state !== 'drop' && !this.leave && !this.empty) for (const c of GM.allCars()) {
-      if (c.exploded || Math.abs(c.body.pos.y - this.pos.y) > 4) continue;
-      const rx = c.body.pos.x - this.pos.x, rz = c.body.pos.z - this.pos.z;
-      if (rx * rx + rz * rz < 4.5 * 4.5) { GM.hurtCar(c, dt * 900, !!this.pilot); c.body.v.x += rx * dt * 2; c.body.v.z += rz * dt * 2; }
-    }
     // 向き（重いので少し遅れて止まる）
     const yawT = this.yaw + clamp(wrapA(faceYaw - this.yaw), -0.9, 0.9);
     const ny = this.spr('yaw', yawT, 6, 4.2, dt);

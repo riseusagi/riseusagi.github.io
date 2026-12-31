@@ -440,8 +440,24 @@ export class World {
     });
   }
 
+  // モビルスーツの部品（小さな箱がたくさん）と車など。上から踏んでいる分は押しつぶさず、横へ逃がす（onCrush で傷にする）
+  msContacts(m, b) {
+    const A = m.ax; let any = false;
+    for (const sb of b.shapes) {
+      const R = Math.hypot(sb.h[0], sb.h[1], sb.h[2]), dx = sb.wc.x - m.pos.x, dy = sb.wc.y - m.pos.y, dz = sb.wc.z - m.pos.z, x = dx * A[0].x + dy * A[0].y + dz * A[0].z, y = dx * A[1].x + dy * A[1].y + dz * A[1].z, z = dx * A[2].x + dy * A[2].y + dz * A[2].z;
+      for (const s of m.shapes) {
+        if (Math.abs(x - s.c.x) > s.h[0] + R || Math.abs(y - s.c.y) > s.h[1] + R || Math.abs(z - s.c.z) > s.h[2] + R) continue;
+        const n = boxBox(sb.wc, b.ax, sb.h, s.wc, A, s.h); if (!n) continue;
+        if (BB.ny < -0.6) { if (this.onCrush) this.onCrush(b); const l = Math.hypot(b.pos.x - s.wc.x, b.pos.z - s.wc.z) || 1; b.v.x += (b.pos.x - s.wc.x) / l * 0.25; b.v.z += (b.pos.z - s.wc.z) / l * 0.25; continue; }
+        for (let k = 0; k < n; k++) { const c = this.contact(); c.a = b; c.b = m; c.p.copy(BB.pts[k]); c.n.set(BB.nx, BB.ny, BB.nz); c.depth = BB.depth[k]; c.mu = Math.sqrt(m.friction * b.friction); c.e = m.restitution; any = true; }
+      }
+    }
+    if (any && b.sleeping) b.wake();
+  }
+
   bodyContacts(a, b) {
     let any = false;
+    if (a.ms || b.ms) return this.msContacts(a.ms ? a : b, a.ms ? b : a);
     for (const sa of a.shapes) for (const sb of b.shapes) {
       const n = boxBox(sa.wc, a.ax, sa.h, sb.wc, b.ax, sb.h);
       for (let k = 0; k < n; k++) {

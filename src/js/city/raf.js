@@ -1,5 +1,6 @@
 // ラフレシア（全高 37m。チートコードだけで出る隠し機体）。形は rafmodel.js
 // 空を飛び、脳波コントロールの触手 20 本を照準の先へ動かす。左クリック: 触手をぶつける、右クリック: 触手の先からビーム
+import { msRay, msNear } from './mshit.js';
 import * as THREE from 'three';
 import { heightAt, waterAt } from './world.js';
 import { clamp } from './noise.js';
@@ -100,26 +101,8 @@ export class Raf {
   }
   static floor(GM, x, z) { const w = waterAt(x, z), f = GM.mechFloor ? GM.mechFloor(x, z, 4) : heightAt(x, z); return w && w.level > f ? w.level : f; }
   // 弾の当たり: 尾・胴・花弁の 3 本の柱
-  rayHit(o, d, best) {
-    if (!this.ready || this.dead) return -1;
-    let hitT = -1; const dxz = d.x * d.x + d.z * d.z;
-    if (dxz < 1e-6) return -1;
-    for (const [y0, y1, r] of [[0, 16, 3.2], [16, 25, 6.5], [22, 36, 11]]) {
-      const px = this.pos.x - o.x, pz = this.pos.z - o.z, t0 = (px * d.x + pz * d.z) / dxz;
-      if (t0 < 0 || t0 > best + r + 4) continue;
-      const cx = o.x + d.x * t0 - this.pos.x, cz = o.z + d.z * t0 - this.pos.z;
-      if (cx * cx + cz * cz > r * r) continue;
-      const t = t0 - Math.sqrt(r * r - cx * cx - cz * cz) / Math.sqrt(dxz), y = o.y + d.y * t - this.pos.y;
-      if (y < y0 || y > y1 || t <= 0) continue;
-      if (hitT < 0 || t < hitT) hitT = t;
-    }
-    return hitT;
-  }
-  near(p, pad = 0) {
-    if (!this.ready || this.dead) return false;
-    const y = p.y - this.pos.y, dx = p.x - this.pos.x, dz = p.z - this.pos.z, r = (y < 16 ? 3.2 : y < 23 ? 6.5 : 11) + pad;
-    return y > -1 && y < 36 && dx * dx + dz * dz < r * r;
-  }
+  rayHit(o, d, best) { return msRay(this, o, d, best); } // 見た目どおり（mshit.js）
+  near(p, pad = 0) { return msNear(this, p, pad); } // 見た目どおり（mshit.js）
   hurt(dmg, byPlayer, at) {
     if (this.dead || !this.ready || (this.pilot && byPlayer && !this.cpu)) return;
     const GM = this.GM, E = GM.effects;

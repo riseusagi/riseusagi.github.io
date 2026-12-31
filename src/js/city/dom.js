@@ -5,6 +5,7 @@
 // 胸の拡散ビーム砲（目くらまし: 画面が白くなる）。モノアイは左右に動いて探し、見つけると相手を追う。
 // 3 機（ガイア・マッシュ・オルテガ）は DomSquad がまとめて動かし、ときどきジェットストリームアタック（縦一列の突撃）。
 // モデルは tools/bbmodel_city.py で変換した assets/dom.json。肩アーマー（rightarm/leftarm）は X 軸だけ回し、二の腕（4/14）は自由。
+import { msRay, msNear } from './mshit.js';
 import * as THREE from 'three';
 import { waterAt, heightAt } from './world.js';
 import { findPath } from './police.js';
@@ -114,29 +115,8 @@ export class Dom {
     return h;
   }
   // 撃たれた位置: 下はスカートで太い柱、上は胴
-  rayHit(o, d, best) {
-    if (!this.ready || this.dead) return -1;
-    let hitT = -1;
-    for (const [y0, y1, r] of [[0, 7, 3.4], [7, 18.6, 3.1]]) {
-      const px = this.pos.x - o.x, pz = this.pos.z - o.z;
-      const dxz = d.x * d.x + d.z * d.z; if (dxz < 1e-6) continue;
-      const t0 = (px * d.x + pz * d.z) / dxz;
-      if (t0 < 0 || t0 > best + 4) continue;
-      const cx = o.x + d.x * t0 - this.pos.x, cz = o.z + d.z * t0 - this.pos.z;
-      if (cx * cx + cz * cz > r * r) continue;
-      const t = t0 - Math.sqrt(r * r - cx * cx - cz * cz) / Math.sqrt(dxz);
-      const y = o.y + d.y * t - this.pos.y;
-      if (y < y0 || y > y1 || t <= 0) continue;
-      if (hitT < 0 || t < hitT) hitT = t;
-    }
-    return hitT;
-  }
-  near(p, pad = 0) {
-    if (!this.ready || this.dead) return false;
-    const y = p.y - this.pos.y, dx = p.x - this.pos.x, dz = p.z - this.pos.z;
-    const r = (y < 7 ? 3.6 : 3.3) + pad;
-    return y > -1 && y < 19 && dx * dx + dz * dz < r * r;
-  }
+  rayHit(o, d, best) { return msRay(this, o, d, best); } // 見た目どおり（mshit.js）
+  near(p, pad = 0) { return msNear(this, p, pad); } // 見た目どおり（mshit.js）
   hurt(dmg, byPlayer, at) {
     if (this.dead || !this.ready || this.gone) return;
     this.hp -= dmg; this.flinch = Math.min(1, this.flinch + dmg / 1500);

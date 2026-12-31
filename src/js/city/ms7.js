@@ -140,25 +140,6 @@ export class Ms extends Mech {
   legs() { const B = this.m.bones; this.L1 = -B.Lknee.userData.p0.y; this.L2 = -B.bone4.userData.p0.y; }
   // ---- 当たり: 足と胴の 2 本の柱
   axis(i, out) { const M = this.m || this.netProxy.m; out.set(0, 0, 1).applyQuaternion(M.root.quaternion); return out.multiplyScalar(5 + i * 9).add(_h.set(this.pos.x, this.pos.y + WRC, this.pos.z)); } // ウェイブライダーの当たり: 前後に並んだ 3 つの球
-  rayHit(o, d, best) {
-    if (!this.ready || this.dead) return -1;
-    if (this.wrOn) { let hit = -1; for (let i = -1; i < 2; i++) { const p = this.axis(i, _c).sub(o), b = p.dot(d), q = b * b - p.lengthSq() + 30; if (q < 0) continue; const t = b - Math.sqrt(q); if (t > 0 && t < best + 4 && (hit < 0 || t < hit)) hit = t; } return hit; }
-    const H = this.height, px = this.pos.x - o.x, pz = this.pos.z - o.z, dxz = d.x * d.x + d.z * d.z; let hit = -1;
-    for (const [y0, y1, r] of [[0, H * 0.49, H * 0.15], [H * 0.49, H * 1.02, H * 0.195]]) {
-      if (dxz < 1e-6) { if (px * px + pz * pz < r * r) { const t = ((d.y > 0 ? y0 : y1) + this.pos.y - o.y) / d.y; if (t > 0 && (hit < 0 || t < hit)) hit = t; } continue; }
-      const t0 = (px * d.x + pz * d.z) / dxz, cx = d.x * t0 - px, cz = d.z * t0 - pz, q = r * r - cx * cx - cz * cz;
-      if (q < 0) continue;
-      const t = t0 - Math.sqrt(q / dxz), y = o.y + d.y * t - this.pos.y;
-      if (t > 0 && t < best + 4 && y >= y0 && y <= y1 && (hit < 0 || t < hit)) hit = t;
-    }
-    return hit;
-  }
-  near(p, pad = 0) {
-    if (!this.ready || this.dead) return false;
-    if (this.wrOn) { for (let i = -1; i < 2; i++) if (this.axis(i, _c).distanceToSquared(p) < (5.5 + pad) ** 2) return true; return false; }
-    const H = this.height, y = p.y - this.pos.y, dx = p.x - this.pos.x, dz = p.z - this.pos.z, r = (y < H * 0.49 ? H * 0.15 : H * 0.205) + pad;
-    return y > -1 && y < H * 1.04 && dx * dx + dz * dz < r * r;
-  }
   spark(p, n, sp, c, sz = 0.5, life = 0.3) { const E = this.GM.effects; for (let k = 0; k < n; k++) E.glow.emit(p.x, p.y, p.z, (Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp, life, sz, 0.1, c[0], c[1], c[2], 1, 1.2, 0); }
   // 盾（正面）と、ν のファンネルのバリア（全方向）
   blocks(dmg, at) {
