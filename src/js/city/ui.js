@@ -668,18 +668,18 @@ export class UI {
     const GM = this.GM, O = GM.CS.opt;
     const seg = (key, list) => `<div class="oc-seg" data-k="${key}">${list.map(([v, t]) => `<button type="button" data-v="${v}" class="${String(O[key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     // 画質: プリセット（最低〜高）と、その上に上書きする細かい項目
-    const QC = O[GM.qcKey] || {}, custom = Object.keys(QC).length > 0, Q = GM.Q;
-    const preset = `<div class="oc-seg" data-preset>${[['min', '最低'], ['low', '低'], ['mid', '中'], ['high', '高'], ['max', '最高']].map(([v, t]) => `<button type="button" data-v="${v}" class="${!custom && O[GM.qKey] === v ? 'on' : ''}">${t}</button>`).join('')}${custom ? '<button type="button" class="on" disabled>カスタム</button>' : ''}</div>`;
+    const QC = O[GM.qcKey] || {}, aq = O.autoRes !== '0' && O.aq, custom = !aq && Object.keys(QC).length > 0, Q = GM.Q;
+    const preset = `<div class="oc-seg" data-preset>${[['lite', '超軽量'], ['min', '最低'], ['low', '低'], ['mid', '中'], ['high', '高'], ['max', '最高']].map(([v, t]) => `<button type="button" data-v="${v}" class="${(aq ? aq === v : !custom && O[GM.qKey] === v) ? 'on' : ''}">${t}</button>`).join('')}${custom ? '<button type="button" class="on" disabled>カスタム</button>' : ''}</div>`;
     const QI = [
-      ['pr', '解像度', [[0.5, '50%'], [0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150%'], [2, '200%']]],
+      ['pr', '解像度', [[0.5, '50%'], [0.6, '60%'], [0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150%'], [2, '200%']]],
       ['shadow', '影', [[0, 'なし'], [1024, '低'], [2048, '中'], [4096, '高']]],
       ['shadowR', '影を描く範囲', [[30, '30m'], [45, '45m'], [60, '60m'], [80, '80m'], [110, '110m']]],
       ['soft', '影の輪郭', [[0, '標準'], [1, '自然なぼけ']]],
       ['look', '光の色合い', [[0, '標準'], [1, 'リアル']]],
       ['ao', '物の際の暗がり', [[0, 'なし'], [1, 'あり'], [2, 'あり（細かい）']]],
       ['rays', '光の筋・空気のかすみ', [[false, 'なし'], [true, 'あり']]],
-      ['radius', '街を描く距離', [[250, '250m'], [300, '300m'], [460, '460m'], [620, '620m'], [800, '800m']]],
-      ['farCity', '遠景の描画距離', [[0, 'なし'], [800, '800m'], [1100, '1.1km'], [1600, '1.6km'], [2200, '2.2km'], [2600, '2.6km'], [3500, '3.5km'], ...(GM.touch ? [] : [[5000, '5km'], [7000, '7km（重い）']])]],
+      ['radius', '街を描く距離', [[200, '200m'], [250, '250m'], [300, '300m'], [460, '460m'], [620, '620m'], [800, '800m']]],
+      ['farCity', '遠景の描画距離', [[0, 'なし'], [520, '520m'], [800, '800m'], [1100, '1.1km'], [1600, '1.6km'], [2200, '2.2km'], [2600, '2.6km'], [3500, '3.5km'], ...(GM.touch ? [] : [[5000, '5km'], [7000, '7km（重い）']])]],
       ['msaa', 'アンチエイリアス', [[0, 'なし'], [2, '2x'], [4, '4x']]],
       ['bloom', '光のにじみ', [[false, 'なし'], [true, 'あり']]],
       ['ssr', '画面の反射（SSR）', [[0, 'なし'], [1, 'あり'], [2, 'あり（細かい）']]],
@@ -689,14 +689,14 @@ export class UI {
       ['treeHiR', '細かい木', [[80, '80m'], [130, '130m'], [200, '200m'], [250, '250m']]],
       ['detailVis', '植え込み・路面の線', [[140, '140m'], [200, '200m'], [280, '280m'], [340, '340m']]],
       ['pedVis', '人を描く距離', [[60, '60m'], [90, '90m'], [150, '150m'], [170, '170m']]],
-      ['peds', '歩く人の数', [[30, '30'], [45, '45'], [90, '90'], [120, '120']]],
-      ['cars', '車の数', [[0.55, '少'], [0.8, '中'], [1, '多']]],
-      ['impD', '遠くの車をまとめる距離', [[40, '40m'], [55, '55m'], [85, '85m'], [100, '100m']]],
+      ['peds', '歩く人の数', [[14, '14'], [30, '30'], [45, '45'], [90, '90'], [120, '120']]],
+      ['cars', '車の数', [[0.3, '最少'], [0.55, '少'], [0.8, '中'], [1, '多']]],
+      ['impD', '遠くの車をまとめる距離', [[25, '25m'], [40, '40m'], [55, '55m'], [85, '85m'], [100, '100m']]],
     ];
     const qrow = ([k, t, list]) => `<div class="oc-qrow"><span>${t}</span><div class="oc-seg" data-qc="${k}">${list.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(Q[k] ?? (k === 'shadowEvery' ? 0 : '')) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
     body.innerHTML = `<h4>画質（プリセット）</h4>${preset}
       <details class="oc-qd"${custom || this.qdOpen ? ' open' : ''}><summary>細かい設定</summary>${QI.map(qrow).join('')}${custom ? '<div class="oc-row"><button type="button" data-qreset>プリセットに戻す</button></div>' : ''}</details>
-      <h4>重いとき解像度を自動で下げる</h4>${seg('autoRes', [['1', '下げる'], ['0', '下げない']])}
+      ${aq ? '<p class="oc-note">重かったので自動で下げています。選びなおすと戻ります</p>' : ''}<h4>重いとき解像度と画質を自動で下げる</h4>${seg('autoRes', [['1', '下げる'], ['0', '下げない']])}
       <h4>建物や山に隠れた物を描かない</h4>${seg('occ', [['1', '描かない'], ['0', '描く']])}
       <h4>人と車の数</h4>${seg('density', [['0.5', '少ない'], ['1', 'ふつう'], ['1.4', '多い']])}
       <h4>音量</h4><input type="range" min="0" max="100" value="${Math.round(O.volume * 100)}" data-vol>
@@ -712,12 +712,13 @@ export class UI {
       <tr><td>F</td><td>車に乗る・降りる（走っている車も奪える）</td></tr><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr>
       <tr><td>1〜7 / マウスホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr><tr><td>Q 長押し</td><td>武器の一覧を開き、マウスを倒して選んで離すと持ちかえる（短く押すと前の武器）</td></tr><tr><td>G 長押し</td><td>動作の一覧（手を振る・踊る・スケボーなど。短く押すと前に使った動作）</td></tr><tr><td>R</td><td>リロード（車: ひっくり返ったら起こす）</td></tr><tr><td>E</td><td>店に入る</td></tr><tr><td>H</td><td>クラクション</td></tr><tr><td>, / .</td><td>ウィンカー（左 / 右）。ゆっくり曲がるときは自動で出る</td></tr><tr><td>C</td><td>しゃがむ</td></tr>
       <tr><td>V</td><td>乗り物の視点を切り替える（前からも見られる）</td></tr><tr><td>B</td><td>車内ラジオ オン/オフ</td></tr><tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
-      <details class="oc-qd oc-padk"${GM.pad.on ? ' open' : ''}><summary>コントローラーの操作</summary>${GM.pad.table()}</details>
+      <details class="oc-qd oc-padk"${GM.pad.on ? ' open' : ''}><summary>コントローラーの操作と割り当て</summary><div data-padt></div></details>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
-    body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
+    body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; delete O.aq; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
     const qd = body.querySelector('.oc-qd'); qd.ontoggle = () => { this.qdOpen = qd.open; };
     body.querySelectorAll('[data-qc]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => {
       const k = sg.dataset.qc, v = b.dataset.v, val = v === 'true' ? true : v === 'false' ? false : Number(v);
+      if (O.aq) { O[GM.qKey] = O.aq; delete O.aq; delete O[GM.qcKey]; }
       const c = O[GM.qcKey] || (O[GM.qcKey] = {});
       if (GM.QUALITY[O[GM.qKey]] && GM.QUALITY[O[GM.qKey]][k] === val) delete c[k]; else c[k] = val; // プリセットと同じなら上書きしない
       if (!Object.keys(c).length) delete O[GM.qcKey];
@@ -727,6 +728,7 @@ export class UI {
     body.querySelectorAll('.oc-seg[data-k]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
     body.querySelector('[data-vol]').oninput = (ev) => { O.volume = Number(ev.target.value) / 100; GM.applyOpt(); GM.save(); };
     body.querySelector('[data-rvol]').oninput = (ev) => GM.radio.setVol(Number(ev.target.value) / 100);
+    GM.pad.mount(body.querySelector('[data-padt]'));
     body.querySelector('[data-psens]').oninput = (ev) => { O.padSens = Number(ev.target.value) / 100; GM.save(); };
     body.querySelector('[data-sens]').oninput = (ev) => { O.sens = Number(ev.target.value) / 100; GM.save(); };
     this.bindCheat(body);

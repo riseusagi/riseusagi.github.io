@@ -192,7 +192,7 @@ export function signTexture() {
   const im = new Image();
   im.onload = () => {
     let src = im;
-    if (matchMedia('(pointer: coarse)').matches) { src = document.createElement('canvas'); src.width = AW / 2; src.height = AH / 2; const c = src.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, AW / 2, AH / 2); } // スマホは半分の大きさ
+    if (globalThis.JG_LOWTEX || matchMedia('(pointer: coarse)').matches) { src = document.createElement('canvas'); src.width = AW / 2; src.height = AH / 2; const c = src.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, AW / 2, AH / 2); } // スマホと、低い画質の PC は半分（メモリ 85MB → 21MB）の大きさ
     t.dispose(); t.image = src; t.needsUpdate = true; // 大きさが変わるので作り直す
   };
   im.src = new URL('./assets/signs.webp?v=2', import.meta.url).href;

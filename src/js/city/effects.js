@@ -37,7 +37,7 @@ void main(){
 
 class Particles {
   constructor(scene, max, map, additive) {
-    this.max = max; this.n = 0;
+    this.max = this.cap = max; this.n = 0; // cap: 画質に合わせた上限（減らすと、超えた分は次々に置きかわる）
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 4); this.size = new Float32Array(max);
     this.vel = new Float32Array(max * 3); this.rgb = new Float32Array(max * 3);
     this.life = new Float32Array(max); this.maxLife = new Float32Array(max);
@@ -63,7 +63,7 @@ class Particles {
   emit(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag = 1, grav = 0, fadeIn = 0) {
     if (!Number.isFinite(x + y + z + vx + vy + vz + s0 + s1 + a) || !(life > 0)) return; // 壊れた値は出さない
     let i = this.n;
-    if (i >= this.max) { i = Math.floor(Math.random() * this.max); } else this.n++;
+    if (i >= this.cap) { i = Math.floor(Math.random() * Math.min(this.n, this.max)); } else this.n++;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.rgb[i * 3] = r; this.rgb[i * 3 + 1] = g; this.rgb[i * 3 + 2] = b;
@@ -71,6 +71,7 @@ class Particles {
     this.drag[i] = drag; this.grav[i] = grav; this.fadeIn[i] = fadeIn;
   }
   update(dt) {
+    if (this.n > this.cap) this.n = this.cap; // 画質が下がったら、超えた分はすぐ消す
     let i = 0;
     while (i < this.n) {
       this.life[i] += dt;

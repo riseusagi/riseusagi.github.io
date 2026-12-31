@@ -95,8 +95,10 @@ async function boot() {
   // 画質はスマホと PC で別々に覚える（スマホは軽い設定から）
   const QK = touch ? 'qT' : 'quality';
   // 初めて遊ぶとき: 性能の低い PC（4 コア以下かメモリ 4GB 以下）は「低」から
-  const weakPC = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
-  CS.opt = Object.assign({ quality: weakPC ? 'low' : 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1, autoRes: '1', padSens: 1, padInv: '0', padVib: '1', padSty: 'auto' }, CS.opt || {});
+  // 専用のグラフィックボードがない PC（CPU に内蔵の GPU）も低い画質から始める
+  const iGPU = () => { try { const g = document.createElement('canvas').getContext('webgl'), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return /Intel(?!.*Arc\(TM\) [AB]\d)|Radeon\(TM\) (R\d )?Graphics|Vega \d+ Graphics|SwiftShader|Basic Render|llvmpipe/i.test(n); } catch { return false; } };
+  const weakPC = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 || (!(CS.opt && CS.opt.quality) && iGPU());
+  CS.opt = Object.assign({ quality: weakPC ? 'low' : 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1, autoRes: '1', padSens: 1, padInv: '0', padVib: '1', padSty: 'auto', padMs: 'new' }, CS.opt || {});
   const save = () => { CS.hour = GM.hour; const fp = GM.focusPos(); if (isFinite(fp.x)) CS.at = [Math.round(fp.x), Math.round(fp.z)]; CS.armor = Math.round(P.armor); J.save(); };
 
   // ---------------------------------------------------------------- 画面
@@ -157,6 +159,8 @@ async function boot() {
 
   // ---------------------------------------------------------------- 描画の準備
   const QUALITY = {
+    // lite: いちばん軽い。見える範囲・人・車・小物をしぼる
+    lite: { farCity: 520, pr: 0.6, shadow: 0, shadowR: 30, radius: 200, bloom: false, msaa: 0, peds: 14, propVis: 70, treeHiR: 40, detailVis: 80, cars: 0.3, impD: 25, pedVis: 45, clouds: 0 },
     // propVis: 小物（街灯・消火栓など）を見せる距離、treeHiR: 細かい木の距離、detailVis: 植え込み・路面の線、shadowEvery: 影を何フレームごとに描くか（交互に重くなって歩くとガクガクするので今は使わない）、cars: 車の数の倍率
     min: { farCity: 800, pr: 0.75, shadow: 0, shadowR: 30, radius: 250, bloom: false, msaa: 0, peds: 30, propVis: 110, treeHiR: 80, detailVis: 140, cars: 0.55, impD: 40, pedVis: 60, clouds: 0 },
     low: { farCity: 1100, pr: 1, shadow: 1024, shadowR: 30, radius: 300, bloom: false, msaa: 0, peds: 45, propVis: 150, treeHiR: 130, detailVis: 200, cars: 0.8, impD: 55, pedVis: 90, clouds: 0 },
@@ -169,12 +173,20 @@ async function boot() {
   QUALITY.max = Object.assign({}, QUALITY.high, { look: 1, soft: 1, ao: 2, rays: true, ssr: 1, ssrBldg: false, shadow: 4096, shadowR: 110 }, touch ? { pr: 1.5, shadow: 2048, shadowR: 60, ao: 1, ssr: 0, clouds: 1, radius: 460, farCity: 1600 } : {});
   // 細かい設定（プリセットの上に上書きする項目。スマホと PC で別々）
   const QCK = touch ? 'qcT' : 'qc';
-  const curQ = () => { const base = QUALITY[CS.opt[QK]] || QUALITY.mid, c = CS.opt[QCK]; return c && Object.keys(c).length ? Object.assign({}, base, c) : base; };
+  // 重くて自動で下げたとき（opt.aq）は、選んである画質より優先する。設定で画質を選びなおすと消える
+  const curQ = () => { if (CS.opt.aq && CS.opt.autoRes !== '0' && QUALITY[CS.opt.aq]) return QUALITY[CS.opt.aq]; const base = QUALITY[CS.opt[QK]] || QUALITY.mid, c = CS.opt[QCK]; return c && Object.keys(c).length ? Object.assign({}, base, c) : base; };
   let Q = curQ();
+  globalThis.JG_LOWTEX = Q === QUALITY.lite || Q === QUALITY.min || Q === QUALITY.low; // 看板の絵を半分の大きさで読む（signs.js）
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, powerPreference: 'high-performance' });
   } catch (e) { G3.failed(box); return; }
+  // グラフィックのメモリが足りなくなって画面が止まったとき: 次はいちばん軽い画質で始める
+  cv.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault(); if (document.hidden) return;
+    CS.opt.aq = 'lite'; CS.opt.autoRes = '1'; try { GM.save(); } catch { /* まだ始まっていない */ }
+    const d = G3.overlay(box, '<div><h2>グラフィックのメモリが足りません</h2><p>開き直すと、いちばん軽い画質で始まります</p><button class="btn btn-primary" type="button">開き直す</button></div>'); d.style.zIndex = 60; d.querySelector('button').onclick = () => location.reload();
+  });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   // 発光（信号・ネオン・ランプなど）の色が白っぽくならないように: ACES は明るい部分を白へ寄せるので、
   // 明るくて鮮やかな色だけは「色合いと鮮やかさはそのまま、明るさだけ ACES と同じ」にする（ff0000 はちゃんと ff0000 に光る）
@@ -401,7 +413,7 @@ void main(){
   GM.toast = (m, s) => ui.toast(m, s);
   const wreck = GM.wreck = new Wreck(GM, scene, M, chunks); // 建物が壊れる（wreck.js）
   wreck.warm(); wreck.onChange = (cx, cz, st) => farCity.record(cx, cz, st);
-  if (touch) wreck.q = 0.5;
+
   GM.banner = (t, s, cls) => ui.big(t, s, cls);
   GM.save = save;
   const interiors = GM.interiors = new Interiors(GM); // 建物の中（店・セーフハウス）
@@ -2615,13 +2627,20 @@ void main(){
   // ---------------------------------------------------------------- 画面サイズ
   // 解像度の自動調整: 重いとき（1 秒の平均が 42fps 未満）は描く画素を減らし、軽くなったら戻す
   let dynRes = 1, fpsN = 0, fpsT = 0;
+  let slowN = 0, playT = 1e12;
   function autoRes(rawDt) {
     if (CS.opt.autoRes === '0' || document.hidden || GM.paused) { fpsN = 0; fpsT = 0; return; }
     fpsN++; fpsT += rawDt;
     if (fpsT < 1.2) return;
     const fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
-    let n = dynRes;
-    if (fps < 42) n = Math.max(0.5, dynRes - (fps < 28 ? 0.15 : 0.08));
+    let n = dynRes; const lo = Math.max(0.5, 0.45 / Q.pr); // これより粗くすると見えない
+    // 解像度を下げきっても重いままなら、画質を 1 段ずつ下げる（読み込み中や一瞬の重さでは下げない）
+    if (performance.now() - playT > 12000 && fps < 26 && dynRes <= lo + 0.001) slowN++; else if (fps >= 30) slowN = 0;
+    if (slowN >= 5) {
+      slowN = 0; const L = ['max', 'high', 'mid', 'low', 'min', 'lite'], i = L.indexOf(CS.opt.aq || (QUALITY[CS.opt[QK]] ? CS.opt[QK] : 'mid')), to = L[i + 1];
+      if (to) { CS.opt.aq = to; playT = performance.now() - 4000; GM.applyOpt(); GM.save(); ui.toast(`重いので画質を「${{ high: '高', mid: '中', low: '低', min: '最低', lite: '超軽量' }[to]}」に下げました（設定で戻せます）`, 4); return; }
+    }
+    if (fps < 42) n = Math.max(lo, dynRes - (fps < 28 ? 0.15 : 0.08));
     else if (fps > 56) n = Math.min(1, dynRes + 0.05);
     if (Math.abs(n - dynRes) > 0.001) { dynRes = n; if (boxW) resize(boxW, boxH); }
   }
@@ -2640,6 +2659,10 @@ void main(){
     Q = curQ(); GM.Q = Q;
     for (const t of [rt, composer.renderTarget1, composer.renderTarget2]) if (t.samples !== Q.msaa) { t.samples = Q.msaa; t.dispose(); } // 倍率が変わったら作り直す（そのままだと描けなくなる）
     bloom.enabled = Q.bloom;
+    { // ビルの倒壊: 大きな粉じんが重なると GPU が追いつかず落ちるので、画質に合わせて減らす
+      const D = { lite: [0.12, 3, 0.6, 130], min: [0.25, 5, 0.4, 300], low: [0.45, 8, 0.25, 700], mid: [0.8, 12, 0.18, 1600] }[Object.keys(QUALITY).find((k) => QUALITY[k].peds === Q.peds && QUALITY[k].pr === Q.pr) || CS.opt[QK]] || [1, 16, 0.15, 2600];
+      wreck.setQ(touch ? Math.min(0.5, D[0]) : D[0], touch ? Math.min(9, D[1]) : D[1], D[2]); effects.smoke.cap = D[3];
+    }
     LEAF.uLeaf.value = Q.look ? 1 : 0;
     cine.set(Q, !!(Q.bloom || Q.msaa || Q.ssr)); useDepth(composer, !!Q.ssr || cine.needDepth);
     ssr.set(Q.ssr || 0, [Q.ssrWater, Q.ssrRoad, Q.ssrCar, Q.ssrBldg]);
@@ -3172,7 +3195,7 @@ void main(){
   title(); void sec;
   $('#oc-go', box).addEventListener('click', () => {
     G3.clear(box);
-    started = true;
+    started = true; playT = performance.now();
     if (touch) $('#touch', box).hidden = false;
     audio.init(); audio.setVolume(CS.opt.volume);
     // 音を全部作り直したとき: サイレン・雨の音も作り直す

@@ -56,7 +56,7 @@ export class Wreck {
     this.GM = GM; this.scene = scene; this.M = M; this.chunks = chunks;
     this.store = new Map(); // 街区のキー → 当たった場所 [x, y, z, 半径] の並び
     this.dirty = new Set(); this.wait = new Set(); this.falls = []; this.fires = []; this.jobs = []; this.fresh = new Set();
-    this.bits = []; this.im = null; this.q = 1;
+    this.bits = []; this.im = null; this.q = 1; this.maxF = 16; this.gap = 0.15; // 画質に合わせて setQ で変える
     chunks.onLoaded = (ch) => this.replay(ch); chunks.onUnload = (ch) => this.stash(ch);
     this.masks = new Map(); this.farQ = new Map(); this.farT = 0; this.hT = 0; this.hN = 0; // masks: 読みこみをやめた街区の壊れた形、farQ: 遠くで壊れた街区（遠景に写す）
     // 倒れるビルの物理（blocks.js）。chunks.movers: 弾・カメラ・人が当たる動く塊
@@ -672,7 +672,7 @@ export class Wreck {
     const T = this.bw.time, lim = 6.5 + F.gen * 2.5;
     if (!F.mine || !F.body || F.mode !== 'free' || F.vol < 160 || sp < (T - F.held < 0.5 ? lim : 3.5)) return; // 支えられている間は、強い衝撃でだけ壊れる
     if (T > (F.cT || 0)) { // 当たっている間、ぶつかった面から次々につぶれていく
-      F.cT = T + 0.13; const u = this.toRest(F, p); this.job(F).hits.push([u.x, u.y, u.z, clamp(1.2 + sp * 0.2 + F.wd * 0.12, 2.2, 7.5)]);
+      F.cT = T + Math.max(0.13, this.gap * 0.8); const u = this.toRest(F, p); this.job(F).hits.push([u.x, u.y, u.z, clamp(1.2 + sp * 0.2 + F.wd * 0.12, 2.2, 7.5)]);
     }
     if (sp < lim || T < (F.bT || 0)) return;
     F.bT = T + 0.5; F.hinge = false;
@@ -742,7 +742,7 @@ export class Wreck {
     comps.sort((a, b) => b.vol - a.vol);
     // なくなった所・小さすぎるかけらは、破片と粉じんになる
     const G = F.grp, b0 = F.body, out = (c) => _p.set(c[0], c[1], c[2]).sub(F.anchor).applyQuaternion(G.quaternion).add(G.position);
-    const room = Math.max(1, (this.q < 1 ? 9 : 16) - this.falls.length + 1), keep = comps.filter((C, i) => i < room && C.vol > (i ? 70 : 45));
+    const room = Math.max(1, this.maxF - this.falls.length + 1), keep = comps.filter((C, i) => i < room && C.vol > (i ? 70 : 45));
     for (const C of comps) if (!keep.includes(C)) for (const id of C.ids) lost.push([id, P[id][6]]);
     const st = Math.max(1, Math.ceil(lost.length / (26 * this.q)));
     if (G.position.distanceTo(this.GM.camera.position) < 800) for (let q = 0; q < lost.length; q += st) {
@@ -789,8 +789,10 @@ export class Wreck {
     if (!F.W.falling) this.dirty.add(F.W);
   }
   // 粉じん
+  // q: 粉じんと破片の量、maxF: 同時に落ちる塊の数、gap: 壊れた建物を作り直す間隔（秒）
+  setQ(q, maxF, gap) { this.q = q; this.maxF = maxF; this.gap = gap; }
   dust(x, y, z, n, sp, vx, vy, vz, s0, s1, life, a = 0.9) {
-    const S = this.GM.effects.smoke; n = Math.max(1, Math.round(n * 1.5 * this.q));
+    const S = this.GM.effects.smoke; n *= 1.5 * this.q; n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); // 1 粒に満たない分は、ときどき出す
     for (let k = 0; k < n; k++) { const c = 0.85 + Math.random() * 0.2; S.emit(x + (Math.random() - 0.5) * sp, y + Math.random() * sp * 0.4, z + (Math.random() - 0.5) * sp, vx + (Math.random() - 0.5) * 5, vy + Math.random() * 3, vz + (Math.random() - 0.5) * 5, life * (0.7 + Math.random() * 0.6), s0, s1, DUST[0] * c, DUST[1] * c, DUST[2] * c, a, 0.7, 0.05, 0.04); }
   }
   burst(p, R) {
@@ -827,7 +829,7 @@ export class Wreck {
       this.im = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 1.1, 1.5), new THREE.MeshStandardMaterial({ color: 0xa39d94, roughness: 0.95 }), 260);
       this.im.frustumCulled = false; this.im.count = 0; this.im.castShadow = false; this.im.receiveShadow = true; this.scene.add(this.im);
     }
-    if (this.bits.length >= 260) this.bits.shift();
+    if (this.bits.length >= 40 + 220 * this.q) this.bits.shift();
     this.bits.push({ x, y, z, vx, vy, vz, s, r: Math.random() * 6, w: (Math.random() - 0.5) * 9, a: Math.random() * 6, t: 0, g: heightAt(x, z), rest: false });
   }
   crush(F, y) { // 地面・下の階にぶつかった
@@ -1151,7 +1153,7 @@ export class Wreck {
     if (GM.net && GM.net.on && (this.hT -= dt) <= 0) { this.hT = 2; GM.net.sync.wreckCheck(); }
     for (const W of this.wait) if (GM.time >= W.fallAt) { this.collapse(W); break; }
     for (const W of this.fresh) this.rebuild(W); // はじめて壊れた建物は、消えて見えないようその場で
-    for (const W of this.dirty) if (!(GM.time - W.rT < 0.15)) { this.rebuild(W); break; } // 1 フレームに 1 つまで。続けて壊れている建物は 0.15 秒ごとにまとめて作り直す
+    for (const W of this.dirty) if (!(GM.time - W.rT < this.gap)) { this.rebuild(W); break; } // 1 フレームに 1 つまで。続けて壊れている建物は 0.15 秒ごとにまとめて作り直す
     this.cars = this.falls.length ? GM.allCars() : null;
     for (let i = this.falls.length - 1; i >= 0; i--) { const F = this.falls[i]; if (this.step(F, dt)) { this.falls.splice(this.falls.indexOf(F), 1); this.finish(F); } }
     if (this.ms.size) this.yield(dt, this.nn || 1);
