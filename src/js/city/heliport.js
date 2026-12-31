@@ -239,14 +239,21 @@ export function buildHeliport(cm, B, hp) {
   // ---- 中の壁の色（外壁の内側）と、窓（明るい帯）と、天井の灯り
   for (let m = 0; m < LEVELS; m++) {
     const y = y0 + m * STORY;
-    const win = [0.62, 0.78, 0.92];
+    const win = [0.62, 0.78, 0.92], G = { set col(c) { B.neon.col = c; }, face: (a, b, c, d, x, y, z) => B.neon.face(a, b, c, d, x, y, z, [300, 0, 300, 0, 300, 1, 300, 1]) }, FR = [0.3, 0.32, 0.35];
+    // 窓ガラスと枠（約 2.4m ごとの縦の枠）。side が true なら左右の壁（奥行きの向きにのびる）
+    const pane = (a0, a1, w0, w1, d0, d1, side) => {
+      const bx = (p0, p1, ya, yb, e0, e1, col, mt) => (side ? box(e0, e1, ya, yb, p0, p1, col, false, mt) : box(p0, p1, ya, yb, e0, e1, col, false, mt)), n = Math.max(1, Math.round((a1 - a0) / 2.4));
+      bx(a0, a1, w0, w1, d0, d1, win, G);
+      for (let i = 0; i <= n; i++) { const p = a0 + (a1 - a0) * i / n; bx(p - 0.035, p + 0.035, w0, w1, d0 - 0.02, d1 + 0.02, FR, mb); }
+      for (const h of [w0, w1]) bx(a0, a1, h - 0.035, h + 0.035, d0 - 0.02, d1 + 0.02, FR, mb);
+    };
     // 窓の帯（前・後ろ・左右の内側）
     const wy0 = m === 0 ? y + 0.4 : y + 1, wy1 = m === 0 ? y + 2.7 : y + 2.9;
-    for (const [a0, a1] of m === 0 ? [[-BW / 2 + T, -DOOR - 0.2], [DOOR + 0.2, BW / 2 - T]] : [[-BW / 2 + T, BW / 2 - T]]) box(a0 + 0.3, a1 - 0.3, wy0, wy1, T, T + 0.02, win, false, B.neon);
-    box(-BW / 2 + T + 0.3, UA - 2.6, y + 1, y + 2.9, BD - T - 0.02, BD - T, win, false, B.neon);
+    for (const [a0, a1] of m === 0 ? [[-BW / 2 + T, -DOOR - 0.2], [DOOR + 0.2, BW / 2 - T]] : [[-BW / 2 + T, BW / 2 - T]]) pane(a0 + 0.3, a1 - 0.3, wy0, wy1, T, T + 0.02);
+    pane(-BW / 2 + T + 0.3, UA - 2.6, y + 1, y + 2.9, BD - T - 0.02, BD - T);
     for (const s of [-1, 1]) {
       const u = s * (BW / 2 - T) - (s > 0 ? 0.02 : 0);
-      box(u, u + 0.02, y + 1, y + 2.9, 1, (s > 0 ? WALL_S[0] : BD - T) - 0.6, win, false, B.neon);
+      pane(1, (s > 0 ? WALL_S[0] : BD - T) - 0.6, y + 1, y + 2.9, u, u + 0.02, true);
     }
     // 天井の灯り
     const yc = y + STORY - 0.31;

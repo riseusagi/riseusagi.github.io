@@ -106,7 +106,7 @@ export class Traffic {
     const nx = e.a === 0 ? e.i : nodeK, nz = e.a === 0 ? nodeK : e.i;
     const last = ai.path[ai.path.length - 1];
     if (last && cross) {
-      last.node = { cx: nx, cz: nz, sig: nodeSignalized(nx, nz), axis: e.a };
+      last.node = { cx: nx, cz: nz, sig: nodeSignalized(nx, nz), axis: e.a, clr };
     }
     // 次の辺
     const opts = [];
@@ -144,19 +144,20 @@ export class Traffic {
     const startS = nextS + next.dir * (nclr + (cross && next.kind !== 'S' ? 1.5 : 0));
     lanePoint(next.a, next.i, startS, next.dir, lane, _lp);
     const B = { x: _lp.x, z: _lp.z };
+    if (last && last.node) last.node.ex = { x: B.x, z: B.z, dx: next.a === 0 ? 0 : next.dir, dz: next.a === 0 ? next.dir : 0 }; // 出口と進む向き
     if (last && (next.kind === 'L' || next.kind === 'R' || next.kind === 'U')) {
       const A = last;
       let C;
       if (next.kind === 'U') { // 折り返し: 少し右へふくらんでから、曲がりきれる大きさ（半径 6m）で道の端を回る
         const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2, w = Math.hypot(A.x - B.x, A.z - B.z) || 1, rx = (A.x - B.x) / w, rz = (A.z - B.z) / w, R = Math.max(6, w / 2);
-        for (let k = 0; k <= 8; k++) { const t = Math.PI * k / 8, c = Math.cos(t) * R, q = 3 + Math.sin(t) * R; this.pushPoint(ai, mx + rx * c + dx * q, mz + rz * c + dz * q, 4); }
+        for (let k = 0; k <= 8; k++) { const t = Math.PI * k / 8, c = Math.cos(t) * R, q = 3 + Math.sin(t) * R; this.pushPoint(ai, mx + rx * c + dx * q, mz + rz * c + dz * q, 4, { bl: 'L' }); }
         if (A.v > 5) A.v = 5;
         C = null;
       } else C = e.a === 0 ? { x: A.x, z: B.z } : { x: B.x, z: A.z };
       const tv = next.kind === 'R' ? 6.5 : next.kind === 'L' ? 8.5 : 4;
       if (C) for (let k = 1; k <= 6; k++) {
         const t = k / 7, u = 1 - t;
-        this.pushPoint(ai, u * u * A.x + 2 * u * t * C.x + t * t * B.x, u * u * A.z + 2 * u * t * C.z + t * t * B.z, tv);
+        this.pushPoint(ai, u * u * A.x + 2 * u * t * C.x + t * t * B.x, u * u * A.z + 2 * u * t * C.z + t * t * B.z, tv, { bl: next.kind });
       }
       if (A.v > tv) A.v = Math.max(tv, A.v * 0.6);
     }
@@ -422,6 +423,7 @@ export class Traffic {
       const along = rx * fwd.x + rz * fwd.z, same = sc.body.ax[2].x * fwd.x + sc.body.ax[2].z * fwd.z;
       if (along < 4 && along > -45 && same > 0.4 && sc.speed > 5) yieldK = Math.max(yieldK, 1 - Math.max(0, -along) / 45);
     }
+    if (ai.skip && ai.pass && ai.skipT > 0) { tx += left.x * ai.pass; tz += left.z * ai.pass; } // 止まっている車の横を抜ける
     if (yieldK > 0) { tx -= left.x * 1.9 * yieldK; tz -= left.z * 1.9 * yieldK; }
     // サイレンの車が前を横切る・横切ろうとしている（交差点）: 止まって待つ
     let sirenStop = false;
@@ -443,7 +445,7 @@ export class Traffic {
     const maxA = car.maxSteer();
     I.steer = clamp(-delta / maxA, -1, 1);
     // 目標速度
-    let vt = 30;
+    let vt = 30, red = null, holding = false; // red: 次の信号が青でない
     let acc = 0, prev = pos;
     const decel = 3.2;
     for (let k = ai.pi; k < P.length && acc < 70; k++) {
@@ -455,36 +457,40 @@ export class Traffic {
         const nd = p.node, nq = nodePos(nd.cx, nd.cz, _np), nxw = nq.x, nzw = nq.z;
         if (this.course && this.course.nodes.has(nd.cx + ',' + nd.cz) && acc > car.speed * car.speed / 14 + 0.5) { stop = true; ai.waitT = 0; } // レースのコースを横切らず、終わるまで待つ
         else if (nd.sig) {
-          const st = signalState(nd.cx, nd.cz, this.time, nd.axis), v = car.speed;
+          const st = signalState(nd.cx, nd.cz, this.time, nd.axis), v = car.speed, can = acc > v * v / 14 + 0.5;
+          if (red === null) red = st !== 0;
           // 黄: ふつうに止まれる（4m/s²）なら止まる。止まれないほど近ければそのまま行く。
           // 赤: 強いブレーキ（7m/s²）でも止まれないとき（黄で行くと決めて入りかけた車）だけ行く
-          if (st === 2 ? acc > v * v / 14 + 0.5 : st === 1 && acc > v * v / 8 + 2) stop = true;
+          if (st === 2 ? can : st === 1 && acc > v * v / 8 + 2) stop = true;
           else if (acc < 24) {
-            // 青でも: 交差点の中を横切っている車がいれば待つ。右折（対向車線を横切る）は対向車をゆずる
+            // 青でも: 交差点の中を横切っている車がいれば待つ。左折（対向車線を横切る）は、対向車が来るまでの時間が足りなければ待つ
+            const R = nd.clr + 1, gapT = ai.waitT > 9 ? 1.8 : 3.4;
             for (const o of this.grid ? this.nearby(nxw, nzw, _nearN) : all) {
               if (o === car || !o.body.ax) continue; // 道の上の歩行者（障害物）は向きがない
               const ox = o.body.pos.x - nxw, oz = o.body.pos.z - nzw, d2 = ox * ox + oz * oz;
-              if (d2 > 1600) continue;
+              if (d2 > 3600) continue;
               const of = o.body.ax[2], same = of.x * fwd.x + of.z * fwd.z;
-              if (d2 < 81 && o.speed > 1.5 && Math.abs(same) < 0.6) { stop = true; break; }
-              if (nd.turn === 'L' && acc < 14 && same < -0.6 && o.speed > 2 && (o.body.v.x * -ox + o.body.v.z * -oz) > 0) { stop = true; break; }
+              if (d2 < R * R && o.speed > 1.5 && Math.abs(same) < 0.6) { stop = true; break; }
+              if (nd.turn === 'L' && can && acc < 14 && same < -0.6 && o.speed > 2 && (o.body.v.x * -ox + o.body.v.z * -oz) > 0 && Math.sqrt(d2) < o.speed * gapT + 5) { stop = true; break; }
             }
-            if (stop) { ai.waitT += dt; if (ai.waitT > 9) stop = false; } else ai.waitT = 0;
+            if (!stop && can && this.exitFull(car, nd, nxw, nzw)) stop = true; // 出口がつまっていれば、交差点の中で止まらないように手前で待つ
+            if (stop) ai.waitT += dt; else ai.waitT = 0;
           }
         } else if (acc < 26) {
-          // 信号のない交差点: いちばん近い車だけが入れる（予約）。中に車がいれば待つ
-          const key = nd.cx * 100003 + nd.cz;
+          // 信号のない交差点: 1 台ずつ入る（予約）。中に車がいれば待つ。もう止まれない車・入った車（go）からは順番を取らない
+          const key = nd.cx * 100003 + nd.cz, can = acc > car.speed * car.speed / 14 + 0.5;
           const myD = Math.hypot(pos.x - nxw, pos.z - nzw);
-          const r = this.nodeRes.get(key);
-          const stale = !r || r.car === car || this.time - r.t > 0.6 || r.car.ai?.state !== 'drive' || (r.d > myD + 1.5 && r.d > 9);
-          if (stale) { this.nodeRes.set(key, { car, t: this.time, d: myD }); ai.res = key; ai.resX = nxw; ai.resZ = nzw; }
+          const r = this.nodeRes.get(key), mine = r && r.car === car;
+          const free = !r || mine || this.time - r.t > 0.6 || r.car.ai?.state !== 'drive' || (!r.go && (r.d > myD + 1.5 || ai.waitT > 7));
+          if (can && this.exitFull(car, nd, nxw, nzw)) { stop = true; if (mine) { this.nodeRes.delete(key); ai.res = undefined; } }
+          else if (free) { this.nodeRes.set(key, { car, t: this.time, d: myD, go: !can }); ai.res = key; ai.resX = nxw; ai.resZ = nzw; holding = true; }
           else stop = true;
           if (!stop) for (const o of this.grid ? this.nearby(nxw, nzw, _nearN) : all) {
             if (o === car || o.ai) continue; // 予約しない車（プレイヤー・警察）が中にいれば待つ
             const ox = o.body.pos.x - nxw, oz = o.body.pos.z - nzw;
             if (ox * ox + oz * oz < 110 && o.speed > 1) { stop = true; break; }
           }
-          if (stop) { ai.waitT += dt; if (ai.waitT > 7) stop = false; } else ai.waitT = 0;
+          if (stop) ai.waitT += dt; else ai.waitT = 0;
         }
         if (stop) vt = Math.min(vt, Math.sqrt(2 * decel * Math.max(0, acc - 2)));
         if (stop) break;
@@ -495,29 +501,34 @@ export class Traffic {
     if (ai.res !== undefined) {
       const ox = pos.x - ai.resX, oz = pos.z - ai.resZ;
       if (ox * ox + oz * oz > 196 && ox * fwd.x + oz * fwd.z > 0) { const r = this.nodeRes.get(ai.res); if (r && r.car === car) this.nodeRes.delete(ai.res); ai.res = undefined; }
-      else { const r = this.nodeRes.get(ai.res); if (r && r.car === car) { r.t = this.time; r.d = Math.sqrt(ox * ox + oz * oz); } }
+      else { const r = this.nodeRes.get(ai.res); if (r && r.car === car) { r.t = this.time; r.d = Math.sqrt(ox * ox + oz * oz); if (!holding) r.go = true; } }
     }
     // 前の車: これから走る経路（カーブ・右左折も）の上にいる車、または 1 秒後にそこへ来る車
-    let blockedByPlayer = false;
+    let blockedByPlayer = false, by = null;
+    // にらみ合い: 止まっている原因を順にたどって自分に戻ってきたら、しばらくその車を気にせずにゆっくり抜ける
+    if (ai.skipT > 0) ai.skipT -= dt; else ai.skip = null;
+    if (ai.by && sp < 0.5) { ai.byT = (ai.byT || 0) + dt; if (ai.byT > 4) { ai.byT = 0; let o = ai.by; for (let k = 0; k < 8 && o && o !== car; k++) o = o.ai && o.speed < 0.5 ? o.ai.by : null; if (o === car) { ai.skip = ai.by; ai.skipT = 4; ai.pass = 0; } else if (this.immobile(ai.by, player) && (ai.by !== player || (!ai.redA && !this.queued(player, all)))) this.passBy(car, ai.by, all); } } else ai.byT = 0;
     const look = Math.min(P.length, ai.pi + 16);
     const urgent = !!(car.cop || car.amb || ai.siren); // パトカー・救急車は前の人で止まらない
     for (const o of all) {
-      if (o === car || o.noBlock || (urgent && o.isFoot)) continue;
+      if (o === car || o.noBlock || o === ai.skip || (urgent && o.isFoot)) continue;
       const rx = o.body.pos.x - pos.x, rz = o.body.pos.z - pos.z;
       if (rx * rx + rz * rz > 3025) continue;
       if (Math.abs(o.body.pos.y - pos.y) > 3) continue; // 上（歩道橋・橋）や下にいるものでは止まらない
       if (rx * fwd.x + rz * fwd.z < -1.5) continue; // 後ろの車は見ない
-      const ow = o.spec.geo.W / 2 + car.spec.geo.W / 2 - 0.2;
-      let best = 1e9;
+      const oL = o.spec.geo.L / 2, oW = o.spec.geo.W / 2, of = o.isFoot ? null : o.body.ax && o.body.ax[2];
+      let best = 1e9, oa = oL;
       for (let q = 0; q < 2; q++) {
         const qx = o.body.pos.x + (q ? o.body.v.x * 0.9 : 0), qz = o.body.pos.z + (q ? o.body.v.z * 0.9 : 0);
         let accP = 0, ax0 = pos.x, az0 = pos.z;
         for (let k = ai.pi; k < look && accP < 55; k++) {
           const bx = P[k].x, bz = P[k].z, ex = bx - ax0, ez = bz - az0, ll = ex * ex + ez * ez;
           if (ll > 1e-4) {
+            // 相手の向きに合わせた幅（横を向いた車は長さの分だけ道をふさぐ）
+            const sn = of ? Math.min(1, Math.abs(of.x * ez - of.z * ex) / Math.sqrt(ll)) : 0, cs = Math.sqrt(1 - sn * sn), ow = car.spec.geo.W / 2 - 0.2 + (sn < 0.25 ? oW : oW * cs + oL * sn);
             let t = ((qx - ax0) * ex + (qz - az0) * ez) / ll; t = t < 0 ? 0 : t > 1 ? 1 : t;
             const dx = qx - ax0 - ex * t, dz = qz - az0 - ez * t;
-            if (dx * dx + dz * dz < ow * ow) { const a = accP + Math.sqrt(ll) * t; if (a < best) best = a; break; }
+            if (dx * dx + dz * dz < ow * ow) { const a = accP + Math.sqrt(ll) * t; if (a < best) { best = a; oa = sn < 0.25 ? oL : oL * cs + oW * sn; } break; }
             accP += Math.sqrt(ll);
           }
           ax0 = bx; az0 = bz;
@@ -525,14 +536,19 @@ export class Traffic {
       }
       if (best > 1e8) continue;
       if (best < 0.5 && (rx * fwd.x + rz * fwd.z) < 0) continue; // 真横・後ろ
-      const gap = best - (car.spec.geo.L + o.spec.geo.L) / 2;
+      const gap = best - car.spec.geo.L / 2 - oa;
       const ov = Math.max(0, o.body.v.dot(fwd));
       // 人（歩いている自分）: 近くまでふつうに走り、2.5m 手前でしっかり止まる
       const v = o.isFoot ? Math.sqrt(2 * 6 * Math.max(0, gap - 2.5))
-        : Math.max(0, Math.min(ov + (gap - 6) * 0.5, Math.sqrt(2 * 4.5 * Math.max(0, gap - 3.5))));
-      if (v < vt) { vt = v; blockedByPlayer = o === player && gap < 12; }
+        : Math.max(0, Math.min(ov + (gap - 6) * 0.5, Math.sqrt(2 * 4.5 * Math.max(0, gap - (o !== player && this.immobile(o, player) ? 7 : 3.5))))); // 止めてある車の手前は広くあけて、よけられるように
+      if (v < vt) { vt = v; by = o; blockedByPlayer = o === player && gap < 12; }
     }
+    ai.by = by && vt < 0.5 ? by : null; if (ai.skip) vt = Math.min(vt, ai.pass ? 5 : 3); ai.redA = red;
     if (sirenStop) vt = 0;
+    // ウィンカー: 曲がる交差点の 30m 手前から、曲がり終わるまで（-1 左・1 右）
+    let bl = P[ai.pi].bl, ba = 0;
+    for (let k = ai.pi, q = pos; !bl && k < P.length && ba < 30; k++) { ba += Math.hypot(P[k].x - q.x, P[k].z - q.z); q = P[k]; if (P[k].node) { bl = P[k].node.turn; break; } }
+    car.blink = bl === 'R' ? 1 : bl === 'L' || bl === 'U' ? -1 : 0;
     ai.vt = vt;
     if (car.ghost) { this.ghostMove(car, vt, mdt); return; }
     const err = vt - car.vf;
@@ -540,14 +556,54 @@ export class Traffic {
     else { I.up = clamp(err * 0.35 + 0.08, 0, 1); I.down = err < -0.8 ? clamp(-err * 0.25, 0, 1) : 0; }
     I.hand = 0;
     // 渋滞・クラクション
-    if (blockedByPlayer && player.speed < 0.5) {
+    if (blockedByPlayer && player.speed < 0.5 && !red && !this.queued(player, all)) { // 赤信号・前の車がつかえて止まっているときは鳴らさない
       ai.honkT += dt;
-      if (ai.honkT > 2.5 && this.audio) { this.audio.honkAt(pos, 0.5 + Math.random() * 0.4); ai.honkT = -3 - Math.random() * 4; }
+      if (ai.honkT > 4 && this.audio) { this.audio.honkAt(pos, 0.5 + Math.random() * 0.4); ai.honkT = -3 - Math.random() * 4; }
     } else ai.honkT = Math.min(ai.honkT, 0);
     if (vt > 3 && car.speed < 0.6) { ai.stuckT += dt;
       // 袋小路で動けなくなった車は、残骸にして道をふさがず、離れて見えないときに片づける
       if (ai.stuckT > 5 && !this.avoid?.(pos.x, pos.z, 60) && (pos.x - player.body.pos.x) ** 2 + (pos.z - player.body.pos.z) ** 2 > 3600) { const g = roadQuery(pos.x, pos.z, 12), k = g && segAt(g.a, g.i, g.s); if (g && (trapped(g.a, g.i, k, 1) || trapped(g.a, g.i, k, -1))) ai.gone = true; }
       if (ai.stuckT > 12) ai.state = 'wreck'; } else ai.stuckT = 0;
+  }
+
+  // 交差点の出口に、自分が入るだけのすき間がないか（出口の先で止まっている車と、先に向かっている車を数える）
+  exitFull(car, nd, nx, nz) {
+    const E = nd.ex; if (!E || nd.turn === 'U') return false;
+    const p = car.body.pos, my = (p.x - E.x) * E.dx + (p.z - E.z) * E.dz; let free = 1e9, used = 0; const L = this.grid ? this.nearby(nx, nz, _nearN) : [];
+    for (let pass = 0; pass < 2; pass++) {
+      for (const o of L) {
+        if (o === car || o.isFoot || !o.body.ax) continue;
+        const f = o.body.ax[2]; if (f.x * E.dx + f.z * E.dz < 0.5 || Math.abs(o.body.pos.y - p.y) > 3) continue;
+        const rx = o.body.pos.x - E.x, rz = o.body.pos.z - E.z, al = rx * E.dx + rz * E.dz; if (Math.abs(rx * E.dz - rz * E.dx) > 1.7) continue;
+        if (!pass) { if (o.speed < 2 && !this.immobile(o) && al > -3 && al < 30) free = Math.min(free, al - o.spec.geo.L / 2); }
+        else if (o.speed >= 2 && al < free && al > my + 1 && al > -30) used += o.spec.geo.L + 3;
+      }
+      if (free > 1e8) return false;
+    }
+    return free - used < car.spec.geo.L + 1.5;
+  }
+  // 道の上に置いてある車（止めた車・事故車・乗ったまま止まっている自分）
+  immobile(o, player) { return !o.isFoot && !!o.body.ax && (o.body.sleeping || o.speed < 0.4) && (o === player || !o.ai || o.ai.state !== 'drive'); }
+  // 止まっている車を追い越す: 左、だめなら右。横と先（対向車も）があいているときだけ
+  passBy(car, o, all) {
+    const ai = car.ai, p = car.body.pos, f = car.body.ax[2], l = car.body.ax[0], ol = (o.body.pos.x - p.x) * l.x + (o.body.pos.z - p.z) * l.z;
+    for (const s of [1, -1]) {
+      const t = ol + s * ((o.spec.geo.W + car.spec.geo.W) / 2 + 0.9); let ok = Math.abs(t) < 4.6;
+      if (ok && s < 0) { const x = p.x + f.x * 8 + l.x * t, z = p.z + f.z * 8 + l.z * t, q = roadQuery(x, z, 0); ok = !!q; } // 歩道へは上がらない
+      if (ok) for (const c of all) { if (c === car || c === o) continue; const rx = c.body.pos.x - p.x, rz = c.body.pos.z - p.z, al = rx * f.x + rz * f.z, la = rx * l.x + rz * l.z; if (al > -9 && al < (c.speed > 1 ? 45 : 18) && Math.abs(la - t) < 2.1) { ok = false; break; } }
+      if (ok) { ai.skip = o; ai.skipT = 6; ai.pass = t; return; }
+    }
+    ai.byT = 3; // 1 秒後にもう一度
+  }
+  // プレイヤーの車の前にも、止まっている車がいる（渋滞・信号待ちの列）
+  queued(player, all) {
+    const b = player.body, f = b.ax && b.ax[2]; if (!f) return false;
+    for (const o of all) {
+      if (o === player || !o.body.ax || o.speed > 2) continue;
+      const rx = o.body.pos.x - b.pos.x, rz = o.body.pos.z - b.pos.z, al = rx * f.x + rz * f.z;
+      if (al > 1 && al < 14 && Math.abs(rx * f.z - rz * f.x) < 2.2) return true;
+    }
+    return false;
   }
 
   // 衝突を受けた NPC

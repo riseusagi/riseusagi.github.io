@@ -19,6 +19,7 @@ import { Sea, makeWaterMaterial, WaterUnder } from './sea.js';
 import { SeaLife } from './sealife.js';
 import { Splash } from './splash.js';
 import { CarLOD } from './carlod.js';
+import { Blinkers, playerBlink } from './blinker.js';
 import { createPropGeos, createTreeGeos } from './props.js';
 import { ChunkManager, topAtW } from './chunks.js';
 import { Wreck } from './wreck.js';
@@ -316,7 +317,7 @@ void main(){
   chunks.shopOf = (cx, cz) => { const h = homePlace(); return h && h.cx === cx && h.cz === cz ? h : shopAt(cx, cz); };
   const farLand = new FarLand(scene, (x, z, ny, h, w) => chunks.groundColor(x, z, ny, h, w));
   const farCity = new FarCity(scene, chunks, M.building); // 遠くの街（LOD）: 本物と同じ形・同じ外壁
-  const carLod = new CarLOD(scene);
+  const carLod = new CarLOD(scene), blinkers = new Blinkers(scene); let blinkCar = null;
   const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(); // 前のフレームのカメラで、映らない遠くの車を描かない
   const world = new World({ ground: (x, z, y, n = true, nc) => groundAt(x, z, y, n, nc), queryStatics: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb) });
   const audio = new GameAudio();
@@ -2531,6 +2532,7 @@ void main(){
     }
     input.up = damp(input.up, up, up > input.up ? 7 : 12, dt);
     input.down = damp(input.down, down, 10, dt);
+    if (!car.special && !car.boat && !car.air) playerBlink(car, dt, !P.freeze && k('Comma'), !P.freeze && k('Period'), tgt);
     const I = car.input;
     I.up = input.up > 0.02 ? input.up : 0; I.down = input.down > 0.02 ? input.down : 0; I.steer = input.steer; I.hand = hand;
     // ギャラクシーロケット: 速いときの Space（スマホは「サイド」）は上昇（翼で飛ぶ）
@@ -2876,7 +2878,8 @@ void main(){
       if (shadowKeep) { const sc = sun.shadow.camera; _sf.setFromProjectionMatrix(_pv.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse)); }
       chunks.cull(hz, camera.position.x, camera.position.z, keepShadow);
     } else { hz.on = false; chunks.uncull(); }
-    carLod.begin(_frustum, camera.position);
+    carLod.begin(_frustum, camera.position); blinkers.begin(camera.position, realT);
+    if (blinkCar !== P.car) { if (blinkCar) { blinkCar.blink = 0; blinkCar.bk = null; } blinkCar = P.car; }
     const hideR2 = (chunks.radius + 120) ** 2;
     for (const c of all) {
       const d2 = c.body.pos.distanceToSquared(camera.position);
@@ -2890,7 +2893,7 @@ void main(){
       // 遠くの車はまとめて描く（パトカー・燃えた車・自分の車はいつもふつうのモデル）
       // impD: まとめて描きはじめる距離（画質ごと）。その手前 15m から細かい部品を外す
       const iD = Q.impD, imp = c !== P.car && !c.exploded && !c.cop && !c.boat && !c.special && !c.spec.tank && d2 > (c._imp ? (iD - 10) * (iD - 10) : iD * iD) && carLod.add(c);
-      c.setImpostor(!!imp);
+      c.setImpostor(!!imp); blinkers.add(c, d2);
       if (!imp) {
         c.setLod(d2 > (iD - 15) * (iD - 15));
         // 影は車種ごとの軽い形でまとめて描く（自分の車・改造車・特別な乗り物は本物の形で）
@@ -2898,7 +2901,7 @@ void main(){
         c.setShadow(!px); if (!px) c.setTireShadow(d2 < 28 * 28);
       }
     }
-    carLod.end();
+    carLod.end(); blinkers.end();
     updateSky(dt, realT); underwater();
     updateRain(dt);
     crowd.begin(camera.position, Math.tan(31 * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360), Q.shadow ? Q.shadowR * 1.5 : 0, fp);

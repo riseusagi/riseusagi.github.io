@@ -16,6 +16,7 @@ import { BOATS, Boat } from './boat.js';
 import { tankPose } from './net.js';
 import { makePerson, stepAnim } from './human.js';
 import { nearestRoute } from './actors.js';
+import { blinkOf } from './blinker.js';
 import { clamp } from './noise.js';
 import { applyMods, cleanMods, modsKey, packMods } from './tuning.js';
 
@@ -107,7 +108,7 @@ export class NetWorld {
       c._nsT = now; this.sentC.set(this.nid(c), now);
       const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (svcKind(c) === 1 ? 8 : 0) | (c.exploded ? 16 : 0) | ((c.heli && c.rotorK > 0.2) || (c.jet && c.thr > 0.05) ? 32 : 0)
         | (c.health < 450 ? 64 : 0) | (c.health < 100 || c.burnT > 0 ? 128 : 0) | (c.rocketOn > 0.05 ? 256 : 0) // 煙・火・ロケットの炎
-        | (c.amb ? 512 : 0) | (c.amb && c.amb.on ? 1024 : 0); // 救急車・回転灯
+        | (c.amb ? 512 : 0) | (c.amb && c.amb.on ? 1024 : 0) | ((blinkOf(c) & 3) << 11); /* ウィンカー */ // 救急車・回転灯
       const e = [this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)];
       const M = c.model; if (M && M.turret) e.push([Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, r2(M.barrel.position.z)]); // 戦車の砲塔
       if (c.mods) { if (e.length < 15) e.push(0); e.push(packMods(c.mods)); } // 改造（tuning.js）
@@ -236,7 +237,7 @@ export class NetWorld {
     b.v.copy(x.vel); b.w.set(0, 0, 0);
     b.updateDerived();
     c.speed = c.vf = x.vel.length();
-    c.lights = !!(x.f & 1); c.brake = x.f & 2 ? 1 : 0;
+    c.lights = !!(x.f & 1); c.brake = x.f & 2 ? 1 : 0; { const k = (x.f >> 11) & 3; c.blink = k === 3 ? -1 : k; }
     if (c.cop && c.cop.bar && !!(x.f & 4) !== !!c.cop.on) GM.police.setBar(c, !!(x.f & 4));
     if (c.amb) { const on = !!(x.f & 1024); if (on || c.amb.on) GM.amb.setLamps(c, on, GM.time); c.amb.on = on; }
     if ((x.f & 16) && !c.exploded) {

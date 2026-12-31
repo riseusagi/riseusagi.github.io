@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { G, cellInfo, heightAt, roadQuery, lanePoint, segExists, segAt, nodeS, lineCenter, lineClass, ROADS } from './world.js';
 import { hash01, rng, clamp } from './noise.js';
-import { findPath, navDrive, nodeXZ } from './police.js';
+import { findPath, nodeXZ } from './police.js';
 import { Vehicle } from './vehicle.js';
 import { CARS, SPORT_COLORS } from './cars.js';
 import { msShopOf } from './mslot.js';
+import { raceLine, along, matchCar, raceDrive } from './race.js';
 import { HEAVY } from './heavyjobs.js';
 
 const V = THREE.Vector3;
@@ -303,8 +304,9 @@ export class Places {
   // レース: 道の交差点をたどってコースを作る
   setupRace(J) {
     const GM = this.GM, car = GM.P.car, b = car.body, f = b.ax[2];
-    const rq = roadQuery(b.pos.x, b.pos.z, 6);
-    if (!rq) return false;
+    const rq0 = roadQuery(b.pos.x, b.pos.z, 6);
+    if (!rq0) return false;
+    const rq = { ...rq0 }; // 使い回しの入れ物なので写しておく
     const dir = rq.tx * f.x + rq.tz * f.z >= 0 ? 1 : -1;
     const k = segAt(rq.a, rq.i, rq.s);
     // 最初の交差点（前方）
@@ -359,17 +361,18 @@ export class Places {
       this.cpLook(m, j, j === cpIdx.length - 1);
       GM.scene.add(m); this.cps.push(m);
     }
+    // 走行ラインと、柱の位置の道のり
+    J.line = raceLine({ a: rq.a, i: rq.i, s: rq.s, dir }, nodes); J.cpS = []; J.ms = 0; { let s = 0; for (const i of cpIdx) { s = along(J.line, pts[i].x, pts[i].z, s, 0, 420).s; J.cpS.push(s); } } J.goalS = J.cpS[J.cpS.length - 1] - 14;
     // ライバル（後ろに並ぶ）
     const types = ['coupe', 'muscle', 'hatch'];
     J.rivals = [];
     for (let j = 0; j < 3; j++) {
-      const back = 9 + j * 8, side = j % 2 === 0 ? 1 : -1;
-      const x = b.pos.x - f.x * back + b.ax[0].x * side * 1.8, z = b.pos.z - f.z * back + b.ax[0].z * side * 1.8;
+      const back = 9 + j * 8, q = J.line.P[Math.max(0, Math.round((45 - back) / 3))], o = j % 2 ? Math.min(1.2, q.rt) : -Math.min(1.2, q.lt), x = q.x - q.dz * o, z = q.z + q.dx * o; // ラインの上に少し左右へずらして並べる
       const t = types[j];
       const c = new Vehicle(t, CARS[t], { color: SPORT_COLORS[(j * 3 + 1) % SPORT_COLORS.length], scene: GM.scene, plateTex: GM.M.plateTex, darkRims: true });
-      c.spawn(x, heightAt(x, z), z, Math.atan2(f.x, f.z), 0);
+      c.spawn(x, heightAt(x, z), z, Math.atan2(q.dx, q.dz), 0);
       GM.world.add(c.body);
-      c.keep = true; c.assist.steer = false; c.rival = { vmax: 31 + j * 2.5 + Math.random() * 3, done: false, ci: 0 };
+      c.keep = true; c.assist.steer = false; matchCar(c, car, j); c.rival.s = along(J.line, x, z, 45 - back, 30, 30).s;
       this.jobCars.push(c); J.rivals.push(c);
     }
     GM.P.freeze = 1;
@@ -474,21 +477,17 @@ export class Places {
       }
       for (let j = J.ci; j < Math.min(J.ci + 2, J.cp.length); j++) this.cpLook(this.cps[j], j - J.ci, j === J.cp.length - 1);
     }
+    // 自分の道のり: 通った柱と次の柱のあいだで、ラインに沿って測る（直線距離だと、曲がり角で順位がずれる）
+    { const lo = J.ci ? J.cpS[J.ci - 1] - 15 : 0, hi = J.cpS[J.ci]; J.ms = clamp(along(J.line, fp.x, fp.z, lo, 0, hi - lo).s, lo, hi); }
     // ライバル
+    const racers = [...J.rivals, P.car];
     for (const c of J.rivals) {
       if (c.rival.done) { c.input.up = 0; c.input.down = 1; continue; }
-      navDrive(c, pts, dt, { vmax: c.rival.vmax, avoid: GM.traffic.cars });
-      const ni = c.nav ? c.nav.i : 0;
-      while (c.rival.ci < J.cp.length && ni >= J.cp[c.rival.ci]) c.rival.ci++;
-      if (c.rival.ci >= J.cp.length) c.rival.done = true;
-      // 大きく遅れたら追いつかせる（ラバーバンド）
-      const ahead = c.rival.ci - J.ci;
-      c.rival.vmax = clamp(c.rival.vmax + (ahead < 0 ? 0.6 : ahead > 1 ? -0.6 : 0) * dt, 26, 44);
+      raceDrive(c, J.line, dt, J.ms, racers);
+      if (c.rival.s >= J.goalS) c.rival.done = true;
     }
     // 順位
-    const prog = (ci, pos) => { const q = pts[J.cp[Math.min(ci, J.cp.length - 1)]]; return ci * 1e5 - Math.hypot(q.x - pos.x, q.z - pos.z); };
-    const me = prog(J.ci, fp);
-    let place = 1; for (const c of J.rivals) if (c.rival.done || prog(c.rival.ci, c.body.pos) > me) place++;
+    let place = 1; for (const c of J.rivals) if (c.rival.done || c.rival.s > J.ms) place++;
     J.info = `${place} 位 / 4　チェックポイント ${J.ci} / ${J.cp.length}`;
     J.target = { x: cq.x, z: cq.z, col: 0xb06aff, r: 6, label: 'チェックポイント' };
     const c2 = pts[J.cp[J.ci + 1]]; J.target2 = c2 ? { x: c2.x, z: c2.z, col: 0x5fd0ff } : null; // 次の次（地図の印）
