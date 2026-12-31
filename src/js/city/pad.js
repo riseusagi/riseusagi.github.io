@@ -18,7 +18,7 @@ const LAY = {
   menu: { 0: A, 1: B, 2: X, 3: Y, 4: LB, 5: RB, 7: RT, 8: LT, 9: START, 10: L3 },
 };
 // 右の Joy-Con は文字があるので、A ジャンプ・B しゃがむ・X 操作・Y 乗る に合わせる
-LAY.slm = { ...LAY.sl, 8: LB };
+LAY.slm = { ...LAY.sl, 5: RT, 7: LT, 8: LB }; // 機体は視点を動かしながら撃てるように
 const layR = { mech: { ...LAY.mech, 1: X, 2: B }, base: { ...LAY.base, 1: X, 2: B }, menu: { ...LAY.menu, 1: X, 2: B } };
 const hand = (g) => (/057e.*2006|joy-?con \(?l\)?(?!\w|\+|\/)/i.test(g.id) ? 'L' : /057e.*2007|joy-?con \(?r\)?(?!\w)/i.test(g.id) ? 'R' : '');
 // 乗り物ごとの割り当て。h 押している間のキー、p 押した瞬間のキー、l / r マウスの左・右
@@ -37,10 +37,10 @@ const LS = '左スティック', RS = '右スティック';
 const WORD = {
   foot: { 'W/S': LS, 'A/D': LS, 'A/D/S': LS, WASD: LS, Space: A, Shift: '倒しきると', 左クリック: RT, 右クリック: LT, マウス: RS, F: Y, E: X, R: X, C: B, Q: RB, G: LB, Tab: BACK },
   car: { 'W/S': [RT, LT], 'A/D': LS, 'A/D/S': LS, WASD: LS, 'Space/Shift': [RB, LB], Space: RB, Shift: LB, 左クリック: A, 右クリック: B, マウス: RS, W: RT, S: LT, F: Y, E: X, R: X, V: UP, B: LEFT, C: R3, H: B, Tab: BACK },
-  mech: { WASD: LS, 'W/S': LS, 'A/D': LS, Space: RB, Shift: '倒しきると', 左クリック: RT, 右クリック: R3, マウス: RS, S: 'スティック下', F: Y, E: LT, R: A, Q: LB, C: LB, X: RIGHT, Z: B, V: UP, Tab: BACK },
+  mech: { 右クリックで構えて左クリック: X, WASD: LS, 'W/S': LS, 'A/D': LS, Space: RB, Shift: '倒しきると', 左クリック: RT, 右クリック: R3, マウス: RS, S: 'スティック下', F: Y, E: LT, R: A, Q: LB, C: LB, X: RIGHT, Z: B, V: UP, Tab: BACK },
 };
-WORD.raf = { ...WORD.mech, Shift: LB, 右クリック: LT }; WORD.pass = WORD.photo = WORD.free = WORD.foot;
-const TOK = /WASD|W\/S|A\/D\/S|A\/D|Space\/Shift|Space|Shift|左クリック|右クリック|マウス|Tab|(?<![\p{L}0-9\-.])[A-Z](?![A-Za-z0-9\-])/gu;
+WORD.raf = { ...WORD.mech, 右クリックで構えて左クリック: undefined, Shift: LB, 右クリック: LT }; WORD.pass = WORD.photo = WORD.free = WORD.foot;
+const TOK = /右クリックで構えて左クリック|WASD|W\/S|A\/D\/S|A\/D|Space\/Shift|Space|Shift|左クリック|右クリック|マウス|Tab|(?<![\p{L}0-9\-.])[A-Z](?![A-Za-z0-9\-])/gu;
 const LETTER = /^[A-Z]$/;
 
 export class Pad {
@@ -105,8 +105,8 @@ export class Pad {
   text(t, soft) {
     if (!this.on || typeof t !== 'string') return t;
     const w = WORD[this.api.mode()] || WORD.foot, nm = (v) => (this.one && v === LS ? 'スティック' : this.one && v === RS ? 'SL＋スティック' : Array.isArray(v) ? v.map((b) => this.name(b)).join('/') : typeof v === 'number' ? this.name(v) : v);
-    if (this.api.mode() === 'mech') t = t.replace(/右クリックで構えて左クリック/g, this.name(X));
     return t.replace(/Space で(、?)パラシュート/g, (_, c) => `${this.name(A)} で${c}パラシュート`).replace(TOK, (k, i, s) => {
+      if (k.length > 9 && w[k] === undefined) return `${nm(w.右クリック)}で構えて${nm(w.左クリック)}`;
       if (w[k] === undefined || (soft && LETTER.test(k) && !/^ (で|を|キー|長押し)/.test(s.slice(i + 1)))) return k;
       if (/^(ビ|メ|十)/.test(s.slice(i - 1, i))) return k;
       return nm(w[k]);
