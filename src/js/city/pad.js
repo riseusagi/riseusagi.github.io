@@ -5,7 +5,7 @@ const [A, B, X, Y, LB, RB, LT, RT, BACK, START, L3, R3, UP, DOWN, LEFT, RIGHT] =
 const NAMES = {
   xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'ビュー', 'メニュー', 'L3', 'R3', '十字上', '十字下', '十字左', '十字右'],
   ps: ['×', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'クリエイト', 'オプション', 'L3', 'R3', '十字上', '十字下', '十字左', '十字右'],
-  nin: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '－', '＋', 'L3', 'R3', '十字上', '十字下', '十字左', '十字右'],
+  nin: ['A', 'B', 'X', 'Y', 'L', 'R', 'ZL', 'ZR', '－', '＋', 'L3', 'R3', '十字上', '十字下', '十字左', '十字右'],
 };
 // Joy-Con 1 本の横持ち（レールが上）。ブラウザは横向きに直して渡す: 0 下・1 右・2 左・3 上、4 SL、5 SR、6 ZL / 7 ZR、8 L / R、9 －/＋、10 スティック押し
 // スティックが 1 本でボタンも足りないので、SL を押している間は別の割り当て（スティックは視点、4 つのボタンは十字）になる
@@ -16,6 +16,8 @@ const LAY = {
   sl: { 0: DOWN, 1: RIGHT, 2: LEFT, 3: UP, 5: RB, 7: LB, 8: BACK, 9: START, 10: R3 },
   menu: { 0: A, 1: B, 2: X, 3: Y, 4: LB, 5: RB, 7: RT, 8: LT, 9: START, 10: L3 },
 };
+// 右の Joy-Con は文字があるので、A ジャンプ・B しゃがむ・X 操作・Y 乗る に合わせる
+const layR = { base: { ...LAY.base, 1: X, 2: B }, menu: { ...LAY.menu, 1: X, 2: B } };
 const hand = (g) => (/057e.*2006|joy-?con \(?l\)?(?!\w|\+|\/)/i.test(g.id) ? 'L' : /057e.*2007|joy-?con \(?r\)?(?!\w)/i.test(g.id) ? 'R' : '');
 // 乗り物ごとの割り当て。h 押している間のキー、p 押した瞬間のキー、l / r マウスの左・右
 const MAP = {
@@ -58,11 +60,12 @@ export class Pad {
   name(b) {
     if (!this.one) return (NAMES[this.style] || NAMES.xbox)[b];
     const T = ONE[this.one], f = (l) => { const k = Object.keys(l).find((i) => l[i] === b); return k === undefined ? null : T[k]; }, m = this.api.mode();
-    return f(this.nameLay || (m === 'car' ? LAY.car : LAY.base)) || `SL＋${f(LAY.sl) || ''}`;
+    return f(this.lays(this.nameLay || (m === 'car' ? LAY.car : LAY.base))) || `SL＋${f(LAY.sl) || ''}`;
   }
-  // 決定・戻る: 任天堂の並びでは右のボタンが決定
-  get ok() { return this.style === 'nin' ? B : A; }
-  get no() { return this.style === 'nin' ? A : B; }
+  lays(l) { return this.one !== 'R' ? l : l === LAY.base ? layR.base : l === LAY.menu ? layR.menu : l; }
+  // 決定・戻る: A と B。文字のない左の Joy-Con 1 本は、右のボタンが決定
+  get ok() { return this.one === 'L' ? B : A; }
+  get no() { return this.one === 'L' ? A : B; }
   // どのコントローラーかを見分ける（設定でボタンの表示を選んでいれば、そちら）
   detect(g, pair) {
     const f = this.GM.CS.opt.padSty, id = g.id, one = pair ? '' : hand(g);
@@ -75,11 +78,11 @@ export class Pad {
     const V = new Array(16).fill(0), ax = [0, 1, 2, 3].map((i) => g.axes[i] || 0);
     if (pair) { // 左右が別々に見えるブラウザ: 横持ち用に回された向きを戻して 1 つにする
       const [l, r] = pair, put = (p, m) => { for (const i in m) V[m[i]] = raw(p, +i); };
-      put(l, { 0: LEFT, 1: DOWN, 2: UP, 3: RIGHT, 6: LT, 8: LB, 9: BACK, 10: L3 }); put(r, { 0: B, 1: Y, 2: A, 3: X, 7: RT, 8: RB, 9: START, 10: R3 });
+      put(l, { 0: LEFT, 1: DOWN, 2: UP, 3: RIGHT, 6: LT, 8: LB, 9: BACK, 10: L3 }); put(r, { 0: A, 1: X, 2: B, 3: Y, 7: RT, 8: RB, 9: START, 10: R3 });
       return { V, ax: [-(l.axes[1] || 0), l.axes[0] || 0, r.axes[1] || 0, -(r.axes[0] || 0)] };
     }
     if (this.one) {
-      const md = this.api.mode(), sl = !menu && raw(g, 4) > 0.5, lay = menu ? LAY.menu : sl ? LAY.sl : md === 'car' ? LAY.car : LAY.base;
+      const md = this.api.mode(), sl = !menu && raw(g, 4) > 0.5, lay = this.lays(menu ? LAY.menu : sl ? LAY.sl : md === 'car' ? LAY.car : LAY.base);
       for (let i = 0; i < 11; i++) { // 押した時の割り当てのまま、離すまで変えない
         const v = i === 7 ? Math.max(raw(g, 6), raw(g, 7)) : i === 6 ? 0 : raw(g, i);
         if (v > 0.5) { if (this.lat[i] === undefined) this.lat[i] = lay[i] ?? -1; if (this.lat[i] >= 0) V[this.lat[i]] = 1; } else delete this.lat[i];
@@ -92,6 +95,7 @@ export class Pad {
       V[UP] = V[DOWN] = V[LEFT] = V[RIGHT] = 0; const h = g.axes.length >= 10 ? g.axes[9] : 9;
       if (h >= -1.05 && h <= 1.05) { const n = Math.round((h + 1) * 3.5); V[UP] = n === 7 || n <= 1 ? 1 : 0; V[RIGHT] = n >= 1 && n <= 3 ? 1 : 0; V[DOWN] = n >= 3 && n <= 5 ? 1 : 0; V[LEFT] = n >= 5 && n <= 7 ? 1 : 0; }
     }
+    if (this.style === 'nin') { [V[A], V[B]] = [V[B], V[A]]; [V[X], V[Y]] = [V[Y], V[X]]; } // 任天堂は A と B・X と Y の場所が逆。場所ではなく、書いてある文字に合わせる
     return { V, ax };
   }
   // 案内の文を、いまの割り当てのボタン名に。soft: お知らせ・チャットも通る所なので、1 文字のキーは「F で」の形だけ
