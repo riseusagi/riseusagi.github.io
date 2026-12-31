@@ -876,6 +876,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-found button { border: 0; border-radius: 8px; background: none; color: #fff; font-family: var(--sans); cursor: pointer; }
 .oc-found button:hover, .oc-found button:focus-visible { background: rgba(255,255,255,.12); }
 .oc-hit { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left; font-size: 15px; }
+.oc-hit u { flex: none; min-width: 24px; padding: 2px 0; border-radius: 12px; background: #ffe14a; color: #111; text-align: center; text-decoration: none; font-weight: 900; font-size: 13.5px; }
 .oc-hit b { flex: none; max-width: 60%; }
 .oc-hit span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #9fabc2; font-size: 12.5px; }
 .oc-hit em { flex: none; color: #ffd24a; font-style: normal; font-weight: 700; font-size: 13.5px; }
@@ -885,6 +886,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-mapbar button { background: rgba(10,14,22,.8); }
 .oc-legend { position: absolute; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 16px); padding: 6px 10px; border-radius: 10px; background: rgba(10,14,22,.78); font-size: 11.5px; color: #cfd6e6; pointer-events: none; }
 .oc-legend i { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 4px; border-radius: 50%; color: #111; font: 700 11px var(--sans); font-style: normal; vertical-align: -4px; }
+.oc-mapbox.finding .oc-legend { display: none; }
 .oc-maphint { position: absolute; left: 10px; top: 10px; margin: 0; padding: 4px 8px; border-radius: 8px; background: rgba(10,14,22,.7); font-size: 11.5px; color: #aab4c8; pointer-events: none; max-width: 46%; }
 /* タイトル */
 .oc-title { max-width: 520px; color: #fff; }

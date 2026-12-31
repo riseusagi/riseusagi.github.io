@@ -288,6 +288,25 @@ export class UI {
     c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(-3, -9, -10, -13, -10, -21); c.arc(0, -21, 10, Math.PI, 0); c.bezierCurveTo(10, -13, 3, -9, 0, 0); c.closePath(); c.stroke(); c.fill();
     c.fillStyle = '#fff'; c.beginPath(); c.arc(0, -21, 4, 0, Math.PI * 2); c.fill(); c.restore();
   }
+  // 検索で出た候補: 一覧と同じ番号の大きな印。一覧を出している間は、ほかの印と写真を暗くして目立たせる
+  marks(c, s, W, H) {
+    const F = this.found, B = this.bigMap; if (!F || !F.length) return;
+    const k = W / (this.bigMapCv.clientWidth || W), u = Math.min(1, (performance.now() - this._foundT) / 700), pop = 1 + 0.5 * Math.sin(u * Math.PI) * (1 - u);
+    if (this.foundDim) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = 'rgba(5,9,18,0.5)'; c.fillRect(0, 0, W, H); c.restore(); }
+    for (let i = F.length - 1; i >= -1; i--) { // 近い候補ほど上に。指している候補はいちばん上に大きく
+      const j = i < 0 ? this.foundHot : i, o = F[j]; if (!o || (i >= 0 && j === this.foundHot)) continue;
+      if (Math.abs(o.x - B.cx) * s > W || Math.abs(o.z - B.cz) * s > H) continue;
+      const q = k * pop * (i < 0 ? 1.35 : 1) / s;
+      c.save(); c.translate(o.x, o.z); c.rotate(-this._rot || 0); c.scale(q, q);
+      c.fillStyle = 'rgba(255,225,74,0.28)'; c.beginPath(); c.arc(0, 0, 21, 0, Math.PI * 2); c.fill();
+      if (u < 1) { c.strokeStyle = `rgba(255,225,74,${1 - u})`; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, 16 + u * 30, 0, Math.PI * 2); c.stroke(); }
+      c.fillStyle = '#0a0e16'; c.beginPath(); c.arc(0, 0, 15.5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#ffe14a'; c.beginPath(); c.arc(0, 0, 14, 0, Math.PI * 2); c.fill();
+      c.fillStyle = o.col; c.beginPath(); c.arc(0, 0, 10.5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#111'; c.font = `900 ${j < 9 ? 15 : 12}px "Noto Sans JP", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(j + 1, 0, 0.8); c.restore();
+    }
+    const wp = this.GM.places.waypoint; if (wp && F.some((o) => o.x === wp.x && o.z === wp.z)) this.pin(c, wp.x, wp.z, '#ff5ad8', s, 1, 1.4 * k); // 選んだ候補には目印の針を重ねる
+  }
   overlays(c, s, near) {
     const GM = this.GM, P = GM.P, pl = GM.places;
     // GPS の道すじ
@@ -502,7 +521,7 @@ export class UI {
   }
   mapTab(body) {
     const GM = this.GM, B = this.bigMap, fp = GM.focusPos();
-    B.cx = fp.x; B.cz = fp.z;
+    B.cx = fp.x; B.cz = fp.z; this.found = null; this.foundHot = -1;
     body.innerHTML = `<div class="oc-mapwrap"><form class="oc-find"><input type="search" name="q" placeholder="検索（ダイナー、武器屋、駅、地名など）" autocomplete="off" spellcheck="false" maxlength="30" aria-label="地図を検索"><div class="oc-found" hidden></div></form><div class="oc-mapbox"><canvas class="oc-bigmap"></canvas>
       <div class="oc-mapbar"><button type="button" data-z="1">＋</button><button type="button" data-z="-1">－</button><button type="button" data-c>自分</button><button type="button" data-n></button><button type="button" data-w>目印を消す</button></div>
       <div class="oc-legend">${Object.values(SHOPS).map((s) => `<span><i style="background:${s.col}">${s.icon}</i>${s.name}</span>`).join('')}</div>
@@ -530,6 +549,8 @@ export class UI {
       const r = cv.getBoundingClientRect(), k = cv.width / r.width, px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k;
       down = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, cx: B.cx, cz: B.cz, old: GM.places.waypoint, tol: ev.pointerType === 'mouse' ? 5 : 14 }; moved = false; try { cv.setPointerCapture(ev.pointerId); } catch { /* もう離れた */ }
       GM.places.waypoint = { x: B.cx - (px - cv.width / 2) / B.scale, z: B.cz - (py - cv.height / 2) / B.scale, col: 0xff5ad8, r: 4, label: '目印' };
+      const rr = 20 * k / B.scale, hit = (this.found || []).filter((o) => Math.hypot(o.x - GM.places.waypoint.x, o.z - GM.places.waypoint.z) < rr).sort((a, b) => Math.hypot(a.x - GM.places.waypoint.x, a.z - GM.places.waypoint.z) - Math.hypot(b.x - GM.places.waypoint.x, b.z - GM.places.waypoint.z))[0];
+      if (hit) Object.assign(GM.places.waypoint, { x: hit.x, z: hit.z, label: hit.name }); // 検索の印を押したら、その場所にぴったり刺す
       this._pinT = performance.now(); drop();
     });
     cv.addEventListener('pointermove', (ev) => {
@@ -552,21 +573,33 @@ export class UI {
   // 検索欄: 選ぶと目印を刺して、そこを地図に出す
   mapFind(body) {
     const GM = this.GM, B = this.bigMap, S = (this.finder ||= new MapSearch(GM)), form = body.querySelector('.oc-find'), inp = form.elements.q, box = form.querySelector('.oc-found'); let L = [], t = 0;
-    const go = (o) => { if (!o) return; GM.places.waypoint = { x: o.x, z: o.z, col: 0xff5ad8, r: 4, label: o.name }; B.cx = o.x; B.cz = o.z; B.scale = Math.max(B.scale, 0.35); box.hidden = true; inp.blur(); GM.places.aim(); this.drawBig(); };
+    const go = (o) => { if (!o) return; GM.places.waypoint = { x: o.x, z: o.z, col: 0xff5ad8, r: 4, label: o.name }; B.cx = o.x; B.cz = o.z; B.scale = Math.max(B.scale, 0.35); hide(); GM.places.aim(); this.drawBig(); };
     const km = (d) => (d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`);
+    const hide = () => { box.hidden = true; this.foundDim = false; this.foundHot = -1; inp.blur(); };
+    const pop = () => { if (!inp.isConnected) return; this.drawBig(); if (performance.now() - this._foundT < 720) requestAnimationFrame(pop); };
+    // 自分と近い候補（最大 5 つ。飛びぬけて遠いものは除く）が、一覧に隠れない所に入るように地図を合わせる
+    const fit = () => {
+      const cv = this.bigMapCv; if (!cv || !L.length) return; const r = cv.getBoundingClientRect(), k = cv.width / r.width, f = GM.focusPos(), D = L.map((o) => o.d).sort((a, b) => a - b), lim = Math.max(1200, D[0] * 2.5);
+      const P = [f, ...L.filter((o) => o.d <= lim).sort((a, b) => a.d - b.d).slice(0, 5)], X = P.map((o) => o.x), Z = P.map((o) => o.z), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z);
+      const top = Math.max(0, Math.min(box.getBoundingClientRect().bottom - r.top, r.height - 90)), h = r.height - top, m = Math.min(30, h * 0.2);
+      B.scale = Math.max(0.014, Math.min(0.6, (r.width - m * 2) * k / Math.max(1, x1 - x0), (h - m * 2) * k / Math.max(1, z1 - z0)));
+      B.cx = (x0 + x1) / 2; B.cz = (z0 + z1) / 2 + top / 2 * k / B.scale;
+    };
     const show = () => {
-      const q = inp.value.trim(); box.hidden = false; box.scrollTop = 0;
-      if (!q) { box.innerHTML = `<div class="oc-quick">${QUICK.map((c, i) => `<button type="button" data-q="${i}"><i style="background:${c.col}">${c.icon}</i>${c.name}</button>`).join('')}</div>`; box.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { inp.value = QUICK[b.dataset.q].name; show(); }; }); return; }
-      L = S.find(q);
-      box.innerHTML = L.map((o, i) => `<button type="button" class="oc-hit" data-i="${i}"><i style="background:${o.col}">${o.icon}</i><b>${esc(o.name)}</b><span>${esc(o.sub)}</span><em>${o.dir} ${km(o.d)}</em></button>`).join('') || `<p class="oc-note">${S.names ? '見つかりません' : '地名を読みこみ中…'}</p>`;
-      box.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => go(L[b.dataset.i]); });
+      const q = inp.value.trim(); box.hidden = false; box.scrollTop = 0; this.foundHot = -1; this.found = null; this.foundDim = false; box.style.maxHeight = '';
+      if (!q) { this.drawBig(); box.innerHTML = `<div class="oc-quick">${QUICK.map((c, i) => `<button type="button" data-q="${i}"><i style="background:${c.col}">${c.icon}</i>${c.name}</button>`).join('')}</div>`; box.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { inp.value = QUICK[b.dataset.q].name; show(); }; }); return; }
+      L = S.find(q); this.found = L; this.foundDim = L.length > 0; this._foundT = performance.now();
+      if (this.bigMapCv) box.style.maxHeight = Math.max(118, Math.round(this.bigMapCv.clientHeight * 0.5)) + 'px'; // 下に地図が見えるように
+      box.innerHTML = L.map((o, i) => `<button type="button" class="oc-hit" data-i="${i}"><u>${i + 1}</u><i style="background:${o.col}">${o.icon}</i><b>${esc(o.name)}</b><span>${esc(o.sub)}</span><em>${o.dir} ${km(o.d)}</em></button>`).join('') || `<p class="oc-note">${S.names ? '見つかりません' : '地名を読みこみ中…'}</p>`;
+      box.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => go(L[b.dataset.i]); b.onpointerenter = b.onfocus = () => { this.foundHot = Number(b.dataset.i); this.drawBig(); }; });
+      fit(); pop();
     };
     const load = () => { if (!inp.isConnected) return; if (S.index()) { if (inp.value.trim() && !box.hidden) show(); } else setTimeout(load, 16); };
     inp.onfocus = () => { show(); if (!S.names) load(); };
     inp.oninput = () => { clearTimeout(t); t = setTimeout(show, 140); };
-    inp.onkeydown = (e) => { if (e.key === 'Escape') { box.hidden = true; inp.blur(); } };
+    inp.onkeydown = (e) => { if (e.key === 'Escape') { hide(); this.drawBig(); } };
     form.onsubmit = (e) => { e.preventDefault(); clearTimeout(t); show(); if (inp.value.trim()) go(L[0]); };
-    body.querySelector('.oc-bigmap').addEventListener('pointerdown', () => { box.hidden = true; inp.blur(); }, true);
+    body.querySelector('.oc-bigmap').addEventListener('pointerdown', hide, true);
   }
   drawBig() {
     const cv = this.bigMapCv; if (!cv) return;
@@ -588,6 +621,7 @@ export class UI {
     if (s > 0.1) for (let dz = -rr; dz <= rr; dz++) for (let dx = -rr; dx <= rr; dx++) { const sh = shopAt(ccx + dx, ccz + dz); if (sh) list.push(sh); }
     const home = homePlace(); if (home) list.push(home);
     this.overlays(c, s, list);
+    this.marks(c, s, W, H); cv.parentNode.classList.toggle('finding', !!(this.found && this.found.length)); // 候補が隠れないよう、検索中は凡例を出さない
     // 自分
     const fp = GM.focusPos();
     this.blip(c, fp.x, fp.z, '#ffffff', 7, s, '●');
