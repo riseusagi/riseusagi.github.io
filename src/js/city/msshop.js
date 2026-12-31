@@ -58,7 +58,12 @@ export class MsShops {
     const L = this.on.get(k).L, q = this.open(L), { x, y, z } = q, inside = (o, r) => Math.abs(o.x - x) < r && Math.abs(o.z - z) < r;
     for (const m of GM.police.mechs) if (m.own && m.empty && !m.pilot && inside(m.pos, H + 4)) m.gone = true; // 前に買った機体が乗ったまま
     for (const c of GM.allCars()) if (inside(c.body.pos, H + 2)) { const dx = c.body.pos.x - x, dz = c.body.pos.z - z, l = Math.hypot(dx, dz) || 1; c.body.v.set(dx / l * 14, 5, dz / l * 14); }
-    const m = make(x, z, L.yaw + Math.PI); /* 店の前にいる人の方を向く */ m.pos.set(x, y - DEEP, z); m.rise = () => {}; this.job = { k, q, m, t: 0, s: 0 };
+    const m = make(x, z, L.yaw + Math.PI); /* 店の前にいる人の方を向く */ m.pos.set(x, y - DEEP, z); m.state = 'walk';
+    const J = this.job = { k, q, m, t: 0, s: 0, off: 0 };
+    m.rise = (dt) => { // 昇る間も、駐機中と同じ立ち方にする: 地上に立っているものとして姿勢を計算し、高さだけ台に合わせる
+      if (!m.ready) return; const h = m.pos.y; m.pos.set(x, y, z); m.update(dt);
+      J.off = m.m.root.position.y - y; m.pos.set(x, h, z); m.m.root.position.y = h + J.off;
+    };
     GM.faceView(Math.atan2(x - p.x, z - p.z), -0.1); return true;
   }
   layer(m, k) { if (m.m) m.m.root.traverse((o) => { if (o.isMesh) o.renderOrder = k; }); }
@@ -71,7 +76,7 @@ export class MsShops {
     const s = ease(clamp(J.t / TS, 0, 1)), o = ease(clamp((J.t - TS) / TO, 0, 1)), k = ease(clamp((J.t - TS - TO) / TU, 0, 1)), h = -DEEP * (1 - k);
     if (o < 1 || !J.op) { for (const d of q.doors) { d.userData.move(o * H, -SINK * s); d.visible = o < 1; } J.op = o >= 1; }
     q.lift.position.y = h; m.pos.set(x, y + h, z);
-    if (m.ready) { if (!J.lay) { J.lay = true; this.layer(m, -2); } m.m.root.position.copy(m.pos); m.m.root.rotation.set(0, m.yaw, 0); }
+    if (m.ready) { if (!J.lay) { J.lay = true; this.layer(m, -2); } m.m.root.position.y = m.pos.y + J.off; }
     const P = GM.P; if (!P.car && !P.mech && P.pos.y < y + 6) { const dx = P.pos.x - x, dz = P.pos.z - z, r = H + 0.6; if (Math.abs(dx) < r && Math.abs(dz) < r) { if (Math.abs(dx) > Math.abs(dz)) P.pos.x = x + Math.sign(dx) * r; else P.pos.z = z + Math.sign(dz) * r; } } // 穴の上に立たせない
     if (k >= 1) { this.finish(); A.servo(q, 2.4); GM.camShake(0.3); }
   }

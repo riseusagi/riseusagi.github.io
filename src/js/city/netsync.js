@@ -504,7 +504,7 @@ export class NetSync {
     this.mPend = null;
     const raf = m.k === 2, q = MS_KEYS[m.k - 10] ? new Ms(GM, MS_KEYS[m.k - 10], m.p[0], m.p[2], m.p[1]) : m.k === 3 ? new F91(GM, m.p[0], m.p[2], m.p[1]) : raf ? new Raf(GM, m.p[0], m.p[2], m.p[1]) : new Mech(GM, m.p[0], m.p[2]);
     q.pos.y = m.p[1]; q.yaw = num(m.yaw) ? m.yaw : 0; q.hp = clamp(Number(m.hp) || 4200, 1, raf ? 12000 : m.k === 3 || q.isMs ? q.maxHp : 4200);
-    q.state = 'walk'; q.empty = true; q.leave = false;
+    q.state = 'walk'; q.empty = true; q.leave = false; q.noSell = true; // もとはほかの人の機体なので売れない
     GM.police.mechs.push(q);
     // 形を読みこんだら乗る（近くにいて、ほかの物に乗っていなければ）
     let tries = 0;

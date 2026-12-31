@@ -63,6 +63,7 @@ import { F91 } from './f91.js';
 import { Ms, MS } from './ms7.js';
 import { MS_INFO, msCredit } from './msmodel.js';
 import { MECH_NAME, mechKey, mechH, cleanMsList } from './msreg.js';
+import { msSellPrice } from './mslot.js';
 import { Mech } from './mech.js';
 import { Places, shopAt, homePlace } from './places.js';
 import { MsShops } from './msshop.js';
@@ -626,7 +627,7 @@ void main(){
   GM.registerMech = (m) => {
     const L = CS.ms ||= [];
     if (L.length >= 12) { ui.toast('登録できるのは 12 機まで（スマホで手放せます）', 2.5); return; }
-    const o = { k: mechKey(m) };
+    const o = { k: mechKey(m) }; if (m.noSell) o.n = 1;
     L.push(o); m.reg = o; ui.toast(`${MECH_NAME(o.k)} を登録した`, 2); save();
   };
   GM.buyMech = (k, price) => { // 裏武器屋（ui.js の msShop）
@@ -634,9 +635,19 @@ void main(){
     if (!GM.spend(price)) return false;
     const o = { k }; L.push(o); save(); msShops.deliver((x, z, yaw) => newMech(o, x, z, yaw)); ui.big('購入', `${MECH_NAME(k)}　スマホの「車」から呼べます`, 'ok', 3); return true;
   };
+  // 裏武器屋で売れる機体: 登録した機体（どこにあっても）と、店の近く（120m）に止めてある登録していない機体（奪ったジムなど）
+  GM.sellList = () => [
+    ...(CS.ms || []).map((o) => ({ k: o.k, o, price: o.n ? 0 : msSellPrice(o.k) })),
+    ...police.mechs.filter((m) => !m.isDom && m.ready && !m.dead && !m.gone && !m.rise && !m.netProxy && !m.pilot && m.empty && !m.reg && Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z) < 120).map((m) => ({ k: mechKey(m), m, price: m.noSell ? 0 : msSellPrice(mechKey(m)) })),
+  ];
+  GM.sellMech = (e) => {
+    if (!e.price || (e.o ? !CS.ms.includes(e.o) : e.m.gone || e.m.dead || e.m.pilot)) return false;
+    if (e.o) { CS.ms.splice(CS.ms.indexOf(e.o), 1); for (const m of police.mechs) if (m.reg === e.o && !m.netProxy) m.gone = true; } else e.m.gone = true;
+    GM.reward(e.price, `${MECH_NAME(e.k)} を売った`); return true;
+  };
   const newMech = (o, x, z, yaw) => {
     const m = o.k === 'raf' ? new Raf(GM, x, z) : o.k === 'f91' ? new F91(GM, x, z) : o.k === 'gm' ? new Mech(GM, x, z) : new Ms(GM, o.k, x, z);
-    m.yaw = yaw; m.empty = true; m.healed = true; m.own = true; m.reg = o; police.mechs.push(m); return m;
+    m.yaw = yaw; m.empty = true; m.healed = true; m.own = true; m.reg = o; m.noSell = !!o.n; police.mechs.push(m); return m;
   };
   GM.callMech = (i) => {
     const o = (CS.ms || [])[i]; if (!o) return;
@@ -840,7 +851,7 @@ void main(){
   const callMs = (k) => { // 1 機だけ: もう一度入れると、だれも乗っていないのを呼び直す
     if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
     for (const m of police.mechs) if (m.msk === k && !m.pilot) m.gone = true;
-    const s = beside(18), m = new Ms(GM, k, s.x, s.z), I = MS_INFO[k]; m.yaw = s.yaw + Math.PI;
+    const s = beside(18), m = new Ms(GM, k, s.x, s.z), I = MS_INFO[k]; m.noSell = true; m.yaw = s.yaw + Math.PI;
     police.mechs.push(m); ui.big(I.name, msCredit(I), '', 3.5);
     return `${I.name} が降りてくる`;
   };
@@ -979,14 +990,14 @@ void main(){
     '5FDFA1': () => { // ラフレシア（raf.js）。1 機だけ: もう一度入れると、だれも乗っていないのをここへ呼び直す
       if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
       for (const m of police.mechs) if (m.isRaf && !m.pilot) m.gone = true;
-      const s = beside(26), m = new Raf(GM, s.x, s.z); m.yaw = s.yaw + Math.PI;
+      const s = beside(26), m = new Raf(GM, s.x, s.z); m.noSell = true; m.yaw = s.yaw + Math.PI;
       police.mechs.push(m); ui.big('ラフレシア', '尾の先の下へ行って乗りこめ', '', 3.5);
       return 'ラフレシアが現れた';
     },
     '6AB7AB': () => { // F91（f91.js）。1 機だけ: もう一度入れると、だれも乗っていないのを呼び直す
       if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
       for (const m of police.mechs) if (m.isF91 && !m.pilot) m.gone = true;
-      const s = beside(16), m = new F91(GM, s.x, s.z); m.yaw = s.yaw + Math.PI;
+      const s = beside(16), m = new F91(GM, s.x, s.z); m.noSell = true; m.yaw = s.yaw + Math.PI;
       police.mechs.push(m); ui.big('F91', '3D モデル: JUSTGAME（CC BY 4.0・改変）', '', 3.5);
       return 'F91 が降りてくる';
     },

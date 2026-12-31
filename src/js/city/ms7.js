@@ -622,7 +622,7 @@ export class Ms extends Mech {
       if (sl || (gf && gf.go)) { hx = q > 0 ? 0.7 : -0.45; kx = q > 0 ? -0.75 : -0.35; fx = Q.air ? -0.2 : -(hx + kx) * 0.8; }
       if (gf && !gf.go) { hx = q > 0 ? 0.3 : -0.35; kx = -0.4; fx = -(hx + kx) * 0.9; }
       if (kick && q < 0) { hx = 1.75 - 1.5 * u; kx = -1.9 * u; fx = 0; }
-      if (fk > 0) { hx += ((q > 0 ? -0.2 : -0.42) - hx) * fk; kx += ((q > 0 ? -0.5 : -0.3) - kx) * fk; fx += (-0.95 - fx) * fk; } // 飛行形態: 足を後ろへ流して、つま先を伸ばす
+      if (fk > 0) { hx += (-0.3 - hx) * fk; kx -= kx * fk; fx += (-0.95 - fx) * fk; } // 飛行形態: ひざを曲げず、足をまっすぐ後ろへ流して、つま先を伸ばす
       put(h, hx, 0, q * 0.02, kick ? 30 : 16); put(k, kx, 0, 0, kick ? 34 : 16); put(f, fx);
       if (kick && q < 0) continue;
       const r = R[h][0], t = r + R[k][0]; low = Math.min(low, this.L1 * (1 - Math.cos(r)) + this.L2 * (1 - Math.cos(t)));
