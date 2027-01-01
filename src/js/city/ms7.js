@@ -539,7 +539,7 @@ export class Ms extends Mech {
         if (!this.fnOut) { this.fnOut = launchFins(this, FIN_HP); this.fnAge = 0; }
         this.fnScan = (this.fnScan || 0) - dt; if (this.fnScan <= 0) { this.fnScan = 0.3; if (this.fnLock && !lockAlive(this, this.fnLock, 1600)) { const o = this.fnLock.o; this.fnLock = null; GM.toast(o.dead || o.exploded || o.down || o.state === 'dead' ? '目標を撃破' : '目標を見失った', 1.4); } }
         if (C.maxH) { this.fnHold = (this.fnHold || 0) + dt; if (this.fnHold > 0.6 && this.fnAge > 0.8) { this.spOn = false; this.fnHold = -9; GM.toast('フィン・ファンネルを戻した', 1.4); } } else this.fnHold = 0; // 長押しで背中へ戻す
-        this.fnAge = (this.fnAge || 0) + dt; const K = this.fnLock, far = K && K.o.isRaf ? 17 : K && K.o.ifield ? K.o.ifield - 6 : 26; this.fnMode = K ? 1 : 0; // ラフレシアは I フィールドの内側へもぐりこんで撃つ
+        this.fnAge = (this.fnAge || 0) + dt; const K = this.fnLock, far = K && K.o.isRaf ? 17 : K && K.o.ifield ? K.o.ifield - 6 : 45; this.fnMode = K ? 1 : 0; // ラフレシアは I フィールドの内側へもぐりこんで撃つ
         const nf = this.fnLeft; let rk = 0;
         const home = (i, o) => (i < 4 ? B.barrier.localToWorld(o.copy(this.m.tetra[i])) : o.set(this.pos.x + Math.cos(this.yaw) * (i === 4 ? 10 : -10), this.pos.y + 13, this.pos.z - Math.sin(this.yaw) * (i === 4 ? 10 : -10))); // 守り: 4 基は四面体の頂点、残りの 2 基は機体の両わき
         this.fnOut.forEach((f, k6) => {

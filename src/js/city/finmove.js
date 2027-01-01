@@ -44,13 +44,14 @@ export function moveFin(me, f, k6, i, nf, t, far, home, age, dt) {
   const near = f.rel.length() < far + 20;
   if (!t) { home(i, f.w).sub(me.pos); if (f.at) f.rel.copy(f.w); } // 守り: 着いたあとは、その場所から離れない
   if (!f.at || t) {
-    let go = (t && near ? 75 : 210) * dt; _o.set(0, 0, 0); // この 1 コマで進む距離。加速も減速もしない
+    let go = (t && near ? 90 : 210) * dt; _o.set(0, 0, 0); // この 1 コマで進む距離。加速も減速もしない
     for (let n = 0; n < 4 && go > 1e-4; n++) {
       if (t && (f.w.x > 1e8 || f.w.distanceToSquared(f.rel) < 1e-4)) { const a = i / nf * 6.283 + me.t * 0.9 + rnd(0.9), q = far * (0.82 + Math.random() * 0.18); f.w.set(Math.cos(a) * q, 8 + rnd(9), Math.sin(a) * q); }
       _m.subVectors(f.w, f.rel); const l = _m.length(); if (l <= go) { f.rel.copy(f.w); go -= l; if (!t) { f.at = true; break; } } else { _o.copy(_m).divideScalar(l); f.rel.addScaledVector(_o, go); go = 0; }
     }
-    if (_o.lengthSq() > 0.5) { f.v.addScaledVector(_o, t && near ? 75 : 210); jet(GM, f, _o.x, _o.y, _o.z, t && near ? 1 : 3, 0.9); }
+    if (_o.lengthSq() > 0.5) { f.v.addScaledVector(_o, t && near ? 90 : 210); jet(GM, f, _o.x, _o.y, _o.z, t && near ? 1 : 3, 0.9); }
   }
+  if (t) { const l = f.rel.length(), m = far * 0.82; if (l < m && l > 0.01) f.rel.multiplyScalar(Math.min(m, l + 130 * dt) / l); } // 目標のすぐそばは横切らず、回りこむ
   f.p.addVectors(A, f.rel); const g = groundInfo(f.p.x, f.p.z, false).h + 3; if (f.p.y < g) f.p.y = g;
   return !!t && near;
 }
