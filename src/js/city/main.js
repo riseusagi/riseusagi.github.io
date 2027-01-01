@@ -251,7 +251,7 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
   const SKY_VERT = 'varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }';
   const SKY_FRAG = `
 uniform vec3 uSun, uMoon, uZenith, uHorizon, uGround, uSunCol, uGlow, uCloudCol;
-uniform float uNight, uTime, uCloud, uOver;
+uniform float uNight, uTime, uCloud, uOver, uDeep;
 varying vec3 vDir;
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -272,6 +272,9 @@ void main(){
   vec3 da = normalize(vec3(d.x, hb + 0.002, d.z)); // 地平線より下は地平線の色
   vec3 clear = atmo(da, uSun, 300.0) * ${SUN_I.toFixed(1)} + mix(vec3(0.016, 0.019, 0.03), vec3(0.003, 0.005, 0.012), pow(hb, 0.55)) * uNight;
   vec3 col = mix(clear, mix(uHorizon, uZenith, pow(hb, 0.55)), uOver);
+  // 画面に出す空だけ、青を深くする（仕上げの明るさ調整 ACES で青が白っぽくなる分を、先に打ち消す）。地平線は霧の色とつながるのでそのまま。朝夕と夜、映り込み用の空は変えない
+  float dk = uDeep * smoothstep(0.1, 0.4, uSun.y) * (1.0 - uOver) * smoothstep(0.0, 0.45, h);
+  if (dk > 0.0) { float l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, max(mix(vec3(l), col, 1.25), 0.0) * 0.66, dk); }
   if (h < 0.0) col = mix(col, uGround, smoothstep(0.0, 0.1, -h));
   float sd = max(dot(d, uSun), 0.0);
   col += uSunCol * (pow(sd, 8.0) * 0.12 + pow(sd, 90.0) * 0.45) * uOver * (1.0 - uCloud * 0.6); // 曇りのときの太陽のにじみ（晴れは大気が出す）
@@ -294,11 +297,14 @@ void main(){
   }
 #endif
   gl_FragColor = vec4(col, 1.0);
+  // 仕上げの処理を全部切って画面へ直接描くときも、ほかの物と同じ明るさの調整をする（無いと空が濃すぎ、雲が真っ白につぶれる）
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
   const skyU = {
     uSun: { value: new V(0, 1, 0) }, uMoon: { value: new V(0, -1, 0) }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
     uGround: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uCloudCol: { value: new THREE.Color() },
-    uNight: { value: 0 }, uTime: { value: 0 }, uCloud: { value: 0.42 }, uOver: { value: 0 },
+    uNight: { value: 0 }, uTime: { value: 0 }, uCloud: { value: 0.42 }, uOver: { value: 0 }, uDeep: { value: 1 },
     uWeather: { value: null }, uDetail: { value: null }, uCam: { value: new V() }, uWind: { value: new THREE.Vector2() },
   };
   { const ct = cloudTextures(); skyU.uWeather.value = ct.weatherTex; skyU.uDetail.value = ct.detailTex; }
@@ -306,10 +312,10 @@ void main(){
   let cloudShade = 0; // 今いる所が雲の影にどれだけ入っているか（太陽の光を弱める）
   const sky = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), skyMat);
   sky.scale.setScalar(100); sky.frustumCulled = false; sky.renderOrder = 999;
-  sky.onBeforeRender = (r, sc, cam) => { skyU.uCam.value.copy(cam.position); };
+  sky.onBeforeRender = (r, sc, cam) => { skyU.uCam.value.copy(cam.position); skyU.uDeep.value = 1; };
   sky.userData.city = true; scene.add(sky);
   const envScene = new THREE.Scene();
-  const envSky = new THREE.Mesh(sky.geometry, skyMat); envSky.scale.setScalar(50); envScene.add(envSky);
+  const envSky = new THREE.Mesh(sky.geometry, skyMat); envSky.scale.setScalar(50); envScene.add(envSky); envSky.onBeforeRender = () => { skyU.uDeep.value = 0; };
   const pmrem = new THREE.PMREMGenerator(renderer);
   let envRT = null, envHour = -99, envTimer = 0;
 
@@ -681,7 +687,7 @@ void main(){
     if (!GM.spend(1000)) return;
     for (const m of police.mechs) if (m.reg === o && !m.pilot) m.gone = true; // 前に呼んだ同じ機体は片づける
     const s = beside(o.k === 'raf' ? 26 : 18); newMech(o, s.x, s.z, s.yaw + Math.PI);
-    const I = MS_INFO[o.k]; ui.big(MECH_NAME(o.k), I ? msCredit(I) : o.k === 'f91' ? '3D モデル: JUSTGAME（CC BY 4.0・改変）' : '', '', 3.5);
+    const I = MS_INFO[o.k]; ui.big(MECH_NAME(o.k), I ? msCredit(I, GM.cheats.hml) : o.k === 'f91' ? '3D モデル: JUSTGAME（CC BY 4.0・改変）' : '', '', 3.5);
   };
   // 道の上の、見えにくい場所に車を出す
   function roadSpawnNear(minD, maxD) {
@@ -876,7 +882,7 @@ void main(){
     if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
     for (const m of police.mechs) if (m.msk === k && !m.pilot) m.gone = true;
     const I = MS_INFO[k], s = beside(I.h > 30 ? I.h * 0.75 : 18), m = new Ms(GM, k, s.x, s.z); m.noSell = true; m.yaw = s.yaw + Math.PI;
-    police.mechs.push(m); ui.big(I.name, msCredit(I), '', 3.5);
+    police.mechs.push(m); ui.big(I.name, msCredit(I, GM.cheats.hml), '', 3.5);
     return `${I.name} が降りてくる`;
   };
   const beside = (d) => {

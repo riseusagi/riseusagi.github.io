@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const V = THREE.Vector3, _a = new V(), _b = new V(), _d = new V(), _f = new V();
 // 銃口（頭の骨の中の位置。左右対称）
 const AT = { nu: [0.85, 1.45, -1.25], xi: [1.3, 2.2, -1.2], god: [0.95, 1.5, -0.75], fau: [0.8, 1.45, -1.3], zeta: [0.62, 0.55, -0.8], f91: [0.68, 1.1, -0.95] };
-const CD = 0.08, DMG = 32, RANGE = 550, SPREAD = 0.008;
+const CD = 0.08, DMG = 32, RANGE = 550, SPREAD = 0.016;
 // 連続迎撃のジム: I フィールドつきの相手にビームが通らない間、頭部バルカンを区切って撃つ
 export function gymVulcan(m, dt, on, o) {
   const S = m.gv ||= { t: 0, k: 1, n: 0, d: 0, p: new V() }, GM = m.GM, A = GM.arms, h = m.m && m.m.bones.head;
@@ -13,7 +13,7 @@ export function gymVulcan(m, dt, on, o) {
   if ((S.k -= dt) < -1.1) S.k = 1.6 + Math.random() * 1.4; if (S.k > 0 || (S.t -= dt) > 0) return; S.t = 0.09; S.n++;
   const mz = h.getWorldPosition(_a), s = Math.sin(m.yaw), c = Math.cos(m.yaw), g = S.n & 1 ? 0.7 : -0.7; mz.x += s * 1.6 + c * g; mz.z += c * 1.6 - s * g; mz.y += 0.8;
   const d = _d.set(o.pos.x, o.pos.y + (o.height || 30) * 0.5, o.pos.z).sub(mz).normalize(); if (d.x * s + d.z * c < 0) return;
-  for (const q of ['x', 'y', 'z']) d[q] += (Math.random() - 0.5) * 0.03; d.normalize();
+  for (const q of ['x', 'y', 'z']) d[q] += (Math.random() - 0.5) * 0.06; d.normalize();
   const r = A.ray(mz, d, 260, m, 0.5), q = _b.copy(mz).addScaledVector(d, r.t); A.tracer(mz, q, 1); GM.effects.glow.emit(mz.x, mz.y, mz.z, d.x * 9, d.y * 9, d.z * 9, 0.1, 0.9, 0.2, 6, 3.6, 1.3, 1, 1.5, 0);
   if (r.kind === 'mech') { if (r.obj === o) { S.d += 24; S.p.copy(q); } if (S.n % 3 === 0) A.ping(q, 0.5); }
   if (S.n % 2 === 0) A.sound('rifle', mz, 0.5);

@@ -19,7 +19,8 @@ export const MS_INFO = {
   bigzam: { name: 'ビグ・ザム', h: 59.6, by: 'hkm', url: SK.replace('none-', 'big-zam-') + '158d5741f753467b8c78966f9696e546', vc: true, cheat: true },
   psycho: { name: 'サイコガンダム', h: 40, by: 'Atherin', from: '3D Warehouse', vc: true, cheat: true },
 };
-export const msCredit = (I) => I.from ? `3D モデル: ${I.by}（${I.from}・改変）` : I.wp ? `3D モデル: ${I.by}／${I.wp.n}:${I.wp.by}（CC BY 4.0・改変）` : `3D モデル: ${I.by}（CC BY 4.0・改変）`;
+// hml: ハイパー・メガ・ランチャーをコードで装備しているか。その作者は、装備しているときだけ出す
+export const msCredit = (I, hml) => I.from ? `3D モデル: ${I.by}（${I.from}・改変）` : I.wp ? !hml ? `3D モデル: ${I.by}` : `3D モデル: ${I.by}／${I.wp.n}:${I.wp.by}（CC BY 4.0・改変）` : `3D モデル: ${I.by}（CC BY 4.0・改変）`;
 const cache = {};
 export function loadMsAsset(k) {
   if (cache[k]) return cache[k];

@@ -237,7 +237,7 @@ export function openModelBook(GM) {
   };
   for (const k of MS_KEYS) if (has('ms_' + k)) { const I = MS_INFO[k], [t, mv, w] = MSD[k]; add({
     id: 'ms_' + k, cat: 'ms', name: I.name, sub: k === 'bigzam' ? 'モビルアーマー' : 'モビルスーツ', locked: false,
-    info: (I.from ? `<p class="mbk-sub">モデリング：${esc(I.by)}（${I.from}）・関節の追加や色の変更などの改変あり</p>` : `<p class="mbk-sub">${I.wp ? `モデリング：${esc(I.by)}</p><p class="mbk-sub">${I.wp.n}:${esc(I.wp.by)}（<a href="${I.wp.url}" target="_blank" rel="noopener">元のモデル</a>）` : `モデリング：<a href="${I.url}" target="_blank" rel="noopener">元のモデル</a>（${esc(I.by)}）`}／ <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>・関節の追加や軽量化などの改変あり</p>`) + p(t) + dl([['全高', `${I.h} m`], ['動き', mv]]) + `<h5>武器</h5>${ul(w)}`,
+    info: (I.from ? `<p class="mbk-sub">モデリング：${esc(I.by)}（${I.from}）・関節の追加や色の変更などの改変あり</p>` : `<p class="mbk-sub">${I.wp && !GM.cheats.hml ? `モデリング：${esc(I.by)}・関節の追加や軽量化などの改変あり</p>` : `${I.wp ? `モデリング：${esc(I.by)}</p><p class="mbk-sub">${I.wp.n}:${esc(I.wp.by)}（<a href="${I.wp.url}" target="_blank" rel="noopener">元のモデル</a>）` : `モデリング：<a href="${I.url}" target="_blank" rel="noopener">元のモデル</a>（${esc(I.by)}）`}／ <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>・関節の追加や軽量化などの改変あり</p>`}`) + p(t) + dl([['全高', `${I.h} m`], ['動き', mv]]) + `<h5>武器</h5>${ul(w)}`,
     build: async () => buildMs(await loadMsAsset(k)).root,
   }); }
 

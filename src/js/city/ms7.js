@@ -48,21 +48,21 @@ export const MS = {
   },
   god: {
     hp: 9000, walk: 17, boost: 78, air: 42, jump: 46, jumps: 2, cap: 40000, agile: 1.4, jets: [['body', 0.8, 1.5, 2.2], ['body', -0.8, 1.5, 2.2]],
-    main: { t: 'punch', dmg: 1700 }, sub: { t: 'gat', arm: '', b: ['body'], p: [[1.1, 1.4, -2.2], [-1.1, 1.4, -2.2]], dmg: 55, cd: 0.075, range: 700, spread: 0.007 },
+    main: { t: 'punch', dmg: 1700 }, sub: { t: 'gat', arm: '', b: ['body'], p: [[1.1, 1.4, -2.2], [-1.1, 1.4, -2.2]], dmg: 55, cd: 0.075, range: 700, spread: 0.014 },
     saber: 3000, r: '必殺技', on: 0, cd: 10,
     pc: 'WASD 移動・Shift 高速走行・Space ジャンプ（空中でもう 1 回）・左クリック 連続格闘・右クリックで構えて左クリック マシンキャノン・E 剣・R 必殺技（右手に力をためて突っこむ。ビルも壊す）・Z 頭部バルカン・V 視点・F 降りる',
     sp: 'スティックで移動（倒しきると高速走行）・ジャンプ（空中でもう 1 回）・攻撃 連続格闘・構えて攻撃 マシンキャノン・剣・必殺技（ビルも壊す）・バルカン',
   },
   gouf: {
     hp: 7000, guard: 8000, walk: 12, boost: 46, air: 24, jump: 32, jumps: 1, cap: 30000, jets: [['body', 0.6, 1.4, 1.9], ['body', -0.6, 1.4, 1.9]], sword: true,
-    main: { t: 'gat', arm: 'L', phi: -1.38, b: ['gat'], p: [[-3.3, -9.9, -2.9]], dmg: 85, cd: 0.07, range: 900, spread: 0.006 }, sub: { t: 'burst', arm: 'L', phi: -1.38, b: ['gat'], p: [[-1.6, -5, -2]], sp: 190, r: 6, dmg: 800, cd: 1.5, n: 3 },
+    main: { t: 'gat', arm: 'L', phi: -1.38, b: ['gat'], p: [[-3.3, -9.9, -2.9]], dmg: 85, cd: 0.07, range: 900, spread: 0.012 }, sub: { t: 'burst', arm: 'L', phi: -1.38, b: ['gat'], p: [[-1.6, -5, -2]], sp: 190, r: 6, dmg: 800, cd: 1.5, n: 3 },
     saber: 3000, r: 'ワイヤー', on: 0, cd: 0.7,
     pc: 'WASD 移動・Shift ダッシュ・Space ジャンプ・左クリック ガトリング・右クリックで構えて左クリック 3 連装砲・E 剣・R ワイヤー（ビルや機体に掛けて引き寄せる。もう一度か Space で外す）・V 視点・F 降りる',
     sp: 'スティックで移動（倒しきるとダッシュ）・ジャンプ・攻撃 ガトリング・構えて攻撃 3 連装砲・剣・ワイヤー（ビルや機体に掛けて引き寄せる）',
   },
   fau: {
     hp: 10000, guard: 11000, walk: 11, boost: 60, air: 24, up: 32, fly: true, cap: 44000, agile: 0.75, jets: [['boostL', 1.6, -12.6, 13.2], ['boostR', -1.6, -12.6, 13.2], ['body', 0, 1, 3]],
-    main: RIFLE([3.3, -10.6, -6.9], -1.11, { sp: 360, r: 9, dmg: 2600, cd: 0.95, pow: 1.5, big: 1 }), sub: { t: 'gat', arm: 'LR', phi: -1.15, b: ['armsR', 'armsL'], p: [[4.4, -8.8, -4.8], [-4.4, -8.8, -3.8]], dmg: 95, cd: 0.07, range: 900, spread: 0.008, beam: true },
+    main: RIFLE([3.3, -10.6, -6.9], -1.11, { sp: 360, r: 9, dmg: 2600, cd: 0.95, pow: 1.5, big: 1 }), sub: { t: 'gat', arm: 'LR', phi: -1.15, b: ['armsR', 'armsL'], p: [[4.4, -8.8, -4.8], [-4.4, -8.8, -3.8]], dmg: 95, cd: 0.07, range: 900, spread: 0.016, beam: true },
     lite: { sub: RIFLE([3.3, -10.6, -6.9], -1.11, { sp: 420, r: 11, dmg: 3400, cd: 1.6, pow: 1.8, big: 1 }), boost: 100, up: 46, agile: 1.3 },
     saber: 2600, r: '一斉射撃', on: 0, cd: 45,
     pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ビーム・マグナム・右クリックで構えて左クリック 両腕のガトリング・E サーベル・R 一斉射撃（撃ち切ると装備を捨てて速くなる）・Z 頭部バルカン・V 視点・F 降りる',
@@ -70,7 +70,7 @@ export const MS = {
   },
   acguy: {
     hp: 7000, walk: 11, boost: 38, air: 20, jump: 28, jumps: 1, swim: 34, cap: 30000, jets: [['body', 1.2, 1.5, 4], ['body', -1.2, 1.5, 4]], short: 0.75,
-    main: { t: 'beam', arm: 'R', phi: -1.5, b: ['clawR'], p: [[1.9, -4.6, 0]], sp: 240, r: 7, dmg: 1200, cd: 0.45 }, sub: { t: 'gat', arm: '', b: ['head'], p: [[0.6, 1.4, -4], [-0.6, 1.4, -4]], dmg: 45, cd: 0.075, range: 600, spread: 0.009 },
+    main: { t: 'beam', arm: 'R', phi: -1.5, b: ['clawR'], p: [[1.9, -4.6, 0]], sp: 240, r: 7, dmg: 1200, cd: 0.45 }, sub: { t: 'gat', arm: '', b: ['head'], p: [[0.6, 1.4, -4], [-0.6, 1.4, -4]], dmg: 45, cd: 0.075, range: 600, spread: 0.018 },
     saber: 2600, claw: true,
     pc: 'WASD 移動・Shift ダッシュ・Space ジャンプ（水の中では上へ）・Q 水の中で下へ・左クリック 腕のビーム・右クリックで構えて左クリック 頭のバルカン・E 爪・V 視点・F 降りる',
     sp: 'スティックで移動（倒しきるとダッシュ）・ジャンプ（水の中では上へ）・下降（水の中で下へ）・攻撃 腕のビーム・構えて攻撃 バルカン・爪',

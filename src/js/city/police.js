@@ -223,7 +223,7 @@ export class Police {
     this.redGeo = new THREE.CylinderGeometry(0.3, 0.1, 34, 8).translate(0, -17, 0).rotateX(Math.PI / 2);
     this.redMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.5, 0.35), toneMapped: false });
     this.redGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.05, 0.05), toneMapped: false, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
-    this.mechs = []; this.mechT = 0; this.mechMode = false; this.mechAge = 0; this.mechNext = 0;
+    this.mechs = []; this.mechCall = false; this.mechT = 0; this.mechMode = false; this.mechAge = 0; this.mechNext = 0;
     this.zeon = null; this.zeonT = 0; this.zeonDone = false; // ドム（黒い三連星）: ジム部隊をジムでたおして 1 分後
     this.mOn = [this.mat(0xff2030), this.mat(0x2050ff)];
     this.mOff = [this.mat(0x551010), this.mat(0x101a55)];
@@ -270,7 +270,7 @@ export class Police {
     if (this.level === 0 && was > 0) this.clear();
   }
   clear(msg = '手配が解除された') {
-    this.mechMode = false;
+    this.mechMode = this.mechCall = false;
     this.zeonT = 0; this.zeonDone = false;
     if (this.zeon) this.zeon.leave();
     const GM = this.GM;
@@ -397,6 +397,8 @@ export class Police {
     this.heat = Math.max(this.heat, LEVEL_HEAT[5]);
     if (!this.mechMode && this.mechT < 9) this.mechT = 9;
   }
+  // 戦車を倒した（隠し要素）: 少したつとジムが来る。ジムが引き上げた・全滅したあとの休みの間は来ない
+  tankDown() { if (!this.mechMode && !this.zeon && this.mechT <= 10) { this.mechCall = true; this.mechT = 5; } }
   spawnMech() {
     const GM = this.GM, fp = GM.focusPos(), cam = GM.camera;
     cam.getWorldDirection(_v);
@@ -657,7 +659,7 @@ export class Police {
     M.barrel.position.z = -0.6 * T.recoil * T.recoil;
     if (c.exploded) {
       T.deadT += dt;
-      if (!T.paid) { T.paid = true; if (c.lastHitBy) { GM.reward(3000, '戦車を倒した'); this.addHeat(10); } }
+      if (!T.paid) { T.paid = true; if (c.lastHitBy) { GM.reward(3000, '戦車を倒した'); this.addHeat(10); this.tankDown(); } }
       if (this.tankC === c) { this.tankC = null; this.tankT = 35; }
       if (d > 300 || (T.deadT > 60 && d > 120)) this.removeCar(c);
       return;
@@ -1031,9 +1033,9 @@ export class Police {
       // ★5 は戦車
       this.tankT -= dt;
       if (this.level >= 5 && !this.tankC && this.tankT <= 0 && !(P.car && P.car.spec.tank)) { this.tankT = 4; this.spawnTank(); }
-      // 隠し要素: 戦車に乗っているとジムが来る
+      // 隠し要素: 戦車に乗っているか、戦車を倒すとジムが来る
       this.mechT -= dt;
-      if (P.car && P.car.spec.tank && !P.car.exploded && !this.mechMode && !this.zeon && this.mechT <= 0) { this.mechT = 60; this.startMechs(); }
+      if ((this.mechCall || (P.car && P.car.spec.tank && !P.car.exploded)) && !this.mechMode && !this.zeon && this.mechT <= 0) { this.mechCall = false; this.mechT = 60; this.startMechs(); }
     }
     // 見つかっているか
     this.seenFlag = false;
