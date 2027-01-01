@@ -653,7 +653,7 @@ void main(){
     ui.toast(`${(CARS[c.type] || c.spec).name} を登録した`, 2); save();
   };
   // MS の修理・登録・呼び出し（店の画面は ui.js の msGarage）。登録は車とは別に 8 機まで
-  GM.repairMech = (m, quiet) => { m.hp = m.maxHp = m.maxHp || 4200; m.healed = true; m.fnB = 0; if (m.isMs) { m.guardE = 1; m.guardOff = 0; if (m.purged) m.spE = 1; } if (m.isF91) { m.guard = 1; m.guardOff = 0; } if (!quiet) ui.toast('修理した', 1.5); };
+  GM.repairMech = (m, quiet) => { m.hp = m.maxHp = m.maxHp || 4200; m.healed = true; m.fnB = 0; if (m.isMs) { m.guardE = 1; m.guardOff = 0; m.shB = false; if (m.purged) m.spE = 1; } if (m.isF91) { m.guard = 1; m.guardOff = 0; } if (!quiet) ui.toast('修理した', 1.5); };
   GM.registerMech = (m) => {
     if ((MS_INFO[mechKey(m)] || {}).cheat) { ui.toast('この機体は登録できない', 2); return; }
     const L = CS.ms ||= [];
@@ -1388,10 +1388,11 @@ void main(){
     return best;
   }
   // 修理できるジム: 乗り捨てた（だれも乗っていない）自分の画面のジムで、傷んでいるもの。足もと 9m 以内
+  const shieldHurt = GM.shieldHurt = (m) => !!(m.isMs && m.S.guard && m.msk !== 'nu' && m.guardE < 1); // 減った盾は、修理でしか戻らない
   function repairableMech() {
     let best = null, bd = 9;
     for (const m of police.mechs) {
-      if (m.isDom || !m.ready || m.dead || m.pilot || !m.empty || m.gone || m.netProxy || (m.hp >= (m.maxHp || 4200) && !m.fnB)) continue;
+      if (m.isDom || !m.ready || m.dead || m.pilot || !m.empty || m.gone || m.netProxy || (m.hp >= (m.maxHp || 4200) && !m.fnB && !shieldHurt(m))) continue;
       const d = Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z);
       if (d < bd && P.pos.y > m.pos.y - 3 && P.pos.y < m.pos.y + 6) { bd = d; best = m; }
     }
@@ -2780,7 +2781,7 @@ void main(){
     const rj = !P.car && !P.mech && !P.pass && !P.dead && !here && !fish && !inRail && !(rp && (rp.go || rp.ride)) ? repairableMech() : null;
     if (rj && (tch() ? !!(tb.act && tb.act.on) : k('KeyE'))) {
       const mx = rj.maxHp || 4200;
-      rj.hp = Math.min(mx, rj.hp + MECH_REPAIR * dt); if (rj.hp >= mx) rj.fnB = 0;
+      rj.hp = Math.min(mx, rj.hp + MECH_REPAIR * dt); if (rj.hp >= mx) { rj.fnB = 0; if (rj.isMs) { rj.guardE = 1; rj.shB = false; } }
       rj.repT = (rj.repT || 0) - dt;
       if (rj.repT <= 0) {
         rj.repT = 0.12;

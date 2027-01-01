@@ -515,7 +515,7 @@ export class NetSync {
     // 渡せないときも返事をする（返さないと相手は「乗りこんでいます…」のまま待ち続ける）
     const no = !q || q.gone || !q.ready ? 'ジムが見つからなかった' : q.dead || q.state === 'fall' ? 'ジムがこわれている' : q.pilot || q === GM.P.mech ? 'もうだれかが乗っている' : q.state === 'drop' ? 'ジムが降りてくる途中' : '';
     if (no) { net.out({ t: 'mn', to: m.from, from: this.me, n: m.n, r: no }, true); return; }
-    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), fb: q.fnB || 0, e: q.empty ? 1 : 0, k: q.isMs ? 10 + MS_KEYS.indexOf(q.msk) : q.isF91 ? 3 : q.isRaf ? 2 : q.isDomP ? 1 : 0 }, true);
+    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), fb: q.fnB || 0, sh: GM.shieldHurt(q) ? r3(q.guardE) : undefined, e: q.empty ? 1 : 0, k: q.isMs ? 10 + MS_KEYS.indexOf(q.msk) : q.isF91 ? 3 : q.isRaf ? 2 : q.isDomP ? 1 : 0 }, true);
     q.gone = true; // police.update が片づける
     if (q.m) q.m.root.visible = false;
   }
@@ -529,6 +529,7 @@ export class NetSync {
     const raf = m.k === 2, q = MS_KEYS[m.k - 10] ? new Ms(GM, MS_KEYS[m.k - 10], m.p[0], m.p[2], m.p[1]) : m.k === 3 ? new F91(GM, m.p[0], m.p[2], m.p[1]) : raf ? new Raf(GM, m.p[0], m.p[2], m.p[1]) : m.k === 1 ? new DomRide(GM, m.p[0], m.p[2], m.p[1]) : new Mech(GM, m.p[0], m.p[2]);
     q.pos.y = m.p[1]; q.yaw = num(m.yaw) ? m.yaw : 0; q.hp = clamp(Number(m.hp) || 4200, 1, raf ? 12000 : m.k === 3 || m.k === 1 || q.isMs ? q.maxHp : 4200);
     if (q.msk === 'nu' && num(m.fb)) q.fnB = m.fb & 63; // 壊れたファンネルは、乗る人が変わっても戻らない
+    if (q.isMs && q.msk !== 'nu' && q.S.guard && num(m.sh)) { q.guardE = clamp(m.sh, 0, 1); q.shB = q.guardE <= 0; }
     q.state = 'walk'; q.empty = true; q.leave = false; q.noSell = true; // もとはほかの人の機体なので売れない
     GM.police.mechs.push(q);
     // 形を読みこんだら乗る（近くにいて、ほかの物に乗っていなければ）

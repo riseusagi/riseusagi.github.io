@@ -22,6 +22,22 @@ export const MS_INFO = {
 // hml: ハイパー・メガ・ランチャーをコードで装備しているか。その作者は、装備しているときだけ出す
 export const msCredit = (I, hml) => I.from ? `3D モデル: ${I.by}（${I.from}・改変）` : I.wp ? !hml ? `3D モデル: ${I.by}` : `3D モデル: ${I.by}／${I.wp.n}:${I.wp.by}（CC BY 4.0・改変）` : `3D モデル: ${I.by}（CC BY 4.0・改変）`;
 const cache = {};
+// 盾が武器と一体の機体（グフの左腕のガトリング、フルアーマー・ユニコーンの両腕）: つながった部品ごとに調べて、盾の板だけを分ける。[骨, 盾か（y の上端, u の上端, v の上端）]
+const SPLIT = { gouf: [['gat'], (y, u, v) => y > 1.9 && u < 0.5 && v > 0.73], fau: [['armsL', 'armsR'], (y, u, v) => v > 0.36] };
+function splitShield(q, is) {
+  const P = q.attributes.position, U = q.attributes.uv, X = q.index.array, id = new Map(), w = new Int32Array(P.count), up = [];
+  for (let i = 0; i < P.count; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map((e) => Math.round(e * 50)).join(); let n = id.get(k); if (n === undefined) { id.set(k, n = up.length); up.push(n); } w[i] = n; }
+  const f = (a) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; }, B = new Map(), on = [], off = [];
+  for (let i = 0; i < X.length; i += 3) { const a = f(w[X[i]]); up[f(w[X[i + 1]])] = a; up[f(w[X[i + 2]])] = f(a); }
+  for (let i = 0; i < X.length; i++) { const k = f(w[X[i]]); let b = B.get(k); if (!b) B.set(k, b = [-1e9, -1e9, -1e9]); b[0] = Math.max(b[0], P.getY(X[i])); b[1] = Math.max(b[1], U.getX(X[i])); b[2] = Math.max(b[2], U.getY(X[i])); }
+  for (let i = 0; i < X.length; i += 3) (is(...B.get(f(w[X[i]]))) ? on : off).push(X[i], X[i + 1], X[i + 2]);
+  return [off, on].map((L) => { const g = new THREE.BufferGeometry(); for (const n of ['position', 'normal', 'uv']) g.setAttribute(n, q.attributes[n]); g.setIndex(L); return g; });
+}
+// 盾を付ける・外す（こわれた盾）。変形する機体は、立ち姿・変形の途中・変形しきった姿の全部で外す
+export function setShield(M, off) {
+  off = !!off; if (!!M.noSh === off) return; M.noSh = off; for (const o of M.sh) o.visible = !off;
+  const F = M.tf; if (!F) return; const w = F.wr.isMesh ? F.wr : F.wr.children[0]; F.wq ||= w.geometry; w.geometry = off ? M.wrN() : F.wq; const x = F.x; F.x = -1; morphMs(M, x);
+}
 export function loadMsAsset(k) {
   if (cache[k]) return cache[k];
   const base = new URL('./assets/', import.meta.url);
@@ -33,10 +49,11 @@ export function loadMsAsset(k) {
     tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8;
     const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n;
     if (head.parts) return { anim: head.anim && { ...head.anim, d: new Int16Array(buf, at + head.anim.o) }, k, h: head.h, bones: head.bones, tex, geo: [], ...unpack(head, buf, at) };
-    const geo = head.geo.map((g) => {
+    const SP = SPLIT[k], geo = head.geo.flatMap((g) => {
       const q = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer(new Float32Array(buf, at + g.o, g.v * 8), 8);
       q.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); q.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); q.setAttribute('uv', new THREE.InterleavedBufferAttribute(ib, 2, 6));
       q.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, at + g.o + g.v * 32, g.i), 1));
+      if (SP && SP[0].includes(g.b)) return splitShield(q, SP[1]).map((e, i) => ({ b: g.b, t: g.t, q: e, s: i }));
       return { b: g.b, t: g.t, q };
     });
     return { k, h: head.h, bones: head.bones, geo, tex };
@@ -62,7 +79,14 @@ function unpackV(buf, k) {
   const by = {}, src = H.geo || H.cp; for (const g of src) (by[g.b + (g.t ? '*' : '')] ||= []).push(g);
   const one = Object.values(by).map((L) => ({ b: L[0].b, t: L[0].t, q: geo(L) }));
   const A = { k, h: H.h, bones: H.bones, vc: true, meta: H.meta, geo: H.cp ? [] : one };
-  if (H.cp) { A.T = H.T; A.sp = H.sp; A.stand = one; A.cp = H.cp.map((g) => ({ b: g.b, t: g.t, h: g.h, k: new Float32Array(buf, at + g.k, H.T * 7), q: geo([g]) })); A.wr = H.wr.map((g) => ({ t: g.t, q: geo([g]) })); }
+  if (H.cp) { A.wrN = () => A.wn ||= (() => { // 盾の無い、変形しきった姿（盾がこわれたときに初めて作る）
+    const O = {}, L = A.cp.filter((g) => g.b !== 'shield' && !g.t), m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), p = [], n = [], c = [], x = []; for (const b of H.bones) O[b.n] = b.o;
+    for (const g of L) {
+      const o = (H.T - 1) * 7, k = g.k, a = p.length / 3, P = g.q.attributes.position, N = g.q.attributes.normal, C = g.q.attributes.color, I = g.q.index.array; q.set(k[o + 3], k[o + 4], k[o + 5], k[o + 6]); m.compose(v.set(k[o] + O[g.b][0], k[o + 1] + O[g.b][1], k[o + 2] + O[g.b][2]), q, one);
+      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m); p.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i).applyQuaternion(q); n.push(v.x, v.y, v.z); c.push(C.getX(i), C.getY(i), C.getZ(i)); } for (const i of I) x.push(i + a);
+    }
+    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); G.setIndex(x); return G;
+  })(); A.T = H.T; A.sp = H.sp; A.stand = one; A.cp = H.cp.map((g) => ({ b: g.b, t: g.t, h: g.h, k: new Float32Array(buf, at + g.k, H.T * 7), q: geo([g]) })); A.wr = H.wr.map((g) => ({ t: g.t, q: geo([g]) })); }
   return A;
 }
 // 可変機（Ζ）: 部品のまとまりごとに変形の動きを持つ。立ち姿は骨ごと、変形しきった姿は 1 つにまとめて描く（重くなるのは変形の間だけ）
@@ -79,15 +103,17 @@ function unpack(head, buf, at) {
     const o = (T - 1) * 7, k = e.k, p = new Float32Array(e.p.length), n = new Float32Array(p.length); q.set(k[o + 3], k[o + 4], k[o + 5], k[o + 6]); m.compose(v.set(k[o] + O[e.b][0], k[o + 1] + O[e.b][1], k[o + 2] + O[e.b][2]), q, one);
     for (let i = 0; i < p.length; i += 3) { v.fromArray(e.p, i).applyMatrix4(m).toArray(p, i); v.fromArray(e.n, i).applyQuaternion(q).toArray(n, i); } return { ...e, p, n };
   });
-  return { T, stand: Object.entries(by).map(([b, L]) => ({ b, q: join(L) })), parts: parts.map((e) => ({ b: e.b, k: e.k, q: mk(e.p, e.n, e.u, e.x) })), wr: join(wr(parts.filter((e) => e.b !== 'hml'))), wh: join(wr(parts.filter((e) => e.b === 'hml'))) };
+  let wn = null; const wrN = () => wn ||= join(wr(parts.filter((e) => e.b !== 'hml' && e.b !== 'shield')));
+  return { T, wrN, stand: Object.entries(by).map(([b, L]) => ({ b, q: join(L) })), parts: parts.map((e) => ({ b: e.b, k: e.k, q: mk(e.p, e.n, e.u, e.x) })), wr: join(wr(parts.filter((e) => e.b !== 'hml'))), wh: join(wr(parts.filter((e) => e.b === 'hml'))) };
 }
 const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion();
 // 変形: x 0 立ち姿 〜 1 ウェイブライダー
 export function morphMs(M, x) {
   const F = M.tf; if (!F || F.x === x) return; F.x = x;
-  for (const o of F.stand) o.visible = x <= 0; F.wr.visible = x >= 1; const on = x > 0 && x < 1;
+  const sh = (o) => !(M.noSh && o.userData.sh);
+  for (const o of F.stand) o.visible = x <= 0 && sh(o); F.wr.visible = x >= 1; const on = x > 0 && x < 1;
   const f = Math.min(F.T - 1.001, Math.max(0, x * (F.T - 1))), i = Math.floor(f), t = f - i;
-  for (const e of F.parts) { e.o.visible = on; if (!on) continue; const k = e.k, a = i * 7, b = a + 7; e.o.position.set(k[a] + (k[b] - k[a]) * t, k[a + 1] + (k[b + 1] - k[a + 1]) * t, k[a + 2] + (k[b + 2] - k[a + 2]) * t); e.o.quaternion.copy(_q0.fromArray(k, a + 3)).slerp(_q1.fromArray(k, b + 3), t); }
+  for (const e of F.parts) { e.o.visible = on && sh(e.o); if (!on) continue; const k = e.k, a = i * 7, b = a + 7; e.o.position.set(k[a] + (k[b] - k[a]) * t, k[a + 1] + (k[b + 1] - k[a + 1]) * t, k[a + 2] + (k[b + 2] - k[a + 2]) * t); e.o.quaternion.copy(_q0.fromArray(k, a + 3)).slerp(_q1.fromArray(k, b + 3), t); }
 }
 // サイコガンダムの盾: 左の前腕に上半分、右の前腕に下半分。継ぎ目はどちらも拳の側にあり、拳を突き合わせると継ぎ目どうしが合わさって 1 枚になる
 // x: 変形の進み具合、w: 盾の骨が「突き合わせた拳の前」（J）にある度合い。合体のあとは w が 0 へ戻り、左腕のいつもの位置へすべる
@@ -147,7 +173,7 @@ export function buildMs(A) {
     const g = bones[b.n] = new THREE.Group(), q = at[b.p]; at[b.n] = b.o; g.name = b.n; g.rotation.order = 'ZYX';
     g.position.set(b.o[0] - q[0], b.o[1] - q[1], b.o[2] - q[2]); g.userData.rest = g.rotation.clone(); g.userData.p0 = g.position.clone(); bones[b.p].add(g);
   }
-  for (const g of A.geo) { const m = new THREE.Mesh(g.q, g.t ? glow : mat); m.castShadow = m.receiveShadow = true; bones[g.b].add(m); }
+  for (const g of A.geo) { const m = new THREE.Mesh(g.q, g.t ? glow : mat); m.castShadow = m.receiveShadow = true; bones[g.b].add(m); if (g.s || g.b === 'shield') m.userData.sh = true; }
   const M = { root, model, bones, mat, mats: [mat, glow], scale: 1, meta: A.meta }, k = A.k, z = A.h / 18;
   if (A.cp) { // サイコガンダムの変形: 立ち姿の部品がそれぞれ動いて、モビルフォートレスの形になる
     const add = (to, g) => { const m = new THREE.Mesh(g.q, g.t ? glow : mat); m.castShadow = m.receiveShadow = true; to.add(m); return m; }, wr = new THREE.Group(), wh = new THREE.Group(); bones.root.add(wr, wh);
@@ -158,6 +184,8 @@ export function buildMs(A) {
     const add = (b, q) => { const m = new THREE.Mesh(q, mat); m.castShadow = m.receiveShadow = true; bones[b].add(m); return m; };
     M.tf = { x: -1, T: A.T, stand: A.stand.map((g) => add(g.b, g.q)), parts: A.parts.map((g) => ({ o: add(g.b, g.q), k: g.k })), wr: add('root', A.wr), wh: add('root', A.wh) }; M.tf.wh.visible = false; initClips(M, A.anim); morphMs(M, 0);
   }
+  if (M.tf) for (const o of bones.shield ? bones.shield.children : []) if (o.isMesh) o.userData.sh = true;
+  M.sh = []; root.add(model); root.traverse((o) => { if (o.userData.sh) M.sh.push(o); }); M.wrN = A.wrN;
   if (k === 'acguy') { // 爪は収納式: 手のビーム砲だけ残し、6 本の爪を分けて腕の中へ引き込めるようにする
     M.claws = ['L', 'R'].map((s) => {
       const o = bones['claw' + s].children.find((e) => e.isMesh), q = o.geometry, P = q.attributes.position, X = q.index.array, d = s === 'R' ? 1 : -1, ax = new THREE.Vector3(0.4357 * d, -0.9001, 0), c = new THREE.Vector3(-0.16 * d, -0.08, 0), v = new THREE.Vector3();

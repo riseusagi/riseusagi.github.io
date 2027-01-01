@@ -98,7 +98,7 @@ function sync(m, dt) {
   const M = modelOf(m); if (!M) return null; const L = parts(M), H = m.isRaf ? 45 : (m.height || 18) * 1.05, cy = m.isRaf ? 18 : H * 0.48, mid = M.tf && M.tf.x > 0 && M.tf.x < 1;
   M.root.updateMatrixWorld(true); M.hitR = H; M.hitY = cy; m._hitM = M;
   for (const e of L) {
-    const o = e.o; e.on = mid && e.stand ? true : vis(o, M.root.parent); if (!e.on) { e.was = false; continue; }
+    const o = e.o; e.on = mid && e.stand ? !(M.noSh && o.userData.sh) : vis(o, M.root.parent); if (!e.on) { e.was = false; continue; }
     if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
     _p.copy(e.pos); _q.copy(e.q); o.matrixWorld.decompose(e.pos, e.q, _s); e.s = Math.abs(_s.x); e.inv.copy(o.matrixWorld).invert(); const B = o.geometry.boundingSphere; e.c.copy(B.center).applyMatrix4(o.matrixWorld); e.r = B.radius * e.s;
     if (Math.hypot(e.c.x - m.pos.x, e.c.y - m.pos.y - cy, e.c.z - m.pos.z) > H * 1.4) { e.on = e.was = false; continue; } // 機体を離れた物（ファンネル・外れた装甲）
