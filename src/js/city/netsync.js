@@ -12,7 +12,8 @@ import * as THREE from 'three';
 import { hasField } from './ifield.js';
 import { eyeUpd } from './eyes.js';
 import { Mech, buildMech, loadMechAsset } from './mech.js';
-import { Dom, buildDom, loadDomAsset } from './dom.js';
+import { Dom, buildDom, dazzle, loadDomAsset, scatterFx } from './dom.js';
+import { DomRide } from './domride.js';
 import { Raf, Tentacles, disposeRaf } from './raf.js';
 import { buildRaf } from './rafmodel.js';
 import { RafDoom } from './rafdoom.js';
@@ -32,7 +33,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000, _w = new V();
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sv', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp', 'wd', 'wc', 'wl']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sv', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp', 'wd', 'wc', 'wl', 'fb']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -388,13 +389,13 @@ export class NetSync {
         if (!g.visible) hv.push(i);
       });
       const q = M.root.quaternion;
-      const e = { n: net.world.nid(m), k: m.isMs ? 10 + MS_KEYS.indexOf(m.msk) : m.isF91 ? 3 : m.isRaf ? 2 : m.isDom ? 1 : 0, p: [r2(m.pos.x), r2(m.pos.y), r2(m.pos.z)], dy: r2(M.root.position.y - m.pos.y), q: [r3(q.x), r3(q.y), r3(q.z), r3(q.w)], b, hv, d: m.dead ? 1 : 0, pl: m.pilot ? 1 : 0, cp: m.cpu ? 1 : 0 };
+      const e = { n: net.world.nid(m), k: m.isMs ? 10 + MS_KEYS.indexOf(m.msk) : m.isF91 ? 3 : m.isRaf ? 2 : m.isDom || m.isDomP ? 1 : 0, rd: m.isDomP ? 1 : undefined, p: [r2(m.pos.x), r2(m.pos.y), r2(m.pos.z)], dy: r2(M.root.position.y - m.pos.y), q: [r3(q.x), r3(q.y), r3(q.z), r3(q.w)], b, hv, d: m.dead ? 1 : 0, pl: m.pilot ? 1 : 0, cp: m.cpu ? 1 : 0 };
       if (m.isRaf) { // 照準の先と触手の先 20 本（機体からの差、0.1m 単位）
         e.x = [Math.round(m.aim.x - m.pos.x), Math.round(m.aim.y - m.pos.y), Math.round(m.aim.z - m.pos.z)];
         for (const T of m.T.L) e.x.push(Math.round((T.tip.x - m.pos.x) * 10), Math.round((T.tip.y - m.pos.y) * 10), Math.round((T.tip.z - m.pos.z) * 10));
-      } else if (m.isDom) {
+      } else if (m.isDom || m.isDomP) {
         const ec = M.eyeMat.color, bc = M.bladeMat.color;
-        e.x = [r2(ec.r), r2(ec.g), r2(ec.b), r2(bc.r), r2(bc.g), r2(bc.b), r2(M.haloMat.opacity), r3(M.bones.eye.position.x), M.hold.visible ? 1 : 0];
+        e.x = [r2(ec.r), r2(ec.g), r2(ec.b), r2(bc.r), r2(bc.g), r2(bc.b), r2(M.haloMat.opacity), r3(M.bones.eye.position.x), M.hold.visible ? 1 : 0]; if (M.hold.visible) for (const k of ['x', 'y', 'z', 'w']) e.x.push(r3(M.hold.quaternion[k])); // 刃の向き
       } else e.x = m.isMs ? m.net() : m.isF91 ? [m.maxOn ? 1 : 0, r2(m.vsK)] : [r2(M.mat.emissiveIntensity)];
       out.push(e);
     }
@@ -433,6 +434,7 @@ export class NetSync {
     // 当たり判定だけの体（Mech / Dom の rayHit・near をそのまま使う）
     const msk = MS_KEYS[kind - 10];
     const obj = Object.create(msk ? Ms.prototype : kind === 3 ? F91.prototype : kind === 2 ? Raf.prototype : kind ? Dom.prototype : Mech.prototype);
+    if (kind === 1 && e.rd === 1) obj.isDomP = true; // 人が乗るドム（敵の三連星と見分ける）
     Object.assign(obj, { GM, pos: x.pos, yaw: 0, ready: false, dead: false, gone: false, pilot: false, netProxy: x, isMech: kind !== 1, isDom: kind === 1, isRaf: kind === 2, isF91: kind === 3, isMs: !!msk, msk, name: msk ? MS_INFO[msk].name : ['ジム', 'ドム', 'ラフレシア', 'F91'][kind] });
     obj.hurt = (dmg, byPlayer, at) => {
       if (obj.dead || !byPlayer) return;
@@ -493,7 +495,7 @@ export class NetSync {
     if (e) {
       if (x.kind && e.length >= 9) {
         M.eyeMat.color.setRGB(e[0], e[1], e[2]); M.bladeMat.color.setRGB(e[3], e[4], e[5]); M.haloMat.opacity = e[6];
-        M.bones.eye.position.x = e[7]; M.hold.visible = e[8] === 1;
+        M.bones.eye.position.x = e[7]; M.hold.visible = e[8] === 1; if (e.length >= 13) { const q = this._hq ||= new THREE.Quaternion(); q.set(e[9], e[10], e[11], e[12]); if (q.lengthSq() > 0.5) M.hold.quaternion.slerp(q.normalize(), k); }
       } else if (!x.kind && e.length >= 1) M.mat.emissiveIntensity = e[0];
     }
   }
@@ -513,7 +515,7 @@ export class NetSync {
     // 渡せないときも返事をする（返さないと相手は「乗りこんでいます…」のまま待ち続ける）
     const no = !q || q.gone || !q.ready ? 'ジムが見つからなかった' : q.dead || q.state === 'fall' ? 'ジムがこわれている' : q.pilot || q === GM.P.mech ? 'もうだれかが乗っている' : q.state === 'drop' ? 'ジムが降りてくる途中' : '';
     if (no) { net.out({ t: 'mn', to: m.from, from: this.me, n: m.n, r: no }, true); return; }
-    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), fb: q.fnB || 0, e: q.empty ? 1 : 0, k: q.isMs ? 10 + MS_KEYS.indexOf(q.msk) : q.isF91 ? 3 : q.isRaf ? 2 : 0 }, true);
+    net.out({ t: 'mg', to: m.from, from: this.me, n: m.n, p: [r2(q.pos.x), r2(q.pos.y), r2(q.pos.z)], yaw: r3(q.yaw), hp: Math.round(q.hp), fb: q.fnB || 0, e: q.empty ? 1 : 0, k: q.isMs ? 10 + MS_KEYS.indexOf(q.msk) : q.isF91 ? 3 : q.isRaf ? 2 : q.isDomP ? 1 : 0 }, true);
     q.gone = true; // police.update が片づける
     if (q.m) q.m.root.visible = false;
   }
@@ -524,8 +526,8 @@ export class NetSync {
     (this.mtomb || (this.mtomb = new Map())).set(key, performance.now() / 1000);
     const x = this.mp.get(key); if (x) { this.dropMech(x); this.mp.delete(key); }
     this.mPend = null;
-    const raf = m.k === 2, q = MS_KEYS[m.k - 10] ? new Ms(GM, MS_KEYS[m.k - 10], m.p[0], m.p[2], m.p[1]) : m.k === 3 ? new F91(GM, m.p[0], m.p[2], m.p[1]) : raf ? new Raf(GM, m.p[0], m.p[2], m.p[1]) : new Mech(GM, m.p[0], m.p[2]);
-    q.pos.y = m.p[1]; q.yaw = num(m.yaw) ? m.yaw : 0; q.hp = clamp(Number(m.hp) || 4200, 1, raf ? 12000 : m.k === 3 || q.isMs ? q.maxHp : 4200);
+    const raf = m.k === 2, q = MS_KEYS[m.k - 10] ? new Ms(GM, MS_KEYS[m.k - 10], m.p[0], m.p[2], m.p[1]) : m.k === 3 ? new F91(GM, m.p[0], m.p[2], m.p[1]) : raf ? new Raf(GM, m.p[0], m.p[2], m.p[1]) : m.k === 1 ? new DomRide(GM, m.p[0], m.p[2], m.p[1]) : new Mech(GM, m.p[0], m.p[2]);
+    q.pos.y = m.p[1]; q.yaw = num(m.yaw) ? m.yaw : 0; q.hp = clamp(Number(m.hp) || 4200, 1, raf ? 12000 : m.k === 3 || m.k === 1 || q.isMs ? q.maxHp : 4200);
     if (q.msk === 'nu' && num(m.fb)) q.fnB = m.fb & 63; // 壊れたファンネルは、乗る人が変わっても戻らない
     q.state = 'walk'; q.empty = true; q.leave = false; q.noSell = true; // もとはほかの人の機体なので売れない
     GM.police.mechs.push(q);
@@ -551,6 +553,7 @@ export class NetSync {
     x.m = null;
   }
   // ほかの人の ν のファンネルに当てた（壊すのは持ち主）
+  flash(p, yaw) { this.net.out({ t: 'fb', from: this.me, p: [r2(p.x), r2(p.y), r2(p.z)], y: r3(yaw) }, true); }
   finHurt(x, i, dmg) { this.net.out({ t: 'mh', to: x.owner, from: this.me, n: x.n, dmg: Math.round(clamp(dmg, 0, 8000)), f: i + 1 }, true); }
   mechHurtIn(m) {
     const q = this.GM.police.mechs.find((o) => o.nid === m.n);
@@ -582,6 +585,7 @@ export class NetSync {
       case 'wl': if (net.role === 'guest') this.GM.wreck.sink.onMsg(m); break;
       case 'bf': if (Array.isArray(m.k) && m.k.length === 3 && m.k.every(num) && num(m.n) && vec3(m.c) && vec3(m.p) && vec3(m.v) && vec3(m.w) && Array.isArray(m.q) && m.q.length === 4 && m.q.every(num)) this.GM.wreck.poseIn(m); break;
       case 'bb': if (Array.isArray(m.k) && m.k.length === 3 && m.k.every(num) && num(m.n) && vec3(m.c) && num(m.m) && m.m <= 5 && num(m.s) && Array.isArray(m.h) && m.h.length <= 8 && m.h.every((h) => Array.isArray(h) && (h.length === 4 || h.length === 7) && h.every(num) && h[3] <= 20)) this.GM.wreck.breakIn(m); break;
+      case 'fb': if (vec3(m.p) && num(m.y)) { const p = new THREE.Vector3(...m.p); scatterFx(this.GM, p, m.y); dazzle(this.GM, p, m.y); } break; // 友達のドムの目くらまし
       case 'bh': this.digestIn(m); break;
       case 'bs': this.maskIn(m); break;
       case 'cp': this.GM.corpseIn(m); break;

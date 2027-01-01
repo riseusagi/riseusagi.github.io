@@ -84,6 +84,21 @@ export function buildDom([data, map, emit]) {
 }
 
 // ---------------------------------------------------------------- 1 機
+// 胸の拡散ビーム砲の光（見た目だけ）
+export function scatterFx(GM, p, yaw) {
+  const fx = GM.effects, s = Math.sin(yaw), c = Math.cos(yaw);
+  for (let k = 0; k < 70; k++) {
+    const a = (Math.random() - 0.5) * 1.3, e = (Math.random() - 0.4) * 0.7, sp = 30 + Math.random() * 60;
+    fx.glow.emit(p.x, p.y, p.z, Math.sin(yaw + a) * sp, e * sp * 0.5, Math.cos(yaw + a) * sp, 0.25 + Math.random() * 0.3, 2.4, 0.8, 5, 2.2, 4.5, 1, 1.6, 0);
+  }
+  for (let k = 0; k < 6; k++) fx.glow.emit(p.x + s * 2, p.y, p.z + c * 2, 0, 0, 0, 0.35, 9 + k * 3, 2, 6, 4, 6, 1, 1, 0);
+  GM.audio.beam(p); GM.audio.beam(p);
+}
+// 前にいる自分の画面を白くする
+export function dazzle(GM, p, yaw) {
+  const f = GM.focusPos(), dx = f.x - p.x, dz = f.z - p.z, d = Math.hypot(dx, dz) || 1;
+  if (d < 100 && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d > 0.55 && GM.lineClear(p.x, p.y, p.z, f.x, f.y + 2, f.z)) GM.ui.flash(clamp(1.25 - d / 100, 0.45, 1));
+}
 export class Dom {
   constructor(GM, squad, idx, x, z, yaw) {
     this.GM = GM; this.squad = squad; this.idx = idx; this.name = NAMES[idx];
@@ -177,8 +192,12 @@ export class Dom {
     let tof = _h.distanceTo(target) / SHELL_V;
     for (let k = 0; k < 2; k++) { _m.set(target.x + tv.x * tof, target.y, target.z + tv.z * tof); tof = _h.distanceTo(_m) / SHELL_V; }
     _d.set(_m.x - _h.x, _m.y + 0.5 * SHELL_G * tof * tof - _h.y, _m.z - _h.z).normalize();
-    GM.police.addShell(_h.clone(), _d.clone().multiplyScalar(SHELL_V), { from: this, g: SHELL_G, r: 9, dmg: 1100, byPlayer: false, rocket: true, snd: 'cannon' });
-    const fx = GM.effects;
+    this.shoot(_h, _d, SHELL_V, { g: SHELL_G, dmg: 1100, byPlayer: false });
+  }
+  // バズーカの弾と、前後の噴射（人が乗るドム domride.js と共通）
+  shoot(_h, _d, v, o) {
+    const GM = this.GM, B = this.m.bones, fx = GM.effects;
+    GM.police.addShell(_h.clone(), _d.clone().multiplyScalar(v), { from: this, r: 9, rocket: true, snd: 'cannon', ...o });
     for (let k = 0; k < 18; k++) fx.glow.emit(_h.x, _h.y, _h.z, _d.x * (8 + Math.random() * 14) + (Math.random() - 0.5) * 4, _d.y * 10 + (Math.random() - 0.5) * 4, _d.z * (8 + Math.random() * 14) + (Math.random() - 0.5) * 4, 0.1 + Math.random() * 0.12, 2.2, 0.5, 6, 3, 1, 1, 2, 0);
     for (let k = 0; k < 14; k++) fx.smoke.emit(_h.x, _h.y, _h.z, _d.x * (3 + Math.random() * 7) + (Math.random() - 0.5) * 3, _d.y * 4 + Math.random() * 1.5, _d.z * (3 + Math.random() * 7) + (Math.random() - 0.5) * 3, 1.5 + Math.random() * 1.5, 1.5, 6, 0.42, 0.4, 0.38, 0.55, 0.85, 0.2);
     // うしろの噴射（バズーカの後ろ）
@@ -189,20 +208,8 @@ export class Dom {
     this.recoil = 1; this.kickT = 0.4;
   }
   // 胸の拡散ビーム砲: 前に向けて光をまき散らす。見た人は目がくらむ
-  flashBeam() {
-    const GM = this.GM, B = this.m.bones, fx = GM.effects;
-    B.door.localToWorld(_h.set(0, 10, -6));
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-    for (let k = 0; k < 70; k++) {
-      const a = (Math.random() - 0.5) * 1.3, e = (Math.random() - 0.4) * 0.7, sp = 30 + Math.random() * 60;
-      const dx = Math.sin(this.yaw + a), dz = Math.cos(this.yaw + a);
-      fx.glow.emit(_h.x, _h.y, _h.z, dx * sp, e * sp * 0.5, dz * sp, 0.25 + Math.random() * 0.3, 2.4, 0.8, 5, 2.2, 4.5, 1, 1.6, 0);
-    }
-    for (let k = 0; k < 6; k++) fx.glow.emit(_h.x + s * 2, _h.y, _h.z + c * 2, 0, 0, 0, 0.35, 9 + k * 3, 2, 6, 4, 6, 1, 1, 0);
-    GM.audio.beam(_h); GM.audio.beam(_h);
-    const fp = GM.focusPos(), dx = fp.x - _h.x, dz = fp.z - _h.z, d = Math.hypot(dx, dz) || 1;
-    if (d < 100 && (dx * s + dz * c) / d > 0.55 && GM.lineClear(_h.x, _h.y, _h.z, fp.x, fp.y + 2, fp.z)) GM.ui.flash(clamp(1.25 - d / 100, 0.45, 1));
-  }
+  chestPos(o) { this.m.bones.door.localToWorld(o.set(0, 10, -6)); return o; }
+  flashBeam() { const p = this.chestPos(_h); scatterFx(this.GM, p, this.yaw); dazzle(this.GM, p, this.yaw); }
   // サーベルが当たったか（左側を横に払う）
   sweepHit() {
     const GM = this.GM, P = GM.P;
@@ -249,21 +256,8 @@ export class Dom {
     // 速さ・加速による傾きは控えめ
     this.lean = this.spr('lean', clamp(aF * 0.004 + vF * 0.0012, -0.08, 0.1) - this.recoil * 0.04 + (this.sweep ? 0.06 : 0), 30, 8, dt);
     this.roll = this.spr('roll', clamp(aR * 0.004, -0.1, 0.1), 30, 8, dt);
-    // ---- 足のジェット・砂ぼこり・水しぶき
     this.m.root.updateMatrixWorld(true);
-    const k = clamp(spd / 40, 0, 1);
-    const air = pos.y > this.fl + 2; // 跳んでいる: 足のジェットを強く
-    const g = 0.45 + k * 0.8 + clamp(aF / 30, 0, 0.6) + (air ? (this.vy > 0 ? 1.6 : 0.7) : 0);
-    for (const n of ['13', '3']) this.flame(B[n], 0, -20, 6, 0, -1, 0.55, g, 0.55);
-    if (aF > 12 || spd > 35) for (const sx of [14, -14]) this.flame(B.body, sx, -6, 56, 0, -0.2, 1, 1, 0.9);
-    if (!air && Math.random() < 0.35 + k * 0.6) {
-      const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 2, out = 3 + spd * 0.15;
-      const ex = pos.x + Math.cos(a) * r, ez = pos.z + Math.sin(a) * r;
-      if (this.onWater) fx.smoke.emit(ex, this.fl + 0.2, ez, Math.cos(a) * out - vel.x * 0.15, 2 + Math.random() * 4 + k * 3, Math.sin(a) * out - vel.z * 0.15, 0.9 + Math.random() * 0.6, 1.4, 5, 0.86, 0.9, 0.94, 0.55, 0.9, 6);
-      else fx.smoke.emit(ex, this.fl + 0.3, ez, Math.cos(a) * out - vel.x * 0.2, 0.4 + Math.random() * 1.2, Math.sin(a) * out - vel.z * 0.2, 1.2 + Math.random() * 1.4, 1.8, 7 + k * 4, 0.56, 0.53, 0.49, 0.5, 0.88, 0);
-    }
-    this.bsT -= dt;
-    if (this.bsT <= 0 && (aF > 14 || Math.abs(aR) > 16)) { this.bsT = 1.2; GM.audio.boost(pos, 1.1); }
+    this.hoverFx(dt, aF, aR, spd, this.vy > 0);
     // ---- 車を跳ねとばす・歩いている人をはねる
     if (spd > 6) for (const car of GM.allCars()) {
       if (car.exploded || Math.abs(car.body.pos.y - pos.y) > 4) continue;
@@ -298,6 +292,23 @@ export class Dom {
       this.m.hold.localToWorld(_v.set(0, 2.5 + j * 2.1, 0));
       fx.glow.emit(_v.x, _v.y, _v.z, 0, 0, 0, 0.22, 1.8, 0.4, 5, 1.4, 0.3, 1, 1, 0);
     }
+  }
+  // 足のジェット・砂ぼこり・水しぶき
+  hoverFx(dt, aF, aR, spd, rise) {
+    const B = this.m.bones, fx = this.GM.effects, GM = this.GM, pos = this.pos, vel = this.vel;
+    const k = clamp(spd / 40, 0, 1);
+    const air = pos.y > this.fl + 2; // 跳んでいる: 足のジェットを強く
+    const g = 0.45 + k * 0.8 + clamp(aF / 30, 0, 0.6) + (air ? (rise ? 1.6 : 0.7) : 0);
+    for (const n of ['13', '3']) this.flame(B[n], 0, -20, 6, 0, -1, 0.55, g, 0.55);
+    if (aF > 12 || spd > 35) for (const sx of [14, -14]) this.flame(B.body, sx, -6, 56, 0, -0.2, 1, 1, 0.9);
+    if (!air && Math.random() < 0.35 + k * 0.6) {
+      const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 2, out = 3 + spd * 0.15;
+      const ex = pos.x + Math.cos(a) * r, ez = pos.z + Math.sin(a) * r;
+      if (this.onWater) fx.smoke.emit(ex, this.fl + 0.2, ez, Math.cos(a) * out - vel.x * 0.15, 2 + Math.random() * 4 + k * 3, Math.sin(a) * out - vel.z * 0.15, 0.9 + Math.random() * 0.6, 1.4, 5, 0.86, 0.9, 0.94, 0.55, 0.9, 6);
+      else fx.smoke.emit(ex, this.fl + 0.3, ez, Math.cos(a) * out - vel.x * 0.2, 0.4 + Math.random() * 1.2, Math.sin(a) * out - vel.z * 0.2, 1.2 + Math.random() * 1.4, 1.8, 7 + k * 4, 0.56, 0.53, 0.49, 0.5, 0.88, 0);
+    }
+    this.bsT -= dt;
+    if (this.bsT <= 0 && (aF > 14 || Math.abs(aR) > 16)) { this.bsT = 1.2; GM.audio.boost(pos, 1.1); }
   }
   // プレイヤーの弾が当たりそうなら、気づいてから少しおいて横へ跳ぶ（通り道から 7.5m 以上はなれるまで）。
   // 当たるのは体（半径 3.6m）と爆発（体から 2m）なので、通り道の横 7m 以内に来る弾をよける。

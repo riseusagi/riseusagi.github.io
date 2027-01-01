@@ -5,7 +5,7 @@ export const MS_SHOPS = [
   { c: [108, -1], ms: [['gouf', 1500000], ['god', 5000000]] },
   { c: [-87, -108], ms: [['zeta', 3500000], ['f91', 13000000]] },
   { c: [-7, 120], ms: [['sinanju', 6500000], ['nu', 7000000]] },
-  { c: [-121, 119], ms: [['xi', 12000000]] },
+  { c: [-121, 119], ms: [['dom', 1800000], ['xi', 12000000]] },
 ];
 // 買い取りの値段: 売り値の半分。店で売っていない機体は 0（買い取らない）
 export const msSellPrice = (k) => { for (const s of MS_SHOPS) for (const [n, p] of s.ms) if (n === k) return Math.round(p / 2); return 0; };
