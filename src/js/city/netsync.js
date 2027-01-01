@@ -9,6 +9,7 @@
 // ・車どうしの当たり: 影の車は本物の重さで当たりを解く。影が受けた力は持ち主に送り、持ち主の画面で見えていなかった当たりだけ本物に効かせる
 // ・落とし物（お金・弾）: 出た・拾われたをみんなへ
 import * as THREE from 'three';
+import { hasField } from './ifield.js';
 import { Mech, buildMech, loadMechAsset } from './mech.js';
 import { Dom, buildDom, loadDomAsset } from './dom.js';
 import { Raf, Tentacles, disposeRaf } from './raf.js';
@@ -30,7 +31,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000, _w = new V();
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp', 'wd', 'wc', 'wl']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sv', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp', 'wd', 'wc', 'wl']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -219,8 +220,9 @@ export class NetSync {
   // ---------------------------------------------------------------- 砲弾・爆発
   shellOut(s) {
     s.key = this.me + ':' + (++this.serial);
+    if (this.hold) { this.hold.push(s); return; }
     const p = s.pos, v = s.vel;
-    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0) | (s.red ? 16 : 0), snd: s.snd || '', h: this.homeOut(s.home) }, true);
+    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0) | (s.red ? 16 : 0) | (s.yel ? 32 : 0), snd: s.snd || '', h: this.homeOut(s.home) }, true);
   }
   // 追いかけるミサイルの目標（人・人の乗ったモビルスーツ）。受けた側の画面でも同じように曲げる
   homeOut(o) { return !o ? '' : o.netProxy ? o.netProxy.owner : o.id && o.st ? o.id : o === this.GM.P.mech ? this.me : ''; }
@@ -230,12 +232,20 @@ export class NetSync {
     if (h === this.me) return { me: true, get pos() { return GM.P.mech ? GM.P.mech.pos : GM.focusPos(); }, decoy: (n) => (GM.P.mech && GM.P.mech.isF91 ? GM.P.mech.decoy(n) : null) };
     const r = this.net.remotes.get(h); return r ? { id: h, get pos() { return r.pos; } } : null;
   }
+  // 一度にたくさん撃つビーム（ビグ・ザムの周囲の砲など）: fn の中で撃った分を 1 通にまとめて送る
+  volley(fn) {
+    this.hold = []; try { fn(); } finally {
+      const L = this.hold; this.hold = null;
+      if (L.length) this.net.out({ t: 'sv', k: L.map((s) => s.key), L: L.map((s) => [s.pos.x, s.pos.y, s.pos.z, s.vel.x, s.vel.y, s.vel.z].map(r1)) }, true);
+    }
+  }
+  volleyIn(m) { if (!Array.isArray(m.L) || !Array.isArray(m.k)) return; m.L.slice(0, 40).forEach((q, i) => { if (Array.isArray(q) && q.length === 6 && q.every(num)) this.shellIn({ k: m.k[i], p: q.slice(0, 3), v: q.slice(3), g: 0, f: 33, snd: i ? '' : 'beam' }); }); }
   shellIn(m) {
     const GM = this.GM;
     if (!vec3(m.p) || !vec3(m.v) || !num(m.g) || typeof m.k !== 'string') return;
     const p = new V(m.p[0], m.p[1], m.p[2]), v = new V(m.v[0], m.v[1], m.v[2]);
     if (p.distanceTo(GM.camera.position) > 3000) return;
-    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), red: !!(m.f & 1) && !!(m.f & 16), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30), home: this.homeIn(m.h), turn: 7 });
+    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), red: !!(m.f & 1) && !!(m.f & 16), yel: !!(m.f & 32), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30), home: this.homeIn(m.h), turn: 7 });
     if (m.snd === 'cannon') GM.audio.cannon(p); else if (m.snd === 'beam') GM.audio.beam(p);
     const d = v.clone().normalize(), fx = GM.effects;
     for (let k = 0; k < 12; k++) fx.glow.emit(p.x, p.y, p.z, d.x * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, d.y * 6 + (Math.random() - 0.5) * 4, d.z * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, 0.15, 1.2, 0.3, 6, 3, 1.2, 1);
@@ -266,7 +276,7 @@ export class NetSync {
       if (s.beam) m.bm = 1; // ビーム（I フィールドで防げる）
       m.fm = s.from && s.from.isMech ? (s.from.pilot ? 2 : 1) : 0;
       if (mk && mk.netProxy) m.hm = [mk.netProxy.owner, mk.netProxy.n];
-      if (s.beam && mk && mk.isRaf && s.inF && s.inF.includes(mk)) m.bi = 1; // I フィールドの内側から当てた
+      if (s.beam && mk && hasField(mk) && s.inF && s.inF.includes(mk)) m.bi = 1; // I フィールドの内側から当てた
     }
     this.net.out(m, true);
   }
@@ -288,9 +298,9 @@ export class NetSync {
     if (!dm) return;
     let direct = null;
     if (Array.isArray(m.hm) && m.hm[0] === this.me) direct = po.mechs.find((q) => q.nid === m.hm[1]);
-    if (direct && !(m.bm && direct.isRaf && m.bi !== 1)) direct.hurt(dm, false, p);
+    if (direct && !(m.bm && hasField(direct) && m.bi !== 1)) direct.hurt(dm, false, p);
     for (const q of po.mechs) {
-      if (q === direct || (m.bm && q.isRaf) || !q.near(p, 2)) continue;
+      if (q === direct || (m.bm && hasField(q)) || !q.near(p, 2)) continue;
       if (m.fm === 1 && !q.pilot) continue; // 警察のジムの弾は警察のジムに当たらない
       q.hurt(dm, false, p);
     }
@@ -576,6 +586,7 @@ export class NetSync {
       case 'cp': this.GM.corpseIn(m); break;
       case 'bk': this.breakIn(m.p, true); break;
       case 'sl': this.shellIn(m); break;
+      case 'sv': this.volleyIn(m); break;
       case 'bo': this.boomIn(m); break;
       case 'sx': this.swatIn(m); break;
       case 'm': this.mechIn(m); break;

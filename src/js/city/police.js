@@ -1,5 +1,6 @@
 // 道の地図（A*）・目的地へ走る運転・手配度と警察（パトカー・警官・ヘリ）・サイレン
 import * as THREE from 'three';
+import { hasField } from './ifield.js';
 import { G, ROADS, lineClass, segExists, lineCenter, nodeS, nodePos, segAt, segFrac, roadQuery, lanePoint, heightAt, groundInfo, floorAt, urban, coastDist, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { Vehicle } from './vehicle.js';
@@ -217,6 +218,7 @@ export class Police {
     this.rocketMat = new THREE.MeshStandardMaterial({ color: 0x4b5038, roughness: 0.55, metalness: 0.3 });
     this.beamGeo = new THREE.CylinderGeometry(0.28, 0.28, 7, 8); this.beamGeo.rotateX(Math.PI / 2);
     this.beamMat = new THREE.MeshBasicMaterial({ color: 0xff7ae0, toneMapped: false });
+    this.yelMat = new THREE.MeshBasicMaterial({ color: 0xffd42a, toneMapped: false }); // 黄色のビーム（ビグ・ザム、サイコガンダム）
     // ラフレシアの長い赤いビーム: 先が原点、うしろへ 34m
     this.redGeo = new THREE.CylinderGeometry(0.3, 0.1, 34, 8).translate(0, -17, 0).rotateX(Math.PI / 2);
     this.redMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.5, 0.35), toneMapped: false });
@@ -741,7 +743,7 @@ export class Police {
   }
   addShell(pos, vel, o) {
     if (o.meteor && !this.meteorGeo) { this.meteorGeo = new THREE.IcosahedronGeometry(1.6, 1); this.meteorMat = new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.95, emissive: 0xff5a10, emissiveIntensity: 1.2, flatShading: true }); }
-    const mesh = o.meteor ? new THREE.Mesh(this.meteorGeo, this.meteorMat) : new THREE.Mesh(o.red ? this.redGeo : o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.red ? this.redMat : o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
+    const mesh = o.meteor ? new THREE.Mesh(this.meteorGeo, this.meteorMat) : new THREE.Mesh(o.red ? this.redGeo : o.beam ? this.beamGeo : o.rocket ? this.rocketGeo : this.shellGeo, o.red ? this.redMat : o.yel ? this.yelMat : o.beam ? this.beamMat : o.rocket ? this.rocketMat : this.shellMat);
     mesh.position.copy(pos); mesh.lookAt(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
     if (o.red) { const g = new THREE.Mesh(this.redGeo, this.redGlow); g.scale.set(2.8, 2.8, 1); mesh.add(g); mesh.scale.z = 0.02; } // 飛んだ分だけのびる
     if (o.scale) mesh.scale.setScalar(o.scale); // 人が撃つロケット（モビルスーツ用の弾を小さく）
@@ -762,7 +764,7 @@ export class Police {
     else {
       if (s.home && tg) { // 遠いうちは横へふくらみ、近づくほどまっすぐ
         const v = s.home.vel || (s.home.body && s.home.body.v) || (s.home.netProxy && s.home.netProxy.vel);
-        w.set(tg.x, tg.y + (s.home.isRaf ? 20 : s.home.isMech || s.home.isDom ? 8 : 0.6), tg.z); const l = w.distanceTo(s.pos), k = Math.max(0, Math.min(l - 25, 60)) * 0.55; if (v) w.addScaledVector(v, Math.min(1, l / sp));
+        w.set(tg.x, tg.y + (s.home.isRaf ? 20 : s.home.isMs && s.home.S.mid ? s.home.S.mid : s.home.isMech || s.home.isDom ? 8 : 0.6), tg.z); const l = w.distanceTo(s.pos), k = Math.max(0, Math.min(l - 25, 60)) * 0.55; if (v) w.addScaledVector(v, Math.min(1, l / sp));
         w.x += F.o.x * k; w.y += Math.abs(F.o.y) * k; w.z += F.o.z * k;
       } else w.copy(F.at).addScaledVector(F.o, 25); // 相手がいない: 照準の先へ
       w.sub(s.pos); const l = w.length() || 1; if (!s.home && l < 30) F.at.addScaledVector(F.d, 60); w.multiplyScalar(1 / l);
@@ -790,7 +792,7 @@ export class Police {
     // オンライン: ほかの人の画面のジム・ドム（影）にも当てる（傷は爆発の知らせで持ち主がつける）
     const mechs = net ? this.mechs.concat(net.sync.mechList()) : this.mechs;
     const cars = net ? GM.allCars().concat(net.cars()) : GM.allCars();
-    const rafs = mechs.filter((m) => m.isRaf && m.ready && !m.dead && !m.gone);
+    const rafs = mechs.filter((m) => hasField(m) && m.ready && !m.dead && !m.gone);
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i]; if (!s) continue; s.t += dt;
       s.vel.y -= (s.g || 0) * dt;
@@ -836,6 +838,7 @@ export class Police {
         for (const m of rafs) {
           if (m === s.from || (m === P.mech && s.byPlayer && !s.ghost)) continue;
           if (!s.beam) {
+            if (!m.isRaf) continue; // 弾を落とすのはラフレシアの触手だけ
             if (s.ghost && m.netProxy) continue; // ほかの人どうしのことは、その人たちの画面で決める
             if (m.inside(a, hit || n, _v)) { m.block(s, _v.clone()); done = true; break; }
           } else if (!s.inF.includes(m)) {
@@ -851,7 +854,7 @@ export class Police {
         if (hit || s.t > (s.home ? 6 : 3.2)) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }
         a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
         if (s.red) this.redTrail(s, n);
-        else if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
+        else if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, s.yel ? 5 : 4.5, s.yel ? 3.4 : 1.2, s.yel ? 0.5 : 3.6, 0.9, 1, 0);
         else if (s.meteor) this.meteorTrail(s, n, dt);
         else fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.12, 0.5, 0.1, 5, 2.4, 0.8, 0.8, 1, 0);
         continue;
@@ -922,14 +925,14 @@ export class Police {
         if (hit) {
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech, car: hitCar });
           if (hitFin) hitFin.hurt(s.dmg || 700, !!s.byPlayer, hit);
-          else for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && m.isRaf && !s.inF.includes(m)) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
+          else for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && hasField(m) && !s.inF.includes(m)) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);
         }
         GM.scene.remove(s.mesh); this.shells.splice(i, 1);
         continue;
       }
       a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
       if (s.red) this.redTrail(s, n);
-      else if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, 4.5, 1.2, 3.6, 0.9, 1, 0);
+      else if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, s.yel ? 5 : 4.5, s.yel ? 3.4 : 1.2, s.yel ? 0.5 : 3.6, 0.9, 1, 0);
       else if (s.meteor) this.meteorTrail(s, n, dt);
       else if (s.rocket) {
         // うしろの噴射と煙の尾

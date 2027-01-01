@@ -2,6 +2,7 @@
 // 空を飛び、脳波コントロールの触手 20 本を照準の先へ動かす。左クリック: 触手をぶつける、右クリック: 触手の先からビーム
 import { msRay, msNear } from './mshit.js';
 import * as THREE from 'three';
+import { fieldFx } from './ifield.js';
 import { heightAt, waterAt } from './world.js';
 import { clamp } from './noise.js';
 import { buildRaf, tealMat, ROOTS } from './rafmodel.js';
@@ -310,15 +311,7 @@ export class Raf {
     best.dir.subVectors(p, best.root).normalize(); best.tip.copy(p); best.st = this.T ? 2 : 0; best.t = 0; best.shell = null; best.vel.set(0, 0, 0);
   }
   // I フィールド: 外から来たビームは機体の手前で散って消える
-  field(p, v) {
-    const E = this.GM.effects, n = _a.set(p.x - this.pos.x, 0, p.z - this.pos.z).normalize().clone(), u = new V(-n.z, 0, n.x), d = v.clone().normalize();
-    for (let k = 0; k < 26; k++) {
-      const a = k / 26 * 6.2832, c = Math.cos(a), s = Math.sin(a), sp = 13 + Math.random() * 5;
-      E.glow.emit(p.x, p.y, p.z, u.x * c * sp + n.x * 2, s * sp, u.z * c * sp + n.z * 2, 0.28, 0.9, 0.3, 2.6, 1.2, 5.2, 1, 1, 0);
-    }
-    for (let k = 0; k < 10; k++) E.glow.emit(p.x, p.y, p.z, -d.x * 8 + (Math.random() - 0.5) * 22, (Math.random() - 0.5) * 22, -d.z * 8 + (Math.random() - 0.5) * 22, 0.35, 0.5, 0.1, 4.5, 1.6, 4.2, 1, 1.4, 0);
-    const now = performance.now(); if (now - (this.ifSnd || 0) > 90) { this.ifSnd = now; this.GM.audio.saber(p); }
-  }
+  field(p, v) { fieldFx(this, p, v); }
   assist() { return aimAssist(this, this.ctl.beam ? 900 : REACH + 25, 26); }
   lead(from, out, speed, wait) { return this.lock ? leadAim(this.lock, from, out, speed, wait) : out.copy(this.aim); }
   // 弾を空中で落とす（爆発は見た目だけ）

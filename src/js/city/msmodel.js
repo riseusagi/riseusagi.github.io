@@ -14,16 +14,20 @@ export const MS_INFO = {
   fau: { name: 'フルアーマー・ユニコーン', h: 19.7, by: 'JUSTGAME', url: SK + 'e1f5ecac3fb248edb3fca1e321d60e86' },
   acguy: { name: 'アッガイ', h: 19.2, by: 'JUSTGAME', url: SK + '9dec0ae9c174437abd4afd4b68635729' },
   zeta: { name: 'Ζガンダム', h: 19.85, by: '零出M子(LH/M.S.M.C)様', wp: { n: 'ハイパー・メガ・ランチャー', by: 'Kanin Pungeen', url: SK + '4c040c9c150844fa829ee7c8cf30172d' } },
+  // vc: 絵を使わず、頂点の色で塗る機体。cheat: チートコードだけで出す（店で売らない・登録もできない）
+  bigzam: { name: 'ビグ・ザム', h: 59.6, by: 'hkm', url: SK.replace('none-', 'big-zam-') + '158d5741f753467b8c78966f9696e546', vc: true, cheat: true },
+  psycho: { name: 'サイコガンダム', h: 40, by: 'Atherin', from: '3D Warehouse', vc: true, cheat: true },
 };
-export const msCredit = (I) => I.wp ? `3D モデル: ${I.by}／${I.wp.n}:${I.wp.by}（CC BY 4.0・改変）` : `3D モデル: ${I.by}（CC BY 4.0・改変）`;
+export const msCredit = (I) => I.from ? `3D モデル: ${I.by}（${I.from}・改変）` : I.wp ? `3D モデル: ${I.by}／${I.wp.n}:${I.wp.by}（CC BY 4.0・改変）` : `3D モデル: ${I.by}（CC BY 4.0・改変）`;
 const cache = {};
 export function loadMsAsset(k) {
   if (cache[k]) return cache[k];
   const base = new URL('./assets/', import.meta.url);
   const p = cache[k] = Promise.all([
-    fetch(new URL(`ms_${k}.bin?v=9`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
-    new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=5`, base).href),
+    fetch(new URL(`ms_${k}.bin?v=${MS_INFO[k].vc ? 1 : 9}`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+    MS_INFO[k].vc ? null : new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=5`, base).href),
   ]).then(([buf, tex]) => {
+    if (!tex) return unpackV(buf, k);
     tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8;
     const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n;
     if (head.parts) return { anim: head.anim && { ...head.anim, d: new Int16Array(buf, at + head.anim.o) }, k, h: head.h, bones: head.bones, tex, geo: [], ...unpack(head, buf, at) };
@@ -37,6 +41,38 @@ export function loadMsAsset(k) {
   });
   p.catch(() => { delete cache[k]; });
   return p;
+}
+// 頂点の色で塗った機体（ビグ・ザム、サイコガンダム）。つなぎ目の線は共通の絵を 3 方向から貼る
+function unpackV(buf, k) {
+  const n = new DataView(buf).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n, c = new THREE.Color();
+  const geo = (L) => { // 同じ骨の部品を 1 つにまとめる
+    let V = 0, I = 0; for (const g of L) { V += g.v; I += g.i; } const p = new Float32Array(V * 3), m = new Float32Array(V * 3), q = new Float32Array(V * 3), u = new Float32Array(V * 2), x = new Uint32Array(I); let a = 0, b = 0;
+    for (const g of L) {
+      const P = new Uint16Array(buf, at + g.p, g.v * 3), N = new Int8Array(buf, at + g.n, g.v * 3), C = new Uint8Array(buf, at + g.c, g.v * 3), X = new Uint16Array(buf, at + g.x, g.i);
+      for (let i = 0; i < g.v; i++) {
+        const o = (a + i) * 3, e = i * 3; for (let j = 0; j < 3; j++) { p[o + j] = g.lo[j] + P[e + j] / 65535 * g.e; m[o + j] = N[e + j] / 127; }
+        c.setRGB(C[e] / 255, C[e + 1] / 255, C[e + 2] / 255, THREE.SRGBColorSpace).toArray(q, o); const nx = Math.abs(m[o]), ny = Math.abs(m[o + 1]), nz = Math.abs(m[o + 2]);
+        u[(a + i) * 2] = (nx > nz && nx > ny ? p[o + 2] : p[o]) / 16; u[(a + i) * 2 + 1] = (ny >= nx && ny >= nz ? p[o + 2] : p[o + 1]) / 16;
+      }
+      for (let i = 0; i < g.i; i++) x[b + i] = X[i] + a; a += g.v; b += g.i;
+    }
+    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(p, 3)); G.setAttribute('normal', new THREE.BufferAttribute(m, 3)); G.setAttribute('color', new THREE.BufferAttribute(q, 3)); G.setAttribute('uv', new THREE.BufferAttribute(u, 2)); G.setIndex(new THREE.BufferAttribute(x, 1)); return G;
+  };
+  const by = {}, src = H.geo || H.cp; for (const g of src) (by[g.b + (g.t ? '*' : '')] ||= []).push(g);
+  const one = Object.values(by).map((L) => ({ b: L[0].b, t: L[0].t, q: geo(L) }));
+  const A = { k, h: H.h, bones: H.bones, vc: true, meta: H.meta, geo: H.cp ? [] : one };
+  if (H.cp) { A.T = H.T; A.stand = one; A.cp = H.cp.map((g) => ({ b: g.b, t: g.t, k: new Float32Array(buf, at + g.k, H.T * 7), q: geo([g]) })); A.wr = H.wr.map((g) => ({ t: g.t, q: geo([g]) })); }
+  return A;
+}
+// 装甲のつなぎ目の線
+let PANEL = null;
+function panelTex() {
+  if (PANEL) return PANEL; let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 512; g.scale(0.5, 0.5); g.fillStyle = '#fff'; g.fillRect(0, 0, 1024, 1024);
+  const cut = (x, y, w, h, d) => {
+    if (d > 0 && (w > 150 || h > 150 || r() < 0.55) && w > 90 && h > 90) { const t = 0.3 + r() * 0.4; if (w > h * (0.8 + r() * 0.4)) { cut(x, y, w * t, h, d - 1); cut(x + w * t, y, w * (1 - t), h, d - 1); } else { cut(x, y, w, h * t, d - 1); cut(x, y + h * t, w, h * (1 - t), d - 1); } return; }
+    const v = 232 + r() * 23 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, w, h); g.strokeStyle = 'rgba(40,40,44,0.5)'; g.lineWidth = 2.6; g.strokeRect(x, y, w, h); if (r() < 0.35 && w > 70 && h > 70) { g.strokeStyle = 'rgba(40,40,44,0.35)'; g.strokeRect(x + w * 0.25, y + h * 0.3, w * 0.3, h * 0.25); }
+  };
+  cut(0, 0, 1024, 1024, 6); const t = PANEL = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 // 可変機（Ζ）: 部品のまとまりごとに変形の動きを持つ。立ち姿は骨ごと、変形しきった姿は 1 つにまとめて描く（重くなるのは変形の間だけ）
 function unpack(head, buf, at) {
@@ -80,8 +116,8 @@ export function morphXi(M, t) {
 // アッガイの爪: x 0 腕の中 〜 1 出しきった姿
 export function clawMs(M, i, x) { const e = M.claws[i]; e.k = x; e.g.visible = x > 0.02; e.g.position.copy(e.c).addScaledVector(e.ax, -2.7 * (1 - x)); const r = 0.6 + 0.4 * Math.min(1, x * 1.6); e.g.scale.set(r, 1, r); }
 export function buildMs(A) {
-  const mat = new THREE.MeshStandardMaterial({ map: A.tex, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
-  const glow = new THREE.MeshStandardMaterial({ map: A.tex, emissiveMap: A.tex, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.5, side: THREE.DoubleSide });
+  const mat = A.vc ? new THREE.MeshStandardMaterial({ vertexColors: true, map: panelTex(), roughness: 0.5, metalness: 0.15 }) : new THREE.MeshStandardMaterial({ map: A.tex, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
+  const glow = A.vc ? new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }) : new THREE.MeshStandardMaterial({ map: A.tex, emissiveMap: A.tex, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.5, side: THREE.DoubleSide });
   const root = new THREE.Group(), model = new THREE.Group(), bones = { root: new THREE.Group() }, at = { root: [0, 0, 0] };
   bones.root.userData.rest = bones.root.rotation.clone(); model.add(bones.root);
   for (const b of A.bones) {
@@ -89,7 +125,11 @@ export function buildMs(A) {
     g.position.set(b.o[0] - q[0], b.o[1] - q[1], b.o[2] - q[2]); g.userData.rest = g.rotation.clone(); g.userData.p0 = g.position.clone(); bones[b.p].add(g);
   }
   for (const g of A.geo) { const m = new THREE.Mesh(g.q, g.t ? glow : mat); m.castShadow = m.receiveShadow = true; bones[g.b].add(m); }
-  const M = { root, model, bones, mat, mats: [mat, glow], scale: 1 }, k = A.k, z = A.h / 18;
+  const M = { root, model, bones, mat, mats: [mat, glow], scale: 1, meta: A.meta }, k = A.k, z = A.h / 18;
+  if (A.cp) { // サイコガンダムの変形: 立ち姿の部品がそれぞれ動いて、モビルフォートレスの形になる
+    const add = (to, g) => { const m = new THREE.Mesh(g.q, g.t ? glow : mat); m.castShadow = m.receiveShadow = true; to.add(m); return m; }, wr = new THREE.Group(), wh = new THREE.Group(); bones.root.add(wr, wh);
+    for (const g of A.wr) add(wr, g); M.tf = { x: -1, T: A.T, stand: A.stand.map((g) => add(bones[g.b], g)), parts: A.cp.map((g) => ({ o: add(bones[g.b], g), k: g.k })), wr, wh }; morphMs(M, 0);
+  }
   if (A.parts) {
     const add = (b, q) => { const m = new THREE.Mesh(q, mat); m.castShadow = m.receiveShadow = true; bones[b].add(m); return m; };
     M.tf = { x: -1, T: A.T, stand: A.stand.map((g) => add(g.b, g.q)), parts: A.parts.map((g) => ({ o: add(g.b, g.q), k: g.k })), wr: add('root', A.wr), wh: add('root', A.wh) }; M.tf.wh.visible = false; initClips(M, A.anim); morphMs(M, 0);
@@ -107,7 +147,7 @@ export function buildMs(A) {
     clawMs(M, 0, 0); clawMs(M, 1, 0);
   }
   const part = (n, p, x, y, w, rx = 0) => { const g = bones[n] = new THREE.Group(); g.name = n; g.rotation.order = 'ZYX'; g.position.set(x, y, w); g.rotation.x = rx; g.userData.rest = g.rotation.clone(); g.userData.p0 = g.position.clone(); bones[p].add(g); g.visible = false; return g; };
-  if (k !== 'gouf' && k !== 'acguy') { // ビームサーベル（右手の中。ふだんは出さない）
+  if (k !== 'gouf' && k !== 'acguy' && !A.vc) { // ビームサーベル（右手の中。ふだんは出さない）
     const c = { sinanju: [0xffe0ec, 0xff3a78], xi: [0xffe0f4, 0xff4ac0], fau: [0xffe0ec, 0xff4a7a], god: [0xe0ffe8, 0x3cf07a] }[k] || [0xd8ffe0, 0x16f04a], sb = part('saber', bones.x_handR2 ? 'x_handR2' : 'handR', 0.1, -0.9 * z, -0.4 * z, -1.45);
     const cyl = (r, l, m, y) => { const q = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.8 * z, r * z, l * z, 10), m); q.position.y = y * z; sb.add(q); };
     cyl(0.15, 1.5, new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.5 }), 0);

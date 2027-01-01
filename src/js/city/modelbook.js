@@ -231,11 +231,13 @@ export function openModelBook(GM) {
     gouf: ['青い地上戦用の機体。ワイヤーをビルや敵に掛けて、自分の体を引き寄せて動く。', '歩行・ダッシュ・ジャンプ・ワイヤー', ['ガトリング', '3 連装砲', 'ヒート・ソード', 'ワイヤー']],
     fau: ['全身に火器と推進剤のタンクを積んだ重い機体。一斉射撃で撃ち切ると装備を捨てて、身軽になる。', '歩行・ブースト飛行', ['ビーム・マグナム', '両腕のガトリング', 'ミサイルとバズーカの一斉射撃', 'ビームサーベル', '頭部バルカン']],
     zeta: ['変形する白と青の機体。約 1 秒でウェイブライダーになり、見ている方へ高速で飛ぶ。飛びながらでも変形できる。', '歩行・ブースト飛行・変形して高速飛行', ['ビームライフル', 'ビームサーベル', '体当たり（ウェイブライダー）', '盾', '頭部バルカン']],
+    bigzam: ['全高 59.6 m の巨大なモビルアーマー。中央の大型メガ粒子砲を 2 秒間照射し、胴のまわりの 26 門からはビームを放射状に撃つ。I フィールドで、離れた所からのビームを防ぐ。', '歩行・ブースト飛行', ['大型メガ粒子砲', '周囲のメガ粒子砲 26 門', 'I フィールド']],
+    psycho: ['全高 40 m の大型機。手足と盾が動いて、空を飛ぶモビルフォートレスに変形する。I フィールドで、離れた所からのビームを防ぐ。', '歩行・ブースト飛行・変形', ['腹の拡散メガ粒子砲 3 門', '指のビーム砲 10 門', '頭部の小型ビーム砲 2 門', '拳', '盾', 'I フィールド']],
     acguy: ['水の中が得意な機体。地上では歩きとジャンプで動き、海や湖では速く泳ぐ。', '歩行・ダッシュ・ジャンプ・潜水', ['腕のビーム', '頭のバルカン', '収納式の爪']],
   };
   for (const k of MS_KEYS) if (has('ms_' + k)) { const I = MS_INFO[k], [t, mv, w] = MSD[k]; add({
-    id: 'ms_' + k, cat: 'ms', name: I.name, sub: 'モビルスーツ', locked: false,
-    info: `<p class="mbk-sub">${I.wp ? `モデリング：${esc(I.by)}</p><p class="mbk-sub">${I.wp.n}:${esc(I.wp.by)}（<a href="${I.wp.url}" target="_blank" rel="noopener">元のモデル</a>）` : `モデリング：<a href="${I.url}" target="_blank" rel="noopener">元のモデル</a>（${esc(I.by)}）`}／ <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>・関節の追加や軽量化などの改変あり</p>` + p(t) + dl([['全高', `${I.h} m`], ['動き', mv]]) + `<h5>武器</h5>${ul(w)}`,
+    id: 'ms_' + k, cat: 'ms', name: I.name, sub: k === 'bigzam' ? 'モビルアーマー' : 'モビルスーツ', locked: false,
+    info: (I.from ? `<p class="mbk-sub">モデリング：${esc(I.by)}（${I.from}）・関節の追加や色の変更などの改変あり</p>` : `<p class="mbk-sub">${I.wp ? `モデリング：${esc(I.by)}</p><p class="mbk-sub">${I.wp.n}:${esc(I.wp.by)}（<a href="${I.wp.url}" target="_blank" rel="noopener">元のモデル</a>）` : `モデリング：<a href="${I.url}" target="_blank" rel="noopener">元のモデル</a>（${esc(I.by)}）`}／ <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>・関節の追加や軽量化などの改変あり</p>`) + p(t) + dl([['全高', `${I.h} m`], ['動き', mv]]) + `<h5>武器</h5>${ul(w)}`,
     build: async () => buildMs(await loadMsAsset(k)).root,
   }); }
 

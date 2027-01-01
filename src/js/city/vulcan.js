@@ -5,7 +5,7 @@ const V = THREE.Vector3, _a = new V(), _b = new V(), _d = new V(), _f = new V();
 // 銃口（頭の骨の中の位置。左右対称）
 const AT = { nu: [0.85, 1.45, -1.25], xi: [1.3, 2.2, -1.2], god: [0.95, 1.5, -0.75], fau: [0.8, 1.45, -1.3], zeta: [0.62, 0.55, -0.8], f91: [0.68, 1.1, -0.95] };
 const CD = 0.08, DMG = 32, RANGE = 550, SPREAD = 0.008;
-export const hasVulcan = (m) => !!m && !!AT[m.isF91 ? 'f91' : m.msk];
+export const hasVulcan = (m) => !!m && (!!AT[m.isF91 ? 'f91' : m.msk] || !!(m.isMs && m.S.hb));
 export function vulcan(m, dt, on) {
   const p = AT[m.isF91 ? 'f91' : m.msk]; if (!p) return;
   const S = m.vul || (m.vul = { t: 0, n: 0, f: 0, D: new Map() }), GM = m.GM;
