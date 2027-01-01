@@ -156,7 +156,7 @@ export function applyMs(M, k, x, pos, dt, rt = dt) { // dt が負: 値をその�
   } else if (k === 'acguy') { for (let i = 0; i < 2; i++) { const t = clamp(x[2 + i] || 0, 0, 1), c = M.claws[i].k; clawMs(M, i, dt < 0 ? t : clamp(t, c - dt * 4, c + dt * 12)); }
   } else if (k === 'gouf') {
     const on = x.length >= 5;
-    if (on && !M.wire) { M.wire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1, 6), new THREE.MeshStandardMaterial({ color: 0x9aa4b0, metalness: 0.6, roughness: 0.4, emissive: 0x2a6bff, emissiveIntensity: 0.5 })); (M.ex ||= []).push(M.wire); M.root.parent.add(M.wire); }
+    if (on && !M.wire) { M.wire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1, 6), new THREE.MeshStandardMaterial({ color: 0x0b0b0d, metalness: 0.3, roughness: 0.6 })); (M.ex ||= []).push(M.wire); M.root.parent.add(M.wire); }
     if (M.wire) { M.wire.visible = on; if (on) { M.root.updateMatrixWorld(true); B.elbowR.localToWorld(_a.set(0, -2, -0.8)); _b.set(pos.x + x[2], pos.y + x[3], pos.z + x[4]); const l = _a.distanceTo(_b); M.wire.position.lerpVectors(_a, _b, 0.5); M.wire.scale.y = l; M.wire.quaternion.setFromUnitVectors(UP, _b.sub(_a).normalize()); } }
   }
 }
