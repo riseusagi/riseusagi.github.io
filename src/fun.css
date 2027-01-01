@@ -934,11 +934,31 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb.f91 [data-m="f91"], .oc-tb.msx [data-m="msx"], .oc-tb.vul [data-m="vul"], .oc-tb.msd [data-b="down"] { display: block; }
 .oc-tb.driving [data-m="cam"], .oc-tb.ride [data-m="cam"], .oc-tb.mech [data-m="cam"] { display: block; } /* 視点: 車・電車・旅客機 */
 .oc-tb.radio [data-m="radio"] { display: block; }
+/* スマホでモビルスーツに乗っている間: 右手の親指の動きに合わせて扇形に並べる。よく使うものほど大きく、近く。すき間は視点の操作に使える */
+.oc-tb.mech { display: block; width: 0; height: 0; right: max(0px, env(safe-area-inset-right)); bottom: max(0px, env(safe-area-inset-bottom)); }
+.oc-tb.mech button { position: absolute; right: var(--r); bottom: var(--b); width: var(--s); height: var(--s); padding: 0; white-space: nowrap; font-size: 12px; }
+.oc-tb.mech [data-b="emo"] { display: none; }
+.oc-tb.mech [data-b="fire"] { --r: 24px; --b: 26px; --s: 92px; font-size: 16px; background: rgba(214,58,52,.5); }
+.oc-tb.mech [data-b="jump"] { --r: 12px; --b: 126px; --s: 68px; font-size: 14px; background: rgba(51,71,255,.45); }
+.oc-tb.mech [data-b="down"] { --r: 124px; --b: 8px; --s: 58px; font-size: 13px; background: rgba(51,71,255,.3); }
+.oc-tb.mech [data-b="wpn"] { --r: 124px; --b: 74px; --s: 68px; font-size: 13px; background: rgba(214,120,40,.45); }
+.oc-tb.mech.raf [data-b="wpn"] { background: rgba(51,71,255,.3); }
+.oc-tb.mech [data-b="aim"] { --r: 88px; --b: 146px; --s: 58px; font-size: 13px; }
+.oc-tb.mech [data-b="aim"].lit { background: rgba(255,190,40,.6); box-shadow: inset 0 0 0 3px #fff; }
+.oc-tb.mech [data-b="vul"] { --r: 198px; --b: 46px; --s: 58px; font-size: 11.5px; }
+.oc-tb.mech [data-b="maxm"] { --r: 154px; --b: 150px; --s: 60px; font-size: 11px; white-space: normal; line-height: 1.15; }
+.oc-tb.mech [data-b="morph"] { --r: 202px; --b: 110px; --s: 54px; }
+.oc-tb.mech [data-b="enter"] { --r: 12px; --b: 204px; --s: 50px; font-size: 11px; }
+.oc-tb.mech [data-b="cam"] { --r: 70px; --b: 212px; --s: 44px; font-size: 11px; }
+.oc-tb.mech [data-b="act"] { --r: 122px; --b: 214px; --s: 52px; }
+.oc-tb.mech button.on { background: rgba(120,150,255,.85); }
 .oc-tb.driving.air [data-b="hand"], .oc-tb.driving.air [data-b="horn"] { display: none; }
 .oc-box:has(.oc-touch:not([hidden])) .oc-br { bottom: 200px; }
 /* スマホの横画面: 耐久・ブーストなどの案内は、照準や機体に重ならないように画面のいちばん下（ミニマップとボタンの間）へ */
 .oc-box:has(.oc-touch:not([hidden])) .oc-prompt { left: 212px; right: 224px; bottom: max(8px, env(safe-area-inset-bottom)); transform: none; margin-inline: auto; width: fit-content; padding: 5px 12px; font-size: 12.5px; line-height: 1.4; text-align: center; text-wrap: balance; }
 .oc-box:has(.oc-touch.driving:not([hidden])) .oc-prompt { right: 316px; }
+.oc-box:has(.oc-touch.mech:not([hidden])) .oc-prompt { right: 264px; font-size: 11.5px; padding: 4px 10px; }
+.oc-box:has(.oc-touch.mech:not([hidden])) .oc-br { visibility: hidden; } /* 手持ちの武器の表示は、機体に乗っている間は要らない */
 .oc-steer, .oc-pedal { position: absolute; bottom: 14px; display: none; gap: 12px; pointer-events: auto; }
 .oc-touch.driving .oc-steer, .oc-touch.driving .oc-pedal { display: flex; }
 .oc-touch.driving .g3d-zone { display: none; }

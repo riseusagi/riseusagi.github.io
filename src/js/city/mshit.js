@@ -159,23 +159,45 @@ export class MechHit {
   }
   drop(m) { const M = modelOf(m) || m._hitM; if (M && M.hitP) for (const e of M.hitP) if (e.inW) { e.inW = false; this.world.remove(e.body); } }
 }
-// 機体の足などに乗っている人を、いっしょに運ぶ（moveHuman の始め）
+// 機体に乗っている人を、いっしょに運ぶ（moveHuman の始めと、機体が動いたすぐあと）。速く動いても、傾いても、変形しても落とさない
+const upOf = (R) => _n.set(R.nx, R.ny, R.nz).transformDirection(R.e.o.matrixWorld).y;
 export function msCarry(h) {
-  const R = h.msr; if (!R) return; if (!R.e.on || !L.includes(R.m)) { h.msr = null; return; }
-  _p.set(R.x, R.y, R.z).applyMatrix4(R.e.o.matrixWorld); if (_p.distanceToSquared(h.pos) > 25) { h.msr = null; return; }
-  h.pos.copy(_p); const a = R.m.yaw || 0, d = a - R.yaw; R.yaw = a; if (h.yaw !== undefined) h.yaw += Math.atan2(Math.sin(d), Math.cos(d));
+  const R = h.msr; if (!R) return; const m = R.m, M = modelOf(m); if (!M || m.dead || !m.ready || !L.includes(m)) { h.msr = null; return; }
+  const part = R.e.on && upOf(R) > 0.12; if (part) _p.set(R.x, R.y, R.z).applyMatrix4(R.e.o.matrixWorld); else _p.set(R.rx, R.ry, R.rz).applyMatrix4(M.root.matrixWorld);
+  if (_p.distanceTo(h.pos) > 6 + M.hitR * 0.6 + Math.hypot(m.pos.x - R.mx, m.pos.y - R.my, m.pos.z - R.mz)) { h.msr = null; return; } // 人のほうが別の場所へ移った
+  if (!part && !seat(R, M, _p)) { h.msr = null; return; } // 立っていた所が変形でなくなった・裏返った: 近くの上の面へ移す
+  R.mx = m.pos.x; R.my = m.pos.y; R.mz = m.pos.z;
+  h.pos.copy(_p); const a = m.yaw || 0, d = a - R.yaw; R.yaw = a; if (h.yaw !== undefined) h.yaw += Math.atan2(Math.sin(d), Math.cos(d));
+}
+function seat(R, M, p) {
+  const m = R.m, x0 = p.x, y0 = p.y, z0 = p.z;
+  for (const k of [1, 0.7, 0.4, 0.15, 0]) {
+    const x = m.pos.x + (x0 - m.pos.x) * k, z = m.pos.z + (z0 - m.pos.z) * k; let best = null, by = 0;
+    for (const e of M.hitP) {
+      if (!e.on || Math.hypot(e.c.x - x, e.c.z - z) > e.r) continue; const top = y0 + 14; _o.set(x, top, z).applyMatrix4(e.inv); _d.set(0, -1, 0).transformDirection(e.inv); const t = tris(e).ray(_o.x, _o.y, _o.z, _d.x, _d.y, _d.z, 32 / e.s);
+      if (t > 0 && Math.abs(_n.copy(NRM).transformDirection(e.o.matrixWorld).y) > 0.4) { const y = top - t * e.s, q = _n.y < 0 ? -1 : 1; if (!best || y > by) { by = y; best = e; R.wx = _n.x * q; R.wy = _n.y * q; R.wz = _n.z * q; } } // いちばん上の面
+    }
+    if (best) { p.set(x, by, z); keep(R, best, M, p, R.wx, R.wy, R.wz); return true; }
+  }
+  return false;
+}
+const _k = new V(), _kn = new V(), _km = new THREE.Matrix4();
+function keep(R, e, M, p, nx, ny, nz) { // 立っている所を、部品と機体の両方の座標で覚える
+  R.e = e; _k.copy(p).applyMatrix4(e.inv); R.x = _k.x; R.y = _k.y; R.z = _k.z; _kn.set(nx, ny, nz).transformDirection(e.inv); R.nx = _kn.x; R.ny = _kn.y; R.nz = _kn.z;
+  _k.copy(p).applyMatrix4(_km.copy(M.root.matrixWorld).invert()); R.rx = _k.x; R.ry = _k.y; R.rz = _k.z;
 }
 // 人: 模型の面に乗る・ぶつかる。戻り値 = 足もとの高さ
-export const MSH = { sp: 0, nx: 0, nz: 0, e: null, m: null, ceil: Infinity };
+export const MSH = { ux: 0, uy: 1, uz: 0, sp: 0, nx: 0, nz: 0, e: null, m: null, ceil: Infinity };
 export function msHuman(h, r, tall, floor, y0) {
-  MSH.sp = 0; MSH.ceil = Infinity; MSH.e = MSH.m = null; const p = h.pos, v = h.vel, ride = h.msr && h.msr.e;
+  MSH.sp = 0; MSH.ceil = Infinity; MSH.e = MSH.m = null; const p = h.pos, v = h.vel, R = h.msr, ride = R && R.e, still = R && v.y <= 0 && Math.hypot(v.x, v.z) < 0.3;
   for (const m of L) {
     const M = modelOf(m); if (!M || !m.ready || Math.hypot(p.x - m.pos.x, p.y + 1 - m.pos.y - M.hitY, p.z - m.pos.z) > M.hitR * 1.3) continue;
+    const mine = R && R.m === m; if (mine && still && y0 > floor - 0.05) { floor = Math.max(floor, y0); MSH.e = R.e; MSH.m = m; upOf(R); MSH.ux = _n.x; MSH.uy = _n.y; MSH.uz = _n.z; continue; } // 立ち止まっている間は、足もとにくっついている（腕などにも押されない）
     for (const e of M.hitP) {
       if (!e.on || Math.hypot(e.c.x - p.x, e.c.y - p.y - 1, e.c.z - p.z) > e.r + 2.2) continue; const T = tris(e), k = 1 / e.s;
       // 足もと: ひざの高さから下へ
       const up = Math.max(p.y, y0) + 0.55; _o.set(p.x, up, p.z).applyMatrix4(e.inv); _d.set(0, -1, 0).transformDirection(e.inv); const t = T.ray(_o.x, _o.y, _o.z, _d.x, _d.y, _d.z, (up - p.y + 0.5) * k);
-      if (t > 0) { _n.copy(NRM).transformDirection(e.o.matrixWorld); const y = up - t * e.s; if (Math.abs(_n.y) > 0.55 && y > floor) { floor = y; MSH.e = e; MSH.m = m; } }
+      if (t > 0) { _n.copy(NRM).transformDirection(e.o.matrixWorld); const y = up - t * e.s; if (Math.abs(_n.y) > (mine ? 0.3 : 0.55) && y > floor) { const q = _n.y < 0 ? -1 : 1; floor = y; MSH.e = e; MSH.m = m; MSH.ux = _n.x * q; MSH.uy = _n.y * q; MSH.uz = _n.z * q; } }
       // 頭の上（またの下でジャンプした・足やひじの下）
       _o.set(p.x, p.y + 0.9, p.z).applyMatrix4(e.inv); _d.set(0, 1, 0).transformDirection(e.inv); const tu = T.ray(_o.x, _o.y, _o.z, _d.x, _d.y, _d.z, (tall - 0.85) * k); if (tu > 0) MSH.ceil = Math.min(MSH.ceil, p.y + 0.9 + tu * e.s);
       // 横: 体の 3 か所
@@ -191,6 +213,7 @@ export function msHuman(h, r, tall, floor, y0) {
       }
     }
   }
+  if (R && MSH.m === R.m) MSH.sp = 0; // 乗っている機体の手足では、はね飛ばされない
   return floor;
 }
 function pushOut(p, v, e, ride, nx, nz, d) {
@@ -198,6 +221,6 @@ function pushOut(p, v, e, ride, nx, nz, d) {
   const vn = v.x * nx + v.z * nz - c; if (vn < 0) { v.x -= vn * nx; v.z -= vn * nz; }
 }
 export function msStand(h, on) {
-  if (on && MSH.e) { _p.copy(h.pos).applyMatrix4(MSH.e.inv); h.msr = { e: MSH.e, m: MSH.m, x: _p.x, y: _p.y, z: _p.z, yaw: MSH.m.yaw || 0 }; }
-  else if (h.msr) { const e = h.msr.e; h.vel.x += e.v.x; h.vel.z += e.v.z; if (e.v.y > 0) h.vel.y += Math.min(12, e.v.y); h.msr = null; } // 降りた・跳んだ: 機体の勢いを引きつぐ
+  if (on && MSH.e) { const m = MSH.m, R = h.msr && h.msr.m === m ? h.msr : (h.msr = { m }); keep(R, MSH.e, modelOf(m), h.pos, MSH.ux, MSH.uy, MSH.uz); R.yaw = m.yaw || 0; R.mx = m.pos.x; R.my = m.pos.y; R.mz = m.pos.z; }
+  else if (h.msr) { const m = h.msr.m, v = m.vel || (m.netProxy && m.netProxy.vel) || h.msr.e.v; h.vel.x += v.x; h.vel.z += v.z; if (v.y > 0) h.vel.y += v.y; h.msr = null; } // 降りた・跳んだ: 機体の勢いを引きつぐ（車の屋根と同じ）
 }
