@@ -81,7 +81,7 @@ export const MS = {
     saber: 2800, r: '変形', on: 0, cd: 1, tf: 1, // tf 変形にかかる秒
     wr: { // ウェイブライダー（撃つ所は機体の足もとを原点にした位置）
       main: { t: 'beam', arm: '', b: ['root'], p: [[0, 13.3, -14.2]], sp: 480, r: 7, dmg: 1300, cd: 0.32 }, sub: { t: 'beam', arm: '', b: ['root'], p: [[0, 8.4, -20.6]], sp: 620, r: 11, dmg: 3600, cd: 1.7, pow: 1.8, big: 1 },
-      jets: [['root', 3.4, 14.6, 5], ['root', -3.4, 14.6, 5], ['root', 2.2, 10.8, 6.2], ['root', -2.2, 10.8, 6.2]], slow: 60, sp: 120, fwd: 170, boost: 230, ram: 285, dmg: 4200,
+      jets: [['root', 3.4, 14.6, 5], ['root', -3.4, 14.6, 5], ['root', 2.2, 10.8, 6.2], ['root', -2.2, 10.8, 6.2]], jet: 0.6, slow: 60, sp: 120, fwd: 170, boost: 230, ram: 285, dmg: 4200,
     },
     pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリック 構える・E サーベル・R 変形（ウェイブライダー: 見ている方へ飛ぶ・Shift 最高速・S 減速・E 体当たり・もう一度 R で戻る）・Z 頭部バルカン・V 視点・F 降りる',
     sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・サーベル・変形（ウェイブライダー: 見ている方へ飛ぶ・スティックを倒しきると最高速・手前で減速・体当たり・もう一度 変形 で戻る）・バルカン',
@@ -596,8 +596,8 @@ export class Ms extends Mech {
     const B = this.m.bones, E = this.GM.effects, S = this.S, q = this.msk === 'sinanju' && this.spOn ? [6, 1.6, 1] : [2.4, 3.6, 6], z = this.height / 18;
     for (const [n, x, y, w] of this.wr ? S.wr.jets : S.jets) {
       if (!B[n] || (this.lite && n[0] === 'b' && n !== 'body')) continue;
-      B[n].localToWorld(_a.set(x, y, w)); B[n].localToWorld(_b.set(x, y - 0.55, w + 1)).sub(_a).normalize();
-      const F = this.GM.flames; if (F) { F.add(_a, _b, g, z, q, this.flS ||= Math.random() * 10); flameBits(E, _a, _b, this.vel, z, g); }
+      B[n].localToWorld(_a.set(x, y, w)); if (this.wr && B.root) _b.set(0, 0, 1).transformDirection(B.root.matrixWorld); else B[n].localToWorld(_b.set(x, y - 0.55, w + 1)).sub(_a).normalize(); // 変形中は機体の真後ろへ噴く
+      const F = this.GM.flames; if (F) { F.add(_a, _b, g, z * (this.wr && S.wr.jet || 1), q, this.flS ||= Math.random() * 10); flameBits(E, _a, _b, this.vel, z, g); }
     }
   }
   // オンラインへ送る値（applyMs が読む）
