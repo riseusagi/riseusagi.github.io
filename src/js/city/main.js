@@ -829,7 +829,7 @@ void main(){
     if (!opt.noFx) { effects.explode(p, _zv); audio.explosion(p); }
     if (!opt.remote && !opt.nobld) {
       const sh = opt.shell, k = r * pow;
-      if (sh && sh.beam) wreck.pierce(p, sh.vel.clone().normalize(), clamp(1.6 + k * 0.11, 2.2, 3.6), 20 + k * 4.4, { byPlayer, dmg: (sh.dmg || 1300) / 1300 }); // ビームは風穴を開ける
+      if (sh && sh.beam) wreck.pierce(p, sh.vel.clone().normalize(), sh.wide ? 6.5 : clamp(1.6 + k * 0.11, 2.2, 3.6), sh.wide ? 90 : 20 + k * 4.4, { byPlayer, dmg: (sh.dmg || 1300) / 1300 }); // ビームは風穴を開ける
       else wreck.raze(p, clamp(r * 0.5 * Math.sqrt(pow), 2.2, 7), { byPlayer, dmg: sh && sh.dmg ? sh.dmg / 1300 : undefined });
     } // 建物が壊れる（ほかの人の分は 'bw' で届く）
     const burn = opt.burn || (opt.shell && opt.shell.burn) || 0;

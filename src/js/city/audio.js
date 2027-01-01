@@ -334,6 +334,13 @@ export class GameAudio {
     this.metal(d, t + 0.02, 0.22 * g, 0.32, 0.5);
     this.noiseBurst(d, t + 0.12, 0.45, 'highpass', 5200, 2600, 0.6, 0.12 * g);
   }
+  // サイコガンダムの盾の合体: ガシーン（重い当たり＋長く響く金属＋留め金のカチッ）
+  dock(pos) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime, d = this.out(pos);
+    this.tone(d, t, 0.45, 'sine', 85, 30, 1.3); this.noiseBurst(d, t, 0.16, 'highpass', 2400, 1200, 0.8, 0.6); this.noiseBurst(d, t, 0.5, 'lowpass', 1500, 120, 0.8, 0.9);
+    this.metal(d, t + 0.01, 0.5, 0.42, 1.7); this.metal(d, t + 0.05, 0.3, 0.95, 1.1); this.noiseBurst(d, t + 0.2, 0.05, 'highpass', 4200, 3000, 1, 0.35); this.metal(d, t + 0.2, 0.16, 1.7, 0.3);
+  }
   servo(pos, g = 1) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime, d = this.out(pos);

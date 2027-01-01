@@ -24,7 +24,7 @@ export function loadMsAsset(k) {
   if (cache[k]) return cache[k];
   const base = new URL('./assets/', import.meta.url);
   const p = cache[k] = Promise.all([
-    fetch(new URL(`ms_${k}.bin?v=${MS_INFO[k].vc ? 1 : 9}`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+    fetch(new URL(`ms_${k}.bin?v=${MS_INFO[k].vc ? 2 : 9}`, base)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
     MS_INFO[k].vc ? null : new THREE.TextureLoader().loadAsync(new URL(`ms_${k}.webp?v=5`, base).href),
   ]).then(([buf, tex]) => {
     if (!tex) return unpackV(buf, k);

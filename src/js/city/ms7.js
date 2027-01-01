@@ -8,6 +8,7 @@ import { aimAssist, leadAim, lockAlive } from './aimassist.js';
 import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs } from './msmodel.js';
 import { vulcan } from './vulcan.js';
 import { hasField, fieldFx } from './ifield.js';
+import { heightAt } from './world.js';
 import { FIN_HP } from './fins.js';
 import { aimFin, buildFin, poseFin, restFin } from './finmodel.js';
 import { clipPose, packClip, unpackClip } from './msclip.js';
@@ -88,7 +89,7 @@ export const MS = {
 const FING = [-1.25, -0.7, -0.15, 0.4, 0.95].map((z) => [0, -3.7, z]), HAND = (s) => FING.map(() => 'hand' + s);
 MS.bigzam = {
   hp: 24000, mid: 39, ifield: 32, walk: 11, boost: 40, air: 18, up: 22, fly: true, cap: 120000, agile: 0.4, calm: 0.3, jets: [['waist', 0, -8.5, -2.5], ['waist', 0, -8.5, 0], ['waist', 0, -8.5, 2.5]],
-  main: { t: 'ring', sp: 260, r: 6, dmg: 900, cd: 0.8 }, sub: { t: 'mega', cd: 7, dmg: 1000, sec: 2, wait: 0.55, range: 1500 }, noMelee: true,
+  main: { t: 'ring', sp: 260, r: 6, dmg: 1300, cd: 0.8 }, sub: { t: 'mega', cd: 7, dmg: 3000, sec: 2, wait: 0.55, range: 1500 }, noMelee: true,
   pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック 周囲のメガ粒子砲（放射状に撃つ）・右クリックで構えて左クリック 中央の大型メガ粒子砲（2 秒間の照射。照準を動かすと薙ぎ払う）・V 視点・F 降りる（I フィールド: 離れた所からのビームを防ぐ）',
   sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 周囲のメガ粒子砲（放射状に撃つ）・構えて攻撃 中央の大型メガ粒子砲（2 秒間の照射。照準を動かすと薙ぎ払う）（I フィールド: 離れた所からのビームを防ぐ）',
 };
@@ -96,7 +97,7 @@ MS.psycho = {
   hp: 17000, mid: 24, ifield: 24, guard: 14000, walk: 12, boost: 50, air: 22, up: 28, fly: true, cap: 80000, agile: 0.6, calm: 0.7, jets: [['body', 2.9, 1.2, 5.6], ['body', -2.9, 1.2, 5.6]],
   main: { t: 'fing', arm: 'LR', phi: -1.5, b: [...HAND('R'), ...HAND('L')], p: [...FING, ...FING], sp: 300, r: 4.5, dmg: 420, cd: 0.9 },
   sub: { t: 'spread', b: ['body', 'body', 'waist'], p: [[0, 3.35, -5.9], [0, 1.25, -5.9], [0, 1, -5.6]], n: 4, sp: 280, r: 6, dmg: 850, cd: 2.2 },
-  hb: { p: [0.5, 2.2, -2.2], dmg: 260, cd: 0.16, sp: 320 }, saber: 3600, fist: true, fl: 1.6,
+  hb: { p: [0.5, 2.2, -2.2], dmg: 260, cd: 0.16, sp: 320 }, saber: 3600, fist: true, fl: 2.6,
   wr: { main: { t: 'spread', b: ['root', 'root', 'root'], p: [[0, 25.7, -7.5], [0, 23.6, -7.5], [0, 20.2, -7.5]], n: 2, sp: 300, r: 6, dmg: 850, cd: 0.9 }, jets: [['root', 2.9, 18.6, 6.4], ['root', -2.9, 18.6, 6.4]], free: true, slow: 40, sp: 70, fwd: 95, boost: 140, ram: 190, dmg: 5000 },
   pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック 両手の指のビーム砲 10 門・右クリックで構えて左クリック 腹の拡散メガ粒子砲 3 門・E 殴る・X 変形（モビルフォートレス: WASD で前後左右に飛ぶ・Shift 最高速・左クリック 拡散メガ粒子砲・E 体当たり・もう一度 X で戻る）・Z 頭部の小型ビーム砲・V 視点・F 降りる（I フィールド: 離れた所からのビームを防ぐ）',
   sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 両手の指のビーム砲 10 門・構えて攻撃 腹の拡散メガ粒子砲 3 門・殴る・変形（モビルフォートレス: スティックで前後左右に飛ぶ・攻撃 拡散メガ粒子砲・体当たり・もう一度 変形 で戻る）・バルカン 頭部の小型ビーム砲（I フィールド: 離れた所からのビームを防ぐ）',
@@ -108,6 +109,11 @@ export function disposeMs(scene, M) { scene.remove(M.root); if (M.ex) for (const
 
 // 骨の回転だけでは表せない見た目（自分の画面でも、オンラインの影でも同じ式で動かす）
 // x: [構え 0〜1, 特別な動き 0/1, …機体ごと]。座標は機体からの差（m）
+// サイコガンダムの盾の合体: 音と、合わせ目から上下へ散る火花
+export function dockFx(GM, M) {
+  M.dock = false; M.root.updateMatrixWorld(true); const p = M.bones.shield.localToWorld(new V(-2.1, -0.8, 0)); GM.audio.dock(p);
+  for (let i = 0; i < 46; i++) { const a = Math.random() * 6.283, r = 10 + Math.random() * 20; GM.effects.glow.emit(p.x + (Math.random() - 0.5) * 2, p.y, p.z + (Math.random() - 0.5) * 5, Math.cos(a) * r, (Math.random() - 0.5) * 12, Math.sin(a) * r, 0.3 + Math.random() * 0.3, 0.7, 0.1, 6, 3.6, 1, 1, 1.5, 9); }
+}
 export function applyMs(M, k, x, pos, dt, rt = dt) { // dt が負: 値をそのまま使う（自分の画面）。rt: 本当に過ぎた時間
   const B = M.bones;
   if (k === 'zeta') { // 変形と、ウェイブライダーの傾き（まん中を軸にまわす）
@@ -115,7 +121,7 @@ export function applyMs(M, k, x, pos, dt, rt = dt) { // dt が負: 値をその�
     if (M.tfv > 0) { _a.set(0, WRC, 0).applyQuaternion(M.root.quaternion); M.root.position.x -= _a.x * M.tfv; M.root.position.z -= _a.z * M.tfv; }
     if (dt >= 0) clipPose(M, unpackClip(M, x, dt), dt);
   } else if (k === 'psycho') { // モビルフォートレスへの変形
-    const t = clamp(x[2] || 0, 0, 1); M.tfv = dt < 0 ? t : clamp(t, (M.tfv || 0) - dt * 0.8, (M.tfv || 0) + dt * 0.8); morphMs(M, M.tfv);
+    const t = clamp(x[2] || 0, 0, 1); M.tfv = dt < 0 ? t : clamp(t, (M.tfv || 0) - dt * 0.8, (M.tfv || 0) + dt * 0.5); if (!(M.tfv > 0) && M.tfo > 0) M.dock = true; M.tfo = M.tfv; morphMs(M, M.tfv); // dock: 盾が左腕で合体した瞬間
     if (M.tfv > 0) { _a.set(0, wrc(k), 0).applyQuaternion(M.root.quaternion); M.root.position.x -= _a.x * M.tfv; M.root.position.z -= _a.z * M.tfv; }
   } else if (k === 'bigzam') { // 中央のメガ粒子砲の光の柱: [太さ 0〜1, 向き 3, 長さ]
     const w = x.length >= 7 ? clamp(x[2], 0, 1) : 0;
@@ -288,13 +294,22 @@ export class Ms extends Mech {
     if (q.t < w.wait) { q.d.copy(to); for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283, r = 7 * (1 - q.t / w.wait) + 1.5, e = _a.set(Math.cos(a) * f.z, Math.sin(a), -Math.cos(a) * f.x); GM.effects.glow.emit(mz.x + e.x * r + f.x * 2, mz.y + e.y * r, mz.z + e.z * r + f.z * 2, -e.x * r * 4, -e.y * r * 4, -e.z * r * 4, 0.22, 1.8, 0.3, 6, 4, 0.7, 1, 1, 0); } return; }
     if (!q.go) { q.go = true; GM.audio.cannon(mz); GM.camShake(1.2); }
     q.d.lerp(to, 1 - Math.exp(-3.5 * dt)).normalize(); const h = GM.arms.ray(mz, q.d, w.range, this, 1), p = mz.clone().addScaledVector(q.d, h.t); q.len = h.t; GM.camShake(0.35);
+    // ビルは 120 m 先まで貫く。奥にいる機体にも当たる
+    let o = h.kind === 'mech' ? h.obj : null, po = p; const thru = [];
+    if (h.kind === 'world') {
+      let end = h.t; while (end < h.t + 120) { const n = end + 15, x = mz.x + q.d.x * n, y = mz.y + q.d.y * n, z = mz.z + q.d.z * n; if (y < heightAt(x, z)) break; end = n; thru.push(new V(x, y, z)); }
+      const L = GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs;
+      for (const m of L) { if (m === this || !m.ready || m.dead || m.gone || !m.rayHit) continue; const t = m.rayHit(mz, q.d, end); if (t > 0 && t < end) { end = t; o = m; } }
+      q.len = end; po = mz.clone().addScaledVector(q.d, end);
+    }
     this.flash(mz, q.d, 3, [6, 4, 0.7]); q.s = (q.s || 0) - dt; if (q.s <= 0) { q.s = 0.22; GM.audio.beam(mz); if (GM.net && GM.net.on) GM.net.shot('rifle', mz, p); }
     q.h = (q.h || 0) - dt; if (q.h > 0) return; q.h = 0.2; GM.crime(0, mz, 'gun');
-    const o = h.kind === 'mech' ? h.obj : null;
-    if (o && hasField(o) && !o.inField(mz)) { o.field(p.clone(), q.d.clone()); return; } // I フィールドで散る
-    if (h.kind) GM.boom(p.clone(), 9, !this.cpu, 1.4, { shell: { beam: true, vel: q.d.clone(), dmg: 900, from: this, inF: o ? [o] : [] }, mech: o });
-    if (o && !o.netProxy) o.hurt(w.dmg, !this.cpu, p.clone());
-    for (const c of GM.allCars()) { if (c.exploded || c.netProxy) continue; const x = c.body.pos.x - mz.x, y = c.body.pos.y - mz.y, z = c.body.pos.z - mz.z, l = x * q.d.x + y * q.d.y + z * q.d.z; if (l > 0 && l < h.t && x * x + y * y + z * z - l * l < 16) GM.hurtCar(c, 600, !this.cpu); } // 光の柱に触れた車
+    const bm = (at, mech) => GM.boom(at.clone(), 16, !this.cpu, 3, { shell: { beam: true, wide: true, vel: q.d.clone(), dmg: w.dmg, from: this, inF: mech ? [mech] : [] }, mech });
+    if (h.kind && h.kind !== 'mech') bm(p, null);
+    for (const v of thru) if (GM.wreck.sink.on && v.distanceTo(mz) < q.len) GM.wreck.sink.hit(v, 4, 1.2, { one: true, byPlayer: !this.cpu });
+    if (o && hasField(o) && !o.inField(mz)) o.field(po.clone(), q.d.clone()); // I フィールドで散る
+    else if (o) { bm(po, o); if (!o.netProxy) o.hurt(w.dmg, !this.cpu, po.clone()); }
+    for (const c of GM.allCars()) { if (c.exploded || c.netProxy) continue; const x = c.body.pos.x - mz.x, y = c.body.pos.y - mz.y, z = c.body.pos.z - mz.z, l = x * q.d.x + y * q.d.y + z * q.d.z; if (l > 0 && l < q.len && x * x + y * y + z * z - l * l < 30) GM.hurtCar(c, 4000, !this.cpu); } // 光の柱に触れた車
   }
   // 頭部の小型ビーム砲 2 門（サイコガンダム）
   headBeam(dt, on) {
@@ -670,7 +685,7 @@ export class Ms extends Mech {
     const tw = this.tfK; if (!this.wr) { this.wp *= Math.exp(-4 * dt); this.wb *= Math.exp(-4 * dt); }
     const ti = S.hb ? 0.3 : 1, wc = wrc(this.msk); this.m.root.rotation.set(tl * tl * 1.48 * (this.fallDir || 1) - this.wp * tw * ti, this.yaw, this.wb * tw * ti, 'YXZ');
     if (tw > 0) this.m.root.position.y += (wc - _a.set(0, wc, 0).applyQuaternion(this.m.root.quaternion).y) * tw;
-    applyMs(this.m, this.msk, this.net(), this.pos, -1, dt);
+    applyMs(this.m, this.msk, this.net(), this.pos, -1, dt); if (this.m.dock) { dockFx(this.GM, this.m); this.GM.camShake(0.6); }
     if (thrust > 0) { this.m.root.updateMatrixWorld(true); this.jetsOn(thrust); }
   }
   // 元のアニメーションを持つ機体（Ζ）: 動き方に合う動きを選び、足りない動きは msclip.js が足す

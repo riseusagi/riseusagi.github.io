@@ -17,7 +17,7 @@ import { buildRaf } from './rafmodel.js';
 import { RafDoom } from './rafdoom.js';
 import { F91, Echo, setVsbr, disposeF91 } from './f91.js';
 import { setMaxLook } from './f91model.js';
-import { Ms, MS_KEYS, applyMs, disposeMs } from './ms7.js';
+import { Ms, MS_KEYS, applyMs, dockFx, disposeMs } from './ms7.js';
 import { MS_INFO, loadMsAsset, buildMs } from './msmodel.js';
 import { loadF91Asset, buildF91 } from './f91model.js';
 import { clamp } from './noise.js';
@@ -481,7 +481,7 @@ export class NetSync {
       return;
     }
     if (x.obj.isMs) {
-      applyMs(M, x.obj.msk, e && e.length >= 2 ? e : [0, 0], x.pos, dt);
+      applyMs(M, x.obj.msk, e && e.length >= 2 ? e : [0, 0], x.pos, dt); if (M.dock) dockFx(this.GM, M);
       if (x.obj.msk === 'nu' && e && e.length >= 2) { // ファンネルが新しく壊れた: 撃った人・見ている人の画面でも爆発させる（遅れて届いた古い知らせでは二度爆発しない）
         const b = (e[1] | 0) >> 1, nb = b & ~(x.fnB ?? b); x.fnB = b ? (x.fnB || 0) | b : 0;
         if (nb && M.fn) M.fn.forEach((f, i) => { if (nb >> i & 1) { this.GM.effects.explode(f.position, this._v.set(0, 0, 0)); this.GM.audio.explosion(f.position); } });
