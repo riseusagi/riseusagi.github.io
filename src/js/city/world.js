@@ -844,7 +844,7 @@ function pondOf(cx, cz) {
 }
 // プール（リゾートのホテルと、高級住宅の裏庭）。x0..x1 が長い辺で、x0 側が浅く、階段で入れる
 // { x0, x1, z0, z1 水の四角、dk まわりの石だたみの幅 [x, z]、L 水面、d0 浅い側・d1 深い側の深さ }
-const NO_POOL = [];
+const NO_POOL = [], POOL_K = 0.1; // POOL_K: プールのある高級住宅の割合（場所ごとに決まる）
 export function richLot(b, ir, i, n, j, m) { // 高級住宅の敷地と家の位置（districts.js の richHomes と共通）
   const W = ir.x1 - ir.x0, H = ir.z1 - ir.z0;
   const lx0 = ir.x0 + W * i / n, lx1 = ir.x0 + W * (i + 1) / n, lz0 = ir.z0 + H * j / m, lz1 = ir.z0 + H * (j + 1) / m;
@@ -854,17 +854,17 @@ export function richLot(b, ir, i, n, j, m) { // 高級住宅の敷地と家の�
 export function poolsOf(cx, cz) {
   const c = cellInfo(cx, cz);
   if (c.pools !== undefined) return c.pools;
-  c.pools = NO_POOL; // 下で地面の高さを聞く間は、プールなしの地面
+  c.pools = NO_POOL; c.dry = NO_POOL; // dry: 割合で外れてプールを作らない所（庭の芝のまま）。下で地面の高さを聞く間は、プールなしの地面
   const b = c.block;
   if (!b || c.park || (c.dist !== 'resort' && c.dist !== 'rich')) return NO_POOL;
   const sw = b.sw, ir = { x0: b.x0 + (b.W ? sw : 0) + 0.5, x1: b.x1 - (b.E ? sw : 0) - 0.5, z0: b.z0 + (b.S ? sw : 0) + 0.5, z1: b.z1 - (b.N ? sw : 0) - 0.5 };
   const W = ir.x1 - ir.x0, H = ir.z1 - ir.z0, out = [];
   if (c.fac && W >= 40 && H >= 40) return NO_POOL; // 施設の街区
-  const add = (x, z, hx, hz, dkx, dkz, d0, d1) => {
+  const dry = [], add = (x, z, hx, hz, dkx, dkz, d0, d1, home) => {
     let lo = 1e9, hi = -1e9;
     for (let i = 0; i <= 4; i++) for (let j = 0; j <= 2; j++) { const h = smoothHeightAt(x + (i / 2 - 1) * hx, z + (j - 1) * hz) + CURB; lo = Math.min(lo, h); hi = Math.max(hi, h); }
     if (hi - lo > 0.9) return; // 坂の土地には作らない
-    out.push({ kind: 5, x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, dk: [dkx, dkz], L: lo - 0.12, d0, d1 });
+    (home && hash01(Math.round(x), Math.round(z), 977) >= POOL_K ? dry : out).push({ kind: 5, x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, dk: [dkx, dkz], L: lo - 0.12, d0, d1 });
   };
   if (c.dist === 'resort') {
     const ax = W >= H;
@@ -874,10 +874,10 @@ export function poolsOf(cx, cz) {
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
       const q = richLot(b, ir, i, n, j, m), pz = q.fp.z - q.front * (q.fp.hz + 6);
       if (q.fp.hx < 5 || q.fp.hz < 4 || Math.abs(pz - q.cz) >= (q.lz1 - q.lz0) / 2 - 3) continue;
-      add(q.fp.x, pz, 5, 2.5, 1, 1, 1.0, 1.9);
+      add(q.fp.x, pz, 5, 2.5, 1, 1, 1.0, 1.9, true);
     }
   }
-  return c.pools = out.length ? out : NO_POOL;
+  c.dry = dry; return c.pools = out.length ? out : NO_POOL;
 }
 function poolAt(x, z) {
   const P = poolsOf(Math.floor(x / G), Math.floor(z / G));

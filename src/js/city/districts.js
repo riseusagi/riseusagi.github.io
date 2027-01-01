@@ -478,6 +478,7 @@ export const DistrictMethods = {
       // プール（家の裏）
       const pl = pools.find((p) => p.x0 < fp.x && p.x1 > fp.x && p.z0 > lz0 && p.z1 < lz1);
       if (pl) poolMesh(B, pl);
+      const yard = pl || info.dry.find((p) => p.x0 < fp.x && p.x1 > fp.x && p.z0 > lz0 && p.z1 < lz1); // プールを作らなかった所も木は植えない（乱数の順番が変わって、ほかの家の形まで変わらないように）
       // 車寄せ・生け垣
       const edge = front < 0 ? lz0 : lz1;
       paint(B, fp.x + fp.hx - 3, Math.min(edge, fp.z + front * fp.hz), fp.x + fp.hx + 0.5, Math.max(edge, fp.z + front * fp.hz), [0.8, 0.78, 0.72], 0.02);
@@ -487,7 +488,7 @@ export const DistrictMethods = {
       }
       for (let t = 0; t < 4; t++) {
         const tx = lx0 + 2 + R() * (lx1 - lx0 - 4), tz = (front < 0 ? lz1 - 3 : lz0 + 3) - R() * 4 * -front, ts = 0.8 + R() * 0.4, tc = R() < 0.35;
-        if (!pl || tx < pl.x0 - 2 || tx > pl.x1 + 2 || tz < pl.z0 - 2 || tz > pl.z1 + 2) this.tree(B, tx, tz, ts, tc); // プールの上には植えない
+        if (!yard || tx < yard.x0 - 2 || tx > yard.x1 + 2 || tz < yard.z0 - 2 || tz > yard.z1 + 2) this.tree(B, tx, tz, ts, tc); // プールの上には植えない
       }
       if (b) void 0;
     }

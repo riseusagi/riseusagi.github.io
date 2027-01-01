@@ -99,17 +99,18 @@ function gradeNight(g, px) {
   }
   g.putImageData(im, 0, 0);
 }
-export async function tile(tx, tz, mpp) {
+// only: 街区の番号（'x,z'）の Set。渡すと、その街区だけを読みこんで描く（小さな物を変えた所だけ切り貼りするとき。spots.py）
+export async function tile(tx, tz, mpp, only = null) {
   LOD.uLod.value.set(1e6, 2e6); if (chunks.M.night.uFarDim) chunks.M.night.uFarDim.value = 0; // 近くと遠くの街の入れ替えと、夜の遠いビルを暗くする処理を止める
   const x0 = tx * N, z0 = tz * N, need = new Set(), pad = 1, L = [];
-  for (let j = -pad; j < N + pad; j++) for (let i = -pad; i < N + pad; i++) { need.add(key(x0 + i, z0 + j)); }
+  for (let j = -pad; j < N + pad; j++) for (let i = -pad; i < N + pad; i++) { if (!only || only.has(key(x0 + i, z0 + j))) need.add(key(x0 + i, z0 + j)); }
   for (const ch of [...chunks.chunks.values()]) if (!need.has(key(ch.cx, ch.cz))) chunks.unload(ch);
   const t0 = performance.now();
-  for (let j = -pad; j < N + pad; j++) for (let i = -pad; i < N + pad; i++) if (!chunks.get(x0 + i, z0 + j)) { const ch = chunks.load(x0 + i, z0 + j, A.near ?? 0); L.push(ch); }
+  for (let j = -pad; j < N + pad; j++) for (let i = -pad; i < N + pad; i++) if (need.has(key(x0 + i, z0 + j)) && !chunks.get(x0 + i, z0 + j)) { const ch = chunks.load(x0 + i, z0 + j, A.near ?? 0); L.push(ch); }
   const t1 = performance.now(), cx = (tx + 0.5) * S, cz = (tz + 0.5) * S, h = W.smoothHeightAt(cx, cz);
   A.cam.position.set(cx, 1200, cz); A.cam.up.set(0, 0, -1); A.cam.lookAt(cx, 0, cz); A.cam.updateMatrixWorld();
   sun.target.position.set(cx, h, cz); sun.position.copy(sun.target.position).addScaledVector(A.dir, 1300); sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
-  A.sea.position.set(cx, W.SEA_Y, cz); dress(tx, tz, cx, cz);
+  A.sea.position.set(cx, W.SEA_Y, cz); if (only) { A.sea.visible = false; for (const m of [A.cars, A.tops, A.head, A.tail]) m.count = 0; } else dress(tx, tz, cx, cz);
   const fr = new THREE.Frustum(), pm = new THREE.Matrix4(); A.cam.updateMatrixWorld(); A.cam.matrixWorldInverse.copy(A.cam.matrixWorld).invert(); fr.setFromProjectionMatrix(pm.multiplyMatrices(A.cam.projectionMatrix, A.cam.matrixWorldInverse));
   chunks.pool.pack(chunks.chunks, { x: cx, z: cz }, fr, null);
   const px = S / mpp, out = []; renderer.setSize(px * 2, px * 2, false); renderer.setRenderTarget(null);

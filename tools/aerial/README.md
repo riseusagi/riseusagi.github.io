@@ -10,3 +10,5 @@
 4. `public/js/city/_shoot.js` を消してから公開
 
 一部だけ変えたとき: 2 の「一部だけなら」で撮り、`python tools/aerial/patch.py <元画像のフォルダ> x,z …` で差し替える（引いた地図の段 1〜3 は変わらない）
+
+小さな物だけ変えたとき（庭のプールなど）: 場所の一覧を json にして、`m.tile(x, z, 1.25, new Set(['街区x,街区z', …]))` でその街区だけを撮り（380 区画で 1 分）、`python tools/aerial/spots.py <元画像のフォルダ> <json>` でその場所だけ切り貼りする（段 0 と段 1）
