@@ -8,6 +8,7 @@ import { CARS } from './cars.js';
 import { Mech } from './mech.js';
 import { DomSquad } from './dom.js';
 import { finSeg } from './fins.js';
+import { beamCut, blastCut } from './misl.js';
 
 const V = THREE.Vector3;
 const _a = { x: 0, z: 0 }, _b = { x: 0, z: 0 }, _lp = { x: 0, z: 0, dx: 0, dz: 0 };
@@ -760,13 +761,13 @@ export class Police {
   funnel(s, dt) {
     const GM = this.GM, F = s.fun, tg = s.home && (s.home.body ? s.home.body.pos : s.home.pos);
     if (s.home && (!tg || s.home.exploded || s.home.dead || s.home.gone || s.home.down)) s.home = null;
-    if (!s.home && s.t > 0.4 && (F.scan = (F.scan || 0) - dt) <= 0) { F.scan = 0.25; s.home = F.seek(s) || null; }
+    if (!s.home && s.t > 0.4 && (F.scan = (F.scan || 0) - dt) <= 0) { F.scan = 0.25; s.home = (F.seek && F.seek(s)) || null; }
     const sp = Math.min(170, 60 + s.t * 60), w = _fw;
     if (s.t < 0.45) w.copy(s.vel); // 散らばる
     else {
       if (s.home && tg) { // 遠いうちは横へふくらみ、近づくほどまっすぐ
         const v = s.home.vel || (s.home.body && s.home.body.v) || (s.home.netProxy && s.home.netProxy.vel);
-        w.set(tg.x, tg.y + (s.home.isRaf ? 20 : s.home.isMs && s.home.S.mid ? s.home.S.mid : s.home.isMech || s.home.isDom ? 8 : 0.6), tg.z); const l = w.distanceTo(s.pos), k = Math.max(0, Math.min(l - 25, 60)) * 0.55; if (v) w.addScaledVector(v, Math.min(1, l / sp));
+        w.set(tg.x, tg.y + (s.home.isRaf ? 20 : s.home.isMs && s.home.S.mid ? s.home.S.mid : s.home.isMech || s.home.isDom ? 8 : s.home.up || 0.6), tg.z); const l = w.distanceTo(s.pos), k = Math.max(0, Math.min(l - 25, 60)) * 0.55; if (v) w.addScaledVector(v, Math.min(1, l / sp));
         w.x += F.o.x * k; w.y += Math.abs(F.o.y) * k; w.z += F.o.z * k;
       } else w.copy(F.at).addScaledVector(F.o, 25); // 相手がいない: 照準の先へ
       w.sub(s.pos); const l = w.length() || 1; if (!s.home && l < 30) F.at.addScaledVector(F.d, 60); w.multiplyScalar(1 / l);
@@ -796,7 +797,7 @@ export class Police {
     const cars = net ? GM.allCars().concat(net.cars()) : GM.allCars();
     const rafs = mechs.filter((m) => hasField(m) && m.ready && !m.dead && !m.gone);
     for (let i = this.shells.length - 1; i >= 0; i--) {
-      const s = this.shells[i]; if (!s) continue; s.t += dt;
+      const s = this.shells[i]; if (!s) continue; if (s.cut) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; } s.t += dt; // cut: 撃ち落とされたミサイル（misl.js）
       s.vel.y -= (s.g || 0) * dt;
       // 追いかけるミサイル（ノヴァ・インフィニティ）: 目標へ向きを寄せる（速さはそのまま）
       if (s.home) {
@@ -851,9 +852,10 @@ export class Police {
         }
         if (done) continue;
       }
+      if (s.beam && !s.ghost) beamCut(GM, s.from, a, hit || n, dt, s.cutR || 2.2); // Ξ のミサイルを落として貫通する
       // 見た目だけの弾: 建物・地面で消えるだけ（爆発は持ち主の知らせで起きる）
       if (s.ghost) {
-        if (hit || s.t > (s.home ? 6 : 3.2)) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }
+        if (hit || s.t > (s.fun ? 9 : s.home ? 6 : 3.2)) { GM.scene.remove(s.mesh); this.shells.splice(i, 1); continue; }
         a.copy(n); s.mesh.position.copy(n); s.mesh.lookAt(n.x + s.vel.x, n.y + s.vel.y, n.z + s.vel.z);
         if (s.red) this.redTrail(s, n);
         else if (s.beam) fx.glow.emit(n.x, n.y, n.z, 0, 0, 0, 0.1, 1.2, 0.3, s.yel ? 5 : 4.5, s.yel ? 3.4 : 1.2, s.yel ? 0.5 : 3.6, 0.9, 1, 0);
@@ -925,6 +927,7 @@ export class Police {
           if (hitHeli || dh < rr) this.hurtHeli(hitHeli ? Math.max(s.dmg || 700, s.hand ? 0 : 900) : (s.dmg || 700) * 0.5 * (1 - dh / rr), true);
         }
         if (hit) {
+          if (s.beam) blastCut(GM, s.from, hit, s.r || 8.5);
           GM.boom(hit.clone(), s.r || 8.5, !!s.byPlayer, s.pow || 1, { shell: s, mech: hitMech, car: hitCar });
           if (hitFin) hitFin.hurt(s.dmg || 700, !!s.byPlayer, hit);
           else for (const m of mechs) if (!m.netProxy && canHit(m) && !(s.beam && hasField(m) && !s.inF.includes(m)) && (m === hitMech || m.near(hit, 2))) m.hurt(s.dmg || 700, !!s.byPlayer, hit);

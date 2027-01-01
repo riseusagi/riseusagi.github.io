@@ -11,6 +11,7 @@ import { COMBO_DMG, COMBO_IN, comboNext, comboStart, slashFlow, slashSa, springT
 import { hasField, fieldFx } from './ifield.js';
 import { heightAt } from './world.js';
 import { FIN_HP } from './fins.js';
+import { beamCut, blastCut, bulletMis, finMis } from './misl.js';
 import { aimFin, buildFin, poseFin, restFin } from './finmodel.js';
 import { flameBits } from './flames.js';
 import { launchFins, moveFin } from './finmove.js';
@@ -355,6 +356,7 @@ export class Ms extends Mech {
       for (const m of L) { if (m === this || !m.ready || m.dead || m.gone || !m.rayHit) continue; const t = m.rayHit(mz, q.d, end); if (t > 0 && t < end) { end = t; o = m; } }
       q.len = end; po = mz.clone().addScaledVector(q.d, end);
     }
+    beamCut(GM, this, mz, po, dt, 6); if (h.kind) blastCut(GM, this, p, 16);
     this.flash(mz, q.d, 3, [6, 4, 0.7]); q.s = (q.s || 0) - dt; if (q.s <= 0) { q.s = 0.22; GM.audio.beam(mz); if (GM.net && GM.net.on) GM.net.shot('rifle', mz, p); }
     q.h = (q.h || 0) - dt; if (q.h > 0) return; q.h = 0.2; GM.crime(0, mz, 'gun');
     const bm = (at, mech) => GM.boom(at.clone(), 16, !this.cpu, 3, { shell: { beam: true, wide: true, vel: q.d.clone(), dmg: w.dmg, from: this, inF: mech ? [mech] : [] }, mech });
@@ -376,7 +378,8 @@ export class Ms extends Mech {
   gat(w) {
     const GM = this.GM, A = GM.arms, i = this.gn++ % w.b.length, mz = this.muzzle(w, i, _a), d = (this.lock ? _d.copy(this.lock.p) : _d.copy(this.aimV)).sub(mz).normalize();
     d.x += (Math.random() - 0.5) * 2 * w.spread; d.y += (Math.random() - 0.5) * 2 * w.spread; d.z += (Math.random() - 0.5) * 2 * w.spread; d.normalize();
-    const h = A.ray(mz, d, w.range, this, 0.5), p = _b.copy(mz).addScaledVector(d, h.t);
+    let h = A.ray(mz, d, w.range, this, 0.5); if (w.beam) beamCut(GM, this, mz, _b.copy(mz).addScaledVector(d, h.t), 0, 2.2); else { const mt = bulletMis(GM, this, mz, d, h.t, w.dmg); if (mt !== null) h = { kind: null, t: mt }; }
+    const p = _b.copy(mz).addScaledVector(d, h.t);
     A.tracer(mz, p, 1); this.flash(mz, d, 3, w.beam ? [4.5, 1.4, 3.8] : [6, 3.4, 1.2]); GM.effects.glow.emit(p.x, p.y, p.z, 0, 2, 0, 0.12, 1.4, 0.2, 6, 3, 1, 1, 1, 0);
     if (h.kind === 'mech') { const q = this.gatD.get(h.obj) || { d: 0, p: new V() }; q.d += w.beam && hasField(h.obj) && !(h.obj.inField && h.obj.inField(mz)) ? 0 : w.dmg; q.p.copy(p); this.gatD.set(h.obj, q); if (this.gn % 3 === 0) A.ping(p, 0.6); }
     else if (h.kind) A.impact(h, p, d, w.dmg * 0.6, true);
@@ -556,8 +559,12 @@ export class Ms extends Mech {
           if ((this.fnB || 0) >> k6 & 1) return; const i = rk++; f.j = i; // 残っているものだけで並びなおす
           const t = K, rdy = moveFin(this, f, k6, i, nf, t, far, home, this.fnAge, dt); f.t -= dt; if (f.k < 1) return;
           if (t) _c.set(t.pos.x, t.pos.y + t.up, t.pos.z).sub(f.p).normalize(); else if (i < 4) { _c.copy(f.p); _c.x -= this.pos.x; _c.y -= this.pos.y + 10; _c.z -= this.pos.z; _c.normalize(); } else _c.set(Math.sin(this.yaw), 0.2, Math.cos(this.yaw)).normalize();
+          // 向かってくる Ξ のミサイルは、攻撃や守りの途中でも先に撃ち落とす
+          if ((f.mt = (f.mt || 0) - dt) <= 0 && f.t < 0.5) { f.mt = 0.1; f.ms = finMis(GM, this, f); } if (f.ms && (f.ms.cut || !GM.police.shells.includes(f.ms))) f.ms = null;
+          const ms = f.ms; if (ms) _c.copy(ms.pos).addScaledVector(ms.vel, f.p.distanceTo(ms.pos) / 600).sub(f.p).normalize();
           f.d.lerp(_c, 1 - Math.exp(-26 * dt)).normalize();
-          if (rdy && f.t <= 0) { f.t = 1.1 + Math.random() * 0.4; const mz = f.p.clone().addScaledVector(f.d, 7); this.shell(mz, 260, { beam: true, r: 5, dmg: 480, snd: 'beam' }, _c.set(t.pos.x, t.pos.y + t.up, t.pos.z).addScaledVector(t.vel || ZERO, f.p.distanceTo(t.pos) / 260).sub(mz).normalize().clone()); GM.audio.beam(mz); }
+          if (ms && f.t < 0.3 && f.d.dot(_c) > 0.97) { f.t = 0.55 + Math.random() * 0.15; f.ms = null; const mz = f.p.clone().addScaledVector(_c, 7); this.shell(mz, 600, { beam: true, r: 3, dmg: 200, snd: 'beam', life: 0.4, cutR: 5 }, _c.clone()); GM.audio.beam(mz); }
+          else if (rdy && !ms && f.t <= 0) { f.t = 1.1 + Math.random() * 0.4; const mz = f.p.clone().addScaledVector(f.d, 7); this.shell(mz, 260, { beam: true, r: 5, dmg: 480, snd: 'beam' }, _c.set(t.pos.x, t.pos.y + t.up, t.pos.z).addScaledVector(t.vel || ZERO, f.p.distanceTo(t.pos) / 260).sub(mz).normalize().clone()); GM.audio.beam(mz); }
           if (Math.random() < 0.3) GM.effects.glow.emit(f.p.x - f.d.x * 1.8, f.p.y - f.d.y * 1.8, f.p.z - f.d.z * 1.8, 0, 0, 0, 0.12, 0.8, 0.2, 2.4, 3.6, 6, 1, 1, 0);
         });
       } else { this.fnOut = null; this.fnLock = null; }

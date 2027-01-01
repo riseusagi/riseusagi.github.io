@@ -224,15 +224,15 @@ export class NetSync {
     s.key = this.me + ':' + (++this.serial);
     if (this.hold) { this.hold.push(s); return; }
     const p = s.pos, v = s.vel;
-    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0) | (s.red ? 16 : 0) | (s.yel ? 32 : 0), snd: s.snd || '', h: this.homeOut(s.home) }, true);
+    this.net.out({ t: 'sl', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], v: [r2(v.x), r2(v.y), r2(v.z)], g: s.g || 0, f: (s.beam ? 1 : 0) | (s.rocket ? 2 : 0) | (s.meteor ? 4 : 0) | (s.scale ? 8 : 0) | (s.red ? 16 : 0) | (s.yel ? 32 : 0), snd: s.snd || '', h: this.homeOut(s.home), ...(s.fun ? { fo: [s.fun.o.x, s.fun.o.y, s.fun.o.z, s.fun.d.x, s.fun.d.y, s.fun.d.z].map(r2) } : null) }, true);
   }
   // 追いかけるミサイルの目標（人・人の乗ったモビルスーツ）。受けた側の画面でも同じように曲げる
   homeOut(o) { return !o ? '' : o.netProxy ? o.netProxy.owner : o.id && o.st ? o.id : o === this.GM.P.mech ? this.me : ''; }
   homeIn(h) {
     const GM = this.GM;
     if (typeof h !== 'string' || !h) return null;
-    if (h === this.me) return { me: true, get pos() { return GM.P.mech ? GM.P.mech.pos : GM.focusPos(); }, decoy: (n) => (GM.P.mech && GM.P.mech.isF91 ? GM.P.mech.decoy(n) : null) };
-    const r = this.net.remotes.get(h); return r ? { id: h, get pos() { return r.pos; } } : null;
+    if (h === this.me) return { me: true, get up() { return GM.P.mech ? 8 : 0; }, get pos() { return GM.P.mech ? GM.P.mech.pos : GM.focusPos(); }, decoy: (n) => (GM.P.mech && GM.P.mech.isF91 ? GM.P.mech.decoy(n) : null) };
+    const r = this.net.remotes.get(h); return r ? { id: h, get up() { return r.st && r.st.mech ? 8 : 0; }, get pos() { return r.pos; } } : null;
   }
   // 一度にたくさん撃つビーム（ビグ・ザムの周囲の砲など）: fn の中で撃った分を 1 通にまとめて送る
   volley(fn) {
@@ -247,20 +247,21 @@ export class NetSync {
     if (!vec3(m.p) || !vec3(m.v) || !num(m.g) || typeof m.k !== 'string') return;
     const p = new V(m.p[0], m.p[1], m.p[2]), v = new V(m.v[0], m.v[1], m.v[2]);
     if (p.distanceTo(GM.camera.position) > 3000) return;
-    GM.police.addShell(p, v, { ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), red: !!(m.f & 1) && !!(m.f & 16), yel: !!(m.f & 32), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30), home: this.homeIn(m.h), turn: 7 });
+    const fo = Array.isArray(m.fo) && m.fo.length === 6 && m.fo.every(num) ? m.fo : null, fd = fo && new V(fo[3], fo[4], fo[5]); // Ξ のミサイル: 持ち主の画面と同じ飛び方をさせる（撃ち落とせるように）
+    GM.police.addShell(p, v, { ...(fo && { fun: { o: new V(fo[0], fo[1], fo[2]), d: fd, at: p.clone().addScaledVector(fd, 260) } }), ghost: true, key: m.k, beam: !!(m.f & 1), rocket: !!(m.f & 2), meteor: !!(m.f & 4), red: !!(m.f & 1) && !!(m.f & 16), yel: !!(m.f & 32), scale: m.f & 8 ? 0.3 : 0, g: clamp(m.g, 0, 30), home: this.homeIn(m.h), turn: 7 });
     if (m.snd === 'cannon') GM.audio.cannon(p); else if (m.snd === 'beam') GM.audio.beam(p);
     const d = v.clone().normalize(), fx = GM.effects;
     for (let k = 0; k < 12; k++) fx.glow.emit(p.x, p.y, p.z, d.x * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, d.y * 6 + (Math.random() - 0.5) * 4, d.z * (6 + Math.random() * 8) + (Math.random() - 0.5) * 4, 0.15, 1.2, 0.3, 6, 3, 1.2, 1);
   }
   // ラフレシアの触手が弾を落とした。ほかの人の弾なら、持ち主の画面でも消してもらう
-  swatOut(s, p) { if (s.key) this.net.out({ t: 'sx', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)] }, true); }
+  swatOut(s, p, by = 0) { if (s.key) this.net.out({ t: 'sx', k: s.key, p: [r2(p.x), r2(p.y), r2(p.z)], ...(by ? { b: 1 } : null) }, true); } // by: 触手ではなく、武器で撃ち落とした
   swatIn(m) {
     const GM = this.GM, po = GM.police;
     if (typeof m.k !== 'string' || !vec3(m.p)) return;
     const i = po.shells.findIndex((s) => s.key === m.k && !s.beam);
     if (i >= 0) { GM.scene.remove(po.shells[i].mesh); po.shells.splice(i, 1); }
     const p = new V(m.p[0], m.p[1], m.p[2]), R = GM.P.mech;
-    if (R && R.isRaf && !R.dead && p.distanceTo(R.pos) < 80) R.lunge(p); // 相手の画面で落とした分も、自分の触手を動かす
+    if (!m.b && R && R.isRaf && !R.dead && p.distanceTo(R.pos) < 80) R.lunge(p); // 相手の画面で落とした分も、自分の触手を動かす
     if (p.distanceTo(GM.focusPos()) < 1500) { GM.effects.explode(p, new V()); GM.audio.explosion(p); }
   }
   // 爆発（main.js の GM.boom から）
