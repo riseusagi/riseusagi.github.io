@@ -221,9 +221,14 @@ export class GameAudio {
     this.hornOn = horn;
     if (horn) {
       const kind = player.mods ? player.mods.hn : 0, ht = t - this.hornT;
-      let F = [[415, 523, 0], [147, 175, 220], [780, 930, 0], [392, 494, 587]][kind];
+      let F = [[415, 523, 0], [147, 175, 220], [780, 930, 0], [392, 494, 587]][kind] || [0, 0, 0];
       if (kind === 4) { const s = 640 + 260 * Math.sin(ht * 5); F = [s, s * 1.01, 0]; }
       if (kind === 5) { const n = [523, 659, 784, 659, 880, 784, 659, 587][Math.floor(ht / 0.17) % 8]; F = [n, n * 1.25, 0]; }
+      if (kind === 6) F = [98, 123, 147]; // 船の汽笛
+      if (kind === 7) F = [311, 370, 466]; // 列車
+      if (kind === 8) { const n = [660, 660, 880, 990, 1320, 990][Math.floor(ht / 0.09) % 6]; F = [n, n * 0.5, 0]; }
+      if (kind === 9) { const i = Math.floor(ht / 0.14), n = [392, 392, 392, 523, 523, 659, 784, 784][Math.min(i, 7)]; F = [n, n * 1.26, n * 1.5]; }
+      if (kind === 10) { const n = Math.floor(ht / 0.45) % 2 ? 466 : 622; F = [n, n * 1.005, 0]; }
       this.hornO.forEach((h, i) => { if (F[i]) h.o.frequency.setTargetAtTime(F[i], t, 0.004); h.g.gain.setTargetAtTime(F[i] ? 0.25 : 0, t, 0.004); });
     }
     this.hornG.gain.setTargetAtTime(horn ? 0.32 * vol : 0, t, 0.015);

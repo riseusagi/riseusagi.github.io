@@ -915,63 +915,63 @@ void main(){
   let nitroCar = null;
   const toggle = (k, on, off) => { GM.cheats[k] = !GM.cheats[k]; return GM.cheats[k] ? on : off; };
   const CHEATS = {
-    '88DC6A': () => { P.hp = P.maxHp; P.armor = 100; if (P.car && !P.car.exploded) P.car.repair(); if (P.mech && !P.mech.dead) { P.mech.hp = P.mech.maxHp || 4200; return `体力と防弾ベストが満タン・${P.mech.name || 'ジム'}の耐久も満タン`; } return '体力と防弾ベストが満タン・車も修理'; },
-    '17598C': () => toggle('god', '無敵 ON', '無敵 OFF'),
-    '5FE40B': () => {
+    'GENKI': () => { P.hp = P.maxHp; P.armor = 100; if (P.car && !P.car.exploded) P.car.repair(); if (P.mech && !P.mech.dead) { P.mech.hp = P.mech.maxHp || 4200; return `体力と防弾ベストが満タン・${P.mech.name || 'ジム'}の耐久も満タン`; } return '体力と防弾ベストが満タン・車も修理'; },
+    'MUTEKI': () => toggle('god', '無敵 ON', '無敵 OFF'),
+    'FURIIKAMERA': () => {
       if (freeCam) { freeCam = null; return 'フリーカメラ OFF'; }
       const d = camera.getWorldDirection(new V());
       freeCam = { pos: camera.position.clone(), yaw: Math.atan2(d.x, d.z), pitch: clamp(-Math.asin(clamp(d.y, -1, 1)), -1.5, 1.5) };
       return touch ? 'フリーカメラ ON（スティックで移動・画面ドラッグで向き）' : 'フリーカメラ ON（WASD・マウスで向き・Space/E 上・Q 下・Shift 速く）';
     },
-    'D8ED96': () => {
+    'BUKIZENBU': () => {
       for (const w of WEAPON_ORDER) if (w !== 'fist') { CS.guns[w] = (CS.guns[w] || 0) + WEAPONS[w].mag * 10; P.clip[w] = WEAPONS[w].mag; }
       save(); return '銃ぜんぶ＋弾たっぷり';
     },
-    '62D78B': () => toggle('ammo', '弾が減らない ON', '弾が減らない OFF'),
-    '39ABA9': () => { const r = toggle('noreload', 'リロードなしで撃ち放題 ON', 'リロードなし OFF'); if (GM.cheats.noreload) P.reloadT = 0; return r; },
-    'C30453': () => toggle('rapid', '連射（武器の待ち時間なし）ON', '連射 OFF'),
-    '8851EB': () => { if (police.level === 0) return '手配されていない'; police.clear('手配が消えた'); return '手配を消した'; },
-    'C82E0F': () => { police.setLevel(Math.min(5, police.level + 1)); return `手配 ★${police.level}`; },
-    '31C74C': () => {
+    'MUGENDAN': () => toggle('ammo', '弾が減らない ON', '弾が減らない OFF'),
+    'RIRODONASHI': () => { const r = toggle('noreload', 'リロードなしで撃ち放題 ON', 'リロードなし OFF'); if (GM.cheats.noreload) P.reloadT = 0; return r; },
+    'RENSHA': () => toggle('rapid', '連射（武器の待ち時間なし）ON', '連射 OFF'),
+    'NIGEKIRI': () => { if (police.level === 0) return '手配されていない'; police.clear('手配が消えた'); return '手配を消した'; },
+    'OIKAKETE': () => { police.setLevel(Math.min(5, police.level + 1)); return `手配 ★${police.level}`; },
+    'SENSHA': () => {
       const c = giveCar('tank', 0x4d5636);
       c.tank = { fireT: 0, seeT: 0, sees: false, path: null, pathT: 0, recoil: 0, deadT: 0, paid: false };
       return '戦車が出てきた（F で乗る）';
     },
-    '8167E9': () => { if (police.zeon) return 'ドムが来ている間はジムは来ない'; if (police.mechMode) { police.spawnMech(); return 'ジムをもう 1 機呼んだ'; } police.startMechs(); return 'ジムを呼んだ（死ぬか捕まるまで★5）'; },
-    'E57BFA': () => (police.zeon ? 'もう来ている' : police.callZeon() ? '黒い三連星を呼んだ（★5）' : '今は呼べない'),
-    'A1EFD2': () => { const s = beside(P.car ? 12 : 10); rides.add('heli', s.x, s.z, s.yaw); return 'ヘリが出てきた'; },
-    '8440CA': () => { const s = beside(P.car ? 6 : 3); rides.add('moto', s.x, s.z, s.yaw); return 'バイクが出てきた'; },
-    '54A715': () => { const s = beside(P.car ? 6 : 3); rides.add('bicycle', s.x, s.z, s.yaw); return '自転車が出てきた'; },
-    'A3972A': () => { giveCar('coupe', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'スポーツカーが出てきた'; },
-    '992BBF': () => { GM.hour = 22; envTimer = 0; return '夜になった'; },
-    'E5CA53': () => { GM.hour = 12; envTimer = 0; return '昼になった'; },
-    'F30EAD': () => { setWeather('storm'); return '嵐になった'; },
-    'D30EF5': () => { setWeather('clear'); return '晴れた'; },
-    'C54985': () => toggle('jump', '大ジャンプ ON', '大ジャンプ OFF'),
-    '67532B': () => toggle('slow', 'スローモーション ON', 'スローモーション OFF'),
-    '37A1F9': () => toggle('feet', '足が速くなった ON', '足が速くなった OFF'),
-    '2C1D7F': () => toggle('moon', '月の重力 ON', '月の重力 OFF'),
-    '6CFBDD': () => { const s = beside(P.car ? 18 : 14); rides.add('jet', s.x, s.z, s.yaw, { color: [0x6f7a86, 0x3d4a3a, 0x2a3440, 0xd8dade][Math.floor(Math.random() * 4)] }); return '戦闘機が出てきた（F で乗る。道を走って離陸）'; },
-    '391FD8': () => { // 空の上で、飛んでいる戦闘機に乗った状態から
+    'JIMUKITA': () => { if (police.zeon) return 'ドムが来ている間はジムは来ない'; if (police.mechMode) { police.spawnMech(); return 'ジムをもう 1 機呼んだ'; } police.startMechs(); return 'ジムを呼んだ（死ぬか捕まるまで★5）'; },
+    'JETSTREAM': () => (police.zeon ? 'もう来ている' : police.callZeon() ? '黒い三連星を呼んだ（★5）' : '今は呼べない'),
+    'HERI': () => { const s = beside(P.car ? 12 : 10); rides.add('heli', s.x, s.z, s.yaw); return 'ヘリが出てきた'; },
+    'BAIKU': () => { const s = beside(P.car ? 6 : 3); rides.add('moto', s.x, s.z, s.yaw); return 'バイクが出てきた'; },
+    'JITENSHA': () => { const s = beside(P.car ? 6 : 3); rides.add('bicycle', s.x, s.z, s.yaw); return '自転車が出てきた'; },
+    'SUPERCAR': () => { giveCar('coupe', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'スポーツカーが出てきた'; },
+    'YORU': () => { GM.hour = 22; envTimer = 0; return '夜になった'; },
+    'HIRU': () => { GM.hour = 12; envTimer = 0; return '昼になった'; },
+    'AME': () => { setWeather('storm'); return '嵐になった'; },
+    'HARE': () => { setWeather('clear'); return '晴れた'; },
+    'OOJUMP': () => toggle('jump', '大ジャンプ ON', '大ジャンプ OFF'),
+    'SLOWMO': () => toggle('slow', 'スローモーション ON', 'スローモーション OFF'),
+    'HAYAASHI': () => toggle('feet', '足が速くなった ON', '足が速くなった OFF'),
+    'TSUKI': () => toggle('moon', '月の重力 ON', '月の重力 OFF'),
+    'SENTOUKI': () => { const s = beside(P.car ? 18 : 14); rides.add('jet', s.x, s.z, s.yaw, { color: [0x6f7a86, 0x3d4a3a, 0x2a3440, 0xd8dade][Math.floor(Math.random() * 4)] }); return '戦闘機が出てきた（F で乗る。道を走って離陸）'; },
+    'SORAKARA': () => { // 空の上で、飛んでいる戦闘機に乗った状態から
       if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
       const yaw = GM.viewYaw(), x = P.pos.x + Math.sin(yaw) * 40, z = P.pos.z + Math.cos(yaw) * 40;
       const c = rides.add('jet', x, z, yaw, { y: heightAt(x, z) + 420, speed: 120, color: 0x6f7a86 }); c.thr = 0.75;
       enterCar(c); return '空から戦闘機スタート！';
     },
-    '244573': () => { const s = beside(P.car ? 26 : 22); rides.add('blimp', s.x, s.z, s.yaw, { color: [0xc81e1e, 0x1f5fd0, 0xf0b400][Math.floor(Math.random() * 3)] }); return '飛行船が出てきた（F で乗る）'; },
-    'D45D1D': () => { toys.cast('kuubaku', 130); return '空爆を呼んだ（カメラの向きの先へ）'; },
-    '45B910': () => {
+    'HIKOUSEN': () => { const s = beside(P.car ? 26 : 22); rides.add('blimp', s.x, s.z, s.yaw, { color: [0xc81e1e, 0x1f5fd0, 0xf0b400][Math.floor(Math.random() * 3)] }); return '飛行船が出てきた（F で乗る）'; },
+    'KUUBAKU': () => { toys.cast('kuubaku', 130); return '空爆を呼んだ（カメラの向きの先へ）'; },
+    'PENKI': () => {
       const c = P.car || nearestCar(); if (!c || c.netProxy || !c.model || !c.model.paint) return '近くに車がない';
       const col = new THREE.Color().setHSL(Math.random(), 0.75, 0.48).getHex();
       c.color = col; c.model.paint.color.setHex(col); syncGlow(c); return 'ペンキで塗り替えた';
     },
-    '5EBB5C': () => { if (P.dead) return 'もうたおれている'; wasted({}); return 'ばたんきゅー'; }, // 自分をたおす
-    'C33C34': () => nitro(3), 'DA463A': () => nitro(6), 'E3CA4D': () => nitro(10), '5564DA': () => nitro(100), 'F3CCE0': () => nitro(1000),
-    '232A80': () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
-    '7B503A': () => toggle('fast', '時間が 10 倍で進む ON', '時間が 10 倍で進む OFF'),
-    '26AF59': () => toggle('punch', 'パンチ一撃 ON', 'パンチ一撃 OFF'),
-    'BC6ED7': () => { const r = toggle('rainbow', '車が虹色 ON', '車が虹色 OFF'); if (!GM.cheats.rainbow && P.car && !P.car.exploded) { P.car.model.paint.color.setHex(P.car.color); syncGlow(P.car); } return r; },
-    '63704F': () => {
+    'BATANKYU': () => { if (P.dead) return 'もうたおれている'; wasted({}); return 'ばたんきゅー'; }, // 自分をたおす
+    'NITRO': () => nitro(3), 'NITRO6': () => nitro(6), 'NITRO10': () => nitro(10), 'NITRO100': () => nitro(100), 'NITRO1000': () => nitro(1000),
+    'HEIWA': () => { const r = toggle('peace', '警察が来ない ON', '警察が来ない OFF'); if (GM.cheats.peace && police.level > 0) police.clear(null); return r; },
+    'HAYAOKURI': () => toggle('fast', '時間が 10 倍で進む ON', '時間が 10 倍で進む OFF'),
+    'IPPATSU': () => toggle('punch', 'パンチ一撃 ON', 'パンチ一撃 OFF'),
+    'NIJIIRO': () => { const r = toggle('rainbow', '車が虹色 ON', '車が虹色 OFF'); if (!GM.cheats.rainbow && P.car && !P.car.exploded) { P.car.model.paint.color.setHex(P.car.color); syncGlow(P.car); } return r; },
+    'DOKAN': () => {
       let n = 0;
       for (const c of GM.allCars()) {
         if (c === P.car || c.exploded || c.boat) continue;
@@ -985,47 +985,47 @@ void main(){
       }
       return n ? `まわりの車 ${n} 台が爆発した` : '近くに車がない';
     },
-    'ED998A': () => {
+    'WAAPU': () => {
       const w = places.waypoint;
       if (!w) return '先に地図（スマホ）で目印をつけて';
       if (P.car) exitCar(false);
       placePlayer(w.x, w.z);
       return '目印へワープした';
     },
-    '4E11AF': () => { setWeather('fog'); return '霧が出た'; },
+    'KIRI': () => { setWeather('fog'); return '霧が出た'; },
     // ---- チートでしか出せない乗り物（funcars.js・aircraft.js の UFO）
-    '13A918': () => { giveCar('efuwan', [0xd0141e, 0x1f4fd0, 0xf0f0f0, 0x101418, 0x13a07a][Math.floor(Math.random() * 5)]); return 'フォーミュラカーが出てきた'; },
-    '66ACB7': () => { giveCar('kotatsu', [0xb0302a, 0x2f4a8b, 0x6a8a3a][Math.floor(Math.random() * 3)]); return 'こたつカーが出てきた'; },
-    '056B08': () => { giveCar('yatai', 0x1c2c5a); return '屋台カーが出てきた'; },
-    '94BB63': () => { giveCar('shibakari', [0x2f8a2a, 0xe8c21a, 0xd04a1a][Math.floor(Math.random() * 3)]); return '乗用芝刈り機が出てきた'; },
-    '9819EA': () => { giveCar('keitora', [0xf2f2ee, 0xd8dade, 0x2f5a9a][Math.floor(Math.random() * 3)]); return '軽トラが出てきた'; },
-    'CF17A8': () => { giveCar('bagii', [0xff7a10, 0xe8d21a, 0x2fb0d0, 0xd0141e][Math.floor(Math.random() * 4)]); return 'バギーが出てきた'; },
-    'B45BCD': () => { const s = beside(P.car ? 14 : 11); rides.add('prop', s.x, s.z, s.yaw, { color: [0xd0141e, 0x1f5fd0, 0xf0b400, 0x2f8a4a][Math.floor(Math.random() * 4)] }); return 'プロペラ機が出てきた（F で乗る。道を走って離陸）'; },
-    '0FE439': () => { const s = beside(P.car ? 34 : 30); rides.add('liner', s.x, s.z, s.yaw, { color: [0x1f6fd0, 0xd0342c, 0x18a058, 0xf0a020][Math.floor(Math.random() * 4)] }); return '旅客機が出てきた（F で乗る。長い道か空港の滑走路で離陸）'; },
-    '6FE184': () => { const s = beside(P.car ? 14 : 11); rides.add('balloon', s.x, s.z, s.yaw, { color: [0xd0141e, 0x1f5fd0, 0xf0b400, 0x8a2fd0][Math.floor(Math.random() * 4)] }); return '熱気球が出てきた（F で乗る）'; },
-    'E31C6F': () => { const s = beside(P.car ? 10 : 8); rides.add('hover', s.x, s.z, s.yaw, { color: [0xe8c21a, 0xd04a1a, 0x1f5fd0][Math.floor(Math.random() * 3)] }); return 'ホバークラフトが出てきた（F で乗る。陸も海も走れる）'; },
-    '43C7BD': () => { giveCar('kart', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ゴーカートが出てきた'; },
-    '191A5C': () => { giveCar('furo', 0xffffff); return 'お風呂カーが出てきた'; },
-    'AF39AC': () => { giveCar('sofa', [0x8a3b2a, 0x2f4a6b, 0x5a6b3a, 0xc9a26a][Math.floor(Math.random() * 4)]); return 'ソファカーが出てきた'; },
-    '01A781': () => { giveCar('bus', [0x2f8f4e, 0x2a62c4, 0xe2a21a][Math.floor(Math.random() * 3)]); return 'バスが出てきた'; },
-    '736F52': () => { giveCar('dozer', 0xf2b400); return 'ブルドーザーが出てきた（ブレードで押せる）'; },
-    '111881': () => { giveCar('shoubou', 0xc81818); return touch ? '消防車が出てきた（砲撃ボタンで放水）' : '消防車が出てきた（左クリックで放水）'; },
-    '9055A1': () => { giveCar('limo', 0x0b0c0e); return 'リムジンが出てきた'; },
-    'DCEA94': () => { giveCar('monster', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'モンスタートラックが出てきた'; },
-    'BB91E4': () => { giveCar('rocket', 0xe0560f); return 'ロケットカーが出てきた（アクセルで噴射）'; },
-    'D4B96B': () => { giveCar('rocket2', 0x14204a); return 'ツインロケットカーが出てきた（アクセルで噴射・空中でハンドル）'; },
-    'B91A9F': () => { giveCar('rocket5', 0x15151b); return touch ? 'オメガ・ノヴァが出てきた（ノヴァの 8 倍。「サイド」で浮く・「砲撃」でミサイル 4 発ずつ）' : 'オメガ・ノヴァが出てきた（ノヴァの 8 倍。Space で浮く・左クリックでミサイル 4 発ずつ）'; },
-    'E8539B': () => { giveCar('rocket4', 0xf4f1ea); return touch ? 'ノヴァ・インフィニティが出てきた（「サイド」で真上に浮く・「砲撃」で追いかけるミサイル）' : 'ノヴァ・インフィニティが出てきた（Space で真上に浮く・左クリックで追いかけるミサイル）'; },
-    'EF8433': () => { giveCar('rocket3', 0x1a0b2e); return touch ? 'ギャラクシーロケットが出てきた（速いときに「サイド」で飛ぶ・「砲撃」でミサイル）' : 'ギャラクシーロケットが出てきた（速いときに Space で飛ぶ・左クリックでミサイル）'; },
-    '024BE6': () => { giveCar('hyper', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ハイパーカーが出てきた'; },
-    '5FDFA1': () => { // ラフレシア（raf.js）。1 機だけ: もう一度入れると、だれも乗っていないのをここへ呼び直す
+    'EFUWAN': () => { giveCar('efuwan', [0xd0141e, 0x1f4fd0, 0xf0f0f0, 0x101418, 0x13a07a][Math.floor(Math.random() * 5)]); return 'フォーミュラカーが出てきた'; },
+    'KOTATSU': () => { giveCar('kotatsu', [0xb0302a, 0x2f4a8b, 0x6a8a3a][Math.floor(Math.random() * 3)]); return 'こたつカーが出てきた'; },
+    'YATAI': () => { giveCar('yatai', 0x1c2c5a); return '屋台カーが出てきた'; },
+    'SHIBAKARI': () => { giveCar('shibakari', [0x2f8a2a, 0xe8c21a, 0xd04a1a][Math.floor(Math.random() * 3)]); return '乗用芝刈り機が出てきた'; },
+    'KEITORA': () => { giveCar('keitora', [0xf2f2ee, 0xd8dade, 0x2f5a9a][Math.floor(Math.random() * 3)]); return '軽トラが出てきた'; },
+    'BAGII': () => { giveCar('bagii', [0xff7a10, 0xe8d21a, 0x2fb0d0, 0xd0141e][Math.floor(Math.random() * 4)]); return 'バギーが出てきた'; },
+    'PUROPERAKI': () => { const s = beside(P.car ? 14 : 11); rides.add('prop', s.x, s.z, s.yaw, { color: [0xd0141e, 0x1f5fd0, 0xf0b400, 0x2f8a4a][Math.floor(Math.random() * 4)] }); return 'プロペラ機が出てきた（F で乗る。道を走って離陸）'; },
+    'RYOKAKUKI': () => { const s = beside(P.car ? 34 : 30); rides.add('liner', s.x, s.z, s.yaw, { color: [0x1f6fd0, 0xd0342c, 0x18a058, 0xf0a020][Math.floor(Math.random() * 4)] }); return '旅客機が出てきた（F で乗る。長い道か空港の滑走路で離陸）'; },
+    'KIKYUU': () => { const s = beside(P.car ? 14 : 11); rides.add('balloon', s.x, s.z, s.yaw, { color: [0xd0141e, 0x1f5fd0, 0xf0b400, 0x8a2fd0][Math.floor(Math.random() * 4)] }); return '熱気球が出てきた（F で乗る）'; },
+    'HOBAA': () => { const s = beside(P.car ? 10 : 8); rides.add('hover', s.x, s.z, s.yaw, { color: [0xe8c21a, 0xd04a1a, 0x1f5fd0][Math.floor(Math.random() * 3)] }); return 'ホバークラフトが出てきた（F で乗る。陸も海も走れる）'; },
+    'KAATO': () => { giveCar('kart', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ゴーカートが出てきた'; },
+    'OFURO': () => { giveCar('furo', 0xffffff); return 'お風呂カーが出てきた'; },
+    'SOFA': () => { giveCar('sofa', [0x8a3b2a, 0x2f4a6b, 0x5a6b3a, 0xc9a26a][Math.floor(Math.random() * 4)]); return 'ソファカーが出てきた'; },
+    'BASU': () => { giveCar('bus', [0x2f8f4e, 0x2a62c4, 0xe2a21a][Math.floor(Math.random() * 3)]); return 'バスが出てきた'; },
+    'BURUDOOZAA': () => { giveCar('dozer', 0xf2b400); return 'ブルドーザーが出てきた（ブレードで押せる）'; },
+    'SHOUBOUSHA': () => { giveCar('shoubou', 0xc81818); return touch ? '消防車が出てきた（砲撃ボタンで放水）' : '消防車が出てきた（左クリックで放水）'; },
+    'RIMUJIN': () => { giveCar('limo', 0x0b0c0e); return 'リムジンが出てきた'; },
+    'MONSUTAA': () => { giveCar('monster', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'モンスタートラックが出てきた'; },
+    'ROKETTO': () => { giveCar('rocket', 0xe0560f); return 'ロケットカーが出てきた（アクセルで噴射）'; },
+    'TSUINROKETTO': () => { giveCar('rocket2', 0x14204a); return 'ツインロケットカーが出てきた（アクセルで噴射・空中でハンドル）'; },
+    'OMEGANOVA': () => { giveCar('rocket5', 0x15151b); return touch ? 'オメガ・ノヴァが出てきた（ノヴァの 8 倍。「サイド」で浮く・「砲撃」でミサイル 4 発ずつ）' : 'オメガ・ノヴァが出てきた（ノヴァの 8 倍。Space で浮く・左クリックでミサイル 4 発ずつ）'; },
+    'KYUUKYOKU': () => { giveCar('rocket4', 0xf4f1ea); return touch ? 'ノヴァ・インフィニティが出てきた（「サイド」で真上に浮く・「砲撃」で追いかけるミサイル）' : 'ノヴァ・インフィニティが出てきた（Space で真上に浮く・左クリックで追いかけるミサイル）'; },
+    'GYARAKUSHII': () => { giveCar('rocket3', 0x1a0b2e); return touch ? 'ギャラクシーロケットが出てきた（速いときに「サイド」で飛ぶ・「砲撃」でミサイル）' : 'ギャラクシーロケットが出てきた（速いときに Space で飛ぶ・左クリックでミサイル）'; },
+    'HAIPAA': () => { giveCar('hyper', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'ハイパーカーが出てきた'; },
+    'RAFURESHIA': () => { // ラフレシア（raf.js）。1 機だけ: もう一度入れると、だれも乗っていないのをここへ呼び直す
       if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
       for (const m of police.mechs) if (m.isRaf && !m.pilot) m.gone = true;
       const s = beside(26), m = new Raf(GM, s.x, s.z); m.noSell = true; m.yaw = s.yaw + Math.PI;
       police.mechs.push(m); ui.big('ラフレシア', '尾の先の下へ行って乗りこめ', '', 3.5);
       return 'ラフレシアが現れた';
     },
-    '6AB7AB': () => { // F91（f91.js）。1 機だけ: もう一度入れると、だれも乗っていないのを呼び直す
+    'FORMULA91': () => { // F91（f91.js）。1 機だけ: もう一度入れると、だれも乗っていないのを呼び直す
       if (P.car || P.mech || P.pass || P.dead) return '歩いているときに使う';
       for (const m of police.mechs) if (m.isF91 && !m.pilot) m.gone = true;
       const s = beside(16), m = new F91(GM, s.x, s.z); m.noSell = true; m.yaw = s.yaw + Math.PI;
@@ -1033,76 +1033,76 @@ void main(){
       return 'F91 が降りてくる';
     },
     // 追加の 7 機（ms7.js）
-    '55E688': () => callMs('nu'), 'BDE762': () => callMs('sinanju'), 'DE39FB': () => callMs('xi'), 'C1C6DF': () => callMs('god'), '901C52': () => callMs('gouf'), '860F3E': () => callMs('fau'), '128D61': () => callMs('acguy'), '69CA74': () => callMs('zeta'), 'B2F08D': () => callMs('bigzam'), '7E41CA': () => callMs('psycho'),
-    '23EEC6': () => { const r = toggle('hml', `Ζガンダムにハイパー・メガ・ランチャーを装備 ON（${touch ? '構えて攻撃' : '右クリックで構えて左クリック'}）`, 'ハイパー・メガ・ランチャーを外した OFF'); if (GM.cheats.hml) ui.big('ハイパー・メガ・ランチャー', `3D モデル: ${MS_INFO.zeta.wp.by}（CC BY 4.0・改変）`, '', 3.5); return r; },
-    '3A3B91': () => { const s = beside(P.car ? 14 : 12); rides.add('ufo', s.x, s.z, s.yaw); return touch ? 'UFO が出てきた（砲撃ボタンで牽引ビーム）' : 'UFO が出てきた（左クリックで牽引ビーム）'; },
+    'RX93NU': () => callMs('nu'), 'MSN06S': () => callMs('sinanju'), 'RX105XI': () => callMs('xi'), 'GF13017NJ2': () => callMs('god'), 'MS07B3': () => callMs('gouf'), 'RX0FULLARMOR': () => callMs('fau'), 'MSM04': () => callMs('acguy'), 'MSZ006': () => callMs('zeta'), 'MA08': () => callMs('bigzam'), 'MRX009': () => callMs('psycho'),
+    'HAIPAAMEGA': () => { const r = toggle('hml', `Ζガンダムにハイパー・メガ・ランチャーを装備 ON（${touch ? '構えて攻撃' : '右クリックで構えて左クリック'}）`, 'ハイパー・メガ・ランチャーを外した OFF'); if (GM.cheats.hml) ui.big('ハイパー・メガ・ランチャー', `3D モデル: ${MS_INFO.zeta.wp.by}（CC BY 4.0・改変）`, '', 3.5); return r; },
+    'UFO': () => { const s = beside(P.car ? 14 : 12); rides.add('ufo', s.x, s.z, s.yaw); return touch ? 'UFO が出てきた（砲撃ボタンで牽引ビーム）' : 'UFO が出てきた（左クリックで牽引ビーム）'; },
     // ---- 置く物（目の前に。オンラインならみんなの画面にも）
-    'DFFA0C': () => { toys.cast('ramp', P.car ? 14 : 6); return 'ジャンプ台を置いた'; },
-    '4C209B': () => { toys.cast('mega', P.car ? 18 : 8); return 'メガジャンプ台を置いた'; },
-    '7A2416': () => { toys.cast('tramp', 6); return 'トランポリンを置いた'; },
-    '3FC1CF': () => { toys.cast('boost', P.car ? 16 : 7); return '加速板を置いた（上を走ると一気に加速）'; },
-    '742CBF': () => { toys.cast('cannon', 6); return '人間大砲を置いた（入ると飛んでいく。車も）'; },
-    '49AC39': () => { toys.cast('dice', 8); return '巨大サイコロを置いた'; },
-    '6D17C1': () => { toys.cast('pins', 30); return 'ボウリングのピンを並べた（車でたおそう）'; },
-    '460402': () => { toys.cast('domino', 6); return 'ドミノを並べた（最初の 1 枚を押そう）'; },
-    'A8CD76': () => { toys.cast('tower', 10); return '積み木を積んだ'; },
-    'B79C3A': () => { toys.cast('clear'); return '置いた物と出来事を片づけた'; },
+    'JANPUDAI': () => { toys.cast('ramp', P.car ? 14 : 6); return 'ジャンプ台を置いた'; },
+    'MEGAJANPU': () => { toys.cast('mega', P.car ? 18 : 8); return 'メガジャンプ台を置いた'; },
+    'TORANPORIN': () => { toys.cast('tramp', 6); return 'トランポリンを置いた'; },
+    'KASOKU': () => { toys.cast('boost', P.car ? 16 : 7); return '加速板を置いた（上を走ると一気に加速）'; },
+    'TAIHOU': () => { toys.cast('cannon', 6); return '人間大砲を置いた（入ると飛んでいく。車も）'; },
+    'SAIKORO': () => { toys.cast('dice', 8); return '巨大サイコロを置いた'; },
+    'BOURINGU': () => { toys.cast('pins', 30); return 'ボウリングのピンを並べた（車でたおそう）'; },
+    'DOMINO': () => { toys.cast('domino', 6); return 'ドミノを並べた（最初の 1 枚を押そう）'; },
+    'TSUMIKI': () => { toys.cast('tower', 10); return '積み木を積んだ'; },
+    'OMOCHAKESU': () => { toys.cast('clear'); return '置いた物と出来事を片づけた'; },
     // ---- 出来事
-    '200C0E': () => { toys.cast('hanabi', 60); return GM.night > 0.45 ? '花火が上がった' : '花火が上がった（夜がきれい）'; },
-    'B83E4B': () => { toys.cast('meteor'); return '隕石が降ってくる！'; },
-    '102B3B': () => { toys.cast('tornado', 60); return '竜巻が来た！'; },
-    '5FE398': () => { toys.cast('hole', 45); return 'ブラックホールが開いた！'; },
-    'E81EC9': () => { toys.cast('carrain'); return '車が降ってくる！'; },
-    'E1D6B3': () => { toys.cast('money'); return 'お金が降ってきた'; },
+    'HANABI': () => { toys.cast('hanabi', 60); return GM.night > 0.45 ? '花火が上がった' : '花火が上がった（夜がきれい）'; },
+    'INSEKI': () => { toys.cast('meteor'); return '隕石が降ってくる！'; },
+    'TATSUMAKI': () => { toys.cast('tornado', 60); return '竜巻が来た！'; },
+    'BURAKKUHOORU': () => { toys.cast('hole', 45); return 'ブラックホールが開いた！'; },
+    'KURUMAAME': () => { toys.cast('carrain'); return '車が降ってくる！'; },
+    'OKANEAME': () => { toys.cast('money'); return 'お金が降ってきた'; },
     // ---- モード
-    'FC9D63': () => toggle('bakudan', '当たると爆発する弾 ON', '当たると爆発する弾 OFF'),
-    '98D0DC': () => toggle('boyon', 'はずむ車 ON', 'はずむ車 OFF'),
-    '4C731D': () => toggle('fuwa', '車と物がふわふわ（重力 1/6）ON', '車と物のふわふわ OFF'),
-    '61EC7C': () => toggle('jet', touch ? 'ジェットパック ON（ジャンプを押し続けると上がる）' : 'ジェットパック ON（Space を押し続けると上がる）', 'ジェットパック OFF'),
-    '051B73': () => toggle('teage', 'みんな手を上げた ON', '手を上げろ OFF'),
-    'FEB20B': () => toggle('carjump', '車ジャンプ ON（運転中に J）', '車ジャンプ OFF'),
-    '03A2BF': () => { setWeather('cloudy'); return 'くもった'; },
+    'BAKUDAN': () => toggle('bakudan', '当たると爆発する弾 ON', '当たると爆発する弾 OFF'),
+    'BOYON': () => toggle('boyon', 'はずむ車 ON', 'はずむ車 OFF'),
+    'FUWAFUWA': () => toggle('fuwa', '車と物がふわふわ（重力 1/6）ON', '車と物のふわふわ OFF'),
+    'JETTOPAKKU': () => toggle('jet', touch ? 'ジェットパック ON（ジャンプを押し続けると上がる）' : 'ジェットパック ON（Space を押し続けると上がる）', 'ジェットパック OFF'),
+    'TEAGERO': () => toggle('teage', 'みんな手を上げた ON', '手を上げろ OFF'),
+    'KURUMAJANPU': () => toggle('carjump', '車ジャンプ ON（運転中に J）', '車ジャンプ OFF'),
+    'KUMORI': () => { setWeather('cloudy'); return 'くもった'; },
     // ---- 2026-12-18 追加
-    '018C9D': () => worldReset(),
-    '9D8CEC': () => worldReset(),
-    'E4A723': () => { setWeather('rain'); return '雨が降ってきた'; },
-    '241899': () => { GM.hour = 6; envTimer = 0; return '朝になった'; },
-    '9BBC50': () => { GM.hour = 18; envTimer = 0; return '夕方になった'; },
-    'F50338': () => toggle('clock', '時間が止まった ON', '時間が動きだした'),
-    '60C624': () => { // 上限 9,000 兆: これより大きいと 1 円単位の計算が狂う
+    'RISETTO': () => worldReset(),
+    'WAARUDORISETTO': () => worldReset(),
+    'KOSAME': () => { setWeather('rain'); return '雨が降ってきた'; },
+    'ASA': () => { GM.hour = 6; envTimer = 0; return '朝になった'; },
+    'YUUGATA': () => { GM.hour = 18; envTimer = 0; return '夕方になった'; },
+    'TOKEITOMERU': () => toggle('clock', '時間が止まった ON', '時間が動きだした'),
+    'KOKKAYOSAN': () => { // 上限 9,000 兆: これより大きいと 1 円単位の計算が狂う
       if (CS.money >= 9e15) return 'お金が多すぎて、もう持てない';
       CS.money = Math.min(9e15, CS.money + 1103354300000000); save(); toys.cast('money'); return 'お金 +¥1,103,354,300,000,000（1,103兆3,543億円）';
     },
-    '43F72E': () => { police.setLevel(5); return '手配 ★5'; },
-    '625917': () => { const r = toggle('juutai', '車がいっぱい ON', '車がいっぱい OFF'); if (GM.cheats.juutai) GM.cheats.garagara = false; traffic.densK = GM.cheats.juutai ? 2.5 : 1; return r; },
-    '0CF1AF': () => {
+    'HOSHIGO': () => { police.setLevel(5); return '手配 ★5'; },
+    'JUUTAI': () => { const r = toggle('juutai', '車がいっぱい ON', '車がいっぱい OFF'); if (GM.cheats.juutai) GM.cheats.garagara = false; traffic.densK = GM.cheats.juutai ? 2.5 : 1; return r; },
+    'GARAGARA': () => {
       const r = toggle('garagara', '道がガラガラ ON', '道がガラガラ OFF');
       if (GM.cheats.garagara) { GM.cheats.juutai = false; for (const c of [...traffic.cars]) if (c !== P.car && !c.owned && !c.keep && c.ai && (c.ai.state === 'drive' || c.ai.state === 'parked')) traffic.remove(c); }
       traffic.densK = GM.cheats.garagara ? 0 : 1;
       return r;
     },
-    '74CE95': () => { const r = toggle('hitogomi', '人がいっぱい ON', '人がいっぱい OFF'); if (GM.cheats.hitogomi) GM.cheats.mujin = false; peds.civK = GM.cheats.hitogomi ? 2.5 : 1; return r; },
-    'F33B1A': () => {
+    'HITOGOMI': () => { const r = toggle('hitogomi', '人がいっぱい ON', '人がいっぱい OFF'); if (GM.cheats.hitogomi) GM.cheats.mujin = false; peds.civK = GM.cheats.hitogomi ? 2.5 : 1; return r; },
+    'MUJIN': () => {
       const r = toggle('mujin', '人がいない ON', '人がいない OFF');
       if (GM.cheats.mujin) { GM.cheats.hitogomi = false; for (const p of [...peds.list]) if (p.role === 'civ' && !p.tag) peds.remove(p); }
       peds.civK = GM.cheats.mujin ? 0 : 1;
       return r;
     },
-    '291B11': () => {
+    'SUKAIDAIBU': () => {
       if (P.car || P.mech) return '降りてから使って';
       P.pos.y = Math.max(P.pos.y, heightAt(P.pos.x, P.pos.z)) + 600; P.vel.set(0, 0, 0); P.onGround = false;
       return touch ? '上空 600m！ 「ジャンプ」でパラシュート' : '上空 600m！ Space でパラシュート';
     },
-    '5B717F': () => { quakeT = 12; return '地震だ！'; },
-    '405139': () => { const c = giveCar('sedan', 0xf2f2f2); try { police.livery(c); } catch { /* 形が違う */ } return 'パトカーが出てきた'; },
-    '6AE6AB': () => { giveCar('taxi', 0xf2c21a); return 'タクシーが出てきた'; },
-    'CDBC14': () => { giveCar('truck', [0xd8d8d8, 0x2a62c4, 0xc84a2a][Math.floor(Math.random() * 3)]); return 'トラックが出てきた'; },
-    '6935D0': () => { giveCar('muscle', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'マッスルカーが出てきた'; },
-    '34CAB3': () => { giveCar('pickup', [0x8a2a1e, 0x2f4a3b, 0x1d1f24][Math.floor(Math.random() * 3)]); return 'ピックアップが出てきた'; },
-    '05A0A4': () => { giveCar('van', 0xe8e8e8); return 'バンが出てきた'; },
-    'EC4AD8': () => { giveCar('suv', [0x1d1f24, 0x6b6f75, 0x2f4a6b][Math.floor(Math.random() * 3)]); return 'SUV が出てきた'; },
+    'JISHIN': () => { quakeT = 12; return '地震だ！'; },
+    'PATOKAA': () => { const c = giveCar('sedan', 0xf2f2f2); try { police.livery(c); } catch { /* 形が違う */ } return 'パトカーが出てきた'; },
+    'TAKUSHII': () => { giveCar('taxi', 0xf2c21a); return 'タクシーが出てきた'; },
+    'TORAKKU': () => { giveCar('truck', [0xd8d8d8, 0x2a62c4, 0xc84a2a][Math.floor(Math.random() * 3)]); return 'トラックが出てきた'; },
+    'MASURU': () => { giveCar('muscle', SPORT_COLORS[Math.floor(Math.random() * SPORT_COLORS.length)]); return 'マッスルカーが出てきた'; },
+    'PIKKUAPPU': () => { giveCar('pickup', [0x8a2a1e, 0x2f4a3b, 0x1d1f24][Math.floor(Math.random() * 3)]); return 'ピックアップが出てきた'; },
+    'WAGON': () => { giveCar('van', 0xe8e8e8); return 'バンが出てきた'; },
+    'YONKU': () => { giveCar('suv', [0x1d1f24, 0x6b6f75, 0x2f4a6b][Math.floor(Math.random() * 3)]); return 'SUV が出てきた'; },
   };
-  const ONCE = new Set(['55E688', 'BDE762', 'DE39FB', 'C1C6DF', '901C52', '860F3E', '128D61', '69CA74', 'B2F08D', '7E41CA', '018C9D', '9D8CEC', '5FDFA1', '6AB7AB', 'B79C3A']); // 1 機だけのものと片づけ: 何回入れても 1 回と同じなので 1 回で済ませる
+  const ONCE = new Set(['RX93NU', 'MSN06S', 'RX105XI', 'GF13017NJ2', 'MS07B3', 'RX0FULLARMOR', 'MSM04', 'MSZ006', 'MA08', 'MRX009', 'RISETTO', 'WAARUDORISETTO', 'RAFURESHIA', 'FORMULA91', 'OMOCHAKESU']); // 1 機だけのものと片づけ: 何回入れても 1 回と同じなので 1 回で済ませる
   GM.cheat = (raw) => {
     let code = String(raw || '').normalize('NFKC').toUpperCase().replace(/[\s　_-]/g, ''), n = 1;
     // RP(N)F: 続けて入れたコードを N 回入力したことにする。RP(N)F だけなら、次に入れるコードに効く
@@ -3069,7 +3069,7 @@ void main(){
     effects.setScale(renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)));
     if (P.car && P.car.nosFire) { // ニトロの炎
       const b = P.car.body, f = b.ax[2], z = P.car.model.shape.zR - P.car.comZ - 0.15;
-      for (const s of [1, -1]) { b.localToWorld(s * P.car.spec.geo.W * 0.24, 0.3 - P.car.cgH, z, _p); effects.glow.emit(_p.x, _p.y, _p.z, b.v.x - f.x * 9, b.v.y, b.v.z - f.z * 9, 0.12, 0.35, 0.06, 0.5, 1.3, 3.5, 0.9, 1, 0); }
+      for (const s of [1, -1]) { b.localToWorld(s * P.car.spec.geo.W * 0.24, 0.3 - P.car.cgH, z, _p); effects.glow.emit(_p.x, _p.y, _p.z, b.v.x - f.x * 9, b.v.y, b.v.z - f.z * 9, 0.12, 0.35, 0.06, ...(P.car.nosC ? [0.15 + P.car.nosC.r * 3.4, 0.15 + P.car.nosC.g * 3.4, 0.15 + P.car.nosC.b * 3.4] : [0.5, 1.3, 3.5]), 0.9, 1, 0); }
     }
     // 見た目のエフェクト（服屋で選ぶ。残像は human.js の Crowd が描く）
     if (!P.dead && !GM.scoped && (P.car ? P.car.bike : !P.mech && !P.pass)) personFx(P.person, dt, effects);

@@ -321,7 +321,7 @@ export class Vehicle {
     const launch = sp.idle * 1.25 + thr * (sp.redline * 0.42 - sp.idle * 1.25);
     const tmax = interp(sp.torque, sp.redline * 0.7);
     const eb = tmax * 0.13 * (0.3 + 0.7 * this.rpm / sp.redline);
-    const turbo = T && T.turbo ? 1 + (T.turbo === 1 ? 0.18 : 0.34) * clamp((this.rpm / sp.redline - 0.4) / 0.3, 0, 1) : 1;
+    const turbo = T && T.turbo ? (T.turbo === 3 ? 1.3 : 1 + (T.turbo === 1 ? 0.18 : 0.34) * clamp((this.rpm / sp.redline - 0.4) / 0.3, 0, 1)) : 1;
     const healthF = turbo * (this.health > 300 ? 1 : 0.45 + 0.55 * this.health / 300) * (this.tuneE || 1); // tuneE: 改造したエンジン
     if (this.gear === 0 || shifting) {
       const free = sp.idle + thr * (sp.redline * 1.02 - sp.idle);
@@ -465,7 +465,7 @@ export class Vehicle {
     // ニトロ（改造）: 使うと減り、離すとゆっくり戻る
     if (this.nitroMax) {
       const on = this.nosFire = !!this.nosOn && this.nitro > 0 && this.gear > 0 && !this.engineDead && this.wheels.some((w) => w.contact);
-      if (on) { this.nitro = Math.max(0, this.nitro - dt / (this.nitroMax === 1 ? 2.5 : 4.5)); b.v.addScaledVector(fwd, (this.nitroMax === 1 ? 7 : 11) * clamp(1.15 - this.vf / 95, 0, 1) * dt); }
+      if (on) { this.nitro = Math.max(0, this.nitro - dt / [0, 2.5, 4.5, 7][this.nitroMax]); b.v.addScaledVector(fwd, [0, 7, 11, 14][this.nitroMax] * clamp(1.15 - this.vf / 95, 0, 1) * dt); }
       else if (!this.nosOn) this.nitro = Math.min(1, this.nitro + dt / 14);
     }
     // 空力
