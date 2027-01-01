@@ -99,7 +99,7 @@ async function boot() {
   // 専用のグラフィックボードがない PC（CPU に内蔵の GPU）も低い画質から始める
   const iGPU = () => { try { const g = document.createElement('canvas').getContext('webgl'), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return /Intel(?!.*Arc\(TM\) [AB]\d)|Radeon\(TM\) (R\d )?Graphics|Vega \d+ Graphics|SwiftShader|Basic Render|llvmpipe/i.test(n); } catch { return false; } };
   const weakPC = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 || (!(CS.opt && CS.opt.quality) && iGPU());
-  CS.opt = Object.assign({ quality: weakPC ? 'low' : 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1, autoRes: '1', padSens: 1, padInv: '0', padVib: '1', padSty: 'auto', padMs: 'new' }, CS.opt || {});
+  CS.opt = Object.assign({ quality: weakPC ? 'low' : 'mid', qT: 'low', density: 1, volume: 0.8, sens: 1, autoRes: '1', padSens: 1, padInv: '0', padVib: '1', padSty: 'auto', padMs: 'new', wreck: '0' }, CS.opt || {});
   const save = () => { CS.hour = GM.hour; const fp = GM.focusPos(); if (isFinite(fp.x)) CS.at = [Math.round(fp.x), Math.round(fp.z)]; CS.armor = Math.round(P.armor); J.save(); };
 
   // ---------------------------------------------------------------- 画面
@@ -736,11 +736,11 @@ void main(){
     // 飛んでいる物が建物にぶつかった: 機体の大きさだけ壊れる
     if (c.boom && c.boomP && c.air) { const bp = c.boomP, dv = new V(bp.x - p.x, 0, bp.z - p.z).normalize(), by = c === P.car || byPlayer;
       const [R, L, pw] = c.type === 'liner' ? [15, 28, 1.6] : c.jet ? [9, 13, 1.3] : [7, 6, 1]; // 壊れる半径・めりこむ深さ・爆風
-      if (wreck.raze(bp, R, { byPlayer: by, to: bp.clone().addScaledVector(dv, L) })) {
+      if (wreck.raze(bp, R, { byPlayer: by, to: bp.clone().addScaledVector(dv, L), dmg: 1 })) {
         GM.boom(bp.clone(), clamp(R * 1.7, 12, 20), by, pw, { nobld: true }); // 建物の壁で大爆発
         for (let k = c.type === 'liner' ? 5 : 2; k > 0; k--) effects.explode(bp.clone().add(new V((Math.random() - 0.5) * R * 1.5, (Math.random() - 0.3) * R, (Math.random() - 0.5) * R * 1.5)), new V(-dv.x * 7, 3, -dv.z * 7));
       }
-    } else if (c.air && !c.balloon) wreck.raze(p, c.type === 'liner' ? 9 : 5, { byPlayer }); // 建物のそばで爆発した
+    } else if (c.air && !c.balloon) wreck.raze(p, c.type === 'liner' ? 9 : 5, { byPlayer, dmg: 1 }); // 建物のそばで爆発した
     if (!c.dented) c.dentBlast(p.clone().addScaledVector(c.body.ax[2], c.spec.geo.L), 1); // 自分から爆発: 前（エンジン）がへこむ
     const pm = c.model.paint; pm.color.setHex(0x1b1917); pm.roughness = 0.95; pm.metalness = 0.15; pm.clearcoat = 0; pm.emissiveIntensity = 0;
     for (const o of world.bodies) {
@@ -828,8 +828,8 @@ void main(){
     if (!opt.noFx) { effects.explode(p, _zv); audio.explosion(p); }
     if (!opt.remote && !opt.nobld) {
       const sh = opt.shell, k = r * pow;
-      if (sh && sh.beam) wreck.pierce(p, sh.vel.clone().normalize(), clamp(1.6 + k * 0.11, 2.2, 3.6), 20 + k * 4.4, { byPlayer }); // ビームは風穴を開ける
-      else wreck.raze(p, clamp(r * 0.5 * Math.sqrt(pow), 2.2, 7), { byPlayer });
+      if (sh && sh.beam) wreck.pierce(p, sh.vel.clone().normalize(), clamp(1.6 + k * 0.11, 2.2, 3.6), 20 + k * 4.4, { byPlayer, dmg: (sh.dmg || 1300) / 1300 }); // ビームは風穴を開ける
+      else wreck.raze(p, clamp(r * 0.5 * Math.sqrt(pow), 2.2, 7), { byPlayer, dmg: sh && sh.dmg ? sh.dmg / 1300 : undefined });
     } // 建物が壊れる（ほかの人の分は 'bw' で届く）
     const burn = opt.burn || (opt.shell && opt.shell.burn) || 0;
     for (const o of world.bodies) {

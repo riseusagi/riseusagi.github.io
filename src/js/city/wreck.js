@@ -11,6 +11,7 @@ import { makeStatic } from './chunks.js';
 import { boxBox, BB } from './physics.js';
 import { openTower, supportTower, towerBoxes, towerRest, towerBands, warmTower, nearSteel } from './towerwreck.js';
 import { BlockWorld, blockBody, msBody } from './blocks.js';
+import { Sinker } from './sink.js';
 import { towerRide, leaveTower, hangLift } from './towerride.js';
 
 const V = THREE.Vector3;
@@ -57,7 +58,8 @@ export class Wreck {
     this.store = new Map(); // 街区のキー → 当たった場所 [x, y, z, 半径] の並び
     this.dirty = new Set(); this.wait = new Set(); this.falls = []; this.fires = []; this.jobs = []; this.fresh = new Set();
     this.bits = []; this.im = null; this.q = 1; this.maxF = 16; this.gap = 0.15; // 画質に合わせて setQ で変える
-    chunks.onLoaded = (ch) => this.replay(ch); chunks.onUnload = (ch) => this.stash(ch);
+    this.sink = new Sinker(this); // 崩れ方「沈み込む」（sink.js。初期設定）
+    chunks.onLoaded = (ch) => { this.replay(ch); this.sink.replay(ch); }; chunks.onUnload = (ch) => this.stash(ch);
     this.masks = new Map(); this.farQ = new Map(); this.farT = 0; this.hT = 0; this.hN = 0; // masks: 読みこみをやめた街区の壊れた形、farQ: 遠くで壊れた街区（遠景に写す）
     // 倒れるビルの物理（blocks.js）。chunks.movers: 弾・カメラ・人が当たる動く塊
     const bw = this.bw = new BlockWorld(chunks); this.ms = new Map(); this.acc = 0; this.sendT = 0; chunks.movers = []; this.inTw = null; chunks.inTw = () => this.inTw;
@@ -70,6 +72,10 @@ export class Wreck {
   // ------------------------------------------------------------ 当たった
   // p: 場所、R: 壊れる半径（m）。opt.to: そこまでまっすぐつらぬく（ビームの風穴・飛行機の突入）
   raze(p, R, opt = {}) {
+    if (this.sink.on && !opt.remote) { // 沈み込む崩れ方: ダメージをためるだけで、形は変えない
+      if (!this.sink.hit(p, opt.to ? 3 : R, opt.dmg ?? (opt.quiet ? 0.35 : R / 4), opt)) return false;
+      if (!opt.quiet) this.puff(p, R); return true;
+    }
     const ch0 = this.chunks, G = 100, r = R + 3, e = opt.to || p, hit = (opt.to ? [p.x, p.y, p.z, R, e.x, e.y, e.z] : [p.x, p.y, p.z, R]).map((v) => Math.round(v * 100) / 100);
     let any = false; const miss = [];
     for (let cz = Math.floor((Math.min(p.z, e.z) - r) / G); cz <= Math.floor((Math.max(p.z, e.z) + r) / G); cz++) for (let cx = Math.floor((Math.min(p.x, e.x) - r) / G); cx <= Math.floor((Math.max(p.x, e.x) + r) / G); cx++) {
@@ -325,7 +331,7 @@ export class Wreck {
   stash(ch) {
     if (!ch.wr || !ch.wr.W.size) return;
     const key = this.chunks.key(ch.cx, ch.cz), L = [];
-    for (const [id, W] of ch.wr.W) { if (W.fallAt) { this.settle(W); W.fallAt = 0; } this.wait.delete(W); this.dirty.delete(W); L.push([id, W.n, this.bits8(W)]); if (W.tw && ch.base) this.drawTower(W); } // 塔は街区を読んでいなくても見えるので、最後の形を残す
+    for (const [id, W] of ch.wr.W) { if (W.sunk) { this.dirty.delete(W); if (W.tw && ch.base) { this.drawTower(W); this.sink.heap(W); } continue; } if (W.fallAt) { this.settle(W); W.fallAt = 0; } this.wait.delete(W); this.dirty.delete(W); L.push([id, W.n, this.bits8(W)]); if (W.tw && ch.base) this.drawTower(W); } // 塔は街区を読んでいなくても見えるので、最後の形を残す
     this.masks.set(key, { at: (this.store.get(key) || []).length, L });
   }
 
@@ -372,7 +378,7 @@ export class Wreck {
   farDraw() {
     const c = this.GM.camera.position; let best = null, bd = 2500 * 2500;
     for (const [k, t] of this.farQ) {
-      const l = (this.store.get(k) || [])[0]; if (!l) { this.farQ.delete(k); continue; }
+      const l = (this.store.get(k) || [])[0] || this.sink.sunk.has(k); if (!l) { this.farQ.delete(k); continue; }
       const cx = this.farKey(k), d = (cx[0] * 100 + 50 - c.x) ** 2 + (cx[1] * 100 + 50 - c.z) ** 2;
       if (this.chunks.get(cx[0], cx[1])) { this.farQ.delete(k); continue; } // もう読みこまれた（replay 済み）
       if (this.GM.time - t > 4 && d < bd) { bd = d; best = [k, cx]; }
@@ -489,7 +495,7 @@ export class Wreck {
     let n = 0; for (let j = 0; j < Q.n[1]; j++) if (Q.dead[i + Q.n[0] * k + A * j]) n++;
     if (!W.gone) { let v = 0, a = 0; for (const T of W.G) { let d = 0; for (const x of T.dead) d += x; v += d * T.cs[0] * T.cs[1] * T.cs[2]; if (T.base) a += T.s.h[0] * T.s.h[2] * 4; } W.gone = v / Math.max(1, a); }
     const e = Math.min(1, 0.45 + 0.3 * Math.min(i, Q.n[0] - 1 - i, k, Q.n[2] - 1 - k));
-    return Math.min(7, 0.35 + Math.max(n * Q.cs[1], W.gone) * 0.04) * e * (0.75 + 0.5 * h3(i, k, Q.i, 2));
+    return Math.min(W.sunk ? 2.6 : 7, 0.35 + Math.max(n * Q.cs[1], W.gone) * 0.04) * e * (0.75 + 0.5 * h3(i, k, Q.i, 2));
   }
   pile(b, Q, i, k, h) {
     const R = rng(hashi(i + Q.i * 31, k, 881)), m = 5 + Math.round(h * 2);
@@ -795,6 +801,12 @@ export class Wreck {
     const S = this.GM.effects.smoke; n *= 1.5 * this.q; n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); // 1 粒に満たない分は、ときどき出す
     for (let k = 0; k < n; k++) { const c = 0.85 + Math.random() * 0.2; S.emit(x + (Math.random() - 0.5) * sp, y + Math.random() * sp * 0.4, z + (Math.random() - 0.5) * sp, vx + (Math.random() - 0.5) * 5, vy + Math.random() * 3, vz + (Math.random() - 0.5) * 5, life * (0.7 + Math.random() * 0.6), s0, s1, DUST[0] * c, DUST[1] * c, DUST[2] * c, a, 0.7, 0.05, 0.04); }
   }
+  // 沈み込む崩れ方で当たったとき: 壁の粉じんと小さな破片だけ
+  puff(p, R) {
+    if (p.distanceTo(this.GM.camera.position) > 700) return;
+    this.dust(p.x, p.y, p.z, 2 + R, R * 0.7, 0, 1, 0, 1.2, 3 + R * 0.7, 2.2);
+    for (let k = 0; k < 5 * this.q; k++) this.bit(p.x, p.y, p.z, (Math.random() - 0.5) * 14, Math.random() * 8, (Math.random() - 0.5) * 14, 0.12 + Math.random() * 0.3);
+  }
   burst(p, R) {
     if (p.distanceTo(this.GM.camera.position) > 700) return;
     this.dust(p.x, p.y, p.z, 5 + R * 1.5, R, 0, 1, 0, 1.5, 4 + R, 3.2);
@@ -803,6 +815,7 @@ export class Wreck {
   }
   // ビーム: 建物をまっすぐつらぬいて風穴を開ける。d: 向き（長さ 1）、L: つらぬく長さ
   pierce(p, d, R, L, opt = {}) {
+    if (this.sink.on && !opt.remote) { if (!this.sink.hit(p, 3, opt.dmg ?? 1, { ...opt, one: true })) return false; this.puff(p, R); return true; }
     const a = p.clone().addScaledVector(d, -0.6), b = p.clone().addScaledVector(d, L);
     const f = this.GM.segHit(b.x, b.y, b.z, a.x, a.y, a.z, 0); // 向こう側から見て、最初の壁 = 出口
     if (!this.raze(a, R, { ...opt, to: b })) return false;
@@ -821,7 +834,7 @@ export class Wreck {
   // 重い物が屋上に速く着地した: 足もとが少し壊れる（v: 落ちる速さ、w: 足の幅）
   stomp(pos, v, w = 1) {
     if (!(v > 16) || pos.y < heightAt(pos.x, pos.z) + 2) return false;
-    return this.raze(new V(pos.x, pos.y - 1, pos.z), clamp((1.5 + (v - 16) * 0.07) * w, 1.5, 5));
+    return this.raze(new V(pos.x, pos.y - 1, pos.z), clamp((1.5 + (v - 16) * 0.07) * w, 1.5, 5), { dmg: 0.15 * w });
   }
   // 飛びちる破片
   bit(x, y, z, vx, vy, vz, s) {
@@ -1148,9 +1161,9 @@ export class Wreck {
   update(dt) {
     if (dt <= 0) return;
     const GM = this.GM;
-    this.physics(dt); this.runJobs();
+    this.physics(dt); this.runJobs(); this.sink.update(dt);
     if (this.farQ.size && (this.farT -= dt) <= 0) { this.farT = 0.7; this.farDraw(); }
-    if (GM.net && GM.net.on && (this.hT -= dt) <= 0) { this.hT = 2; GM.net.sync.wreckCheck(); }
+    if (GM.net && GM.net.on && !this.sink.on && (this.hT -= dt) <= 0) { this.hT = 2; GM.net.sync.wreckCheck(); }
     for (const W of this.wait) if (GM.time >= W.fallAt) { this.collapse(W); break; }
     for (const W of this.fresh) this.rebuild(W); // はじめて壊れた建物は、消えて見えないようその場で
     for (const W of this.dirty) if (!(GM.time - W.rT < this.gap)) { this.rebuild(W); break; } // 1 フレームに 1 つまで。続けて壊れている建物は 0.15 秒ごとにまとめて作り直す
@@ -1184,6 +1197,7 @@ export class Wreck {
   }
   // 全部元どおり（ワールドリセット・オンラインに入ったとき）
   reset() {
+    const sk = [...this.sink.sunk.keys()]; this.sink.reset(); for (const k of sk) { const c = this.farKey(k), ch = this.chunks.get(c[0], c[1]); if (ch && !(ch.wr && ch.wr.W.size)) this.chunks.unload(ch); }
     this.store.clear(); this.dirty.clear(); this.fresh.clear(); this.wait.clear(); this.fires.length = 0; this.bits.length = 0;
     this.jobs.length = 0; for (const F of this.falls) this.unbody(F);
     for (const F of this.falls) for (const g of [F.grp, F.low]) if (g) { this.scene.remove(g); g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }

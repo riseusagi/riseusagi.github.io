@@ -27,12 +27,13 @@ const VER = (/[?&]v=([0-9a-f]+)/.exec(import.meta.url) || [])[1] || ''; // ゲ�
 const V = THREE.Vector3;
 const rid = () => Math.random().toString(36).slice(2, 8);
 // サーバー設定（ホストが決めて、みんなに配る）
-export const CFG_DEF = { pvp: true, police: true, cheats: true, time: 1, weather: 'auto', cars: 1, peds: 1, area: 1, max: 8 };
+export const CFG_DEF = { pvp: true, police: true, cheats: true, time: 1, weather: 'auto', cars: 1, peds: 1, area: 1, max: 8, wreck: 'sink' }; // wreck: 建物の崩れ方（sink 沈み込む / phys 物理演算）
 export const CFG_TIMES = [0, 0.5, 1, 3, 10], CFG_WEATHERS = ['auto', 'clear', 'cloudy', 'rain', 'storm', 'fog'];
 export function cleanCfg(c) {
   const o = { ...CFG_DEF };
   if (!c || typeof c !== 'object') return o;
   for (const k of ['pvp', 'police', 'cheats']) if (typeof c[k] === 'boolean') o[k] = c[k];
+  if (c.wreck === 'phys') o.wreck = 'phys';
   if (CFG_TIMES.includes(c.time)) o.time = c.time;
   if (CFG_WEATHERS.includes(c.weather)) o.weather = c.weather;
   for (const k of ['cars', 'peds']) if (Number.isFinite(c[k])) o[k] = clamp(Math.round(c[k] * 4) / 4, 0, 3);

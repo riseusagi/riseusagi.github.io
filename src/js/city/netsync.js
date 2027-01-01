@@ -30,7 +30,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000, _w = new V();
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp', 'wd', 'wc', 'wl']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -124,6 +124,7 @@ export class NetSync {
     for (let i = 0; i < L.length; i += 300) net.sendTo(peer, { t: 'bkl', L: L.slice(i, i + 300) }, true);
     const H = GM.wreck.all().slice(-3000);
     for (let i = 0; i < H.length; i += 300) net.sendTo(peer, { t: 'bwl', L: H.slice(i, i + 300) }, true);
+    for (const m of GM.wreck.sink.state()) net.sendTo(peer, m, true);
     for (const m of GM.corpseList()) net.sendTo(peer, m, true); // 残っている体
   }
   // 参加者: 参加前の自分の世界を片づける
@@ -566,6 +567,8 @@ export class NetSync {
       case 'bkl': if (Array.isArray(m.L)) for (const p of m.L) this.breakIn(p, false); break;
       case 'bwl': if (Array.isArray(m.L)) for (const h of m.L.slice(0, 300)) this.wreckIn(h, false); break;
       case 'bw': this.wreckIn(m.h, true); break;
+      case 'wd': case 'wc': this.GM.wreck.sink.onMsg(m); break;
+      case 'wl': if (net.role === 'guest') this.GM.wreck.sink.onMsg(m); break;
       case 'bf': if (Array.isArray(m.k) && m.k.length === 3 && m.k.every(num) && num(m.n) && vec3(m.c) && vec3(m.p) && vec3(m.v) && vec3(m.w) && Array.isArray(m.q) && m.q.length === 4 && m.q.every(num)) this.GM.wreck.poseIn(m); break;
       case 'bb': if (Array.isArray(m.k) && m.k.length === 3 && m.k.every(num) && num(m.n) && vec3(m.c) && num(m.m) && m.m <= 5 && num(m.s) && Array.isArray(m.h) && m.h.length <= 8 && m.h.every((h) => Array.isArray(h) && (h.length === 4 || h.length === 7) && h.every(num) && h[3] <= 20)) this.GM.wreck.breakIn(m); break;
       case 'bh': this.digestIn(m); break;

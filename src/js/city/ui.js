@@ -442,6 +442,7 @@ export class UI {
       ['cheats', '参加者のチートコード', [[true, '使える'], [false, '使えない']]],
       ['time', '時間の進み', [[0, '止める'], [0.5, 'ゆっくり'], [1, 'ふつう'], [3, '3 倍'], [10, '10 倍']]],
       ['weather', '天気', [['auto', '自動で変わる'], ['clear', '晴れ'], ['cloudy', 'くもり'], ['rain', '雨'], ['storm', '嵐'], ['fog', '霧']]],
+      ['wreck', '建物の崩れ方', [['sink', '沈み込む（軽い）'], ['phys', '物理演算（重い）']]],
       ['area', '参加者のまわりを動かす広さ', [[0, 'せまい（軽い）'], [1, 'ふつう'], [2, '広い（重い）']]],
       ['max', '最大人数', [2, 3, 4, 5, 6, 7, 8].map((n) => [n, `${n} 人`])],
     ];
@@ -456,7 +457,7 @@ export class UI {
       ? `<input type="range" min="0" max="3" step="0.25" value="${c[k]}" data-cfg="${k}" data-keep="1"><output>${c[k]} 倍</output>`
       : `<b>${c[k]} 倍</b>`}</label>`;
     return `<details class="oc-srv"${host ? ' open' : ''}><summary>サーバー設定${host ? '（ホストのあなたが変えられる）' : '（ホストが決める）'}</summary>
-      ${ROWS.slice(0, 5).map(row).join('')}${range('cars', '車の数')}${range('peds', '人の数')}${ROWS.slice(5).map(row).join('')}
+      ${ROWS.slice(0, 6).map(row).join('')}${range('cars', '車の数')}${range('peds', '人の数')}${ROWS.slice(6).map(row).join('')}
       ${host ? '<p class="oc-note">車・人の数と広さは、ホストの PC の重さに効く。設定は次に部屋を作るときも使われる</p>' : ''}
     </details>`;
   }
@@ -698,6 +699,7 @@ export class UI {
       <details class="oc-qd"${custom || this.qdOpen ? ' open' : ''}><summary>細かい設定</summary>${QI.map(qrow).join('')}${custom ? '<div class="oc-row"><button type="button" data-qreset>プリセットに戻す</button></div>' : ''}</details>
       ${aq ? '<p class="oc-note">重かったので自動で下げています。選びなおすと戻ります</p>' : ''}<h4>重いとき解像度と画質を自動で下げる</h4>${seg('autoRes', [['1', '下げる'], ['0', '下げない']])}
       <h4>建物や山に隠れた物を描かない</h4>${seg('occ', [['1', '描かない'], ['0', '描く']])}
+      <h4>建物の崩れ方</h4>${seg('wreck', [['0', '沈み込む（軽い）'], ['1', '物理演算（重い）']])}<p class="oc-note">沈み込む: ダメージがたまると一気に崩れる。オンラインでは、部屋のホストが「サーバー設定」で選んだ方になる</p>
       <h4>人と車の数</h4>${seg('density', [['0.5', '少ない'], ['1', 'ふつう'], ['1.4', '多い']])}
       <h4>音量</h4><input type="range" min="0" max="100" value="${Math.round(O.volume * 100)}" data-vol>
       <h4>車内ラジオの音量</h4><input type="range" min="0" max="100" value="${Math.round(GM.radio.vol * 100)}" data-rvol>

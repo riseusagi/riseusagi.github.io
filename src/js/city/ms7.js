@@ -435,7 +435,7 @@ export class Ms extends Mech {
     if (m || f < 0.999 || q.t > 1.75) {
       q.end = q.t; const at = e.clone();
       if (m || f < 0.999) {
-        GM.boom(at.clone(), 14, true, 2.6); if (f < 0.999 && GM.wreck) GM.wreck.pierce(at, q.d.clone(), 6.5, 45, { byPlayer: true });
+        GM.boom(at.clone(), 14, true, 2.6); if (f < 0.999 && GM.wreck) GM.wreck.pierce(at, q.d.clone(), 6.5, 45, { byPlayer: true, dmg: 2 });
         if (m) { m.hurt(m.isRaf ? 3000 : 7000, !this.cpu, at.clone()); if (m.isRaf) { this.vel.copy(q.d).multiplyScalar(-70); } }
         this.spark(at, 90, 70, [6, 3, 0.9], 1.8, 0.6); GM.camShake(1.2); this.dust(at.x, at.z, 20, 12);
       }
