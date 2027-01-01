@@ -8,7 +8,7 @@ import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim } from './aimassist.js';
 import { flameBits } from './flames.js';
 import { vulcan } from './vulcan.js';
-import { COMBO_DMG, COMBO_IN, comboNext, comboStart, slashPose, slashSa, springTo, sprung, swayPose } from './slash.js';
+import { COMBO_DMG, COMBO_IN, comboNext, comboStart, slashFlow, slashSa, springTo, sprung, swayPose } from './slash.js';
 import { loadF91Asset, buildF91, setMaxLook, F91_H } from './f91model.js';
 
 const V = THREE.Vector3;
@@ -259,7 +259,7 @@ export class F91 extends Mech {
         else if (this.fireT <= 0 && this.vsK < 0.3 && this.aimK > 0.7) { this.fireT = X ? 0.2 : 0.34; this.m.root.updateMatrixWorld(true); this.rifle(); }
       }
       const cut = (on) => { this.pslash = on ? COMBO_IN : 0; this.hitDone = false; this.slT = this.slashTarget(); comboStart(this, on); this.hitStop = 0; B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); };
-      if ((C.slash || C.slashH) && !sl) cut(false);
+      if (C.slash && !sl) cut(false);
       if (this.pslash != null) {
         const t = (this.pslash += dt * ((this.hitStop = Math.max(0, (this.hitStop || 0) - dt)) > 0 ? 0.06 : 1) * (1 + 0.4 * X)); aim = 0;
         sa = slashSa(t);
@@ -307,7 +307,7 @@ export class F91 extends Mech {
     const g = Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z), rel = wrapA(Math.atan2(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z) - this.yaw);
     const pitch = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - 11, g), -1.2, 1.2) : 0, look = this.pilot ? 1 : 0;
     // 足（+x で前へ）
-    const Z = Q.slash ? slashPose(this.swing, this.pslash || 0) : null; let low = 9;
+    const Z = Q.slash ? slashFlow(this.sf ||= {}, this.swing, this.pslash || 0) : null; let low = 9;
     for (const [h, k, f, q, sk] of [['Lleg', 'Lknee', 'bone4', 1, 'skL'], ['Rleg', 'Rknee', 'bone5', -1, 'skR']]) {
       const ss = s * q, cc = c * q; let hx = 0.5 * ss * w + cr * 0.75, kx = -(0.1 + 0.75 * Math.max(0, cc)) * w - cr * 1.5, fx = -(hx + kx) * 0.9;
       if (Q.air || Q.boost) { hx = q > 0 ? 0.5 : -0.12; kx = q > 0 ? -0.95 : -0.55; if (Q.boost) { hx -= 0.3; } fx = -0.35; }
@@ -331,8 +331,8 @@ export class F91 extends Mech {
     put('armR1', ax, ay, az, Q.slash ? 48 : 18); put('elbowR', ex, 0, 0, Q.slash ? 48 : 18); put('saber', sx, 0, sz, 40);
     // 左腕: 防ぐときは前へ。シールドは自動で前を向く
     const gd = this.guardT > 0 && !limp ? 1 : 0;
-    put('armL1', gd ? 0.75 - back : (0.12 - 0.35 * s * w + a * 0.25) * (1 - vk) + 0.1, 0, gd ? 0.12 : -0.12 - 0.38 * vk, 22); put('elbowL', gd ? 1.2 : 0.4 + a * 0.5 - vk * 0.2, 0, 0, 22);
     if (Z && !gd && !limp) { put('armL1', Z.bx, 0, Z.bz, 40); put('elbowL', Z.fx, 0, 0, 40); }
+    else { put('armL1', gd ? 0.75 - back : (0.12 - 0.35 * s * w + a * 0.25) * (1 - vk) + 0.1, 0, gd ? 0.12 : -0.12 - 0.38 * vk, 22); put('elbowL', gd ? 1.2 : 0.4 + a * 0.5 - vk * 0.2, 0, 0, 22); }
     const hk = this.holdK || 0;
     if (hk > 0.05 && !limp) { // 倒れるビルを両手で支える
       const ha = (1.35 + 1.4 * (this.holdUp || 0)) * hk - back, he = 0.25 + (this.squatK || 0) * 0.8;
@@ -346,7 +346,7 @@ export class F91 extends Mech {
     setMaxLook(this.m, this.finK);
     put('shL', 0, 0, -0.35 * vk - 0.12 * this.finK); put('shR', 0, 0, 0.35 * vk + 0.12 * this.finK);
     put('sideL', 0, 0, -0.1 * cr - (Q.air ? 0.12 : 0)); put('sideR', 0, 0, 0.1 * cr + (Q.air ? 0.12 : 0));
-    swayPose(this, dt, limp || this.holdK > 0.05 ? 0 : 1, vk > 0.05 || this.guardT > 0 ? 0 : 1 - a, Q.air);
+    swayPose(this, dt, limp || this.holdK > 0.05 ? 0 : Z ? 0.35 : 1, vk > 0.05 || this.guardT > 0 ? 0 : 1 - a, Q.air);
   }
   dispose() { this.gone = true; this.ready = false; if (this.echo) { this.echo.dispose(); this.echo = null; } if (this.m) { disposeF91(this.GM.scene, this.m); this.m = null; } }
 }

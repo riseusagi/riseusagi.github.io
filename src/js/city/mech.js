@@ -11,7 +11,8 @@ import { finPick } from './fins.js';
 import { hasField } from './ifield.js';
 import { gymVulcan } from './vulcan.js';
 const FLAME = [2.4, 3.6, 6];
-import { COMBO_DMG, comboNext, comboStart, slashPose, swayPose } from './slash.js';
+import { COMBO_DMG, comboNext, comboStart, slashFlow, swayPose } from './slash.js';
+const EASE = ['saber', 'armR1', 'elbowR', 'armL1', 'elbowL', 'Lleg', 'Rleg', 'Lknee', 'Rknee', 'bone4', 'bone5', 'body'];
 
 const V = THREE.Vector3;
 const HEIGHT = 18;
@@ -286,7 +287,7 @@ export class Mech {
       if (C.fire && this.fireT <= 0 && !this.pslash && Math.abs(wrapA(faceYaw - this.yaw)) < 0.3) { this.fireT = 0.75; this.aimHold = 1; this.firePlayer(C.aim); }
       // ビームサーベル（E）: 抜く → 踏みこむ → ふり下ろす
       const cut = (on) => { this.pslash = on ? 0.45 : 0; this.hitDone = false; comboStart(this, on); B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); };
-      if ((C.slash || C.slashH) && this.pslash == null) cut(false);
+      if (C.slash && this.pslash == null) cut(false);
       if (this.pslash != null) {
         const t = (this.pslash += dt * 1.4);
         Q.saber = 1; Q.aim = 0;
@@ -440,7 +441,7 @@ export class Mech {
     this.m.mat.emissiveIntensity = 1.6 + this.boot * 6 * (0.6 + 0.4 * Math.sin(this.t * 40));
     Q.crouch += clamp(dip * 0.12, -0.1, 0.8);
     Q.walk = this.walkK;
-    this.pose(Q, fp, side); swayPose(this, dt, Q.limp || this.holdK > 0.05 ? 0 : 1, 1 - this.aimK, this.air, 0);
+    this.pose(Q, fp, side); this.ease(dt, !!Q.saber && !Q.limp); swayPose(this, dt, Q.limp || this.holdK > 0.05 ? 0 : Q.saber ? 0.35 : 1, 1 - this.aimK, this.air, 0);
     if (Q.thrust > 0) {
       const g = Q.thrust;
       this.flame(B.body, 14, 55, 34, 0, -1, 0.4, g, 0.9);
@@ -459,7 +460,8 @@ export class Mech {
   pose(Q, fp, side) {
     if (this.holdK) Q.crouch = Math.max(Q.crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
     const B = this.m.bones, R = (b) => b.userData.rest, s = Math.sin(this.ph), c = Math.cos(this.ph);
-    const wk = Q.walk, cr = Q.crouch, st = this.pslash != null ? this.pslash : this.actT || 0, Z = Q.saber && !Q.limp ? slashPose(this.pslash != null ? this.swing || 0 : 0, st < 1.15 ? st / 1.15 * 0.42 : 0.42 + (st - 1.15) / 0.95 * 0.53) : null; // ふり下ろし 1.15 秒に合わせる
+    const wk = Q.walk, cr = Q.crouch, st = this.pslash != null ? this.pslash : this.actT || 0, Z = Q.saber && !Q.limp ? slashFlow(this.sf ||= {}, this.pslash != null ? this.swing || 0 : 0, st < 1.15 ? st / 1.15 * 0.42 : 0.42 + (st - 1.15) / 0.95 * 0.53) : null; // ふり下ろし 1.15 秒に合わせる
+    if (!Z && this.sf) this.sf.on = false;
     // 足（+x で前へ）。ひざを曲げて衝撃を吸う
     for (const [hip, knee, ank, sg] of [['Lleg', 'Lknee', 'bone4', 1], ['Rleg', 'Rknee', 'bone5', -1]]) {
       const ss = s * sg, cc = c * sg;
@@ -487,6 +489,7 @@ export class Mech {
     let rx = 0.25 * s * wk * (1 - a) + 0.25 + (Math.PI / 2 + pitch - 0.25) * a + this.recoil * 0.45;
     let ry = 0, rz = 0.1 * (1 - a), el = 0.55 * (1 - a) + 0.05;
     if (Z) { rx = Z.ax; ry = Z.ay; rz = Z.az; el = Z.ex; }
+    B.saber.rotation.x = R(B.saber).x + (Z ? (Z.sx + 1.45) * 0.9 : 0); // 手首を返して、刃を腕の先へ伸ばす
     if (Q.limp) { rx = 0.1; rz = 0.25; el = 0.1; }
     B.armR1.rotation.set(rx, ry, rz, 'ZYX');
     B.elbowR.rotation.x = R(B.elbowR).x + el;
@@ -502,6 +505,11 @@ export class Mech {
       B.elbowR.rotation.x = R(B.elbowR).x + mix(el, 0.3 + (this.squatK || 0) * 0.8); B.elbowL.rotation.x = R(B.elbowL).x + mix(0.7, 0.3 + (this.squatK || 0) * 0.8);
       B.head.rotation.x = R(B.head).x - 0.4 * (this.holdUp || 0) * hk;
     }
+  }
+  // サーベルを抜くとき・しまうときに、腕と足が一瞬で飛ばないように、前のコマの向きから追いかける
+  ease(dt, on) {
+    this.ezT = on ? 0.45 : Math.max(0, (this.ezT || 0) - dt); const E = this.ez ||= {}, k = this.ezT > 0 ? 1 - Math.exp(-(on ? 34 : 12 + (0.45 - this.ezT) * 90) * dt) : 1;
+    for (const n of EASE) { const r = this.m.bones[n].rotation, e = E[n] ||= [r.x, r.y, r.z]; r.x = e[0] += (r.x - e[0]) * k; r.y = e[1] += (r.y - e[1]) * k; r.z = e[2] += (r.z - e[2]) * k; }
   }
   fire(fp, d) {
     const GM = this.GM, P = GM.P;

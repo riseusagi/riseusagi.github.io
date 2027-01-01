@@ -7,7 +7,7 @@ import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim, lockAlive } from './aimassist.js';
 import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs, shieldDock, fistPose } from './msmodel.js';
 import { vulcan } from './vulcan.js';
-import { COMBO_DMG, COMBO_IN, comboNext, comboStart, slashPose, slashSa, springTo, sprung, swayPose } from './slash.js';
+import { COMBO_DMG, COMBO_IN, comboNext, comboStart, slashFlow, slashSa, springTo, sprung, swayPose } from './slash.js';
 import { hasField, fieldFx } from './ifield.js';
 import { heightAt } from './world.js';
 import { FIN_HP } from './fins.js';
@@ -699,7 +699,7 @@ export class Ms extends Mech {
       }
       if (S.kick) { if (C.slash && !busy) this.startMelee('kick'); }
       else if (C.slash && !busy && W) { if (this.ramT <= 0) { this.ramT = 2.2; this.ram = { t: 0, h: new Set(), T: this.slashTarget(260) }; GM.audio.boost(this.pos, 2); GM.audio.saber(this.pos); GM.camShake(0.5); } }
-      else if ((C.slash || (C.slashH && !W)) && !busy) this.startMelee(S.claw || S.fist ? (this.combo++ % 2 ? 'pL' : 'pR') : 'slash');
+      else if (C.slash && !busy) this.startMelee(S.claw || S.fist ? (this.combo++ % 2 ? 'pL' : 'pR') : 'slash');
       if (this.pslash != null) {
         const t = (this.pslash += dt * ((this.hitStop = Math.max(0, (this.hitStop || 0) - dt)) > 0 ? 0.06 : 1) * (this.sw === 'slash' ? 1 + 0.4 * X : S.kick ? 0.8 : S.fist ? 0.95 : S.claw ? 1.25 : 1.7)); wantR = wantL = 0;
         sa = this.sw === 'slash' ? slashSa(t) : t < 0.24 ? t / 0.24 : t < 0.36 ? 1 : t < 0.5 ? 1 - (t - 0.36) / 0.14 * 2 : -1 + clamp((t - 0.62) / 0.3, 0, 1);
@@ -757,9 +757,9 @@ export class Ms extends Mech {
     if (n !== 'land' && !Q.air) this.cLand = 0;
     const g = Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z), rel = wrapA(Math.atan2(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z) - this.yaw);
     V.c = n; V.t = t; V.aR = this.aR; V.sub = this.tfK > 0 && this.tfK < 1 ? this.subK * Math.max(0, 1 - this.tfK * 5) : this.tfK >= 1 && this.hml ? Math.max(this.subK, 0.1) : this.subK; V.pit = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - this.height * 0.72, g), -1.2, 1.2) : 0; V.rel = clamp(rel, -1.2, 1.2); V.look = this.pilot && this.state !== 'fall' ? 1 : 0;
-    V.m = this.tfK > 0 ? 0 : this.pslash != null ? (this.swing === 1 ? 2 : 1) : this.holdK > 0.05 ? 4 : this.guardT > 0 && this.state !== 'fall' ? 3 : 0; V.sa = V.m === 4 ? this.holdUp || 0 : Q.sa; V.roll = Q.air || Q.boost ? Q.roll : 0;
+    V.m = this.tfK > 0 ? 0 : this.pslash != null ? 5 + (this.swing || 0) : this.holdK > 0.05 ? 4 : this.guardT > 0 && this.state !== 'fall' ? 3 : 0; V.sa = V.m === 4 ? this.holdUp || 0 : V.m > 4 ? this.pslash : Q.sa; /* 5〜8 サーベル（切り方）。sa は振り始めてからの時間 */ V.roll = Q.air || Q.boost ? Q.roll : 0;
     V.sq = V.m === 4 ? this.holdK * (0.15 + 0.85 * (this.squatK || 0)) : 0; V.limp = this.state === 'fall' ? clamp(this.fallT, 0, 1) : 0; V.hit = this.flinch || 0; V.kick = this.recoil || 0; V.air = Q.air ? 1 : 0;
-    clipPose(this.m, V, dt); swayPose(this, dt, this.tfK > 0 || V.limp || this.holdK > 0.05 ? 0 : 1, this.subK > 0.05 ? 0 : 1 - this.aR, Q.air); this.low = this.m.clip.low;
+    clipPose(this.m, V, dt); swayPose(this, dt, this.tfK > 0 || V.limp || this.holdK > 0.05 ? 0 : V.m > 4 ? 0.35 : 1, this.subK > 0.05 ? 0 : 1 - this.aR, Q.air); this.low = this.m.clip.low;
   }
   poseF(Q, dt) {
     if (this.m.clip) return this.poseC(Q, dt);
@@ -767,7 +767,7 @@ export class Ms extends Mech {
     const soft = !(this.aR > 0.3 || this.aL > 0.3 || this.subK > 0.05 || this.holdK > 0.05 || this.tfK > 0 || this.gf || this.wire || limp); // 狙う・支える・変形の間は、ばねなしで正確に
     const put = (n, x, y = 0, z = 0, k = 16) => { if (!B[n]) return; const r = R[n] || (R[n] = [x, y, z]), e = 1 - Math.exp(-k * dt); if (soft && sprung(n)) springTo(r, x, y, z, k, dt); else { r[0] += (x - r[0]) * e; r[1] += (y - r[1]) * e; r[2] += (z - r[2]) * e; r[3] = r[4] = r[5] = 0; } B[n].rotation.set(r[0] * z0, r[1] * z0, r[2] * z0, 'ZYX'); };
     const g = Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z), rel = wrapA(Math.atan2(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z) - this.yaw);
-    const pitch = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - this.height * 0.72, g), -1.2, 1.2) : 0, look = this.pilot ? 1 : 0, sl = Q.m === 'slash', Z = sl ? slashPose(this.swing, this.pslash || 0) : null, kick = Q.m === 'kick', u = (Q.sa + 1) / 2, gf = this.gf;
+    const pitch = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - this.height * 0.72, g), -1.2, 1.2) : 0, look = this.pilot ? 1 : 0, sl = Q.m === 'slash', Z = sl ? slashFlow(this.sf ||= {}, this.swing, this.pslash || 0) : null, kick = Q.m === 'kick', u = (Q.sa + 1) / 2, gf = this.gf;
     let low = 9;
     for (const [h, k, f, q] of [['Lleg', 'Lknee', 'bone4', 1], ['Rleg', 'Rknee', 'bone5', -1]]) {
       const ss = s * q, cc = c * q; let hx = 0.46 * ru * sh * ss * w + cr * 0.75 * sh, kx = -(0.1 + 0.7 * ru * Math.max(0, cc)) * w * sh - cr * 1.5 * sh, fx = -(hx + kx) * 0.9;
@@ -813,7 +813,7 @@ export class Ms extends Mech {
       if (this.fsB > 0 && fk < sp) { const e = clamp((sp - fk) / (sp - 0.2), 0, 1), g = clamp(fk / 0.06, 0, 1); fistPose(this.m, e * e * (3 - 2 * e), 0.15 + 3.4 * g * g, this.fsB); }
     }
     if (this.fnOut) put('barrier', 0, this.t * 0.25, 0, 99);
-    swayPose(this, dt, this.tfK > 0 || limp || this.holdK > 0.05 ? 0 : S.kick || S.hb ? 0.5 : 1, this.gf || this.wire || this.subK > 0.05 ? 0 : 1 - Math.max(aR, aL), Q.air);
+    swayPose(this, dt, this.tfK > 0 || limp || this.holdK > 0.05 ? 0 : S.kick || S.hb ? 0.5 : sl ? 0.35 : 1, this.gf || this.wire || this.subK > 0.05 ? 0 : 1 - Math.max(aR, aL), Q.air);
   }
   dispose() { if (this.marks) { for (const q of this.marks) this.GM.scene.remove(q); this.marks = null; } if (this.mark) { this.GM.scene.remove(this.mark); this.mark.material.map.dispose(); this.mark.material.dispose(); this.mark = null; } this.gone = true; this.ready = false; for (const q of this.deb) this.GM.scene.remove(q.g); this.deb.length = 0; if (this.m) { disposeMs(this.GM.scene, this.m); this.m = null; } }
 }
