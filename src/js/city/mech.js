@@ -7,6 +7,8 @@ import { findPath } from './police.js';
 import { clamp } from './noise.js';
 import { msFog } from './materials.js';
 import { finPick } from './fins.js';
+import { hasField } from './ifield.js';
+import { gymVulcan } from './vulcan.js';
 
 const V = THREE.Vector3;
 const HEIGHT = 18;
@@ -356,7 +358,10 @@ export class Mech {
       // 歩く・止まって撃つ
       this.seeT -= dt;
       if (this.seeT <= 0) { this.seeT = 0.4; this.sees = d < 170 && GM.lineClear(this.pos.x, this.pos.y + 15, this.pos.z, fp.x, fp.y + 1.5, fp.z); if (this.sees) GM.police.spotted(); }
-      const stand = this.sees && d < 80;
+      // 連続迎撃のジム: I フィールドつきの相手には外からビームが効かないので、中まで詰めて撃つ・切る。入れない間は頭部バルカン
+      const fm = this.wave && hasField(P.mech) && !P.mech.dead ? P.mech : null, fr = fm ? fm.ifield || 20 : 0, inF = !fm || fm.inField(_w.set(this.pos.x, this.pos.y + 14, this.pos.z));
+      if (fm) gymVulcan(this, dt, this.sees && !inF && !GM.playerDown(), fm);
+      const stand = this.sees && d < (fm ? fr - 5 : 80);
       if (stand) { faceYaw = toYaw; Q.aim = 1; this.boosting = false; }
       else {
         this.pathT -= dt;
@@ -370,7 +375,7 @@ export class Mech {
         mv = d > 20 ? 1 : 0;
         Q.aim = this.sees ? 0.45 : 0;
         // 離れているときはブーストで地面すれすれを飛んで追う
-        this.boosting = mv && d > 90;
+        this.boosting = mv && d > (fm ? fr + 12 : 90);
       }
       if (this.boosting) {
         Q.thrust = 1.3; Q.crouch = 0.3; Q.lean = -0.25; Q.aim = 0;
@@ -386,7 +391,7 @@ export class Mech {
       this.pos.y += (gh + hov - this.pos.y) * (1 - Math.exp(-6 * dt));
       // 近い → サーベル、撃ちあい中 → ときどき横にブースト
       this.dashT -= dt;
-      if (this.sees && d < 24 && !P.dead && !GM.playerDown()) {
+      if (inF && this.sees && d < 24 && !P.dead && !GM.playerDown()) {
         this.state = 'slash'; this.actT = 0; this.hitDone = false; this.lunge = Math.max(0, d - 9);
         B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6);
       } else if (stand && this.dashT <= 0 && this.aimK > 0.8) {
@@ -399,7 +404,7 @@ export class Mech {
       }
       // ビーム
       this.fireT -= dt;
-      if (this.state === 'walk' && stand && this.aimK > 0.85 && Math.abs(wrapA(toYaw - this.yaw)) < 0.15 && this.fireT <= 0 && !P.dead && !GM.playerDown()) { this.fireT = 3 + Math.random() * 1.6; this.fire(fp, d); }
+      if (inF && this.state === 'walk' && stand && this.aimK > 0.85 && Math.abs(wrapA(toYaw - this.yaw)) < 0.15 && this.fireT <= 0 && !P.dead && !GM.playerDown()) { this.fireT = 3 + Math.random() * 1.6; this.fire(fp, d); }
     }
     // 足もとの車をふみつぶす
     // 向き（重いので少し遅れて止まる）

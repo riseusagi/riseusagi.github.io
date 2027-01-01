@@ -319,13 +319,20 @@ export class Ms extends Mech {
     this.recoil = 1.4; this.GM.camShake(0.7); this.kickBack(4);
   }
   // 中央の大型メガ粒子砲: 少しためて 2 秒間照射する。照準を動かすと、少し遅れて光の柱がついてくる
+  // メガ粒子砲のエイムアシスト: 照準の近くの相手を選び、とらえた相手は照準から 20° 離れるまで追い続ける（大きく照準を動かせば離れて、薙ぎ払える）
+  megaLock(eye) {
+    const q = this.mega, GM = this.GM, t = aimAssist(this, 1500, eye, true); if (t) return q.T = t;
+    const k = q.T; if (!k || !lockAlive(this, k, 1500)) return q.T = null;
+    k.p.set(k.pos.x, k.pos.y + k.up, k.pos.z); const o = GM.aimRay.o, d = GM.aimRay.d, e = _u.copy(k.p).sub(o).normalize();
+    return e.dot(d) > 0.94 && GM.lineClear(this.pos.x, this.pos.y + eye + 5, this.pos.z, k.p.x, k.p.y + 0.5, k.p.z) ? k : (q.T = null);
+  }
   megaRun(dt) {
     const q = this.mega, GM = this.GM, w = this.S.sub; if (!q) return; q.t += dt; if (!this.pilot || this.state !== 'walk' || q.t > w.wait + w.sec) { this.mega = null; return; }
     this.m.root.updateMatrixWorld(true); const mz = this.m.bones.body.localToWorld(new V(...this.m.meta.gun)), f = _c.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)), to = _b.copy(this.aimV).sub(mz).normalize();
     if (to.x * f.x + to.z * f.z < 0.35) to.copy(q.d); // 横や後ろへは撃てない
     if (q.t < w.wait) { q.d.copy(to); for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283, r = 7 * (1 - q.t / w.wait) + 1.5, e = _a.set(Math.cos(a) * f.z, Math.sin(a), -Math.cos(a) * f.x); GM.effects.glow.emit(mz.x + e.x * r + f.x * 2, mz.y + e.y * r, mz.z + e.z * r + f.z * 2, -e.x * r * 4, -e.y * r * 4, -e.z * r * 4, 0.22, 1.8, 0.3, 6, 4, 0.7, 1, 1, 0); } return; }
     if (!q.go) { q.go = true; GM.audio.cannon(mz); GM.camShake(1.2); }
-    q.d.lerp(to, 1 - Math.exp(-3.5 * dt)).normalize(); const h = GM.arms.ray(mz, q.d, w.range, this, 1), p = mz.clone().addScaledVector(q.d, h.t); q.len = h.t; GM.camShake(0.35);
+    q.d.lerp(to, 1 - Math.exp(-(this.lock ? 7 : 3.5) * dt)).normalize(); const h = GM.arms.ray(mz, q.d, w.range, this, 1), p = mz.clone().addScaledVector(q.d, h.t); q.len = h.t; GM.camShake(0.35);
     // ビルは 120 m 先まで貫く。奥にいる機体にも当たる
     let o = h.kind === 'mech' ? h.obj : null, po = p; const thru = [];
     if (h.kind === 'world') {
@@ -606,7 +613,7 @@ export class Ms extends Mech {
     const GM = this.GM, C = this.pilot && this.ctl ? this.ctl : {}, S = this.S, H = this.height, X = this.msk === 'sinanju' && this.spOn ? 1 : 0, ag = (this.lite ? S.lite.agile : S.agile || 1) * (1 + 0.4 * X);
     this.t += dt; const eye = H * 0.72;
     if (C.aim) this.aimV.copy(C.aim); else this.aimV.set(this.pos.x + Math.sin(this.yaw) * 60, this.pos.y + eye, this.pos.z + Math.cos(this.yaw) * 60);
-    this.lock = (C.fire || C.vul) && this.pilot && this.state === 'walk' ? aimAssist(this, 900, eye) : null; if (this.lock) this.aimV.copy(this.lock.p);
+    this.lock = (C.fire || C.vul || this.mega) && this.pilot && this.state === 'walk' ? (this.mega ? this.megaLock(eye) : aimAssist(this, 900, eye)) : null; /* メガ粒子砲は、ためている間と照射の 2 秒間ずっと、照準の近くの相手へ合わせ続ける */ if (this.lock) this.aimV.copy(this.lock.p);
     this.guardT = Math.max(0, this.guardT - dt); this.carry = Math.max(0, this.carry - dt); this.ramT = Math.max(0, this.ramT - dt);
     if (S.claw) for (let i = 0; i < 2; i++) { // 爪は攻撃する手だけ飛び出し、1 秒ほどでしまう
       if (this.pslash != null && this.sw === (i ? 'pR' : 'pL')) { if (!this.cw[i]) GM.audio.servo(this.pos, 1.8); this.cwT[i] = 0.7; } else this.cwT[i] = Math.max(0, this.cwT[i] - dt);
