@@ -38,6 +38,14 @@ export function slashPose(kind, t, o = OUT) {
   for (let j = 0; j < NAMES.length; j++) o[NAMES[j]] = a[j + 1] + (b[j + 1] - a[j + 1]) * e;
   return o;
 }
+// 連続攻撃: 振っている間にもう一度押す（押したままでもよい）と、ふり抜いた姿勢から次の切り方へつなぐ。3 回目は大きく決めて、少し間をおいてからまた続く
+export const COMBO_DMG = [1, 0.8, 1.2], COMBO_IN = 0.12;
+const NEXT = [2, 0, 1]; // けさ切り → 切り上げ → 横なぎ（ふり終わりの腕の位置が、次のふりかぶりに近い順）
+export function comboStart(me, on) { me.chain = on ? ((me.chain || 0) + 1) % 3 : 0; me.cmb = false; me.swing = on ? NEXT[me.swing || 0] : 0; }
+export function comboNext(me, C, t) { // t: 0〜0.95 の時間。次を振り始めてよいとき true
+  if (me.cpu) return false; if (t > 0.08 && C.slash) me.cmb = true;
+  return t > (me.chain === 2 ? 0.85 : 0.6) && (me.cmb || !!C.slashH);
+}
 // ふりかぶり 1 → ふり抜き -1（Ζのように別の姿勢の作り方をする機体と、通信で使う）
 export function slashSa(t) { return t < 0.25 ? 1 - (1 - t / 0.25) ** 2 : t < 0.36 ? 1 + (t - 0.25) * 1.2 : t < 0.5 ? 1.13 - ((t - 0.36) / 0.14) ** 1.6 * 2.23 : t < 0.7 ? -1.1 : -1.1 + clamp((t - 0.7) / 0.25, 0, 1) * 1.1; }
 
@@ -106,7 +114,7 @@ export function springTo(r, x, y, z, k, dt) {
 }
 // 体ぜんたい: 急に動く・止まる・曲がる・着地すると、上半身と腕が取り残されて揺れる。on: 効き（0〜1）、arm: 腕への効き（狙っている間は 0）
 const SW = 7.5, SZ = 0.38;
-export function swayPose(m, dt, on, arm, air) {
+export function swayPose(m, dt, on, arm, air, hip = 1) { // hip: 腰の揺れ（ジムは 0。上半身も半分）
   if (!(dt > 0)) return; const S = m.sway ||= { x: m.pos.x, y: m.pos.y, z: m.pos.z, vx: 0, vy: 0, vz: 0, yaw: m.yaw, w: 0, p: [0, 0, 0, 0], v: [0, 0, 0, 0], k: 0 };
   const P = m.pos, vx = (P.x - S.x) / dt, vy = (P.y - S.y) / dt, vz = (P.z - S.z) / dt, w = Math.atan2(Math.sin(m.yaw - S.yaw), Math.cos(m.yaw - S.yaw)) / dt, s = Math.sin(m.yaw), c = Math.cos(m.yaw), jump = Math.hypot(vx, vy, vz) > 700, d = (v) => (jump ? 0 : clamp(v, -45, 45));
   const ax = d(vx - S.vx), az = d(vz - S.vz), I = [(ax * s + az * c) * 0.07, (ax * c - az * s) * 0.06, clamp(w - S.w, -4, 4) * 0.75, d(vy - S.vy) * 0.05]; // 前後・左右・ひねり・上下
@@ -115,7 +123,7 @@ export function swayPose(m, dt, on, arm, air) {
   for (let i = 0; i < 4; i++) { let p = S.p[i], v = S.v[i] + I[i]; for (let j = 0; j < n; j++) { v += (-p * SW * SW - 2 * SZ * SW * v) * h; p += v * h; } const q = i === 2 ? 0.3 : 0.34; if (Math.abs(p) > q) { p = Math.sign(p) * q; v *= 0.5; } S.p[i] = p; S.v[i] = v; }
   const B = m.m.bones, k = S.k, [f, l, y, u] = S.p, add = (n, x, yy, z) => { const b = B[n]; if (b) { b.rotation.x += x * k; b.rotation.y += yy * k; b.rotation.z += z * k; } };
   if (k < 0.01) return; const A = arm * k;
-  add('waist', f * 0.3 - u * 0.25, -y * 0.3, -l * 0.35); add('body', f * 0.55 - u * 0.35, -y * 0.7, -l * 0.5); add('head', -f * 0.45 + u * 0.2, y * 0.8, l * 0.4); // 首は前を見たまま
+  const b = 0.5 + 0.5 * hip; if (hip) add('waist', (f * 0.3 - u * 0.25) * hip, -y * 0.3 * hip, -l * 0.35 * hip); add('body', (f * 0.55 - u * 0.35) * b, -y * 0.7 * b, -l * 0.5 * b); add('head', (-f * 0.45 + u * 0.2) * b, y * 0.8 * b, l * 0.4 * b); // 首は前を見たまま
   if (A > 0.01) for (const [a, e, x, q] of [['armR1', 'elbowR', 'xsR', 1], ['armL1', 'elbowL', 'xsL', -1]]) {
     for (const n of [a, x]) if (B[n]) { B[n].rotation.x -= f * 1.1 * A; B[n].rotation.z += (-l * 0.7 + q * Math.max(-0.05, -u * 0.9 + Math.abs(y) * 0.5)) * A; }
     if (B[e]) B[e].rotation.x += clamp(-f * 0.9 + u * 0.8, -0.1, 0.5) * A;

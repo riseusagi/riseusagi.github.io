@@ -1,6 +1,7 @@
 // F91 のモデル。"F91 Gundam" by JUSTGAME（https://sketchfab.com/3d-models/f91-gundam-76de079c2d5e4c569884df89e6af63d1）CC BY 4.0
 // 骨への割り当て・大きさ・形式を変更（tools/f91_city.py → assets/f91.bin）。単位 m・足の裏が原点・骨の中は -Z が前（ジムと同じ）
 import * as THREE from 'three';
+import { addEyes } from './eyes.js';
 import { msFog } from './materials.js';
 
 export const F91_H = 15.2;
@@ -102,5 +103,5 @@ export function buildF91(A) {
   }
   sh.visible = false;
   model.rotation.y = Math.PI; root.add(model); msFog(root);
-  return { root, model, bones, mat: mats[1], mats, mask, steps, finMat, scale: 1 };
+  return addEyes({ root, model, bones, mat: mats[1], mats, mask, steps, finMat, scale: 1 }, 'f91');
 }

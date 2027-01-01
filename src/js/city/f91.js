@@ -8,7 +8,7 @@ import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim } from './aimassist.js';
 import { flameBits } from './flames.js';
 import { vulcan } from './vulcan.js';
-import { slashPose, slashSa, springTo, sprung, swayPose } from './slash.js';
+import { COMBO_DMG, COMBO_IN, comboNext, comboStart, slashPose, slashSa, springTo, sprung, swayPose } from './slash.js';
 import { loadF91Asset, buildF91, setMaxLook, F91_H } from './f91model.js';
 
 const V = THREE.Vector3;
@@ -31,7 +31,7 @@ export class Echo {
   constructor(scene, M) {
     this.scene = scene; this.M = M; this.L = []; this.t = 0; this.i = 0; this.hist = []; this.lag = null;
     this.src = []; M.model.traverse((o) => { if (o.isMesh && o.geometry.index && o.material.map && !o.userData.noEcho) this.src.push(o); });
-    this.mi = (o) => (o.material === M.finMat ? 1 : M.mats.indexOf(o.material)); // フィンは材質だけ別で、絵は 2 枚目と同じ
+    this.mi = (o) => (o.material === M.finMat ? 1 : M.mats.indexOf(o.material.eyeOf || o.material)); // フィンは材質だけ別で、絵は 2 枚目と同じ
     this.src.sort((a, b) => this.mi(a) - this.mi(b));
   }
   make() {
@@ -185,7 +185,7 @@ export class F91 extends Mech {
       const x = o.pos.x - this.pos.x, z = o.pos.z - this.pos.z, d = Math.hypot(x, z);
       if (d < (o.isRaf ? 24 : 17) && Math.abs(o.pos.y + (o.isRaf ? 20 : 8) - this.pos.y - 8) < (o.isRaf ? 26 : 15) && x * s + z * c > -2) {
         this.hitStop = 0.1; GM.camShake(1.3);
-        o.hurt(o.isRaf ? (this.maxOn ? 1300 : 1100) : this.maxOn ? 3200 : 2400, !this.cpu, _a.set(o.pos.x - s * 2, o.pos.y + 9, o.pos.z - c * 2).clone());
+        o.hurt((o.isRaf ? (this.maxOn ? 1300 : 1100) : this.maxOn ? 3200 : 2400) * COMBO_DMG[this.chain || 0], !this.cpu, _a.set(o.pos.x - s * 2, o.pos.y + 9, o.pos.z - c * 2).clone());
         if (o.isRaf) { this.vel.x = -x / (d || 1) * 85; this.vel.z = -z / (d || 1) * 85; } // 大きな機体には はじかれて離れる（もう一度踏みこむ）
       }
     }
@@ -258,7 +258,8 @@ export class F91 extends Mech {
         if (vsWant) { if (this.vsK >= 1 && this.vsT <= 0) { this.vsT = X ? 0.75 : 1.25; this.fireT = 0.3; this.m.root.updateMatrixWorld(true); this.vsbr(); } }
         else if (this.fireT <= 0 && this.vsK < 0.3 && this.aimK > 0.7) { this.fireT = X ? 0.2 : 0.34; this.m.root.updateMatrixWorld(true); this.rifle(); }
       }
-      if (C.slash && !sl) { this.pslash = 0; this.hitDone = false; this.slT = this.slashTarget(); this.swing = ((this.swing || 0) + 1) % 3; this.hitStop = 0; B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); }
+      const cut = (on) => { this.pslash = on ? COMBO_IN : 0; this.hitDone = false; this.slT = this.slashTarget(); comboStart(this, on); this.hitStop = 0; B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); };
+      if ((C.slash || C.slashH) && !sl) cut(false);
       if (this.pslash != null) {
         const t = (this.pslash += dt * ((this.hitStop = Math.max(0, (this.hitStop || 0) - dt)) > 0 ? 0.06 : 1) * (1 + 0.4 * X)); aim = 0;
         sa = slashSa(t);
@@ -273,7 +274,7 @@ export class F91 extends Mech {
           } else { this.vel.x += (s * 48 - this.vel.x) * q; this.vel.z += (c * 48 - this.vel.z) * q; if (air) this.vel.y *= 0.9; }
         }
         if (t > 0.42 && !this.hitDone) { this.hitDone = true; this.slashHit(); }
-        if (t > 0.95) { this.pslash = null; B.saber.visible = false; B.beamgun.visible = true; }
+        if (comboNext(this, C, t)) cut(true); else if (t > 0.95) { this.pslash = null; B.saber.visible = false; B.beamgun.visible = true; }
       }
       if (this.pilot && !air) for (const q of GM.allCars()) { // 足もとの車をふみつぶす
         if (q.exploded || Math.abs(q.body.pos.y - this.pos.y) > 4) continue;

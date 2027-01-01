@@ -7,7 +7,7 @@ import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim, lockAlive } from './aimassist.js';
 import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs, shieldDock, fistPose } from './msmodel.js';
 import { vulcan } from './vulcan.js';
-import { slashPose, slashSa, springTo, sprung, swayPose } from './slash.js';
+import { COMBO_DMG, COMBO_IN, comboNext, comboStart, slashPose, slashSa, springTo, sprung, swayPose } from './slash.js';
 import { hasField, fieldFx } from './ifield.js';
 import { heightAt } from './world.js';
 import { FIN_HP } from './fins.js';
@@ -147,7 +147,7 @@ export function applyMs(M, k, x, pos, dt, rt = dt) { // dt が負: 値をその�
     if (n && !M.fn) { M.fn = []; M.ex ||= []; for (let i = 0; i < 6; i++) { const f = buildFin(B.fn1, i); f.visible = false; M.root.parent.add(f); M.ex.push(f); M.fn.push(f); } }
     let wm = false; // 向きの長さ: 0 まだ背中、0.3 板のまま 〜 1 コの字
     if (M.fn) M.fn.forEach((f, i) => {
-      f.visible = !!n && !(brk >> i & 1); if (!f.visible) return; const o = 2 + i * 6, l = _u.set(x[o + 3], x[o + 4], x[o + 5]).length();
+      const was = f.visible; f.visible = !!n && !(brk >> i & 1); if (!f.visible) return; if (!was) { if (!wm) { wm = true; M.root.updateMatrixWorld(true); } restFin(f, B['fn' + i]); } /* 出た瞬間は、必ず背中の向きから始める */ const o = 2 + i * 6, l = _u.set(x[o + 3], x[o + 4], x[o + 5]).length();
       if (l < 0.15) { if (!wm) { wm = true; M.root.updateMatrixWorld(true); } restFin(f, B['fn' + i]); return; }
       _a.set(pos.x + x[o], pos.y + x[o + 1], pos.z + x[o + 2]); if (dt < 0 || f.position.distanceToSquared(_a) > 90000) f.position.copy(_a); else f.position.lerp(_a, 1 - Math.exp(-24 * dt));
       const q = clamp((l - 0.31) / 0.67, 0, 1); poseFin(f, q); if (q > 0) aimFin(f, _u.normalize(), 1 - Math.exp(-28 * rt));
@@ -423,8 +423,8 @@ export class Ms extends Mech {
       if (!o.netProxy && o.vel && !o.dead) { const k = big ? 20 : 55; o.vel.x += s * k; o.vel.z += c * k; o.vel.y += big ? 4 : 16; }
     }
   }
-  startMelee(type) {
-    this.pslash = 0; this.hitDone = false; this.sw = type; this.slT = this.slashTarget(this.S.kick ? 70 : type === 'slash' ? 60 : 45); this.swing = ((this.swing || 0) + 1) % 3; this.hitStop = 0;
+  startMelee(type, on) { // on: 連続攻撃の 2 回目から
+    this.pslash = on ? COMBO_IN : 0; this.hitDone = false; this.sw = type; this.slT = this.slashTarget(this.S.kick ? 70 : type === 'slash' ? 60 : 45); comboStart(this, on); this.hitStop = 0;
     if (type === 'slash') { this.arms(true); this.GM.audio.saber(this.pos); } else this.GM.audio.servo(this.pos, 1.2);
     this.GM.audio.boost(this.pos, 0.5);
   }
@@ -699,7 +699,7 @@ export class Ms extends Mech {
       }
       if (S.kick) { if (C.slash && !busy) this.startMelee('kick'); }
       else if (C.slash && !busy && W) { if (this.ramT <= 0) { this.ramT = 2.2; this.ram = { t: 0, h: new Set(), T: this.slashTarget(260) }; GM.audio.boost(this.pos, 2); GM.audio.saber(this.pos); GM.camShake(0.5); } }
-      else if (C.slash && !busy) this.startMelee(S.claw || S.fist ? (this.combo++ % 2 ? 'pL' : 'pR') : 'slash');
+      else if ((C.slash || (C.slashH && !W)) && !busy) this.startMelee(S.claw || S.fist ? (this.combo++ % 2 ? 'pL' : 'pR') : 'slash');
       if (this.pslash != null) {
         const t = (this.pslash += dt * ((this.hitStop = Math.max(0, (this.hitStop || 0) - dt)) > 0 ? 0.06 : 1) * (this.sw === 'slash' ? 1 + 0.4 * X : S.kick ? 0.8 : S.fist ? 0.95 : S.claw ? 1.25 : 1.7)); wantR = wantL = 0;
         sa = this.sw === 'slash' ? slashSa(t) : t < 0.24 ? t / 0.24 : t < 0.36 ? 1 : t < 0.5 ? 1 - (t - 0.36) / 0.14 * 2 : -1 + clamp((t - 0.62) / 0.3, 0, 1);
@@ -713,8 +713,9 @@ export class Ms extends Mech {
             faceYaw = Math.atan2(x, z);
           } else { const sp = S.kick ? 14 : this.sw === 'slash' ? 48 : 30; this.vel.x += (s * sp - this.vel.x) * q; this.vel.z += (c * sp - this.vel.z) * q; if (air) this.vel.y *= 0.9; }
         }
-        if (t > 0.42 && !this.hitDone) { this.hitDone = true; if (S.kick) this.kickHit(S.kick); else { const d = this.sw === 'slash' || S.claw || S.fist ? S.saber : S.main.dmg * (this.sw === 'kick' ? 1.4 : 1); this.strike(d * (X ? 1.25 : 1), this.sw === 'slash' ? 8 : 6, d * 0.45); } }
-        if (t > (this.sw === 'slash' ? 0.95 : 0.72)) { this.pslash = null; this.arms(false); }
+        if (t > 0.42 && !this.hitDone) { this.hitDone = true; if (S.kick) this.kickHit(S.kick); else { const d = this.sw === 'slash' || S.claw || S.fist ? S.saber : S.main.dmg * (this.sw === 'kick' ? 1.4 : 1); this.strike(d * (X ? 1.25 : 1) * (this.sw === 'slash' ? COMBO_DMG[this.chain || 0] : 1), this.sw === 'slash' ? 8 : 6, d * 0.45); } }
+        if (this.sw === 'slash' && comboNext(this, C, t)) this.startMelee('slash', true);
+        else if (t > (this.sw === 'slash' ? 0.95 : 0.72)) { this.pslash = null; this.arms(false); }
       }
       if (this.pilot && !air) for (const q of GM.allCars()) { // 足もとの車をふみつぶす
         if (q.exploded || Math.abs(q.body.pos.y - this.pos.y) > 4) continue;

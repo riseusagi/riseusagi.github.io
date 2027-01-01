@@ -2,6 +2,7 @@
 // モデルは tools/bbmodel_city.py で Blockbench から変換した assets/gm.json（骨ごとの三角形）
 import { msRay, msNear } from './mshit.js';
 import * as THREE from 'three';
+import { addEyes } from './eyes.js';
 import { groundInfo, waterAt } from './world.js';
 import { findPath } from './police.js';
 import { clamp } from './noise.js';
@@ -10,7 +11,7 @@ import { finPick } from './fins.js';
 import { hasField } from './ifield.js';
 import { gymVulcan } from './vulcan.js';
 const FLAME = [2.4, 3.6, 6];
-import { slashPose, swayPose } from './slash.js';
+import { COMBO_DMG, comboNext, comboStart, slashPose, swayPose } from './slash.js';
 
 const V = THREE.Vector3;
 const HEIGHT = 18;
@@ -64,7 +65,7 @@ export function buildMech([data, map, emit]) {
   model.rotation.y = Math.PI; // モデルは -Z が前
   root.add(model);
   msFog(root); // 3km 先まで見える
-  return { root, model, bones: by, mat, scale: s };
+  return addEyes({ root, model, bones: by, mat, scale: s }, 'gm');
 }
 
 // 水の中の動き（ジム・F91・モビルスーツ共通）。胸まで沈んだら泳ぐ。戻り値 = 泳いでいるか（水面の高さは m.wLvl）
@@ -284,7 +285,8 @@ export class Mech {
       this.fireT -= dt;
       if (C.fire && this.fireT <= 0 && !this.pslash && Math.abs(wrapA(faceYaw - this.yaw)) < 0.3) { this.fireT = 0.75; this.aimHold = 1; this.firePlayer(C.aim); }
       // ビームサーベル（E）: 抜く → 踏みこむ → ふり下ろす
-      if (C.slash && this.pslash == null) { this.pslash = 0; this.hitDone = false; B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); }
+      const cut = (on) => { this.pslash = on ? 0.45 : 0; this.hitDone = false; comboStart(this, on); B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); };
+      if ((C.slash || C.slashH) && this.pslash == null) cut(false);
       if (this.pslash != null) {
         const t = (this.pslash += dt * 1.4);
         Q.saber = 1; Q.aim = 0;
@@ -302,10 +304,10 @@ export class Mech {
           for (const o of GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs) {
             if (o === this || o.dead) continue;
             const ox = o.pos.x - this.pos.x, oz = o.pos.z - this.pos.z, od = Math.hypot(ox, oz);
-            if (od < 17 && (ox * Math.sin(this.yaw) + oz * Math.cos(this.yaw)) > -2) o.hurt(1800, true, _w.set(o.pos.x, o.pos.y + 9, o.pos.z));
+            if (od < 17 && (ox * Math.sin(this.yaw) + oz * Math.cos(this.yaw)) > -2) o.hurt(1800 * COMBO_DMG[this.chain || 0], true, _w.set(o.pos.x, o.pos.y + 9, o.pos.z));
           }
         }
-        if (t > 2.1) { this.pslash = null; B.saber.visible = false; B.beamgun.visible = true; }
+        if (comboNext(this, C, t < 1.15 ? t / 1.15 * 0.42 : 0.42 + (t - 1.15) / 0.95 * 0.53)) cut(true); else if (t > 2.1) { this.pslash = null; B.saber.visible = false; B.beamgun.visible = true; }
       }
     } else if (this.leave) {
       // 去る: 上空まで浮かぶ → 少し止まって向きを変える → 前に傾いて横へ加速し、地平線の彼方へ
@@ -438,7 +440,7 @@ export class Mech {
     this.m.mat.emissiveIntensity = 1.6 + this.boot * 6 * (0.6 + 0.4 * Math.sin(this.t * 40));
     Q.crouch += clamp(dip * 0.12, -0.1, 0.8);
     Q.walk = this.walkK;
-    this.pose(Q, fp, side); swayPose(this, dt, Q.limp || this.holdK > 0.05 ? 0 : 1, 1 - this.aimK, this.air);
+    this.pose(Q, fp, side); swayPose(this, dt, Q.limp || this.holdK > 0.05 ? 0 : 1, 1 - this.aimK, this.air, 0);
     if (Q.thrust > 0) {
       const g = Q.thrust;
       this.flame(B.body, 14, 55, 34, 0, -1, 0.4, g, 0.9);
@@ -457,7 +459,7 @@ export class Mech {
   pose(Q, fp, side) {
     if (this.holdK) Q.crouch = Math.max(Q.crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
     const B = this.m.bones, R = (b) => b.userData.rest, s = Math.sin(this.ph), c = Math.cos(this.ph);
-    const wk = Q.walk, cr = Q.crouch, st = this.pslash != null ? this.pslash : this.actT || 0, Z = Q.saber && !Q.limp ? slashPose(0, st < 1.15 ? st / 1.15 * 0.42 : 0.42 + (st - 1.15) / 0.95 * 0.53) : null; // ふり下ろし 1.15 秒に合わせる
+    const wk = Q.walk, cr = Q.crouch, st = this.pslash != null ? this.pslash : this.actT || 0, Z = Q.saber && !Q.limp ? slashPose(this.pslash != null ? this.swing || 0 : 0, st < 1.15 ? st / 1.15 * 0.42 : 0.42 + (st - 1.15) / 0.95 * 0.53) : null; // ふり下ろし 1.15 秒に合わせる
     // 足（+x で前へ）。ひざを曲げて衝撃を吸う
     for (const [hip, knee, ank, sg] of [['Lleg', 'Lknee', 'bone4', 1], ['Rleg', 'Rknee', 'bone5', -1]]) {
       const ss = s * sg, cc = c * sg;
@@ -476,9 +478,9 @@ export class Mech {
     const pitch = Math.atan2(fp.y + 1 - (P.y + 13), Math.max(1, Math.hypot(fp.x - P.x, fp.z - P.z)));
     const a = this.aimK, dt = 1 / 60;
     // 胴と首はサーボ（少し遅れてピタッと止まる）
-    const by = this.spr('by', clamp(rel, -0.7, 0.7) * a - s * 0.05 * wk + (Z ? Z.by : 0), Z ? 400 : 60, Z ? 36 : 11, dt);
+    const by = this.spr('by', clamp(rel, -0.7, 0.7) * a - s * 0.05 * wk + (Z ? Z.by * 0.5 : 0), Z ? 400 : 60, Z ? 36 : 11, dt);
     const hy = this.spr('hy', Q.limp ? 0.4 : clamp(rel, -1.1, 1.1) * 0.85, 90, 13, dt);
-    B.body.rotation.set(R(B.body).x - 0.07 * wk + (Z ? Z.lean : Q.lean) + this.recoil * 0.1 + this.flinch * 0.18 + Q.limp * 0.5, R(B.body).y + by, Z ? Z.roll : 0, 'ZYX');
+    B.body.rotation.set(R(B.body).x - 0.07 * wk + (Z ? Z.lean * 0.55 : Q.lean) + this.recoil * 0.1 + this.flinch * 0.18 + Q.limp * 0.5, R(B.body).y + by, Z ? Z.roll * 0.5 : 0, 'ZYX'); B.waist.rotation.copy(R(B.waist)); // 腰は動かさない（揺れもここで消す）
     B.head.rotation.set(R(B.head).x - pitch * 0.5 * a + Q.limp * 0.4, R(B.head).y + hy - by, 0, 'ZYX');
     // 右腕: ライフルを構える／サーベルをふりかぶる
     // 腕は同じ側の脚と逆に振る（左脚が前 = s > 0 のとき右腕が前）

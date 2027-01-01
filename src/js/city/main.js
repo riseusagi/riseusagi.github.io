@@ -66,6 +66,7 @@ import { Raf } from './raf.js';
 import { F91 } from './f91.js';
 import { SaberTrails } from './slash.js';
 import { Flames } from './flames.js';
+import { eyeUpd } from './eyes.js';
 import { Ms, MS } from './ms7.js';
 import { MS_INFO, msCredit } from './msmodel.js';
 import { MECH_NAME, mechKey, mechH, cleanMsList, backRaf } from './msreg.js';
@@ -1140,8 +1141,8 @@ void main(){
     const touch = tch(), m = P.mech, c = P.car;
     if (m) return m.isRaf ? (touch ? 'スティックで移動、なぞって向き。触手＝ぶつける、ビーム＝触手の先から撃つ、上昇・下降' : 'WASD 移動・マウスで向き・Space 上昇・Shift 下降・左クリック 触手をぶつける・右クリック 触手からビーム・V 視点・F 降りる')
       : m.isMs ? (touch ? MS[m.msk].sp : MS[m.msk].pc)
-      : m.isF91 ? (touch ? 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 ヴェスバー・サーベル・最大稼働・バルカン' : 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック ヴェスバー・E サーベル・R 最大稼働・Z 頭部バルカン・V 視点・F 降りる')
-      : (touch ? 'スティックで移動（倒しきるとブースト）・上昇・攻撃でビームライフル・サーベル' : 'WASD 移動・Shift ブースト・Space 上昇・左クリック ビームライフル・右クリック 構える・E サーベル・V 視点・F 降りる');
+      : m.isF91 ? (touch ? 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 ライフル・構えて攻撃 ヴェスバー・サーベル・最大稼働・バルカン' : 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック ライフル・右クリックで構えて左クリック ヴェスバー・E サーベル（連打か長押しで連続攻撃）・R 最大稼働・Z 頭部バルカン・V 視点・F 降りる')
+      : (touch ? 'スティックで移動（倒しきるとブースト）・上昇・攻撃でビームライフル・サーベル' : 'WASD 移動・Shift ブースト・Space 上昇・左クリック ビームライフル・右クリック 構える・E サーベル（連打か長押しで連続攻撃）・V 視点・F 降りる');
     if (!c || c.exploded) return '';
     if (c.boat) return `${c.spec.name}: ${touch ? 'ペダル' : 'W/S'} で進む・バック、${touch ? 'ハンドル' : 'A/D'} で曲がる`;
     if (c.spec.tank) return touch ? '戦車: アクセル/ブレーキで前後・◀▶ で向き・なぞって砲塔・「砲撃」で撃つ' : '戦車: W/S 前後・A/D 向き・マウスで砲塔・左クリック 砲撃';
@@ -1460,7 +1461,7 @@ void main(){
     C.up = can && (k('Space') || !!(tb.jump && tb.jump.on));
     C.fire = can && (ms.l || !!(tb.fire && tb.fire.on));
     C.aiming = can && (ms.r || (touch && !!P.touchAim));
-    C.slash = can && pressed.has('KeyE') && !places.here; C.max = can && pressed.has('KeyR'); C.morph = can && pressed.has('KeyX'); C.vul = can && hasVulcan(m) && (k('KeyZ') || !!(tb.vul && tb.vul.on)); C.maxH = can && (k('KeyR') || !!(tb.maxm && tb.maxm.on));
+    C.slash = can && pressed.has('KeyE') && !places.here; C.slashH = can && !places.here && (k('KeyE') || !!(tb.wpn && tb.wpn.on)); /* 押したまま: 連続で切る */ C.max = can && pressed.has('KeyR'); C.morph = can && pressed.has('KeyX'); C.vul = can && hasVulcan(m) && (k('KeyZ') || !!(tb.vul && tb.vul.on)); C.maxH = can && (k('KeyR') || !!(tb.maxm && tb.maxm.on));
     if (m.isRaf) {
       C.down = can && (k('ShiftLeft', 'ShiftRight') || !!(tb.wpn && tb.wpn.on));
       C.beam = can && (ms.r || !!(tb.aim && tb.aim.on)); C.aiming = C.beam;
@@ -3059,6 +3060,7 @@ void main(){
     sealife.update(dt, camera.position, skyU.uSun.value); splash.update(dt, all, camera.position);
     effects.update(dt, all, focus, camera.position, alpha, hits);
     GM.flames.update(GM.time || 0);
+    for (const m of police.mechs) if (m.m && m.m.eye) eyeUpd(m.m, m.dead ? 0 : m.pilot && !m.cpu ? 1 : m.empty ? 0 : -1, dt); // 目の光
     (GM.trails ||= new SaberTrails(scene)).update(net.on ? police.mechs.concat(net.sync.mechList()) : police.mechs, dt);
     audio.update(dt, P.car, all, camera, input.horn && !!P.car);
 

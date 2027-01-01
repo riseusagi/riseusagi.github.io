@@ -10,6 +10,7 @@
 // ・落とし物（お金・弾）: 出た・拾われたをみんなへ
 import * as THREE from 'three';
 import { hasField } from './ifield.js';
+import { eyeUpd } from './eyes.js';
 import { Mech, buildMech, loadMechAsset } from './mech.js';
 import { Dom, buildDom, loadDomAsset } from './dom.js';
 import { Raf, Tentacles, disposeRaf } from './raf.js';
@@ -387,7 +388,7 @@ export class NetSync {
         if (!g.visible) hv.push(i);
       });
       const q = M.root.quaternion;
-      const e = { n: net.world.nid(m), k: m.isMs ? 10 + MS_KEYS.indexOf(m.msk) : m.isF91 ? 3 : m.isRaf ? 2 : m.isDom ? 1 : 0, p: [r2(m.pos.x), r2(m.pos.y), r2(m.pos.z)], dy: r2(M.root.position.y - m.pos.y), q: [r3(q.x), r3(q.y), r3(q.z), r3(q.w)], b, hv, d: m.dead ? 1 : 0, pl: m.pilot ? 1 : 0 };
+      const e = { n: net.world.nid(m), k: m.isMs ? 10 + MS_KEYS.indexOf(m.msk) : m.isF91 ? 3 : m.isRaf ? 2 : m.isDom ? 1 : 0, p: [r2(m.pos.x), r2(m.pos.y), r2(m.pos.z)], dy: r2(M.root.position.y - m.pos.y), q: [r3(q.x), r3(q.y), r3(q.z), r3(q.w)], b, hv, d: m.dead ? 1 : 0, pl: m.pilot ? 1 : 0, cp: m.cpu ? 1 : 0 };
       if (m.isRaf) { // 照準の先と触手の先 20 本（機体からの差、0.1m 単位）
         e.x = [Math.round(m.aim.x - m.pos.x), Math.round(m.aim.y - m.pos.y), Math.round(m.aim.z - m.pos.z)];
         for (const T of m.T.L) e.x.push(Math.round((T.tip.x - m.pos.x) * 10), Math.round((T.tip.y - m.pos.y) * 10), Math.round((T.tip.z - m.pos.z) * 10));
@@ -421,7 +422,7 @@ export class NetSync {
       for (let i = 0; i + 3 < e.b.length; i += 4) if ([e.b[i], e.b[i + 1], e.b[i + 2], e.b[i + 3]].every(num)) x.bt.set(e.b[i] | 0, [e.b[i + 1], e.b[i + 2], e.b[i + 3]]);
       x.hv = Array.isArray(e.hv) ? new Set(e.hv.filter(num)) : new Set();
       x.ex = Array.isArray(e.x) && e.x.every(num) ? e.x : null;
-      x.obj.dead = e.d === 1; x.obj.pilot = e.pl === 1;
+      x.obj.dead = e.d === 1; x.obj.pilot = e.pl === 1; x.eyeOn = e.pl === 1 ? e.cp ? -1 : 1 : e.cp ? -1 : 0;
       x.seen = now; x.age = 0;
       if (x.pos.distanceToSquared(x.tgt) > 60 * 60) x.pos.copy(x.tgt);
     }
@@ -458,7 +459,7 @@ export class NetSync {
     x.pos.x += (tx - x.pos.x) * k; x.pos.y += (ty - x.pos.y) * k; x.pos.z += (tz - x.pos.z) * k;
     const M = x.m;
     if (!M) return;
-    M.root.position.set(x.pos.x, x.pos.y + x.dy, x.pos.z);
+    M.root.position.set(x.pos.x, x.pos.y + x.dy, x.pos.z); eyeUpd(M, x.obj.dead ? 0 : x.eyeOn || 0, dt);
     M.root.quaternion.slerp(x.tq, k);
     if (!M.clip) for (const [i, r] of x.bt) {
       const g = M.list[i]; if (!g) continue;

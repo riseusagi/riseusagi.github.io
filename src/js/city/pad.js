@@ -30,7 +30,7 @@ const ACT = {
   car: [['gas', RT, 'アクセル'], ['brake', LT, 'ブレーキ・バック'], ['hand', RB, 'サイドブレーキ・上昇・跳ぶ', { h: 'Space' }], ['nitro', LB, 'ニトロ・下降', { h: 'ShiftLeft' }], ['fire', A, '砲撃など乗り物の攻撃', { l: 1 }],
     ['horn', B, 'クラクション', { r: 1, h: 'KeyH' }], ['use', X, '店に入る、車を起こす', { h: 'KeyE', p: ['KeyE', 'KeyR'] }], ['exit', Y, '降りる', { p: 'KeyF' }], ['view', UP, '視点の切り替え', { p: 'KeyV' }], ['zoom', DOWN, 'カメラの距離'],
     ['radio', LEFT, 'ラジオ'], ['back', R3, '後ろを見る', { h: 'KeyC' }]],
-  mech: [['fire', RT, 'ビームライフルなどの射撃', { l: 1 }], ['slash', LT, 'サーベルなどの格闘', { p: 'KeyE' }], ['up', RB, '上昇', { h: 'Space' }], ['down', LB, '下降', { h: 'KeyC' }], ['sp', A, '特別な装備（ファンネルなど）', { h: 'KeyR', p: 'KeyR' }],
+  mech: [['fire', RT, 'ビームライフルなどの射撃', { l: 1 }], ['slash', LT, 'サーベルなどの格闘（続けて押すと連続攻撃）', { p: 'KeyE', h: 'KeyE' }], ['up', RB, '上昇', { h: 'Space' }], ['down', LB, '下降', { h: 'KeyC' }], ['sp', A, '特別な装備（ファンネルなど）', { h: 'KeyR', p: 'KeyR' }],
     ['vul', B, '頭部バルカン', { h: 'KeyZ' }], ['sub', X, 'もう 1 つの武器（バズーカなど）', { l: 1, r: 1 }], ['aim', R3, '構える', { r: 1 }], ['morph', RIGHT, '変形（変形が別にある機体）', { p: 'KeyX' }], ['boost', L3, 'ブースト', { h: 'ShiftLeft' }],
     ['view', UP, '視点の切り替え', { p: 'KeyV' }], ['exit', Y, '降りる', { p: 'KeyF' }]],
 };

@@ -5,7 +5,10 @@ import * as THREE from 'three';
 const V = THREE.Vector3, PY = 1.2, PZ = 0.4; // 関節の位置
 const FOLD = [1, 0, 1, 1, 1, 0]; // 背中で半分に折りたたんでいるもの（下の板が 180° 折れている）
 const Y = new V(0.068, 0.923, -0.378).normalize(), Z = new V(0.02, 0.377, 0.926), X = new V().crossVectors(Y, Z).normalize(); Z.crossVectors(X, Y);
-const M4 = new THREE.Matrix4().makeBasis(X, Y, Z), INV = M4.clone().invert(), Q0 = new THREE.Quaternion().setFromRotationMatrix(M4);
+const M4 = new THREE.Matrix4().makeBasis(X, Y, Z), INV = M4.clone().invert();
+// 背中での向き（6 基とも少しずつ違う）: [Y, Z]。元の形から測った値（誤差 6mm 以内）
+const REST = [[0, 0.93, -0.369, -0.003, 0.369, 0.93], [0.068, 0.923, -0.378, 0.02, 0.378, 0.926], [0.149, 0.917, -0.37, 0.03, 0.37, 0.929], [0.234, 0.902, -0.362, 0.029, 0.366, 0.93], [0.296, 0.891, -0.343, 0.023, 0.353, 0.935], [0.369, 0.861, -0.35, 0.042, 0.361, 0.931]]
+  .map((a) => { const y = new V(a[0], a[1], a[2]).normalize(), z = new V(a[3], a[4], a[5]), x = new V().crossVectors(y, z).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z.crossVectors(x, y))); });
 const _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _x = new V(), _y = new V();
 
 // のばした形のファンネル（fn1）を、つながった部品ごとに [まん中, 上の板, 下の板] へ分ける
@@ -27,10 +30,10 @@ function split(src) {
 export function buildFin(bone, i) {
   const s = bone.children.find((o) => o.isMesh), f = new THREE.Group();
   f.userData.arm = split(s.geometry).map((g, k) => { const m = new THREE.Mesh(g, s.material); m.castShadow = m.receiveShadow = true; if (k) m.position.set(0, k === 1 ? PY : -PY, PZ); f.add(m); return m; }).slice(1);
-  f.userData.fold = FOLD[i] ? Math.PI : 0; return f;
+  f.userData.fold = FOLD[i] ? Math.PI : 0; f.userData.q0 = REST[i]; return f;
 }
 // 背中についていた向きと形へ戻す（飛び立つ瞬間）
-export function restFin(f, bone) { bone.getWorldPosition(f.position); f.quaternion.copy(bone.getWorldQuaternion(_q)).multiply(Q0); poseFin(f, 0); }
+export function restFin(f, bone) { bone.getWorldPosition(f.position); f.quaternion.copy(bone.getWorldQuaternion(_q)).multiply(f.userData.q0); poseFin(f, 0); }
 // k: 0 背中の形 → 1 コの字
 export function poseFin(f, k) {
   if (f.userData.k === k) return; f.userData.k = k; const e = k * k * (3 - 2 * k), [a, b] = f.userData.arm, R = Math.PI / 2, F = f.userData.fold;

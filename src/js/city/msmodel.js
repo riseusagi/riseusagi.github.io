@@ -2,6 +2,7 @@
 // 単位 m・足の裏が原点・骨の中は -Z が前（F91 と同じ）
 import { initClips } from './msclip.js';
 import * as THREE from 'three';
+import { addEyes } from './eyes.js';
 import { msFog } from './materials.js';
 
 const SK = 'https://sketchfab.com/3d-models/none-';
@@ -195,5 +196,5 @@ export function buildMs(A) {
     ball(1.1, 0xfff2c0, 0.75); ball(1.7, 0xffa030, 0.4); ball(2.5, 0xff5a10, 0.2);
   }
   model.rotation.y = Math.PI; root.add(model); msFog(root);
-  return M;
+  return addEyes(M, k);
 }
