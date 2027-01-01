@@ -435,7 +435,7 @@ export class NetSync {
     Object.assign(obj, { GM, pos: x.pos, yaw: 0, ready: false, dead: false, gone: false, pilot: false, netProxy: x, isMech: kind !== 1, isDom: kind === 1, isRaf: kind === 2, isF91: kind === 3, isMs: !!msk, msk, name: msk ? MS_INFO[msk].name : ['ジム', 'ドム', 'ラフレシア', 'F91'][kind] });
     obj.hurt = (dmg, byPlayer, at) => {
       if (obj.dead || !byPlayer) return;
-      sync.net.out({ t: 'mh', to: owner, from: sync.me, n, dmg: Math.round(clamp(dmg, 0, 8000)), one: dmg >= 99999 ? 1 : 0 }, true); // one: パンチ一撃
+      sync.net.out({ t: 'mh', to: owner, from: sync.me, n, dmg: Math.round(clamp(dmg, 0, 16000)), one: dmg >= 99999 ? 1 : 0 }, true); // one: パンチ一撃
       if (at) for (let k = 0; k < 8; k++) GM.effects.glow.emit(at.x, at.y, at.z, (Math.random() - 0.5) * 10, Math.random() * 6, (Math.random() - 0.5) * 10, 0.3, 0.12, 0.04, 6, 3.6, 1.4, 1, 1, -4);
     };
     x.obj = obj;
@@ -554,7 +554,7 @@ export class NetSync {
   mechHurtIn(m) {
     const q = this.GM.police.mechs.find((o) => o.nid === m.n);
     if (m.f) { if (q && q.finHurt && num(m.f)) q.finHurt((m.f | 0) - 1, clamp(Number(m.dmg) || 0, 0, 8000)); return; }
-    if (q && !q.dead) q.hurt(m.one === 1 && this.net.cfg.cheats !== false ? 99999 : clamp(Number(m.dmg) || 0, 0, 8000), false, new V(q.pos.x, q.pos.y + 9, q.pos.z));
+    if (q && !q.dead) q.hurt(m.one === 1 && this.net.cfg.cheats !== false ? 99999 : clamp(Number(m.dmg) || 0, 0, 16000), false, new V(q.pos.x, q.pos.y + 9, q.pos.z));
   }
 
   // ---------------------------------------------------------------- 落とし物

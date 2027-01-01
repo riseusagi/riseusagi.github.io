@@ -5,7 +5,7 @@ import { groundInfo } from './world.js';
 import { clamp } from './noise.js';
 import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim, lockAlive } from './aimassist.js';
-import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs } from './msmodel.js';
+import { MS_INFO, loadMsAsset, buildMs, morphMs, morphXi, clawMs, shieldDock, fistPose } from './msmodel.js';
 import { vulcan } from './vulcan.js';
 import { hasField, fieldFx } from './ifield.js';
 import { heightAt } from './world.js';
@@ -89,15 +89,15 @@ export const MS = {
 const FING = [-1.25, -0.7, -0.15, 0.4, 0.95].map((z) => [0, -3.7, z]), HAND = (s) => FING.map(() => 'hand' + s);
 MS.bigzam = {
   hp: 24000, mid: 39, ifield: 32, walk: 11, boost: 40, air: 18, up: 22, fly: true, cap: 120000, agile: 0.4, calm: 0.3, jets: [['waist', 0, -8.5, -2.5], ['waist', 0, -8.5, 0], ['waist', 0, -8.5, 2.5]],
-  main: { t: 'ring', sp: 260, r: 6, dmg: 1300, cd: 0.8 }, sub: { t: 'mega', cd: 7, dmg: 3000, sec: 2, wait: 0.55, range: 1500 }, noMelee: true,
-  pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック 周囲のメガ粒子砲（放射状に撃つ）・右クリックで構えて左クリック 中央の大型メガ粒子砲（2 秒間の照射。照準を動かすと薙ぎ払う）・V 視点・F 降りる（I フィールド: 離れた所からのビームを防ぐ）',
-  sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 周囲のメガ粒子砲（放射状に撃つ）・構えて攻撃 中央の大型メガ粒子砲（2 秒間の照射。照準を動かすと薙ぎ払う）（I フィールド: 離れた所からのビームを防ぐ）',
+  main: { t: 'ring', sp: 260, r: 6, dmg: 1300, cd: 0.8 }, sub: { t: 'mega', cd: 7, dmg: 3000, sec: 2, wait: 0.55, range: 1500 }, noMelee: true, kick: 15000, // noMelee: サーベルや拳はなく、足の蹴りだけ
+  pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック 周囲のメガ粒子砲（放射状に撃ち、1 門ずつ別の敵にロックオン）・右クリックで構えて左クリック 中央の大型メガ粒子砲（2 秒間の照射。照準を動かすと薙ぎ払う）・E 足で蹴る（大ダメージ）・V 視点・F 降りる（I フィールド: 離れた所からのビームを防ぐ）',
+  sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・蹴る（大ダメージ）・攻撃 周囲のメガ粒子砲（放射状に撃つ）・構えて攻撃 中央の大型メガ粒子砲（2 秒間の照射。照準を動かすと薙ぎ払う）（I フィールド: 離れた所からのビームを防ぐ）',
 };
 MS.psycho = {
   hp: 17000, mid: 24, ifield: 24, guard: 14000, walk: 12, boost: 50, air: 22, up: 28, fly: true, cap: 80000, agile: 0.6, calm: 0.7, jets: [['body', 2.9, 1.2, 5.6], ['body', -2.9, 1.2, 5.6]],
   main: { t: 'fing', arm: 'LR', phi: -1.5, b: [...HAND('R'), ...HAND('L')], p: [...FING, ...FING], sp: 300, r: 4.5, dmg: 420, cd: 0.9 },
   sub: { t: 'spread', b: ['body', 'body', 'waist'], p: [[0, 3.35, -5.9], [0, 1.25, -5.9], [0, 1, -5.6]], n: 4, sp: 280, r: 6, dmg: 850, cd: 2.2 },
-  hb: { p: [0.5, 2.2, -2.2], dmg: 260, cd: 0.16, sp: 320 }, saber: 3600, fist: true, fl: 2.6,
+  hb: { p: [0.5, 2.2, -2.2], dmg: 260, cd: 0.16, sp: 320 }, saber: 3600, fist: true, fl: 3.1,
   wr: { main: { t: 'spread', b: ['root', 'root', 'root'], p: [[0, 25.7, -7.5], [0, 23.6, -7.5], [0, 20.2, -7.5]], n: 2, sp: 300, r: 6, dmg: 850, cd: 0.9 }, jets: [['root', 2.9, 18.6, 6.4], ['root', -2.9, 18.6, 6.4]], free: true, slow: 40, sp: 70, fwd: 95, boost: 140, ram: 190, dmg: 5000 },
   pc: 'WASD 移動・Shift ブースト・Space 上昇・Q 下降・左クリック 両手の指のビーム砲 10 門・右クリックで構えて左クリック 腹の拡散メガ粒子砲 3 門・E 殴る・X 変形（モビルフォートレス: WASD で前後左右に飛ぶ・Shift 最高速・左クリック 拡散メガ粒子砲・E 体当たり・もう一度 X で戻る）・Z 頭部の小型ビーム砲・V 視点・F 降りる（I フィールド: 離れた所からのビームを防ぐ）',
   sp: 'スティックで移動（倒しきるとブースト）・上昇・下降・攻撃 両手の指のビーム砲 10 門・構えて攻撃 腹の拡散メガ粒子砲 3 門・殴る・変形（モビルフォートレス: スティックで前後左右に飛ぶ・攻撃 拡散メガ粒子砲・体当たり・もう一度 変形 で戻る）・バルカン 頭部の小型ビーム砲（I フィールド: 離れた所からのビームを防ぐ）',
@@ -112,6 +112,7 @@ export function disposeMs(scene, M) { scene.remove(M.root); if (M.ex) for (const
 // サイコガンダムの盾の合体: 音と、合わせ目から上下へ散る火花
 export function dockFx(GM, M) {
   M.dock = false; M.root.updateMatrixWorld(true); const p = M.bones.shield.localToWorld(new V(-2.1, -0.8, 0)); GM.audio.dock(p);
+  const f = M.bones.handL.localToWorld(new V(0, -3.6, 0)); for (let i = 0; i < 24; i++) GM.effects.glow.emit(f.x, f.y, f.z, (Math.random() - 0.5) * 34, (Math.random() - 0.5) * 34, (Math.random() - 0.5) * 34, 0.3, 0.8, 0.1, 6, 4, 1.4, 1, 1.5, 0); // 拳のぶつかる火花
   for (let i = 0; i < 46; i++) { const a = Math.random() * 6.283, r = 10 + Math.random() * 20; GM.effects.glow.emit(p.x + (Math.random() - 0.5) * 2, p.y, p.z + (Math.random() - 0.5) * 5, Math.cos(a) * r, (Math.random() - 0.5) * 12, Math.sin(a) * r, 0.3 + Math.random() * 0.3, 0.7, 0.1, 6, 3.6, 1, 1, 1.5, 9); }
 }
 export function applyMs(M, k, x, pos, dt, rt = dt) { // dt が負: 値をそのまま使う（自分の画面）。rt: 本当に過ぎた時間
@@ -121,7 +122,9 @@ export function applyMs(M, k, x, pos, dt, rt = dt) { // dt が負: 値をその�
     if (M.tfv > 0) { _a.set(0, WRC, 0).applyQuaternion(M.root.quaternion); M.root.position.x -= _a.x * M.tfv; M.root.position.z -= _a.z * M.tfv; }
     if (dt >= 0) clipPose(M, unpackClip(M, x, dt), dt);
   } else if (k === 'psycho') { // モビルフォートレスへの変形
-    const t = clamp(x[2] || 0, 0, 1); M.tfv = dt < 0 ? t : clamp(t, (M.tfv || 0) - dt * 0.8, (M.tfv || 0) + dt * 0.5); if (!(M.tfv > 0) && M.tfo > 0) M.dock = true; M.tfo = M.tfv; morphMs(M, M.tfv); // dock: 盾が左腕で合体した瞬間
+    const t = clamp(x[2] || 0, 0, 1); M.tfv = dt < 0 ? t : clamp(t, (M.tfv || 0) - dt * 0.8, (M.tfv || 0) + dt * 0.5); if (!(M.tfv > 0) && M.tfo > 0) M.dock = true; M.tfo = M.tfv; morphMs(M, M.tfv); { // 盾の骨を、合体の前後だけ拳の前へ動かす
+      const v = M.tfv, e = Math.abs(rt) || 0; if (M.dock) M.dkH = 0.25; else M.dkH = Math.max(0, (M.dkH || 0) - e); const u = clamp((0.22 - v) / 0.14, 0, 1), to = v > 0 ? u * u * (3 - 2 * u) : M.dkH > 0 ? 1 : 0;
+      M.dkW = clamp(to, (M.dkW || 0) - e * (v > 0 ? 9 : 3.2), (M.dkW || 0) + e * 6); shieldDock(M, v, M.dkW * M.dkW * (3 - 2 * M.dkW)); } // dock: 盾が左腕で合体した瞬間
     if (M.tfv > 0) { _a.set(0, wrc(k), 0).applyQuaternion(M.root.quaternion); M.root.position.x -= _a.x * M.tfv; M.root.position.z -= _a.z * M.tfv; }
   } else if (k === 'bigzam') { // 中央のメガ粒子砲の光の柱: [太さ 0〜1, 向き 3, 長さ]
     const w = x.length >= 7 ? clamp(x[2], 0, 1) : 0;
@@ -156,6 +159,15 @@ export function applyMs(M, k, x, pos, dt, rt = dt) { // dt が負: 値をその�
 const WRC = 14, wrc = (k) => (k === 'psycho' ? 18 : WRC), FWD = new V(0, 0, 1);
 const UP = new V(0, 1, 0);
 
+// ロックオンの印（赤いかぎかっこ）
+const newMark = () => {
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 128; g.lineCap = 'round';
+  for (const [col, w] of [['rgba(0,0,0,0.8)', 17], ['#ff1208', 10]]) { g.strokeStyle = col; g.lineWidth = w; for (let i = 0; i < 4; i++) { g.save(); g.translate(64, 64); g.rotate(i * Math.PI / 2); g.beginPath(); g.moveTo(-52, -26); g.lineTo(-52, -52); g.lineTo(-26, -52); g.stroke(); g.restore(); } }
+  const T = new THREE.CanvasTexture(c); T.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.SpriteMaterial({ map: T, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, sizeAttenuation: false });
+};
+let MMAT = null; const markMat = () => MMAT || (MMAT = newMark()); // ビグ・ザムの印は共通の 1 枚
+const markSize = ({ o }) => (o.isRaf ? 44 : o.isMs && o.S && o.S.mid ? o.height * 1.15 : o.isMech || o.isDom || o.isMs || o.isF91 ? 24 : 6); // 相手を囲む大きさ（遠くでも小さくなりすぎない）
 export class Ms extends Mech {
   constructor(GM, k, x, z, y) {
     super(GM, x, z, true);
@@ -221,7 +233,7 @@ export class Ms extends Mech {
     const n = this.fnLeft; if (!n) { this.spOn = false; this.spE = 1; }
     if (this.pilot) GM.toast(n ? `ファンネルが落とされた（残り ${n} 基）` : 'ファンネルをすべて失った（修理で戻る）', 1.8);
   }
-  stopAll() { this.spOn = false; this.fnOut = null; this.fnLock = null; if (this.mark) this.mark.visible = false; this.wire = null; this.gf = null; this.pslash = null; this.salvo = null; this.mega = null; this.wr = false; this.ram = null; this.jobs.length = 0; if (this.m) this.arms(false); }
+  stopAll() { this.spOn = false; this.fnOut = null; this.fnLock = null; if (this.mark) this.mark.visible = false; if (this.marks) for (const q of this.marks) q.visible = false; this.wire = null; this.gf = null; this.pslash = null; this.salvo = null; this.mega = null; this.wr = false; this.ram = null; this.jobs.length = 0; if (this.m) this.arms(false); }
   arms(on) { const B = this.m.bones; if (B.saber) { B.saber.visible = on; if (B.gun) B.gun.visible = !on; } }
   board() { this.pilot = true; this.empty = false; this.leave = false; this.state = 'walk'; this.fireT = this.subT = 0.2; this.vel.set(0, 0, 0); this.stopAll(); this.GM.audio.servo(this.pos, 1.5); this.GM.audio.boost(this.pos, 0.8); }
   unboard() { this.pilot = false; this.empty = true; this.ctl = null; this.stopAll(); }
@@ -264,15 +276,35 @@ export class Ms extends Mech {
   // ---- ビグ・ザムとサイコガンダム（ビームは黄色）
   volley(fn) { const n = this.GM.net; if (n && n.on) n.sync.volley(fn); else fn(); this.GM.audio.beam(this.pos); }
   ybeam(mz, w, dir, sc = 1) { const s = this.shell(mz, w.sp, { beam: true, yel: true, r: w.r, dmg: w.dmg, snd: 'beam' }, dir); if (s && s.mesh) s.mesh.scale.set(sc, sc, sc); return s; }
-  // 周囲の砲: 1 門おきに、外へ向けて放射状に撃つ。砲の正面あたりに敵がいれば、その敵へ。いなければ照準と同じ角度で上下に傾ける
+  // 周囲の砲の狙い: 次に撃つ 13 門が、それぞれ自分の向いている方向（左右 30° まで）にいちばん近い相手を選ぶ。なるべく別々の相手に分かれる
+  ringLock() {
+    const B = this.m.bones.body, h = this.gn & 1, G = [], P = [], GM = this.GM, n = new Map(), got = new Map();
+    this.m.meta.ring.forEach((g, i) => { if ((i & 1) !== h) return; const d = new V(g[3], 0, g[4]).transformDirection(B.matrixWorld); d.y = 0; G.push({ i, mz: B.localToWorld(new V(g[0], g[1], g[2])), d: d.normalize(), t: null }); });
+    for (const t of this.foes(800, Math.PI).slice(0, 24)) {
+      if (t.up === 9) t.up = (t.o.height || 18) * 0.62; /* 胴をねらう（低いと足の間を抜ける） */ const p = t.pos, y = p.y + t.up; if (!GM.lineClear(this.pos.x, this.pos.y + 41, this.pos.z, p.x, y + 0.5, p.z)) continue; // 建物のかげの相手は選ばない
+      for (const g of G) { const x = p.x - g.mz.x, z = p.z - g.mz.z, l = Math.hypot(x, z), a = (x * g.d.x + z * g.d.z) / (l || 1); if (l > 5 && a > 0.866 && Math.abs(y - g.mz.y) < l * 1.6) P.push({ g, t, a: Math.acos(Math.min(1, a)) }); }
+    }
+    P.sort((a, b) => a.a - b.a);
+    for (const e of P) if (!e.g.t && !n.has(e.t)) { e.g.t = e.t; n.set(e.t, 1); } // まず 1 門に 1 つずつ、別々の相手
+    for (const g of G) if (!g.t) { let bs = 1e9; for (const e of P) if (e.g === g) { const q = e.a + (n.get(e.t) || 0) * 0.12; if (q < bs) { bs = q; g.t = e.t; } } if (g.t) n.set(g.t, n.get(g.t) + 1); } // 余った砲は、近い向きの相手に重ねる
+    for (const g of G) if (g.t) got.set(g.t.o, g.t); this.ringT = got; return G;
+  }
+  // 周囲の砲: 1 門おきに、外へ向けて放射状に撃つ。相手のいない砲は、照準と同じ角度で上下に傾ける
   ringFire(w) {
-    const B = this.m.bones.body, T = this.foes(800, Math.PI), h = this.gn++ & 1, D = Math.max(60, Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z)), sl = clamp((this.aimV.y - this.pos.y - 40) / D, -0.7, 0.6);
-    this.volley(() => this.m.meta.ring.forEach((g, i) => {
-      if ((i & 1) !== h) return; const mz = B.localToWorld(new V(g[0], g[1], g[2])), d = new V(g[3], 0, g[4]).transformDirection(B.matrixWorld); d.y = 0; d.normalize();
-      const t = T.find((e) => { const x = e.pos.x - mz.x, z = e.pos.z - mz.z, l = Math.hypot(x, z); return l > 5 && (x * d.x + z * d.z) / l > 0.98; });
-      if (t) d.copy(leadAim({ p: new V(t.pos.x, t.pos.y + t.up, t.pos.z), vel: t.vel }, mz, _c, w.sp)).sub(mz); else d.y = sl; this.ybeam(mz, w, d.normalize(), 1.5);
-    }));
+    const G = this.ringLock(), D = Math.max(60, Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z)), sl = clamp((this.aimV.y - this.pos.y - 40) / D, -0.7, 0.6); this.gn++;
+    this.volley(() => { for (const { mz, d, t } of G) { if (t) d.copy(leadAim({ p: new V(t.pos.x, t.pos.y + t.up, t.pos.z), vel: t.vel }, mz, _c, w.sp)).sub(mz); else d.y = sl; this.ybeam(mz, w, d.normalize(), 1.5); } });
     this.GM.camShake(0.35);
+  }
+  // ロックオン中の相手すべてに印を出す（乗っている人の画面だけ）
+  ringMarks(dt) {
+    const on = this.S.main.t === 'ring' && this.pilot && !this.cpu && this.state === 'walk'; if (!on && !this.marks) return;
+    this.rlT = (this.rlT || 0) - dt; if (on && this.rlT <= 0) { this.rlT = 0.15; this.m.root.updateMatrixWorld(true); this.ringLock(); }
+    const L = this.marks ||= []; let k = 0;
+    if (on) for (const t of this.ringT.values()) {
+      if (!Ms.alive(t)) continue; let q = L[k]; if (!q) { q = L[k] = new THREE.Sprite(markMat()); q.renderOrder = 999; this.GM.scene.add(q); } k++;
+      const d = Math.max(1, q.position.set(t.pos.x, t.pos.y + t.up, t.pos.z).distanceTo(this.GM.aimRay.o)); q.visible = true; q.scale.setScalar(clamp(markSize(t) / d, 0.04, 0.6));
+    }
+    for (; k < L.length; k++) L[k].visible = false;
   }
   // 指の 10 門。少しだけ散らす
   fingers(w) {
@@ -367,8 +399,20 @@ export class Ms extends Mech {
       }
     }
   }
+  // ビグ・ザムの蹴り: 足の先が届く所だけ（前 40 m、左右 16 m）。当たると吹き飛ばす
+  kickHit(dmg) {
+    const GM = this.GM, s = Math.sin(this.yaw), c = Math.cos(this.yaw), p = _h.set(this.pos.x + s * 25 - c * 6, this.pos.y + 11, this.pos.z + c * 25 + s * 6).clone();
+    GM.boom(p, 9, !this.cpu, 1.6, { nobld: true }); GM.wreck.raze(p, 7, { byPlayer: !this.cpu, dmg: 3.5 }); GM.audio.crash(1.2, p); GM.camShake(1.1); this.spark(p, 46, 34, [6, 4, 1.6], 1.4, 0.4);
+    for (const o of GM.net && GM.net.on ? GM.police.mechs.concat(GM.net.sync.mechList()) : GM.police.mechs) {
+      if (o === this || o.dead || !o.ready) continue;
+      const x = o.pos.x - this.pos.x, z = o.pos.z - this.pos.z, f = x * s + z * c, w = Math.abs(x * c - z * s), y = o.pos.y - this.pos.y, big = o.isRaf || o.ifield ? 12 : 0;
+      if (f < -2 || f > 40 + big || w > 16 + big || y < -24 - big || y > 26) continue;
+      o.hurt(dmg, !this.cpu, new V(o.pos.x - s * 3, o.pos.y + 10, o.pos.z - c * 3));
+      if (!o.netProxy && o.vel && !o.dead) { const k = big ? 20 : 55; o.vel.x += s * k; o.vel.z += c * k; o.vel.y += big ? 4 : 16; }
+    }
+  }
   startMelee(type) {
-    this.pslash = 0; this.hitDone = false; this.sw = type; this.slT = this.slashTarget(type === 'slash' ? 60 : 45); this.swing ^= 1;
+    this.pslash = 0; this.hitDone = false; this.sw = type; this.slT = this.slashTarget(this.S.kick ? 70 : type === 'slash' ? 60 : 45); this.swing ^= 1;
     if (type === 'slash') { this.arms(true); this.GM.audio.saber(this.pos); } else this.GM.audio.servo(this.pos, 1.2);
     this.GM.audio.boost(this.pos, 0.5);
   }
@@ -400,12 +444,9 @@ export class Ms extends Mech {
   fnMark() {
     const t = this.spOn && this.pilot && !this.cpu ? this.fnLock : null; if (!t) { if (this.mark) this.mark.visible = false; return; }
     if (!this.mark) {
-      const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 128; g.lineCap = 'round';
-      for (const [col, w] of [['rgba(0,0,0,0.8)', 17], ['#ff1208', 10]]) { g.strokeStyle = col; g.lineWidth = w; for (let i = 0; i < 4; i++) { g.save(); g.translate(64, 64); g.rotate(i * Math.PI / 2); g.beginPath(); g.moveTo(-52, -26); g.lineTo(-52, -52); g.lineTo(-26, -52); g.stroke(); g.restore(); } }
-      const T = new THREE.CanvasTexture(c); T.colorSpace = THREE.SRGBColorSpace;
-      this.mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: T, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, sizeAttenuation: false })); this.mark.renderOrder = 999; this.GM.scene.add(this.mark);
+      this.mark = new THREE.Sprite(newMark()); this.mark.renderOrder = 999; this.GM.scene.add(this.mark);
     }
-    const d = Math.max(1, this.mark.position.set(t.pos.x, t.pos.y + t.up, t.pos.z).distanceTo(this.GM.aimRay.o)), z = t.o.isRaf ? 44 : t.o.isMech || t.o.isDom || t.o.isMs || t.o.isF91 ? 24 : 6; // 相手を囲む大きさ（遠くでも小さくなりすぎない）
+    const d = Math.max(1, this.mark.position.set(t.pos.x, t.pos.y + t.up, t.pos.z).distanceTo(this.GM.aimRay.o)), z = markSize(t);
     this.mark.visible = true; this.mark.scale.setScalar(clamp(z / d, 0.055, 0.6)); this.mark.material.rotation = Math.sin(this.t * 3) * 0.06;
   }
   // ---- 変形（Ζ）
@@ -507,7 +548,7 @@ export class Ms extends Mech {
     // 捨てた装備が落ちていく
     for (let i = this.deb.length - 1; i >= 0; i--) { const q = this.deb[i]; q.t += dt; q.v.y -= 20 * dt; q.g.position.addScaledVector(q.v, dt); const y = groundInfo(q.g.position.x, q.g.position.z, false).h + 2; if (q.g.position.y < y) { q.g.position.y = y; q.v.set(0, 0, 0); q.w.set(0, 0, 0); if (!q.n) { q.n = 1; this.dust(q.g.position.x, q.g.position.z, 14, 6); } } q.g.rotation.x += q.w.x * dt; q.g.rotation.z += q.w.z * dt; if (q.t > 7) { GM.scene.remove(q.g); this.deb.splice(i, 1); } }
     for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j[0] -= dt; if (j[0] <= 0) { this.jobs.splice(i, 1); this.m.root.updateMatrixWorld(true); j[1](); } }
-    if (this.mega) this.megaRun(dt); this.headBeam(dt, !!C.vul && this.pilot && this.state === 'walk' && !this.empty);
+    if (this.mega) this.megaRun(dt); this.ringMarks(dt); this.headBeam(dt, !!C.vul && this.pilot && this.state === 'walk' && !this.empty);
     this.gatFlush(dt); vulcan(this, dt, !!C.vul && this.pilot && this.state === 'walk' && !this.empty);
   }
   purge() { // 装備を切り離す
@@ -646,23 +687,23 @@ export class Ms extends Mech {
         if (w.t === 'punch') { const L = ['pR', 'pL', 'kick']; this.startMelee(L[this.combo++ % 3]); }
         else if (sub ? this.subT <= 0 && this.subK >= (w.arm || this.msk === 'nu' || (S.tf && !W) ? 0.95 : 0.4) && up > 0.7 : this.fireT <= 0 && up > 0.7) { if (sub) this.subT = Math.max(this.subT, -dt) + w.cd; else this.fireT = Math.max(this.fireT, -dt) + w.cd * (X ? 0.7 : 1); this.m.root.updateMatrixWorld(true); this.use(w); }
       }
-      if (S.noMelee) { /* 格闘はない */ }
+      if (S.kick) { if (C.slash && !busy) this.startMelee('kick'); }
       else if (C.slash && !busy && W) { if (this.ramT <= 0) { this.ramT = 2.2; this.ram = { t: 0, h: new Set(), T: this.slashTarget(260) }; GM.audio.boost(this.pos, 2); GM.audio.saber(this.pos); GM.camShake(0.5); } }
       else if (C.slash && !busy) this.startMelee(S.claw || S.fist ? (this.combo++ % 2 ? 'pL' : 'pR') : 'slash');
       if (this.pslash != null) {
-        const t = (this.pslash += dt * (this.sw === 'slash' ? 1 + 0.4 * X : S.fist ? 0.95 : S.claw ? 1.25 : 1.7)); wantR = wantL = 0;
+        const t = (this.pslash += dt * (this.sw === 'slash' ? 1 + 0.4 * X : S.kick ? 0.8 : S.fist ? 0.95 : S.claw ? 1.25 : 1.7)); wantR = wantL = 0;
         sa = t < 0.24 ? t / 0.24 : t < 0.36 ? 1 : t < 0.5 ? 1 - (t - 0.36) / 0.14 * 2 : -1 + clamp((t - 0.62) / 0.3, 0, 1);
         const T = this.slT && !this.slT.dead && !this.slT.gone ? this.slT : null;
         if (t > (T ? 0.05 : 0.2) && t < 0.5 && !this.hitDone) {
           const q = Math.min(1, dt * 14); thrust = Math.max(thrust, 1.6);
           if (T) {
-            const v = T.vel || (T.netProxy && T.netProxy.vel), x = T.pos.x - this.pos.x, z = T.pos.z - this.pos.z, d = Math.hypot(x, z) || 1, near = (T.isRaf ? 15 : 8) + H * 0.08, sp = clamp((d - near) * 7, -10, 95), y = T.pos.y + (T.isRaf ? 12 : 0) - this.pos.y;
+            const v = T.vel || (T.netProxy && T.netProxy.vel), x = T.pos.x - this.pos.x, z = T.pos.z - this.pos.z, d = Math.hypot(x, z) || 1, near = S.kick ? 26 : (T.isRaf ? 15 : 8) + H * 0.08, sp = clamp((d - near) * 7, -10, S.kick ? 40 : 95), y = T.pos.y + (T.isRaf ? 12 : 0) - this.pos.y;
             this.vel.x += (x / d * sp + (v ? v.x : 0) - this.vel.x) * q; this.vel.z += (z / d * sp + (v ? v.z : 0) - this.vel.z) * q;
             if (S.fly ? air || y > 6 : y > 6 && y < 30) this.vel.y += (clamp(y * 4, -60, 60) + (v ? v.y : 0) - this.vel.y) * q;
             faceYaw = Math.atan2(x, z);
-          } else { const sp = this.sw === 'slash' ? 48 : 30; this.vel.x += (s * sp - this.vel.x) * q; this.vel.z += (c * sp - this.vel.z) * q; if (air) this.vel.y *= 0.9; }
+          } else { const sp = S.kick ? 14 : this.sw === 'slash' ? 48 : 30; this.vel.x += (s * sp - this.vel.x) * q; this.vel.z += (c * sp - this.vel.z) * q; if (air) this.vel.y *= 0.9; }
         }
-        if (t > 0.42 && !this.hitDone) { this.hitDone = true; const d = this.sw === 'slash' || S.claw || S.fist ? S.saber : S.main.dmg * (this.sw === 'kick' ? 1.4 : 1); this.strike(d * (X ? 1.25 : 1), this.sw === 'slash' ? 8 : 6, d * 0.45); }
+        if (t > 0.42 && !this.hitDone) { this.hitDone = true; if (S.kick) this.kickHit(S.kick); else { const d = this.sw === 'slash' || S.claw || S.fist ? S.saber : S.main.dmg * (this.sw === 'kick' ? 1.4 : 1); this.strike(d * (X ? 1.25 : 1), this.sw === 'slash' ? 8 : 6, d * 0.45); } }
         if (t > (this.sw === 'slash' ? 0.95 : 0.72)) { this.pslash = null; this.arms(false); }
       }
       if (this.pilot && !air) for (const q of GM.allCars()) { // 足もとの車をふみつぶす
@@ -722,7 +763,7 @@ export class Ms extends Mech {
       if (Q.swim) { const v = this.speed > 6 ? 0.35 : 0.12; hx = Math.sin(this.t * 5 + q) * v; kx = -0.3; fx = -0.5; }
       if (sl || (gf && gf.go)) { hx = q > 0 ? 0.7 : -0.45; kx = q > 0 ? -0.75 : -0.35; fx = Q.air ? -0.2 : -(hx + kx) * 0.8; }
       if (gf && !gf.go) { hx = q > 0 ? 0.3 : -0.35; kx = -0.4; fx = -(hx + kx) * 0.9; }
-      if (kick && q < 0) { hx = 1.75 - 1.5 * u; kx = -1.9 * u; fx = 0; }
+      if (kick && q < 0) { hx = 1.75 - 1.5 * u; kx = -1.9 * u; fx = 0; if (S.kick) { hx = 1.05 - 1.5 * u; kx = -0.95 * u; fx = -0.25 + 0.5 * u; } } // ビグ・ザムは低く、ちょっと蹴る
       if (fk > 0) { hx += (-0.3 - hx) * fk; kx -= kx * fk; fx += (-0.95 - fx) * fk; } // 飛行形態: ひざを曲げず、足をまっすぐ後ろへ流して、つま先を伸ばす
       put(h, hx, 0, q * 0.02, kick ? 30 : 16); put(k, kx, 0, 0, kick ? 34 : 16); put(f, fx);
       if (kick && q < 0) continue;
@@ -730,7 +771,7 @@ export class Ms extends Mech {
     }
     this.low = low;
     const pR = Q.m === 'pR', pL = Q.m === 'pL', tw = pR || sl ? -0.5 * Q.sa : pL ? 0.5 * Q.sa : gf ? (gf.go ? 0.45 : -0.5) : 0;
-    const by = clamp(rel, -0.6, 0.6) * Math.max(aR, aL, this.subK) + tw - s * 0.08 * w, lean = Q.lean - 0.05 * w + this.flinch * 0.15 + limp * 0.4 + (this.recoil || 0) * 0.06 + (kick ? 0.25 : 0);
+    const by = clamp(rel, -0.6, 0.6) * Math.max(aR, aL, this.subK) + tw - s * 0.08 * w, lean = Q.lean - 0.05 * w + this.flinch * 0.15 + limp * 0.4 + (this.recoil || 0) * 0.06 + (kick ? S.kick ? -0.1 : 0.25 : 0);
     put('waist', lean * 0.55, 0, Q.roll * 0.6, 9); put('body', lean * 0.45, by, Q.roll * 0.4, 12);
     const hl = this.msk === 'acguy' ? 0.45 : 1; put('head', S.noMelee ? 0 : clamp(pitch * 0.7 * look - lean * 0.9, -0.7, 0.7) * hl + limp * 0.4, (clamp(rel, -1, 1) * 0.85 * look - by) * hl, 0);
     const back = R.waist[0] + R.body[0], tot = pitch - (this.phi || -1) - back + (this.recoil || 0) * 0.12; // 腰と胴の傾きを引いて、銃口を照準の高さへ
@@ -754,8 +795,12 @@ export class Ms extends Mech {
     if (this.msk === 'fau') for (const [n, q] of [['boostL', -1], ['boostR', 1]]) put(n, Q.boost || Q.air ? 0.35 : 0, 0, q * 0.05, 6);
     if (B.xsL) { const n = 1 - fk; put('xsR', ax * n, ay * n, az * n, fast); put('xsL', bx * n, by2 * n, bz * n, fast); } // 肩アーマー: ふだんは腕といっしょに動き、飛行形態では水平のまま
     if (B.wingL && fk < 0.3) for (const [n, q] of [['wingL', -1], ['wingR', 1]]) put(n, this.msk === 'xi' && Q.boost && !fk ? 0.35 : 0, fk ? 0 : q * -(Q.air || Q.boost ? 0.22 : 0), 0, fk ? 14 : 6);
+    if (S.hb) { // サイコガンダム: 盾が合体する瞬間に、胸の前で拳を突き合わせる
+      const sp = this.m.tf.sp || 0.45, on = fk > 0 && fk < sp; if (fk >= sp) this.fsB = 1; else if (on) this.fsB = Math.min(1, (this.fsB || 0) + dt * 5); else { if (this.fsB === 1 && !this.fsH) this.fsH = 0.25; this.fsH = Math.max(0, (this.fsH || 0) - dt); if (!(this.fsH > 0)) this.fsB = Math.max(0, (this.fsB || 0) - dt * 3.2 - 1e-6); }
+      if (this.fsB > 0 && fk < sp) { const e = clamp((sp - fk) / (sp - 0.2), 0, 1), g = clamp(fk / 0.06, 0, 1); fistPose(this.m, e * e * (3 - 2 * e), 0.15 + 3.4 * g * g, this.fsB); }
+    }
     if (this.fnOut) put('barrier', 0, this.t * 0.25, 0, 99);
   }
-  dispose() { if (this.mark) { this.GM.scene.remove(this.mark); this.mark.material.map.dispose(); this.mark.material.dispose(); this.mark = null; } this.gone = true; this.ready = false; for (const q of this.deb) this.GM.scene.remove(q.g); this.deb.length = 0; if (this.m) { disposeMs(this.GM.scene, this.m); this.m = null; } }
+  dispose() { if (this.marks) { for (const q of this.marks) this.GM.scene.remove(q); this.marks = null; } if (this.mark) { this.GM.scene.remove(this.mark); this.mark.material.map.dispose(); this.mark.material.dispose(); this.mark = null; } this.gone = true; this.ready = false; for (const q of this.deb) this.GM.scene.remove(q.g); this.deb.length = 0; if (this.m) { disposeMs(this.GM.scene, this.m); this.m = null; } }
 }
 const ZERO = new V();
