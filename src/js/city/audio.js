@@ -365,7 +365,7 @@ export class GameAudio {
     const t = this.ctx.currentTime, d = this.out(pos);
     this.tone(d, t, 1.4, 'sawtooth', 118, 96, 0.12);
     this.tone(d, t, 1.4, 'sine', 236, 190, 0.1);
-    this.noiseBurst(d, t + 0.55, 0.4, 'bandpass', 3000, 600, 1.5, 0.5);
+    this.noiseBurst(d, t + 0.32, 0.3, 'bandpass', 3200, 420, 1.2, 0.85); this.tone(d, t + 0.34, 0.32, 'sawtooth', 210, 62, 0.2); // ふり抜く瞬間に合わせる
   }
   shift(dir) {
     if (!this.ctx || this.ctx.state !== 'running') return;

@@ -35,8 +35,8 @@ export function clipPose(M, V, dt) {
   if (m) W.m = m; const cut = W.m === 1 || W.m === 2, slash = m === 1 || m === 2;
   sm('R', slash || m === 4 ? 1 : 0, slash ? 26 : 10); sm('L', slash || m === 3 || m === 4 ? 1 : 0, 16); sm('leg', (slash && !V.air) || m === 4 ? 1 : 0, 14);
   // ---- 体
-  const br = rest || limp ? 0 : Math.sin(C.u * 1.7), wS = cut ? W.R : 0, tw = (W.m === 1 ? -0.55 : -0.8) * sa * wS;
-  add(B.body, (0.16 * sa - 0.12) * wS + 0.012 * br - 0.07 * e + (V.hit || 0) * 0.16 + (V.kick || 0) * 0.05 * (e + aR) - 0.32 * limp, tw + clamp(V.rel || 0, -0.7, 0.7) * 0.6 * Math.max(aR, e) + 0.18 * e, 0);
+  const br = rest || limp ? 0 : Math.sin(C.u * 1.7), wS = cut ? W.R : 0, tw = (W.m === 1 ? -0.8 : -1.0) * sa * wS;
+  add(B.body, (0.34 * sa - 0.16) * wS + 0.012 * br - 0.07 * e + (V.hit || 0) * 0.16 + (V.kick || 0) * 0.05 * (e + aR) - 0.32 * limp, tw + clamp(V.rel || 0, -0.7, 0.7) * 0.6 * Math.max(aR, e) + 0.18 * e, 0);
   add(B.waist, 0, tw * 0.35, 0);
   if (V.look) add(B.head, clamp(V.pit || 0, -0.8, 0.8) * 0.55 - 0.01 * br, clamp(V.rel || 0, -1, 1) * 0.7 - tw * 0.8, 0); if (limp) add(B.head, -0.45 * limp, 0, 0.12 * limp);
   if (B.root) { const z = (C.rl = (C.rl || 0) + ((rest ? 0 : (V.roll || 0) * 0.7) - (C.rl || 0)) * E(6)); B.root.rotation.set(0, 0, z); B.root.position.set(Math.sin(z) * 12, (1 - Math.cos(z)) * 12 + (V.c && V.c.startsWith('fly') ? Math.sin(C.u * 1.3) * 0.22 : 0), 0); }

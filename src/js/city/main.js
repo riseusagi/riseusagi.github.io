@@ -64,6 +64,8 @@ import { WeaponWheel } from './wheel.js';
 import { Police } from './police.js';
 import { Raf } from './raf.js';
 import { F91 } from './f91.js';
+import { SaberTrails } from './slash.js';
+import { Flames } from './flames.js';
 import { Ms, MS } from './ms7.js';
 import { MS_INFO, msCredit } from './msmodel.js';
 import { MECH_NAME, mechKey, mechH, cleanMsList, backRaf } from './msreg.js';
@@ -2814,6 +2816,7 @@ void main(){
       traffic.srvK = hc ? hc.cars : 1; peds.srvK = hc ? hc.peds : 1; traffic.srvArea = ar; chunks.srvR = Math.round(190 * ar); }
     if (srvC) for (const r of net.world.remotes()) if (!r.car && r.st && !r.st.car && !r.st.pass) obstacles.push(r.obst || (r.obst = { body: { pos: r.pos, v: r.vel }, spec: { geo: { L: 0.6, W: 0.6 } }, speed: 0 })); // 歩いているほかの人の前で止まる
     traffic.update(dt, focus, camera, simTime, night, obstacles, srvC);
+    GM.flames ||= new Flames(scene);
     police.update(dt);
     msHit.update(dt); // モビルスーツの体の当たり（人・車）
     toys.update(dt);
@@ -3055,6 +3058,8 @@ void main(){
     wreck.update(dt);
     sealife.update(dt, camera.position, skyU.uSun.value); splash.update(dt, all, camera.position);
     effects.update(dt, all, focus, camera.position, alpha, hits);
+    GM.flames.update(GM.time || 0);
+    (GM.trails ||= new SaberTrails(scene)).update(net.on ? police.mechs.concat(net.sync.mechList()) : police.mechs, dt);
     audio.update(dt, P.car, all, camera, input.horn && !!P.car);
 
     // 地名

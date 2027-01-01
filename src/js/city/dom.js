@@ -23,7 +23,7 @@ const SHELL_V = 125, SHELL_G = 5;
 const NAMES = ['ガイア', 'マッシュ', 'オルテガ'];
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // _tg: ねらう所（ほかの計算で使う _h と分ける。同じ入れ物だと撃つ瞬間に砲口の位置で上書きされていた）
-const _tg = new V(), _m = new V();
+const _tg = new V(), _m = new V(), FLAME = [2.4, 3.6, 6];
 const _v = new V(), _w = new V(), _h = new V(), _d = new V(), _o = new V(), _up = new V(0, 1, 0), _Y = new V(0, 1, 0);
 const _q = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _m4 = new THREE.Matrix4();
 
@@ -254,8 +254,8 @@ export class Dom {
     const k = clamp(spd / 40, 0, 1);
     const air = pos.y > this.fl + 2; // 跳んでいる: 足のジェットを強く
     const g = 0.45 + k * 0.8 + clamp(aF / 30, 0, 0.6) + (air ? (this.vy > 0 ? 1.6 : 0.7) : 0);
-    for (const n of ['13', '3']) this.jet(B[n], 0, -20, 6, 0, -1, 0.55, Math.random() < 0.5 + k * 0.5 ? 2 : 1, g);
-    if (aF > 12 || spd > 35) for (const sx of [14, -14]) this.jet(B.body, sx, -6, 56, 0, -0.2, 1, 1, 0.8);
+    for (const n of ['13', '3']) this.flame(B[n], 0, -20, 6, 0, -1, 0.55, g, 0.55);
+    if (aF > 12 || spd > 35) for (const sx of [14, -14]) this.flame(B.body, sx, -6, 56, 0, -0.2, 1, 1, 0.9);
     if (!air && Math.random() < 0.35 + k * 0.6) {
       const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 2, out = 3 + spd * 0.15;
       const ex = pos.x + Math.cos(a) * r, ez = pos.z + Math.sin(a) * r;
@@ -386,6 +386,10 @@ export class Dom {
       if (this.vy < -10) { this.GM.audio.msStep(pos, 1.2); const fp = this.GM.focusPos(); if (Math.hypot(fp.x - pos.x, fp.z - pos.z) < 120) this.GM.camShake(0.5); }
       pos.y = fl + 0.25; this.vy = Math.max(0, this.vy);
     }
+  }
+  flame(bone, lx, ly, lz, dx, dy, dz, g, w = 1) { // スラスターの炎（flames.js）
+    const F = this.GM.flames; if (!F || !(g > 0.05)) return;
+    bone.localToWorld(_v.set(lx, ly, lz)); bone.localToWorld(_w.set(lx + dx, ly + dy, lz + dz)).sub(_v).normalize(); F.add(_v, _w, g, w, FLAME, lx + ly);
   }
   jet(bone, lx, ly, lz, dx, dy, dz, n = 2, big = 1) {
     const fx = this.GM.effects;

@@ -9,6 +9,8 @@ import { msFog } from './materials.js';
 import { finPick } from './fins.js';
 import { hasField } from './ifield.js';
 import { gymVulcan } from './vulcan.js';
+const FLAME = [2.4, 3.6, 6];
+import { slashPose, swayPose } from './slash.js';
 
 const V = THREE.Vector3;
 const HEIGHT = 18;
@@ -160,6 +162,11 @@ export class Mech {
   }
   kick(key, v) { this.sv[key] = (this.sv[key] || 0) + v; }
   // スラスター（骨の上の点から、骨の向きで噴く）
+  // スラスターの炎（flames.js）。g 噴射の強さ、w 太さと長さの倍率
+  flame(bone, lx, ly, lz, dx, dy, dz, g, w = 1) {
+    const F = this.GM.flames; if (!F || !(g > 0.05)) return;
+    bone.localToWorld(_v.set(lx, ly, lz)); bone.localToWorld(_w.set(lx + dx, ly + dy, lz + dz)).sub(_v).normalize(); F.add(_v, _w, g, w, FLAME, lx + ly);
+  }
   jet(bone, lx, ly, lz, dx, dy, dz, n = 3, big = 1) {
     const fx = this.GM.effects;
     bone.localToWorld(_v.set(lx, ly, lz));
@@ -431,13 +438,13 @@ export class Mech {
     this.m.mat.emissiveIntensity = 1.6 + this.boot * 6 * (0.6 + 0.4 * Math.sin(this.t * 40));
     Q.crouch += clamp(dip * 0.12, -0.1, 0.8);
     Q.walk = this.walkK;
-    this.pose(Q, fp, side);
+    this.pose(Q, fp, side); swayPose(this, dt, Q.limp || this.holdK > 0.05 ? 0 : 1, 1 - this.aimK, this.air);
     if (Q.thrust > 0) {
       const g = Q.thrust;
-      this.jet(B.body, 14, 55, 34, 0, -1, 0.4, Math.ceil(3 * g), g);
-      this.jet(B.body, -14, 55, 34, 0, -1, 0.4, Math.ceil(3 * g), g);
-      if (side) { this.jet(B.body, -side * 30, 60, 20, -side, -0.3, 0.3, 3, 0.8); }
-      for (const n of ['bone4', 'bone5']) this.jet(B[n], 0, 4, 14, 0, -1, 0.3, 1, 0.5);
+      this.flame(B.body, 14, 55, 34, 0, -1, 0.4, g, 0.9);
+      this.flame(B.body, -14, 55, 34, 0, -1, 0.4, g, 0.9);
+      if (side) { this.flame(B.body, -side * 30, 60, 20, -side, -0.3, 0.3, 1, 0.6); }
+      for (const n of ['bone4', 'bone5']) this.flame(B[n], 0, 4, 14, 0, -1, 0.3, g, 0.4);
     }
     const bob = -Q.crouch * 2.0 - Q.walk * 0.3 * (1 - Math.abs(Math.cos(this.ph)));
     this.m.root.position.set(this.pos.x, this.pos.y + bob, this.pos.z);
@@ -450,11 +457,12 @@ export class Mech {
   pose(Q, fp, side) {
     if (this.holdK) Q.crouch = Math.max(Q.crouch, this.holdK * (0.15 + 0.85 * (this.squatK || 0)));
     const B = this.m.bones, R = (b) => b.userData.rest, s = Math.sin(this.ph), c = Math.cos(this.ph);
-    const wk = Q.walk, cr = Q.crouch;
+    const wk = Q.walk, cr = Q.crouch, st = this.pslash != null ? this.pslash : this.actT || 0, Z = Q.saber && !Q.limp ? slashPose(0, st < 1.15 ? st / 1.15 * 0.42 : 0.42 + (st - 1.15) / 0.95 * 0.53) : null; // ふり下ろし 1.15 秒に合わせる
     // 足（+x で前へ）。ひざを曲げて衝撃を吸う
     for (const [hip, knee, ank, sg] of [['Lleg', 'Lknee', 'bone4', 1], ['Rleg', 'Rknee', 'bone5', -1]]) {
       const ss = s * sg, cc = c * sg;
       let h = 0.36 * ss * wk + cr * 0.75, k = -(0.12 + 0.6 * Math.max(0, cc)) * wk - cr * 1.5;
+      if (Z) { const w = Math.min(1, st / 0.3); h += ((sg > 0 ? Z.lh : Z.rh) * 0.65 - h) * w; k += ((sg > 0 ? Z.lk : Z.rk) * 0.65 - k) * w; }
       if (side) { h += side * sg * 0.12; }
       if (Q.limp) { h = Q.limp * 0.9; k = -Q.limp * 1.7; }
       // 足は少し開く（構えるともう少し）。足の裏は地面に平ら
@@ -468,25 +476,23 @@ export class Mech {
     const pitch = Math.atan2(fp.y + 1 - (P.y + 13), Math.max(1, Math.hypot(fp.x - P.x, fp.z - P.z)));
     const a = this.aimK, dt = 1 / 60;
     // 胴と首はサーボ（少し遅れてピタッと止まる）
-    const by = this.spr('by', clamp(rel, -0.7, 0.7) * a - s * 0.05 * wk + (Q.slashArm > 0 ? 0.35 * Q.slashArm : Q.slashArm * 0.4), 60, 11, dt);
+    const by = this.spr('by', clamp(rel, -0.7, 0.7) * a - s * 0.05 * wk + (Z ? Z.by : 0), Z ? 400 : 60, Z ? 36 : 11, dt);
     const hy = this.spr('hy', Q.limp ? 0.4 : clamp(rel, -1.1, 1.1) * 0.85, 90, 13, dt);
-    B.body.rotation.set(R(B.body).x - 0.07 * wk + Q.lean + this.recoil * 0.1 + this.flinch * 0.18 + Q.limp * 0.5, R(B.body).y + by, 0, 'ZYX');
+    B.body.rotation.set(R(B.body).x - 0.07 * wk + (Z ? Z.lean : Q.lean) + this.recoil * 0.1 + this.flinch * 0.18 + Q.limp * 0.5, R(B.body).y + by, Z ? Z.roll : 0, 'ZYX');
     B.head.rotation.set(R(B.head).x - pitch * 0.5 * a + Q.limp * 0.4, R(B.head).y + hy - by, 0, 'ZYX');
     // 右腕: ライフルを構える／サーベルをふりかぶる
     // 腕は同じ側の脚と逆に振る（左脚が前 = s > 0 のとき右腕が前）
     let rx = 0.25 * s * wk * (1 - a) + 0.25 + (Math.PI / 2 + pitch - 0.25) * a + this.recoil * 0.45;
-    let rz = 0.1 * (1 - a), el = 0.55 * (1 - a) + 0.05;
-    if (Q.saber) {
-      const sa = Q.slashArm;
-      rx = sa >= 0 ? 0.3 + sa * 2.6 : 0.3 + (sa + 1) * 0.2; rz = 0.25 * Math.max(0, sa); el = sa >= 0 ? 0.5 : 0.15;
-    }
+    let ry = 0, rz = 0.1 * (1 - a), el = 0.55 * (1 - a) + 0.05;
+    if (Z) { rx = Z.ax; ry = Z.ay; rz = Z.az; el = Z.ex; }
     if (Q.limp) { rx = 0.1; rz = 0.25; el = 0.1; }
-    B.armR1.rotation.set(rx, 0, rz, 'ZYX');
+    B.armR1.rotation.set(rx, ry, rz, 'ZYX');
     B.elbowR.rotation.x = R(B.elbowR).x + el;
     // 左腕: 盾を前に
     const lx = Q.limp ? 0.05 : -0.25 * s * wk + 0.35 + a * 0.35;
     B.armL1.rotation.set(lx, 0, -0.14 - (Q.limp ? 0.2 : 0), 'ZYX');
     B.elbowL.rotation.x = R(B.elbowL).x + (Q.limp ? 0.1 : 0.7 + a * 0.3);
+    if (Z) { B.armL1.rotation.set(Z.bx, 0, Z.bz, 'ZYX'); B.elbowL.rotation.x = R(B.elbowL).x + Z.fx; }
     const hk = this.holdK || 0;
     if (hk > 0 && !Q.limp) { // 倒れるビルを両手で支える
       const ha = 1.35 + 1.45 * (this.holdUp || 0), mix = (x, y) => x + (y - x) * hk;

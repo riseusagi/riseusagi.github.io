@@ -6,7 +6,9 @@ import { groundInfo } from './world.js';
 import { clamp } from './noise.js';
 import { Mech, mechSwim, swimY, swimBubbles } from './mech.js';
 import { aimAssist, leadAim } from './aimassist.js';
+import { flameBits } from './flames.js';
 import { vulcan } from './vulcan.js';
+import { slashPose, slashSa, springTo, sprung, swayPose } from './slash.js';
 import { loadF91Asset, buildF91, setMaxLook, F91_H } from './f91model.js';
 
 const V = THREE.Vector3;
@@ -182,6 +184,7 @@ export class F91 extends Mech {
       if (o === this || o.dead || !o.ready) continue;
       const x = o.pos.x - this.pos.x, z = o.pos.z - this.pos.z, d = Math.hypot(x, z);
       if (d < (o.isRaf ? 24 : 17) && Math.abs(o.pos.y + (o.isRaf ? 20 : 8) - this.pos.y - 8) < (o.isRaf ? 26 : 15) && x * s + z * c > -2) {
+        this.hitStop = 0.1; GM.camShake(1.3);
         o.hurt(o.isRaf ? (this.maxOn ? 1300 : 1100) : this.maxOn ? 3200 : 2400, !this.cpu, _a.set(o.pos.x - s * 2, o.pos.y + 9, o.pos.z - c * 2).clone());
         if (o.isRaf) { this.vel.x = -x / (d || 1) * 85; this.vel.z = -z / (d || 1) * 85; } // 大きな機体には はじかれて離れる（もう一度踏みこむ）
       }
@@ -191,10 +194,10 @@ export class F91 extends Mech {
     const B = this.m.bones, E = this.GM.effects, q = this.maxOn ? [5, 3.4, 1.2] : [2.4, 3.6, 6];
     const jet = (b, x, y, z, dx, dy, dz, n, w) => {
       b.localToWorld(_a.set(x, y, z)); b.localToWorld(_b.set(x + dx, y + dy, z + dz)).sub(_a).normalize();
-      for (let k = 0; k < n; k++) E.glow.emit(_a.x, _a.y, _a.z, _b.x * 26 + (Math.random() - 0.5) * 3 + this.vel.x * 0.6, _b.y * 26 + (Math.random() - 0.5) * 3 + this.vel.y * 0.6, _b.z * 26 + (Math.random() - 0.5) * 3 + this.vel.z * 0.6, 0.15 + Math.random() * 0.1, w, 0.3, q[0], q[1], q[2], 1, 1, 0);
+      const F = this.GM.flames; if (F) { F.add(_a, _b, g, w, q, x + y); if (n) flameBits(E, _a, _b, this.vel, w, g); }
     };
-    for (const y of [1.6, 2.4, 3.2]) jet(B.body, (Math.random() - 0.5) * 1.1, y, 2.7, 0, -0.55, 1, Math.ceil(g * 1.5), 1.5);
-    for (const n of ['bone4', 'bone5']) jet(B[n], 0, 0.6, 0.9, 0, -1, 0.7, 1, 0.8);
+    for (const x of [-0.55, 0.55]) for (const y of [1.7, 3]) jet(B.body, x, y, 2.7, x * 0.25, -0.55, 1, x > 0 ? 1 : 0, 0.62);
+    for (const n of ['bone4', 'bone5']) jet(B[n], 0, 0.6, 0.9, 0, -1, 0.7, 0, 0.3);
   }
   update(dt) {
     if (!this.ready) return;
@@ -255,10 +258,10 @@ export class F91 extends Mech {
         if (vsWant) { if (this.vsK >= 1 && this.vsT <= 0) { this.vsT = X ? 0.75 : 1.25; this.fireT = 0.3; this.m.root.updateMatrixWorld(true); this.vsbr(); } }
         else if (this.fireT <= 0 && this.vsK < 0.3 && this.aimK > 0.7) { this.fireT = X ? 0.2 : 0.34; this.m.root.updateMatrixWorld(true); this.rifle(); }
       }
-      if (C.slash && !sl) { this.pslash = 0; this.hitDone = false; this.slT = this.slashTarget(); this.swing ^= 1; B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); }
+      if (C.slash && !sl) { this.pslash = 0; this.hitDone = false; this.slT = this.slashTarget(); this.swing = ((this.swing || 0) + 1) % 3; this.hitStop = 0; B.saber.visible = true; B.beamgun.visible = false; GM.audio.saber(this.pos); GM.audio.boost(this.pos, 0.6); }
       if (this.pslash != null) {
-        const t = (this.pslash += dt * (1 + 0.4 * X)); aim = 0;
-        sa = t < 0.24 ? t / 0.24 : t < 0.36 ? 1 : t < 0.5 ? 1 - (t - 0.36) / 0.14 * 2 : -1 + clamp((t - 0.62) / 0.3, 0, 1);
+        const t = (this.pslash += dt * ((this.hitStop = Math.max(0, (this.hitStop || 0) - dt)) > 0 ? 0.06 : 1) * (1 + 0.4 * X)); aim = 0;
+        sa = slashSa(t);
         const T = this.slT && !this.slT.dead && !this.slT.gone ? this.slT : null;
         if (t > (T ? 0.05 : 0.2) && t < 0.5 && !this.hitDone) { // 相手がいれば、その動きに合わせて追いつくように踏みこむ
           const q = Math.min(1, dt * 14); thrust = 1.8;
@@ -298,22 +301,23 @@ export class F91 extends Mech {
   // 目標の角度へ、骨ごとになめらかに寄せる
   poseF(Q, dt) {
     const B = this.m.bones, R = this.R, s = Math.sin(this.ph), c = Math.cos(this.ph), w = this.walkK || 0, a = this.aimK, cr = Q.crouch, vk = this.vsK, limp = this.state === 'fall' ? clamp(this.fallT, 0, 1) : 0;
-    const put = (n, x, y = 0, z = 0, k = 16) => { const r = R[n] || (R[n] = [x, y, z]), e = 1 - Math.exp(-k * dt); r[0] += (x - r[0]) * e; r[1] += (y - r[1]) * e; r[2] += (z - r[2]) * e; B[n].rotation.set(r[0], r[1], r[2], 'ZYX'); };
+    const soft = !(a > 0.3 || vk > 0.05 || this.holdK > 0.05 || limp); // 狙う・支える間は、ばねなしで正確に
+    const put = (n, x, y = 0, z = 0, k = 16) => { const r = R[n] || (R[n] = [x, y, z]), e = 1 - Math.exp(-k * dt); if (soft && sprung(n)) springTo(r, x, y, z, k, dt); else { r[0] += (x - r[0]) * e; r[1] += (y - r[1]) * e; r[2] += (z - r[2]) * e; r[3] = r[4] = r[5] = 0; } B[n].rotation.set(r[0], r[1], r[2], 'ZYX'); };
     const g = Math.hypot(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z), rel = wrapA(Math.atan2(this.aimV.x - this.pos.x, this.aimV.z - this.pos.z) - this.yaw);
     const pitch = g > 3 ? clamp(Math.atan2(this.aimV.y - this.pos.y - 11, g), -1.2, 1.2) : 0, look = this.pilot ? 1 : 0;
     // 足（+x で前へ）
-    let low = 9;
+    const Z = Q.slash ? slashPose(this.swing, this.pslash || 0) : null; let low = 9;
     for (const [h, k, f, q, sk] of [['Lleg', 'Lknee', 'bone4', 1, 'skL'], ['Rleg', 'Rknee', 'bone5', -1, 'skR']]) {
       const ss = s * q, cc = c * q; let hx = 0.5 * ss * w + cr * 0.75, kx = -(0.1 + 0.75 * Math.max(0, cc)) * w - cr * 1.5, fx = -(hx + kx) * 0.9;
       if (Q.air || Q.boost) { hx = q > 0 ? 0.5 : -0.12; kx = q > 0 ? -0.95 : -0.55; if (Q.boost) { hx -= 0.3; } fx = -0.35; }
-      if (Q.slash) { hx = q > 0 ? 0.75 : -0.5; kx = q > 0 ? -0.75 : -0.35; fx = Q.air ? -0.2 : -(hx + kx) * 0.8; }
+      if (Q.slash) { hx = q > 0 ? Z.lh : Z.rh; kx = q > 0 ? Z.lk : Z.rk; fx = Q.air ? -0.2 : -(hx + kx) * 0.8; }
       const z = q * (0.06 - 0.05 * vk); put(h, hx, 0, z); put(k, kx); put(f, fx, 0, -z);
       const r = R[h][0], t = r + R[k][0]; low = Math.min(low, 3 * (1 - Math.cos(r)) + 4.7 * (1 - Math.cos(t)));
       put(sk, Math.max(0, R[h][0]) * 0.75);
     }
     this.low = low;
-    const by = clamp(rel, -0.6, 0.6) * Math.max(a, vk) + (Q.slash ? Q.sa * -0.5 : 0) - s * 0.08 * w, lean = Q.lean - 0.05 * w + this.flinch * 0.15 + limp * 0.4 + this.recoil * 0.06;
-    put('waist', lean * 0.55, 0, Q.roll * 0.6, 9); put('body', lean * 0.45, by, Q.roll * 0.4, 12);
+    const by = clamp(rel, -0.6, 0.6) * Math.max(a, vk) + (Z ? Z.by : 0) - s * 0.08 * w, lean = Q.lean - 0.05 * w + this.flinch * 0.15 + limp * 0.4 + this.recoil * 0.06 + (Z ? Z.lean : 0), rl = Q.roll + (Z ? Z.roll : 0);
+    put('waist', lean * 0.55, Z ? by * 0.35 : 0, rl * 0.6, Z ? 30 : 9); put('body', lean * 0.45, Z ? by * 0.65 : by, rl * 0.4, Z ? 34 : 12);
     put('head', clamp(pitch * 0.7 * look - lean * 0.9, -0.7, 0.7) + limp * 0.4, clamp(rel, -1, 1) * 0.85 * look - by, 0);
     const back = R.waist[0] + R.body[0];
     // 右腕: ライフル／サーベル
@@ -321,16 +325,13 @@ export class F91 extends Mech {
     ax += (1.28 + pitch - back + this.recoil * 0.25 - ax) * a; ex += (0.25 - ex) * a; az *= 1 - a;
     if (vk > 0) { ax += (0.1 - ax) * vk * (1 - a); az += (0.5 - az) * vk * (1 - a); }
     let sx = -1.45, sz = 0;
-    if (Q.slash) {
-      const u = (Q.sa + 1) / 2; // 1 = ふりかぶり、0 = ふりぬき
-      if (this.swing) { ax = 0.7 + u * 1.7; az = 0.1 + 0.35 * u; ex = 0.15 + 0.9 * u; sx = -2.85 + 0.65 * u; } // たて
-      else { ax = 1.45; ay = 1.1 - 2.1 * u; az = 0.1; ex = 0.1 + 0.7 * u; sx = -3.1 - 0.7 * u; } // よこ
-    }
+    if (Z) { ax = Z.ax; ay = Z.ay; az = Z.az; ex = Z.ex; sx = Z.sx; }
     if (limp) { ax = 0.1; az = 0.3; ex = 0.1; }
-    put('armR1', ax, ay, az, Q.slash ? 34 : 18); put('elbowR', ex, 0, 0, Q.slash ? 34 : 18); put('saber', sx, 0, sz, 40);
+    put('armR1', ax, ay, az, Q.slash ? 48 : 18); put('elbowR', ex, 0, 0, Q.slash ? 48 : 18); put('saber', sx, 0, sz, 40);
     // 左腕: 防ぐときは前へ。シールドは自動で前を向く
     const gd = this.guardT > 0 && !limp ? 1 : 0;
     put('armL1', gd ? 0.75 - back : (0.12 - 0.35 * s * w + a * 0.25) * (1 - vk) + 0.1, 0, gd ? 0.12 : -0.12 - 0.38 * vk, 22); put('elbowL', gd ? 1.2 : 0.4 + a * 0.5 - vk * 0.2, 0, 0, 22);
+    if (Z && !gd && !limp) { put('armL1', Z.bx, 0, Z.bz, 40); put('elbowL', Z.fx, 0, 0, 40); }
     const hk = this.holdK || 0;
     if (hk > 0.05 && !limp) { // 倒れるビルを両手で支える
       const ha = (1.35 + 1.4 * (this.holdUp || 0)) * hk - back, he = 0.25 + (this.squatK || 0) * 0.8;
@@ -344,6 +345,7 @@ export class F91 extends Mech {
     setMaxLook(this.m, this.finK);
     put('shL', 0, 0, -0.35 * vk - 0.12 * this.finK); put('shR', 0, 0, 0.35 * vk + 0.12 * this.finK);
     put('sideL', 0, 0, -0.1 * cr - (Q.air ? 0.12 : 0)); put('sideR', 0, 0, 0.1 * cr + (Q.air ? 0.12 : 0));
+    swayPose(this, dt, limp || this.holdK > 0.05 ? 0 : 1, vk > 0.05 || this.guardT > 0 ? 0 : 1 - a, Q.air);
   }
   dispose() { this.gone = true; this.ready = false; if (this.echo) { this.echo.dispose(); this.echo = null; } if (this.m) { disposeF91(this.GM.scene, this.m); this.m = null; } }
 }
