@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Ms, MS } from './ms7.js';
 import { F91 } from './f91.js';
-import { Raf } from './raf.js';
+import { Raf, BOSS } from './raf.js';
 import { clamp, lerp } from './noise.js';
 import { finPick } from './fins.js';
 
@@ -32,7 +32,7 @@ function sandbox(GM, me) {
 }
 export function spawnCpu(GM, k, x, z, lv) { // lv: 強さ 0〜1（ねらいの正確さ・反応の速さ・攻めの激しさ）
   const me = {}, g = sandbox(GM, me), m = me.m = k === 'raf' ? new Raf(g, x, z, Raf.floor(GM, x, z) + 110) : k === 'f91' ? new F91(g, x, z) : new Ms(g, k, x, z);
-  m.cpu = new Cpu(GM, m, k, lv); m.wave = true; m.empty = false; m.noSell = true; m.maxHp = m.hp;
+  m.cpu = new Cpu(GM, m, k, lv); m.wave = true; m.empty = false; m.noSell = true; if (m.isRaf) { m.boss = true; m.hp = BOSS.hp; } m.maxHp = m.hp;
   const up = m.update.bind(m);
   m.update = (dt) => {
     if (!m.ready) return;
@@ -81,14 +81,14 @@ export class Cpu {
   stepRaf(dt, C, T) {
     const m = this.m, GM = this.GM, tp = this.tp.set(T.pos.x, T.pos.y + T.up, T.pos.z), dx = T.pos.x - m.pos.x, dz = T.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
     if ((this.losT -= dt) <= 0) { this.losT = 0.2; this.los = GM.lineClear(m.pos.x, m.pos.y + 30, m.pos.z, tp.x, tp.y + 3, tp.z); }
-    if ((this.erT -= dt) <= 0) { this.erT = 0.35 + R() * 0.4; const r = 2.5 * clamp(d / 150, 0.4, 2); this.err.set((R() - 0.5) * 2 * r, (R() - 0.5) * r, (R() - 0.5) * 2 * r); }
+    if ((this.erT -= dt) <= 0) { this.erT = 0.35 + R() * 0.4; const r = (m.boss ? 1 : 2.5) * clamp(d / 150, 0.4, 2); this.err.set((R() - 0.5) * 2 * r, (R() - 0.5) * r, (R() - 0.5) * 2 * r); }
     C.beam = false; C.camYaw = Math.atan2(dx, dz); C.aim.copy(this.finOK() ? this.fin.pos : tp).add(this.err);
     if ((this.mvT -= dt) <= 0) { this.mvT = 1.2 + R() * 2; if (R() < 0.5) this.side *= -1; this.rush = R() < 0.35; this.alt = 4 + R() * 26; }
     const f = !this.los || d > this.S.far ? 1 : this.rush ? (d > 35 ? 1 : 0) : d < this.S.near ? -0.7 : 0, l = this.side * (this.los ? 0.7 : 0.4);
     const x = ux * f + uz * l, z = uz * f - ux * l, n = Math.max(1, Math.hypot(x, z)); C.mx = x / n; C.mz = z / n;
     const y = T.pos.y + this.alt + (this.los ? 0 : 35) - m.pos.y; if (y > 4) C.up = true; else if (y < -4) C.down = true;
-    if ((this.fT -= dt) <= 0) { this.firing = !this.firing; this.fT = this.firing ? 1.6 + R() * 1.4 : 0.8 + R() * 0.8; } // 撃つ区切りの合間が攻めどき
-    if (this.firing && this.los) { if (d < 95) C.fire = true; else C.beam = true; }
+    if ((this.fT -= dt) <= 0) { this.firing = !this.firing; this.fT = this.firing ? (m.boss ? 3 + R() * 2 : 1.6 + R() * 1.4) : (m.boss ? 0.5 + R() * 0.5 : 0.8 + R() * 0.8); } // 撃つ区切りの合間が攻めどき
+    if (this.firing && this.los) { if (d < 95) { C.fire = true; if (m.rage) C.beam = true; } else C.beam = true; } // 激しくなると、近くでも触手とビームを同時に使う
   }
   step(dt) {
     const m = this.m, GM = this.GM, C = m.ctl ||= { aim: new V() }, S = this.S, lv = this.lv, D = MS[this.k], T = this.target(); this.t += dt;

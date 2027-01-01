@@ -12,6 +12,9 @@ import { RafDoom, HOLD } from './rafdoom.js';
 const V = THREE.Vector3;
 const N = ROOTS.length, SEG = 22, SIDE = 6, REACH = 115;
 const HP = 12000, SPEED = 95, CLIMB = 52;
+// 連続迎撃の最後の敵（mscpu.js が boss を立てる）だけの強さ。プレイヤーが乗るものは変わらない
+// cap: 1 回で受ける傷の上限、burst: 短い間にこれだけ傷を受けると衝撃波で押し返す
+export const BOSS = { hp: 90000, cap: 1500, burst: 5000, burstCd: 4.5, rage: 0.4 };
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _a = new V(), _b = new V(), _c = new V(), _d = new V(), _e = new V(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion();
 const _y = new V(0, 1, 0), _s = new V(1, 1, 1);
@@ -107,6 +110,7 @@ export class Raf {
   hurt(dmg, byPlayer, at) {
     if (this.dead || !this.ready || (this.pilot && byPlayer && !this.cpu)) return;
     const GM = this.GM, E = GM.effects;
+    if (this.boss) { dmg = Math.min(dmg, BOSS.cap); this.acc = (this.acc || 0) + dmg; }
     this.hp -= dmg; this.flinch = Math.min(1, this.flinch + dmg / 1200);
     if (this.pilot) { GM.ui.hurt(clamp(dmg / 2500, 0.1, 0.5)); GM.camShake(clamp(dmg / 1200, 0.2, 1)); }
     if (at) for (let k = 0; k < 10; k++) E.glow.emit(at.x, at.y, at.z, (Math.random() - 0.5) * 10, Math.random() * 6, (Math.random() - 0.5) * 10, 0.3 + Math.random() * 0.3, 0.12, 0.04, 6, 3.6, 1.4, 1, 1.5, -9.8);
@@ -127,6 +131,20 @@ export class Raf {
     const d = this.m.dome, k = on ? 2.7 : 1; d.scale.setScalar(k); d.position.y = 31.4 * (1 - k);
     this.m.mats.dome.opacity = on ? 0.18 : 0.66; this.m.mats.dome.emissiveIntensity = on ? 0.15 : 0.6; this.m.mats.dome.envMapIntensity = on ? 0.1 : 0.5;
   }
+  // 最後の敵: 張りつかれたら衝撃波で押し返す・耐久が減ると激しくなる
+  bossStep(dt) {
+    const GM = this.GM; this.burstT = (this.burstT || 0) - dt; this.acc = Math.max(0, (this.acc || 0) - 900 * dt);
+    if (!this.rage && this.hp < this.maxHp * BOSS.rage) this.rage = true;
+    if (this.acc < BOSS.burst || this.burstT > 0) return;
+    this.acc = 0; this.burstT = BOSS.burstCd;
+    const E = GM.effects, c = new V(this.pos.x, this.pos.y + 18, this.pos.z), o = GM.P.mech;
+    for (let k = 0; k < 90; k++) { const a = k / 90 * 6.2832, s = Math.sin(a), q = Math.cos(a), sp = 75 + Math.random() * 20; E.glow.emit(c.x + s * 12, c.y + (Math.random() - 0.5) * 22, c.z + q * 12, s * sp, (Math.random() - 0.5) * 12, q * sp, 0.5, 2.4, 0.5, 2.6, 1.2, 5.2, 1, 1, 0); }
+    GM.audio.explosion(c);
+    if (o && o.ready && !o.dead) {
+      const x = o.pos.x - c.x, z = o.pos.z - c.z, d = Math.hypot(x, z) || 1;
+      if (d < 48 && Math.abs(o.pos.y + 8 - c.y) < 45) { o.hurt(900, false, new V(o.pos.x, o.pos.y + 9, o.pos.z)); if (o.vel) { o.vel.x = x / d * 130; o.vel.z = z / d * 130; } }
+    }
+  }
   mode() { const C = this.pilot && this.ctl; return !C ? 0 : C.fire ? 1 : C.beam ? 2 : 0; }
 
   update(dt) {
@@ -134,6 +152,7 @@ export class Raf {
     this.t += dt; this.fireT -= dt; this.boomT -= dt; this.flinch = Math.max(0, this.flinch - dt * 2.5);
     const fl = Raf.floor(GM, this.pos.x, this.pos.z);
     if (this.state === 'fall') return this.fall(dt, fl);
+    if (this.boss) this.bossStep(dt);
     // すぐ動いて、すぐ止まる
     const k = 1 - Math.exp(-6.5 * dt);
     const tx = C ? C.mx * SPEED : 0, tz = C ? C.mz * SPEED : 0;
@@ -189,11 +208,11 @@ export class Raf {
     if (C && C.fire && this.next <= 0) { // 手のあいた触手から順に突きだす
       let best = null;
       for (const T of L) if (T.st === 0 && T.cool <= 0 && (!best || T.root.distanceToSquared(this.aim) < best.root.distanceToSquared(this.aim))) best = T;
-      if (best) this.strike(best), this.next = this.cpu ? 0.34 : 0.075; // CPU（mscpu.js）は間隔をあける。同じ連射だと数秒で落とされる
+      if (best) this.strike(best), this.next = this.boss ? (this.rage ? 0.11 : 0.17) : this.cpu ? 0.34 : 0.075; // CPU（mscpu.js）は間隔をあける。同じ連射だと数秒で落とされる
 
     }
     this.next -= dt;
-    if (C && C.beam && this.fireT <= 0) { this.fireT = this.cpu ? 0.28 : 0.11; this.beam(look); }
+    if (C && C.beam && this.fireT <= 0) { this.fireT = this.boss ? (this.rage ? 0.1 : 0.15) : this.cpu ? 0.28 : 0.11; this.beam(look); }
     if (C) this.guard();
     for (const T of L) {
       T.cool -= dt; T.prev.copy(T.tip);
@@ -263,7 +282,7 @@ export class Raf {
     let F = null, B = null, bd = (REACH - 5) ** 2;
     for (const f of finsOf(this.GM, this)) { if (f.swat) continue; const p = f.pos; for (const T of this.T.L) { if (T.st === 3) continue; const d = T.root.distanceToSquared(p); if (d < bd) { bd = d; F = f; B = T; } } }
     if (!F) return;
-    this.finT = now + 0.8; B.st = 3; B.t = 0; B.shell = F; F.swat = true;
+    this.finT = now + (this.boss ? 0.25 : 0.8); B.st = 3; B.t = 0; B.shell = F; F.swat = true;
   }
   // I フィールドの内側（同じ 20m の柱）。ここから撃たれたビームは防げない
   inField(p) {

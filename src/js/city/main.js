@@ -66,7 +66,7 @@ import { Raf } from './raf.js';
 import { F91 } from './f91.js';
 import { Ms, MS } from './ms7.js';
 import { MS_INFO, msCredit } from './msmodel.js';
-import { MECH_NAME, mechKey, mechH, cleanMsList } from './msreg.js';
+import { MECH_NAME, mechKey, mechH, cleanMsList, regOf } from './msreg.js';
 import { msSellPrice } from './mslot.js';
 import { Mech } from './mech.js';
 import { Places, shopAt, homePlace } from './places.js';
@@ -91,7 +91,8 @@ async function boot() {
   const DEF_LOOK = { s: 1, w: 1.03, fem: false, skin: SKINS[1], hairC: 0x2a1d14, shirt: 0x2a3d66, pants: 0x1e2430, shoes: 0x1a1a1a, hair: 0, sleeve: 0, capC: 0x1e1e22, jacket: false };
   const CS = (S.city = Object.assign({ money: 0, jobs: 0 }, S.city || {}));
   if (CS.v !== 2) { CS.v = 2; CS.money = Math.max(500, CS.money || 0); CS.guns = {}; CS.armor = 0; CS.cars = []; CS.hour = 9; CS.at = null; delete CS.found; delete CS.stunts; delete CS.dayT; }
-  delete CS.pk; delete CS.builds; CS.guns ||= {}; CS.cars ||= []; if (CS.ms) CS.ms = cleanMsList(CS.ms); CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
+  delete CS.pk; delete CS.builds; CS.guns ||= {}; CS.cars ||= []; let rafLost = 0; if (CS.ms) { const n = (L) => L.filter((o) => o && o.k === 'raf').length, b = Array.isArray(CS.ms) ? n(CS.ms) : 0; CS.ms = cleanMsList(CS.ms); rafLost = b - n(CS.ms); if (rafLost > 0) CS.rafOld = (CS.rafOld || 0) + rafLost; } // rafOld: 無効にした数（記録だけ）
+  CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
   // 画質はスマホと PC で別々に覚える（スマホは軽い設定から）
   const QK = touch ? 'qT' : 'quality';
   // 初めて遊ぶとき: 性能の低い PC（4 コア以下かメモリ 4GB 以下）は「低」から
@@ -646,10 +647,10 @@ void main(){
   GM.registerMech = (m) => {
     const L = CS.ms ||= [];
     if (L.length >= 12) { ui.toast('登録できるのは 12 機まで（スマホで手放せます）', 2.5); return; }
-    const o = { k: mechKey(m) }; if (m.noSell) o.n = 1;
+    const o = regOf(mechKey(m)); if (m.noSell) o.n = 1;
     L.push(o); m.reg = o; ui.toast(`${MECH_NAME(o.k)} を登録した`, 2); save();
   };
-  GM.giftMech = (k) => { const L = CS.ms ||= []; if (L.some((o) => o.k === k)) return false; L.push({ k }); save(); return true; }; // ほうび（heavyjobs.js）。もう持っていれば増やさない。12 機の上限をこえても受け取れる
+  GM.giftMech = (k) => { const L = CS.ms ||= []; if (L.some((o) => o.k === k)) return false; L.push(regOf(k)); save(); return true; }; // ほうび（heavyjobs.js）。もう持っていれば増やさない。12 機の上限をこえても受け取れる
   GM.buyMech = (k, price) => { // 裏武器屋（ui.js の msShop）
     const L = CS.ms ||= []; if (L.length >= 12) { ui.toast('登録できるのは 12 機まで（スマホで手放せます）', 2.5); return false; }
     if (!GM.spend(price)) return false;
@@ -3195,7 +3196,7 @@ void main(){
   title(); void sec;
   $('#oc-go', box).addEventListener('click', () => {
     G3.clear(box);
-    started = true; playT = performance.now();
+    started = true; playT = performance.now(); if (rafLost > 0) { rafLost = 0; save(); setTimeout(() => ui.toast('ラフレシアの登録は無効になりました。連続迎撃で強くなったラフレシアを倒すと、もう一度手に入ります', 7), 2500); }
     if (touch) $('#touch', box).hidden = false;
     audio.init(); audio.setVolume(CS.opt.volume);
     // 音を全部作り直したとき: サイレン・雨の音も作り直す
