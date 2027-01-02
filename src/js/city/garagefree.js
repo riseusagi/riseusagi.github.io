@@ -41,7 +41,7 @@ function gunHtml(M, st) {
 }
 export function freeHtml(tab, M, st, car) {
   const L = read(tab, M), pa = isPa(tab), T = pa ? PARTS : DECALS, max = pa ? MAX_PA : MAX_DK, g = car.spec.geo, o = L[st[tab] = Math.min(st[tab] ?? L.length - 1, L.length - 1)];
-  const zl = Math.round(g.L * 50 + 250), xl = Math.round(g.W * 50 + 250), yl = Math.round(Math.max(g.roofH, g.boxH || 0) * 100 + 300);
+  const zl = Math.round(g.L * 50 + 250), xl = Math.round(g.W * 50 + 250), yl = Math.round(Math.max(g.roofH, g.boxH || 0) * 100 + 300); // ステッカーの範囲。自由パーツは下で 2 倍（高さは 3 倍）
   let h = `<p class="oc-note">${pa ? '好きな部品を、好きな場所・大きさ・向きで付けられます' : '図形や文字を塗装に貼れます。あとに貼ったものほど上に重なります'}　1 個 ¥${pa ? PA_YEN : DK_YEN}・${L.length} / ${max} 個</p>`;
   if (L.length) h += `<h4>付けた物</h4><div class="oc-seg" data-fsel>${L.map((e, i) => `<button type="button" data-v="${i}" class="${e === o ? 'on' : ''}">${i + 1} ${esc(!pa && e.t === 0 ? e.tx || '文字' : T[e.t][0])}</button>`).join('')}</div>`;
   if (o) {
@@ -52,16 +52,16 @@ export function freeHtml(tab, M, st, car) {
       + (o.k && gunOf(o) ? seg('fw', '武器を撃つか', o.fw, FIRE) + `<p class="oc-note">自分が運転しているとき、銃口の向きへ撃ちます。残りの弾 ${o.am}</p>` : '')
       + (o.k ? `${o.k === 1 ? sl('kv', '速度', o.kv, 5, 400, 5, 'km/h') : ''}${sl('kt', '変わる時間（×0.1 秒）', o.kt, 0, 50, 1, '')}<h4>どちらの状態を直すか</h4><div class="oc-seg" data-ftwo><button type="button" data-v="0" class="${two ? '' : 'on'}">ふだん</button><button type="button" data-v="1" class="${two ? 'on' : ''}">条件のとき</button></div>${two ? `<p class="oc-note">下の大きさ・場所・向き${o.m === 4 ? '・質感' : ''}は、条件のときの値です。車もその状態で見えます${o.m === 4 ? '' : '。質感も変えるには、「ふだん」の質感を「自分で決める（MER）」にしてください'}</p><div class="oc-row"><button type="button" data-fsame>ふだんと同じに戻す</button></div>` : ''}` : '')
       + (two ? '' : pal('c', '色', o.c, '初めの色') + seg('m', '質感', o.m, PA_MAT)) + (o.m === 4 ? mer3(w) : '') + (two || gunOf(o) ? '' : seg('mi', '左右の対にする', o.mi, ['1 個だけ', '左右に付ける']))
-      + `<h4>大きさ</h4>${sl('s', '全体', w.s, 10, 1000, 5, '%')}${sl('sx', '横', w.sx, 10, 800, 5, '%')}${sl('sy', '高さ', w.sy, 10, 800, 5, '%')}${sl('sz', '奥行き', w.sz, 10, 800, 5, '%')}`
-      + `<h4>場所</h4>${sl('x', '左右（＋で左）', w.x, -xl, xl, 1, 'cm')}${sl('y', '高さ', w.y, -20, yl, 1, 'cm')}${sl('z', '前後（＋で前）', w.z, -zl, zl, 1, 'cm')}`
+      + `<h4>大きさ</h4>${sl('s', '全体', w.s, 5, 2000, 5, '%')}${sl('sx', '横', w.sx, 5, 1600, 5, '%')}${sl('sy', '高さ', w.sy, 5, 1600, 5, '%')}${sl('sz', '奥行き', w.sz, 5, 1600, 5, '%')}`
+      + `<h4>場所</h4>${sl('x', '左右（＋で左）', w.x, -xl * 2, xl * 2, 1, 'cm')}${sl('y', '高さ', w.y, -40, yl * 3, 1, 'cm')}${sl('z', '前後（＋で前）', w.z, -zl * 2, zl * 2, 1, 'cm')}`
       + `<h4>向き</h4>${sl('rx', '前後に倒す', w.rx, -180, 180, 1, '°')}${sl('ry', '横に回す', w.ry, -180, 180, 1, '°')}${sl('rz', '左右に倒す', w.rz, -180, 180, 1, '°')}`;
     else {
       const PA = readPa(M.pa), side = o.f < 4 || o.f === 6, flat = o.f === 3 || o.f === 6;
       h += (o.t === 0 ? `<h4>文字（14 文字まで）</h4><input class="oc-gtext" type="text" maxlength="14" data-ft value="${esc(o.tx || '')}" placeholder="文字" autocomplete="off">${seg('fo', '書体', o.fo, DK_FONT)}` : '')
         + pal('c', '色', o.c) + pal('o', 'ふちの色', o.o, 'なし') + `<h4>貼る場所</h4><div class="oc-seg" data-fpl>${PLACE.map((e, i) => `<button type="button" data-v="${i}" class="${!o.p && placeOf(o, g) === i ? 'on' : ''}">${e[0]}</button>`).join('')}</div>${PA.length ? `<h4>自由パーツに貼る</h4><div class="oc-seg" data-fpt>${PA.map((e, i) => `<button type="button" data-v="${i}" class="${o.p === i + 1 ? 'on' : ''}">${i + 1} ${PARTS[e.t][0]}</button>`).join('')}</div>` : ''}${!o.p && hide(o) & ~M.hb && placeOf(o, g) > 7 && canShape(car) ? `<div class="oc-row"><button type="button" data-fclr>邪魔なナンバーを外して大きく貼る</button></div>` : ''}`
-        + `<h4>大きさ・向き</h4>${sl('s', '大きさ', o.s, 3, 600, 1, 'cm')}${sl('a', '横の伸び', o.a, 10, 800, 5, '%')}${sl('r', '回す', o.r, -180, 180, 1, '°')}`
+        + `<h4>大きさ・向き</h4>${sl('s', '大きさ', o.s, 3, 1200, 1, 'cm')}${sl('a', '横の伸び', o.a, 5, 1600, 5, '%')}${sl('r', '回す', o.r, -180, 180, 1, '°')}`
         + seg('m', '質感', o.m, ['そのまま', '自分で決める（MER）']) + (o.m === 1 ? mer3(o) : '')
-        + (o.p ? `<h4>部品の中の場所</h4>${sl('lx', '左右', o.lx, -1000, 1000, 5, 'mm')}${sl('ly', '高さ', o.ly, -1000, 1000, 5, 'mm')}${sl('lz', '前後', o.lz, -1000, 1000, 5, 'mm')}<h4>貼る面の向き</h4>${sl('na', '横', o.na, -180, 180, 1, '°')}${sl('ne', '上下', o.ne, -90, 90, 1, '°')}` : `<h4>場所</h4>${side ? sl('x', '前後（＋で前）', o.x, -zl + 200, zl - 200, 1, 'cm') : sl('x', '左右（＋で左）', o.x, -xl + 200, xl - 200, 1, 'cm')}${flat ? sl('y', '左右（＋で左）', o.y, -xl + 200, xl - 200, 1, 'cm') : sl('y', '高さ', o.y, 0, yl - 280, 1, 'cm')}`);
+        + (o.p ? `<h4>部品の中の場所</h4>${sl('lx', '左右', o.lx, -2000, 2000, 5, 'mm')}${sl('ly', '高さ', o.ly, -2000, 2000, 5, 'mm')}${sl('lz', '前後', o.lz, -2000, 2000, 5, 'mm')}<h4>貼る面の向き</h4>${sl('na', '横', o.na, -180, 180, 1, '°')}${sl('ne', '上下', o.ne, -90, 90, 1, '°')}` : `<h4>場所</h4>${side ? sl('x', '前後（＋で前）', o.x, -zl + 200, zl - 200, 1, 'cm') : sl('x', '左右（＋で左）', o.x, -xl + 200, xl - 200, 1, 'cm')}${flat ? sl('y', '左右（＋で左）', o.y, -xl + 200, xl - 200, 1, 'cm') : sl('y', '高さ', o.y, 0, yl - 280, 1, 'cm')}`);
     }
   }
   return h + `<h4>${pa ? '部品' : '図形'}を足す</h4>${L.length >= max ? '<p class="oc-note">これ以上は付けられません</p>' : `<div class="oc-seg" data-fadd>${T.map((e, i) => pa && e[3] ? '' : `<button type="button" data-v="${i}">＋ ${e[0]}</button>`).join('')}</div>${pa ? gunHtml(M, st) : ''}`}`;
@@ -142,8 +142,8 @@ export function posHtml(M, st, car) {
   const o = posOf(M, st.pos), ids = new Set(readPo(M.hp).map((e) => e.b)), pair = PAIR.has(o.b) || (o.b === 8 && g.sporty), zl = Math.round(g.L * 100 + 150), xl = Math.round(g.W * 50 + 200), yl = Math.round(Math.max(g.roofH, g.boxH || 0) * 100 + 150), bk = o.b === 13 || o.b === 15;
   return `<p class="oc-note">元から付いている物を、好きな場所へ動かせます　1 種類 ¥${PO_YEN}</p><h4>動かす物</h4><div class="oc-seg" data-psel>${L.map(([b, t]) => `<button type="button" data-v="${b}" class="${b === o.b ? 'on' : ''}">${t}${ids.has(b) ? ' ＊' : ''}</button>`).join('')}</div>`
     + `<p class="oc-note">車をタップすると、選んでいる物がその場所へ移ります${pair ? '（左右いっしょに動きます）' : ''}</p>${ids.has(o.b) ? '<div class="oc-row"><button type="button" data-preset>元の位置に戻す</button></div>' : ''}`
-    + `<h4>場所（元の位置から）</h4>${sl('x', pair ? '左右（＋で外側）' : '左右（＋で左）', o.x, -xl, xl, 1, 'cm')}${sl('y', '高さ', o.y, -150, yl, 1, 'cm')}${sl('z', '前後（＋で前）', o.z, -zl, zl, 1, 'cm')}`
-    + `<h4>大きさ${bk ? '' : '・向き'}</h4>${sl('s', '大きさ', o.s, 20, 1000, 5, '%')}${bk ? '' : sl('rx', '前後に倒す', o.rx, -180, 180, 1, '°') + sl('ry', '横に回す', o.ry, -180, 180, 1, '°') + sl('rz', '左右に倒す', o.rz, -180, 180, 1, '°')}`;
+    + `<h4>場所（元の位置から）</h4>${sl('x', pair ? '左右（＋で外側）' : '左右（＋で左）', o.x, -xl * 2, xl * 2, 1, 'cm')}${sl('y', '高さ', o.y, -300, yl * 3, 1, 'cm')}${sl('z', '前後（＋で前）', o.z, -zl * 2, zl * 2, 1, 'cm')}`
+    + `<h4>大きさ${bk ? '' : '・向き'}</h4>${sl('s', '大きさ', o.s, 10, 2000, 5, '%')}${bk ? '' : sl('rx', '前後に倒す', o.rx, -180, 180, 1, '°') + sl('ry', '横に回す', o.ry, -180, 180, 1, '°') + sl('rz', '左右に倒す', o.rz, -180, 180, 1, '°')}`;
 }
 export function posBind(e, M, st, car, live, redo, alive) {
   const all = (s) => e.querySelectorAll(s), b = st.pos, o = posOf(M, b); st.pick = null;

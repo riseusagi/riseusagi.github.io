@@ -872,6 +872,7 @@ export class Police {
           for (let k = 0; k <= steps && !hit; k++) if (GM.hullDist(c.body, _v.lerpVectors(a, n, k / steps)) < 1.6) hit = _h.copy(_v);
           if (!hit && c.type !== 'liner' && d2 < 4.5 * 4.5) hit = _h.lerpVectors(a, n, _sd.t);
         } else if (d2 < (c.spec.tank ? 2.6 : 1.9) ** 2) hit = _h.lerpVectors(a, n, _sd.t);
+        else if (c.hitR && d2 < (c.hitR + 0.5) ** 2) { const st = Math.max(1, Math.ceil(a.distanceTo(n) / 0.5)); for (let k = 0; k <= st && !hit; k++) if (GM.hullDist(c.body, _v.lerpVectors(a, n, k / st)) < 0.3) hit = _h.copy(_v); } // 当たり判定のある自由パーツ
         if (hit) { hitCar = c; break; }
       }
       // 人が撃つロケット: 歩いている人に当たる

@@ -3019,7 +3019,7 @@ void main(){
       // 建物の陰に完全に隠れた車は描かない（自分の車・燃えている車は別）
       if (c.special && c !== P.car && d2 > (c.bike ? 240 * 240 : 1400 * 1400)) { c.setImpostor(true); continue; } // 遠くのバイク・自転車は描かない
       if (!c.air && c !== P.car && d2 > hideR2) { c.setImpostor(true); continue; } // オンラインのホスト: ほかの人のまわりで動かしている遠くの車は描かない
-      if (occOn && c !== P.car && !c.exploded && d2 > 400) {
+      if (occOn && c !== P.car && !c.exploded && d2 > 400 && !(c.mods && (c.mods.pa || c.mods.hp))) { // 部品が高く・遠くまで出ている車は調べない
         const q = c.body.pos, r = c.cullR || 3.5, lo = c.cullR ? 0.5 : 1.2, hi = c.heli ? 4 : c.cullR ? 3.2 : 4.5;
         if (hz.hidden(q.x - r, q.x + r, q.z - r, q.z + r, q.y - lo - r * 0.3, q.y + hi) && !keepShadow(q.x - r, q.x + r, q.y - lo, q.y + hi, q.z - r, q.z + r)) { c.setImpostor(true); continue; }
       }

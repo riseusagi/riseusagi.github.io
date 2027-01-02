@@ -98,7 +98,7 @@ export class Arms {
       const b = c.body;
       const qx = b.pos.x - o.x, qy = b.pos.y - o.y, qz = b.pos.z - o.z;
       const along = qx * d.x + qy * d.y + qz * d.z;
-      const R = Math.max(4, c.cullR || 0); // 大きな飛行機は中心から遠い所にも当たる
+      const R = Math.max(4, c.cullR || 0, c.hitR || 0); // 大きな飛行機は中心から遠い所にも当たる
       if (along < -R - 1 || along > best + R + 1) continue;
       const perp2 = qx * qx + qy * qy + qz * qz - along * along;
       if (perp2 > R * R) continue;

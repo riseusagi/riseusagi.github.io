@@ -172,7 +172,7 @@ export function moveHuman(chunks, h, dt, cars) {
   if (cars) for (const c of cars) {
     const b = c.body;
     const qx = p.x - b.pos.x, qz = p.z - b.pos.z;
-    if (qx * qx + qz * qz > 49) continue;
+    if (qx * qx + qz * qz > (c.hitR > 6 ? (c.hitR + 1) ** 2 : 49)) continue;
     const A0 = b.ax[0], A1 = b.ax[1], A2 = b.ax[2];
     if (A1.y < 0.9) { const t = tippedCar(c, h, r, floor, y0); if (t > floor) { floor = t; roofCar = c; roofTop = t; } continue; } // 横転・前のめり・裏返し
     for (const sh of b.shapes) {

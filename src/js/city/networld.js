@@ -488,7 +488,7 @@ export class NetWorld {
       if (!c) continue;
       const b = c.body;
       const qx = b.pos.x - o.x, qy = b.pos.y - o.y, qz = b.pos.z - o.z, along = qx * d.x + qy * d.y + qz * d.z;
-      const R = Math.max(4, c.cullR || 0);
+      const R = Math.max(4, c.cullR || 0, c.hitR || 0);
       if (along < -R - 1 || along > best + R + 1 || qx * qx + qy * qy + qz * qz - along * along > R * R) continue;
       for (const sh of b.shapes) {
         let t0 = -Infinity, t1 = Infinity, ok = true;
