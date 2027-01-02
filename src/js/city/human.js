@@ -421,6 +421,7 @@ export class Crowd {
     if (p.sit) {
       hipL = hipR = -1.45; kneeL = kneeR = 1.45; lean = -0.12; bob = 0; footFlat = 0; footL = footR = 0.1; hipH = 0.9 * s;
       shL = shR = -0.95; abL = 0.12; abR = -0.12; elL = elR = -0.55;
+      if (p.sit === 2) { hipL = hipR = -1.5; kneeL = kneeR = 0.45; lean = -0.2; elL = elR = -0.35; } // 車の低い座席: 足を前へのばす
       if (p.steer) { shL -= p.steer * 0.25; shR += p.steer * 0.25; }
       if (p.bike === 1) {
         // バイク: 前かがみでハンドル、足はステップ

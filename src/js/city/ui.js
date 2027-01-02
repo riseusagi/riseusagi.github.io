@@ -883,6 +883,7 @@ export class UI {
       if (R.if && !R.if(M, car.spec.geo)) return '';
       if (R.hd) return `<h4>${R.hd}</h4>`;
       const v = M[R.k];
+      if (R.bits) return canShape(car) ? `<h4>${R.t}</h4><p class="oc-note">押すと外れます。もう一度押すと付きます（無料）。ヘッドライトを外すと、夜に前を照らせません</p><div class="oc-seg" data-mb="${R.k}">${R.bits.filter((b) => !b[2] || b[2](car.spec.geo, car.spec)).map(([i, t]) => `<button type="button" data-v="${i}" class="${v >> i & 1 ? '' : 'on'}">${t}</button>`).join('')}</div>` : '';
       if (R.o) return `<h4>${R.t}</h4><div class="oc-seg" data-mk="${R.k}">${R.o.map(([x, t, pr]) => `<button type="button" data-v="${x}" class="${v === x ? 'on' : ''}">${t}${pr && D.base[R.k] !== x ? `<em>${yen(pr)}</em>` : ''}</button>`).join('')}</div>`;
       if (R.r) return `<label class="oc-vrow oc-trow"><span>${R.t}</span><input type="range" min="${R.r[0]}" max="${R.r[1]}" step="${R.r[2]}" value="${v}" data-mr="${R.k}" data-u="${R.u}"><output>${v}${R.u}</output></label>`;
       if (R.text) return `<h4>${R.t}${`<small>${yen(R.text)}</small>`}</h4><input class="oc-gtext" type="text" maxlength="8" data-mt="${R.k}" value="${esc(v)}" placeholder="元のまま" autocomplete="off">`;
@@ -946,6 +947,7 @@ export class UI {
     if (q('[data-setdef]')) q('[data-setdef]').onclick = () => { for (const R of SHOP.setup) M[R.k] = MOD_DEF[R.k]; redo(); };
     // ---- 選ぶ
     all('[data-mk] button').forEach((b) => { b.onclick = () => { const k = b.parentNode.dataset.mk; M[k] = Number(b.dataset.v); if (k === 'f') M.mm = M.me = M.mr = -1; redo(); }; }); // 仕上げを選んだら MER はやめる
+    all('[data-mb] button').forEach((b) => { b.onclick = () => { M[b.parentNode.dataset.mb] ^= 1 << Number(b.dataset.v); redo(); }; }); // 元から付いている物を外す・戻す
     all('[data-mr]').forEach((i) => { i.oninput = () => { M[i.dataset.mr] = Number(i.value); i.nextElementSibling.textContent = i.value + i.dataset.u; live(); }; });
     all('[data-mc]').forEach((p) => {
       p.querySelectorAll('button').forEach((b) => { b.onclick = () => { M[p.dataset.mc] = Number(b.dataset.c); redo(); }; });

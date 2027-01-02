@@ -250,7 +250,7 @@ function rocketModel(color) {
   const jet = new THREE.Group(); jet.position.set(0, 0.68, -g.L / 2 + 0.1); model.group.add(jet);
   const n = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.6, 14).rotateX(Math.PI / 2), steel); n.position.z = 0.05; n.castShadow = true; jet.add(n);
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.24, 2.2, 12).rotateX(-Math.PI / 2).translate(0, 0, -1.3), fl); flame.scale.setScalar(0.01); jet.add(flame);
-  for (const s of [1, -1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.5, 0.7), steel); f.position.set(s * 0.55, 1.15, -g.L / 2 + 0.45); f.castShadow = true; model.group.add(f); }
+  if (!(g.gone >> 14 & 1)) for (const s of [1, -1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.5, 0.7), steel); f.position.set(s * 0.55, 1.15, -g.L / 2 + 0.45); f.castShadow = true; model.group.add(f); }
   model.flame = flame;
   return model;
 }
@@ -278,8 +278,8 @@ function rocketPlus(o) {
     });
     // 後ろの翼（大きな板＋左右の縦板）
     const wingW = o.wing ? g.W + 1.8 : g.W * 0.95;
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(wingW, 0.06, o.wing ? 1.1 : 0.55), trim); wing.position.set(0, g.roofH * 0.95 + 0.15, -g.L / 2 + 0.55); wing.castShadow = true; grp.add(wing);
-    for (const s of [1, -1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.55, o.wing ? 1.1 : 0.6), steel); f.position.set(s * wingW * 0.48, g.roofH * 0.95 - 0.1, -g.L / 2 + 0.55); f.castShadow = true; grp.add(f); }
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(wingW, 0.06, o.wing ? 1.1 : 0.55), trim); wing.position.set(0, g.roofH * 0.95 + 0.15, -g.L / 2 + 0.55); wing.castShadow = true; const fin = !(g.gone >> 14 & 1); if (fin) grp.add(wing);
+    if (fin) for (const s of [1, -1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.55, o.wing ? 1.1 : 0.6), steel); f.position.set(s * wingW * 0.48, g.roofH * 0.95 - 0.1, -g.L / 2 + 0.55); f.castShadow = true; grp.add(f); }
     if (o.wing) {
       // 横の翼（飛ぶ）
       for (const s of [1, -1]) {

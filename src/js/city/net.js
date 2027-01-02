@@ -4,6 +4,7 @@
 // 時刻・天気・電車・壊れた物・爆発・砲弾・ジム・ドム・車どうしの当たり・落とし物と、参加したときの世界の合わせは netsync.js。
 import { EMOTES, EMOTE_N } from './emotes.js';
 import * as THREE from 'three';
+import { isOpen, sitIn } from './opencab.js';
 import { makePerson, stepAnim } from './human.js';
 import { Vehicle } from './vehicle.js';
 import { CARS } from './cars.js';
@@ -503,8 +504,9 @@ export class Net {
         crowd.add(ps);
       } else if (ps.rag) { this.GM.leaveCorpse(ps, r); ps.rag = null; } // 生き返った: 体はしばらく残る（持ち主の 'cp' が届くまでの仮の体）
       if (show && s.dead && !s.car && !s.mech && !s.pass) { /* 上で描いた */ }
-      else if (show && !s.mech && !s.pass && (!s.car || (r.car && r.car.bike))) {
+      else if (show && !s.mech && !s.pass && (!s.car || (r.car && (r.car.bike || isOpen(r.car))))) {
         if (s.car && r.car && r.car.bike) { r.car.riderPose(ps); }
+        else if (s.car && r.car) sitIn(ps, r.car);
         else {
           ps.x = r.pos.x; ps.y = r.pos.y; ps.z = r.pos.z; ps.yaw = r.yaw;
           ps.sit = 0; ps.bike = 0; ps.chute = s.ch ? 1 : 0; ps._roll = s.ch ? clamp(Number(s.ct) || 0, -1, 1) * 0.3 : 0;

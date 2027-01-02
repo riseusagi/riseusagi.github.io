@@ -56,7 +56,7 @@ uniform sampler2D uDk; uniform vec4 uDb; uniform float uDn;
 // ステッカー: 面の向きで、絵の左・右・上・前・後ろの欄を選ぶ（carfree.js の paintDecals と同じ並び）
 vec4 decal(){
   vec3 n = normalize(vPn), a = abs(n); vec2 q; vec4 c; float z = (vPp.z - uDb.x) / (uDb.y * 2.0) + 0.5, x = vPp.x / (uDb.z * 2.0) + 0.5, y = vPp.y / uDb.w;
-  if (n.y > 0.6) { q = vec2(z, x); c = vec4(0.5, 0.5, 0.5, 0.5); }
+  if (n.y > (uDn > 1.5 && a.x > a.z ? 0.9 : 0.6)) { q = vec2(z, x); c = vec4(0.5, 0.5, 0.5, 0.5); }
   else if (n.y < -0.6) return vec4(0.0);
   else if (a.x > a.z) { if (n.x > 0.0) { q = vec2(1.0 - z, y); c = vec4(0.0, 0.5, 0.5, 0.5); } else { q = vec2(z, y); c = vec4(0.0, 0.0, 0.5, 0.5); } }
   else if (n.z > 0.0) { q = vec2(x, y); c = vec4(0.5, 0.0, 0.25, 0.5); }
@@ -72,9 +72,9 @@ export function patchPaint(mat, g, S) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAT)
       .replace('#include <color_fragment>', '#include <color_fragment>\nfloat pMask = uPt > 0.5 ? paintMask() : 0.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, uPc, pMask);\nvec4 dkC = uDn > 0.5 ? decal() : vec4(0.0);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pMask > 0.0) { float el = max(emissive.r, max(emissive.g, emissive.b)), dl = max(diffuse.r, max(diffuse.g, diffuse.b)); totalEmissiveRadiance = mix(totalEmissiveRadiance, uPc * el / max(dl, 0.05), pMask); }')
-      .replace('#include <lights_physical_fragment>', '{ float pf = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.rgb = mix(diffuseColor.rgb, uPearl.rgb, uPearl.a * smoothstep(0.15, 0.85, pf)); }\ndiffuseColor.rgb = diffuseColor.rgb * (1.0 - dkC.a) + dkC.rgb; totalEmissiveRadiance *= 1.0 - dkC.a * 0.85;\n#include <lights_physical_fragment>');
+      .replace('#include <lights_physical_fragment>', '{ float pf = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.rgb = mix(diffuseColor.rgb, uPearl.rgb, uPearl.a * smoothstep(0.15, 0.85, pf)); }\ndiffuseColor.rgb = diffuseColor.rgb * (1.0 - dkC.a) + dkC.rgb; totalEmissiveRadiance *= 1.0 - dkC.a * 0.85;\nif (uDn > 1.5) { metalnessFactor *= 1.0 - dkC.a; roughnessFactor = mix(roughnessFactor, 0.45, dkC.a); diffuseColor.a = max(diffuseColor.a, dkC.a); }\n#include <lights_physical_fragment>');
   };
-  mat.customProgramCacheKey = () => 'paint-pat3'; mat.needsUpdate = true;
+  mat.customProgramCacheKey = () => 'paint-pat5'; mat.needsUpdate = true;
   return U;
 }
 export function setPattern(U, M) {
@@ -82,7 +82,7 @@ export function setPattern(U, M) {
   if (M.pe >= 0) { const c = new THREE.Color(M.pe); U.uPearl.value.set(c.r, c.g, c.b, 0.9); } else U.uPearl.value.w = 0;
 }
 
-export function setDecals(U, tex, box) { U.uDk.value = tex; U.uDn.value = tex ? 1 : 0; U.uDb.value.set(...box); }
+export function setDecals(U, tex, box, glass) { U.uDk.value = tex; U.uDn.value = tex ? (glass ? 2 : 1) : 0; /* glass: 窓とその柱。鏡の窓でもステッカーは反射させない */ U.uDb.value.set(...box); }
 
 // ---------------------------------------------------------------- 部品の材質
 let mats = null, carbonTex = null;

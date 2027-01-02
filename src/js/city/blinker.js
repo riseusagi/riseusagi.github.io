@@ -20,7 +20,7 @@ export class Blinkers {
   }
   begin(o, t) { this.n = 0; this.t = t; this.im.position.set(Math.round(o.x / 16) * 16, Math.round(o.y / 16) * 16, Math.round(o.z / 16) * 16); }
   add(c, d2) {
-    const b = blinkOf(c); if (!b || d2 > 170 * 170 || (this.t + (c.blinkP ??= Math.random())) % 0.74 > 0.39) return; // 1 分に約 80 回。車ごとに少しずれる
+    const b = blinkOf(c); if (!b || c.spec.geo && c.spec.geo.gone >> 13 & 1 || d2 > 170 * 170 || (this.t + (c.blinkP ??= Math.random())) % 0.74 > 0.39) return; // 1 分に約 80 回。車ごとに少しずれる
     const grp = c.model.group, O = this.im.position, k = Math.min(2, 1 + Math.sqrt(d2) / 110); grp.updateMatrix(); _o.copy(grp.matrix);
     _o.elements[12] -= O.x; _o.elements[13] -= O.y; _o.elements[14] -= O.z;
     for (const s of b === 2 ? [1, -1] : [-b]) for (const q of spots(c)) if (this.n < CAP) this.im.setMatrixAt(this.n++, _m.compose(_p.set(q[0] * s, q[1], q[2]), _q.identity(), _s.set(k, k, k)).premultiply(_o));

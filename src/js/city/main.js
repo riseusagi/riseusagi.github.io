@@ -49,6 +49,7 @@ import { Interiors, WALK_IN } from './interiors.js';
 import { Net } from './net.js';
 import { Toys } from './toys.js';
 import { personFx } from './costumes.js';
+import { isOpen, sitIn } from './opencab.js';
 import { Crowd, makePerson, stepAnim, muzzleOf, SKINS } from './human.js';
 import { ragFrom } from './ragdoll.js';
 import { safeLook } from './networld.js';
@@ -3027,6 +3028,7 @@ void main(){
       stepAnim(ps, dt);
       crowd.add(ps);
     }
+    else if (isOpen(P.car)) { if (camState.mode !== 3 || GM.paused) { sitIn(P.person, P.car); stepAnim(P.person, dt); crowd.add(P.person); } } // 窓なしの車: 運転席に見える
     else if (P.car && P.car.boat) {
       // ボートでは乗っている姿が見える
       const ps = P.person, b = P.car.body, g = P.car.spec.geo, gp = P.car.model.group.position;
@@ -3068,7 +3070,7 @@ void main(){
     // ヘッドライト
     if (P.car) {
       const car = P.car, g = car.spec.geo, sh = car.model.shape, b = car.body;
-      headLight.intensity = car.lights ? 520 : 0; headLight.color.setHex(car.mods && car.mods.hc >= 0 ? car.mods.hc : 0xfff2dc);
+      headLight.intensity = car.lights && !(g.gone >> 4 & 1) ? 520 : 0; headLight.color.setHex(car.mods && car.mods.hc >= 0 ? car.mods.hc : 0xfff2dc);
       if (car.lights) { b.localToWorld(0, g.yNose + 0.05 - car.cgH, sh.zF - car.comZ + 0.2, headLight.position); b.localToWorld(0, -1.6 - car.cgH, sh.zF - car.comZ + 22, headLight.target.position); }
     } else headLight.intensity = 0;
     effects.setScale(renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)));

@@ -269,11 +269,11 @@ export function buildCarModel(spec, color, opts = {}) {
     if (!keep) detail.push(o);
     return o;
   };
-  const zF = S.zF, zR = S.zR;
+  const zF = S.zF, zR = S.zR, has = (b) => !(g.gone >> b & 1); // gone: 改造で外した物（番号は tuning.js の GONE）
   // ヘッドライト
   const hz = zF - Math.min(0.16, g.rf * 0.4);
   keep = true;
-  for (const s of [1, -1]) {
+  if (has(4)) for (const s of [1, -1]) {
     const x = s * S.hw(hz) * 0.66, y = S.yt(hz) - 0.075;
     const hl = add(new THREE.SphereGeometry(1, 16, 10), headMat, x, y, hz + 0.02, 0, s * 0.35, 0);
     hl.scale.set(g.W * 0.095, 0.055, 0.12); if (g.kHead) hl.scale.multiplyScalar(g.kHead); // kHead・kTail・kMir: 改造で変えた大きさ（carshape.js）
@@ -283,36 +283,36 @@ export function buildCarModel(spec, color, opts = {}) {
   const tz = zR - 0.015;
   for (const s of [1, -1]) {
     const x = s * S.hw(tz + 0.05) * 0.68, y = S.yt(tz + 0.05) - (g.truck ? 0.5 : 0.11);
-    keep = true; add(new THREE.BoxGeometry(g.W * 0.17, 0.085, 0.07), tailMat, x, y, tz, 0, -s * 0.12, 0).scale.setScalar(g.kTail || 1); keep = false;
-    add(new THREE.BoxGeometry(0.09, 0.06, 0.05), revMat, s * S.hw(tz + 0.05) * 0.4, y, tz + 0.005);
+    keep = true; if (has(5)) add(new THREE.BoxGeometry(g.W * 0.17, 0.085, 0.07), tailMat, x, y, tz, 0, -s * 0.12, 0).scale.setScalar(g.kTail || 1); keep = false;
+    if (has(6)) add(new THREE.BoxGeometry(0.09, 0.06, 0.05), revMat, s * S.hw(tz + 0.05) * 0.4, y, tz + 0.005);
   }
   // グリル・開口部
-  add(new THREE.BoxGeometry(g.W * 0.42, g.sporty ? 0.09 : 0.15, 0.08), m.trim, 0, S.yt(zF - 0.05) - 0.17, zF + 0.025);
-  add(new THREE.BoxGeometry(g.W * 0.62, 0.09, 0.08), m.trim, 0, S.yb(zF) + 0.08, zF + 0.0);
+  if (has(2)) add(new THREE.BoxGeometry(g.W * 0.42, g.sporty ? 0.09 : 0.15, 0.08), m.trim, 0, S.yt(zF - 0.05) - 0.17, zF + 0.025);
+  if (has(3)) add(new THREE.BoxGeometry(g.W * 0.62, 0.09, 0.08), m.trim, 0, S.yb(zF) + 0.08, zF + 0.0);
   // ナンバープレート
   if (opts.plateTex) {
     const pm = new THREE.MeshStandardMaterial({ map: opts.plateTex, roughness: 0.4, metalness: 0.2 });
     pm.name = 'plate'; // tuning.js がナンバーの文字を変える
-    add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zF) + S.yt(zF)) / 2 - 0.02, zF + 0.072);
-    add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zR) + S.yt(zR)) / 2, zR - 0.072, 0, Math.PI, 0);
+    if (has(0)) add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zF) + S.yt(zF)) / 2 - 0.02, zF + 0.072);
+    if (has(1)) add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zR) + S.yt(zR)) / 2, zR - 0.072, 0, Math.PI, 0);
   }
   // ミラー
-  for (const s of [1, -1]) {
+  if (has(7)) for (const s of [1, -1]) {
     const z = g.zA - 0.18;
     const k = g.kMir || 1; add(new THREE.BoxGeometry(0.09 * k, 0.1 * k, 0.18 * k), paint, s * (S.hw(z) * 0.94 + 0.035 + 0.045 * k), S.yt(z) + 0.06 + 0.05 * k, z, 0, s * 0.2, 0, true);
   }
   // マフラー
-  for (const s of (g.sporty ? [1, -1, 0.75, -0.75] : [-1])) {
+  if (has(8)) for (const s of (g.sporty ? [1, -1, 0.75, -0.75] : [-1])) {
     add(new THREE.CylinderGeometry(0.04, 0.04, 0.16, 10), m.chrome, s * 0.36, S.yb(zR + 0.2) + 0.08, zR + 0.03, Math.PI / 2, 0, 0);
   }
-  if (g.spoiler) {
+  if (g.spoiler && has(9)) {
     const sz = zR + 0.22, sy = S.yt(sz) + 0.09;
     add(new THREE.BoxGeometry(g.W * 0.82, 0.03, 0.22), g.scoop ? paint : m.trim, 0, sy, sz, -0.08, 0, 0, true);
     for (const s of [1, -1]) add(new THREE.BoxGeometry(0.03, 0.09, 0.08), m.trim, s * g.W * 0.3, sy - 0.05, sz);
   }
-  if (g.scoop) add(new THREE.BoxGeometry(0.55, 0.07, 0.7), paint, 0, S.yt(g.zA + 0.7) + 0.02, g.zA + 0.7, -0.04, 0, 0, true);
-  if (g.rack) for (const s of [1, -1]) add(new THREE.BoxGeometry(0.04, 0.04, (g.zB - g.zC) * 0.9), m.trim, s * S.hw(0) * g.tumble * 0.8, g.roofH + 0.06, (g.zB + g.zC) / 2);
-  if (g.taxi) {
+  if (g.scoop && has(10)) add(new THREE.BoxGeometry(0.55, 0.07, 0.7), paint, 0, S.yt(g.zA + 0.7) + 0.02, g.zA + 0.7, -0.04, 0, 0, true);
+  if (g.rack && has(11)) for (const s of [1, -1]) add(new THREE.BoxGeometry(0.04, 0.04, (g.zB - g.zC) * 0.9), m.trim, s * S.hw(0) * g.tumble * 0.8, g.roofH + 0.06, (g.zB + g.zC) / 2);
+  if (g.taxi && has(12)) {
     const signMat = new THREE.MeshStandardMaterial({ color: 0xffe14a, emissive: 0xffc400, emissiveIntensity: 0.4, roughness: 0.4 });
     keep = true;
     add(new THREE.BoxGeometry(0.62, 0.18, 0.26), signMat, 0, g.roofH + 0.12, (g.zB + g.zC) / 2 + 0.1);
