@@ -61,10 +61,11 @@ export class Pad {
     this.GM = GM; this.box = box; this.ui = ui; this.api = api;
     this.on = false; this.x = this.y = this.mag = 0; this.lt = this.rt = 0; this.keys = new Set(); this.l = this.r = false;
     this.was = []; this.block = new Set(); this.md = ''; this.style = 'xbox'; this.one = ''; this.lat = {}; this.rep = {}; this.sh = 0; this.told = false;
-    const off = (e) => { if (this.on && e.isTrusted !== false) this.set(false); };
+    this.recs = new Map(); this.cur = null; this.busy = 9; this.gone = 0;
+    const off = (e) => { if (this.on && e.isTrusted !== false && !(e.type === 'keydown' && this.busy < 0.4)) this.set(false); }; // コントローラーを動かしている最中に混ざったキーの信号では切り替えない
     addEventListener('keydown', off); box.addEventListener('pointerdown', off, true);
-    let mv = 0; addEventListener('mousemove', (e) => { if (!this.on || e.isTrusted === false) return; mv += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0); if (mv > 60) { mv = 0; this.set(false); } });
-    addEventListener('gamepaddisconnected', () => { if (this.on) { this.set(false); if (api.started() && !GM.paused) ui.pause(); ui.toast('コントローラーが外れた', 3); } });
+    let mv = 0; addEventListener('mousemove', (e) => { if (!this.on || e.isTrusted === false) return; if (this.busy < 0.4) { mv = 0; return; } mv += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0); if (mv > 60) { mv = 0; this.set(false); } });
+    addEventListener('gamepaddisconnected', (e) => { const p = e.gamepad; if (this.on && (!p || p.index + p.id === this.cur) && !(this.twins && this.twins.length)) { this.set(false); if (api.started() && !GM.paused) ui.pause(); ui.toast('コントローラーが外れた', 3); } });
   }
   set(on) {
     if (this.on === on) return; this.on = on; this.box.classList.toggle('pad', on);
@@ -98,11 +99,15 @@ export class Pad {
   // どのコントローラーかを見分ける（設定でボタンの表示を選んでいれば、そちら）
   detect(g, pair) {
     const f = this.GM.CS.opt.padSty, id = g.id, one = pair ? '' : hand(g);
-    const s = one || pair ? 'nin' : f && f !== 'auto' ? f : /054c|dualsense|dualshock|playstation/i.test(id) || /^wireless controller/i.test(id) ? 'ps' : /057e|20d6|nintendo|switch|joy-?con|pro controller/i.test(id) ? 'nin' : 'xbox';
+    const s = one || pair ? 'nin' : f && f !== 'auto' ? f : /054c|dualsense|dualshock|playstation/i.test(id) || /^wireless controller/i.test(id) ? 'ps' : /057e|20d6|0f0d.*00c1|horipad s\b|nintendo|switch|joy-?con|pro controller/i.test(id) ? 'nin' : 'xbox';
     if (s !== this.style || one !== this.one) { this.style = s; this.one = one; this.lat = {}; this.was = []; if (this.on) this.ui.relabel(); if (this.mnt && this.mnt.isConnected && !this.cap) this.mount(this.mnt); }
   }
   // 標準配置の 16 個のボタン（0〜1）とスティック 4 軸にそろえる
-  read(g, pair, menu, md) {
+  read(g, pair, menu, md, twins) {
+    if (twins && twins.length && !pair) { // 同じプロコンが 2 台に見えている: 合わせて 1 台にする（片方の信号が途切れても止まらない）
+      const q = this.read(g, null, menu, md); for (const t of twins) { const w = this.read(t, null, menu, md); w.V.forEach((v, i) => { q.V[i] = Math.max(q.V[i], v); }); for (const i of [0, 2]) if (Math.hypot(w.ax[i], w.ax[i + 1]) > Math.hypot(q.ax[i], q.ax[i + 1])) { q.ax[i] = w.ax[i]; q.ax[i + 1] = w.ax[i + 1]; } }
+      return q;
+    }
     const raw = (p, i) => { const b = p.buttons[i]; return b ? (typeof b === 'object' ? Math.max(b.value || 0, b.pressed ? 1 : 0) : b) : 0; }, tr = (p, i) => { const b = p.buttons[i]; return b ? (typeof b === 'object' ? b.value || (b.pressed ? 1 : 0) : b) : 0; };
     const V = new Array(16).fill(0), ax = [0, 1, 2, 3].map((i) => g.axes[i] || 0);
     if (pair) { // 左右が別々に見えるブラウザ: 横持ち用に回された向きを戻して 1 つにする
@@ -129,7 +134,7 @@ export class Pad {
   }
   // 案内の文を、いまの割り当てのボタン名に。soft: お知らせ・チャットも通る所なので、1 文字のキーは「F で」の形だけ
   text(t, soft) {
-    if (!this.on || typeof t !== 'string') return t;
+    if (typeof t !== 'string') return t; if (!this.on) return this.GM.kb ? this.GM.kb.text(t, soft) : t;
     let m = this.api.mode(); if (!WORD[m]) m = 'foot';
     const W = WORD[m], one = (v) => this.name(this.bind(m, v), m), has = (k) => W[k] !== undefined && (Array.isArray(W[k]) || this.bind(m, W[k]) != null);
     const nm = (k) => { const v = W[k]; if (v !== undefined) return Array.isArray(v) ? v.map(one).join('/') : one(v); const s = k === 'Tab' ? this.name(BACK, m) : m === 'mech' && k === 'Shift' ? '倒しきると' : m === 'mech' && k === 'S' ? 'スティック下' : MOVE[k]; return this.one && s === LS ? 'スティック' : this.one && s === RS ? 'SL＋スティック' : s; };
@@ -140,15 +145,34 @@ export class Pad {
       return /^(ビ|メ|十)/.test(s.slice(i - 1, i)) ? k : v;
     });
   }
+  // どのコントローラーを使うか。同じ物が USB と Bluetooth の 2 台に見えたり、キーボードがゲーム機器として見えたりするので、
+  // 新しい信号の順には選ばない: 今のものを使い続け、今のものが止まっていて、ほかのものが実際に操作されたときだけ替える
+  pick(L, dt) {
+    let c = null; const now = performance.now(), all = []; this.busy += dt;
+    for (const p of L) {
+      if (!p || !p.connected || p.buttons.length < 10) continue;
+      const k = p.index + p.id; let r = this.recs.get(k); if (!r) this.recs.set(k, r = { k, rest: [...p.axes], ts: -1, at: now, idle: 9 });
+      if (p.timestamp !== r.ts) { r.ts = p.timestamp; r.at = now; }
+      const nin = /057e/i.test(p.id), std = p.mapping === 'standard';
+      r.p = p; r.nin = nin && !hand(p); r.rank = std ? 2 : nin ? 1 : 0; r.fresh = now - r.at < 300;
+      r.act = p.buttons.some((b) => (typeof b === 'object' ? b.pressed || b.value > 0.5 : b > 0.5)) || [0, 1, 2, 3].some((i) => Math.abs((p.axes[i] || 0) - (std || nin ? 0 : r.rest[i] || 0)) > 0.45);
+      r.idle = r.act ? 0 : r.idle + dt; all.push(r); if (k === this.cur) c = r;
+    }
+    const best = (A) => A.sort((a, b) => b.rank - a.rank)[0], o = best(all.filter((r) => r !== c && r.act && r.fresh));
+    if (!c) c = o || best(all); else if (o && (c.idle > 0.6 || (now - c.at > 1000 && o.rank >= c.rank))) c = o;
+    this.cur = c ? c.k : null; if (!c) return null; if (c.act) this.busy = 0;
+    this.twins = c.nin ? all.filter((r) => r !== c && r.nin && r.fresh).map((r) => r.p) : []; if (this.twins.length && all.some((r) => r.nin && r.act)) this.busy = 0;
+    return c.p;
+  }
   // 毎フレームの最初に呼ぶ（dt は本当の時間）
   poll(dt) {
-    const L = navigator.getGamepads ? navigator.getGamepads() : []; let g = null;
-    for (const p of L) if (p && p.connected && p.buttons.length >= 10 && (!g || p.timestamp > g.timestamp)) g = p;
+    const L = navigator.getGamepads ? navigator.getGamepads() : [], g = this.pick(L, dt);
+    if (g) this.gone = 0; else if (this.on && (this.gone += dt) < 0.3 && !this.cap) return; // 一瞬だけ見えなくなったときは、今の入力のまま待つ
     this.seen = !!g; if (this.cap && (!g || !this.cap.el.isConnected)) this.endCap();
     if (!g) { if (this.on) this.set(false); return; }
     const jl = [...L].find((p) => p && p.connected && hand(p) === 'L'), jr = [...L].find((p) => p && p.connected && hand(p) === 'R'), pair = hand(g) && jl && jr ? [jl, jr] : null;
     this.detect(g, pair);
-    const menu = !this.api.started() || this.GM.paused, { V, ax } = this.read(g, pair, menu && !this.cap, this.cap ? this.cap.m : this.api.mode()), FULL = this.style === 'nin' ? 0.85 : 0.94; // Joy-Con は端まで倒しても 1 に届かないことがある
+    const menu = !this.api.started() || this.GM.paused, { V, ax } = this.read(g, pair, menu && !this.cap, this.cap ? this.cap.m : this.api.mode(), this.twins), FULL = this.style === 'nin' ? 0.85 : 0.94; // Joy-Con は端まで倒しても 1 に届かないことがある
     const st = (i) => { const x = ax[i], y = ax[i + 1], m = Math.hypot(x, y), k = m < DEAD ? 0 : Math.min(1, (m - DEAD) / (FULL - DEAD)) / m; return [x * k, y * k, m < DEAD ? 0 : Math.min(1, (m - DEAD) / (FULL - DEAD))]; };
     const ls = st(0), rs = st(2), val = (i) => V[i];
     const now = []; for (let i = 0; i < 16; i++) now[i] = val(i) > (i === LT || i === RT ? 0.25 : 0.5);

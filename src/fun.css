@@ -762,9 +762,9 @@ body.mk-busy .mk-item .btn, body.mk-busy #do-sell { pointer-events: none; opacit
 .oc-box.pad .oc-touch { opacity: .12; }
 .oc-padx { display: none; position: absolute; width: 26px; height: 26px; transform: translate(-50%, -50%); pointer-events: none; z-index: 3; background: linear-gradient(#ffd84a, #ffd84a) 50% 50% / 26px 3px no-repeat, linear-gradient(#ffd84a, #ffd84a) 50% 50% / 3px 26px no-repeat; filter: drop-shadow(0 0 2px #000); }
 .oc-box.pad .oc-padx { display: block; }
-.oc-padk [data-pb] { border: 0; border-radius: 8px; padding: 5px 10px; min-width: 64px; background: rgba(255,255,255,.1); color: #fff; font: inherit; cursor: pointer; }
-.oc-padk [data-pb]:hover { background: rgba(255,255,255,.2); }
-.oc-padk [data-pb].on { background: #ffd84a; color: #10131c; }
+.oc-padk [data-pb], .oc-padk [data-kb] { border: 0; border-radius: 8px; padding: 5px 10px; min-width: 64px; background: rgba(255,255,255,.1); color: #fff; font: inherit; cursor: pointer; }
+.oc-padk [data-pb]:hover, .oc-padk [data-kb]:hover { background: rgba(255,255,255,.2); }
+.oc-padk [data-pb].on, .oc-padk [data-kb].on { background: #ffd84a; color: #10131c; }
 .oc-padk h5 { margin: 12px 0 4px; font-size: 13px; }
 .oc-toast { position: absolute; left: 50%; top: max(64px, calc(var(--help-b, 0px) + 8px)); transform: translate(-50%, -8px); padding: 8px 18px; border-radius: 10px; background: var(--oc-glass); font-size: 14px; font-weight: 700; opacity: 0; transition: opacity .25s, transform .25s; max-width: 80%; text-align: center; }
 .oc-toast.on { opacity: 1; transform: translate(-50%, 0); }

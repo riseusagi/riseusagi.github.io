@@ -78,6 +78,7 @@ import { MsShops } from './msshop.js';
 import { HeavyJobs } from './heavyjobs.js';
 import { UI } from './ui.js';
 import { Pad } from './pad.js';
+import { Keybind } from './keybind.js';
 import { applyMods, applyFinish, cleanMods, syncGlow, packMods } from './tuning.js';
 
 const V = THREE.Vector3;
@@ -1752,6 +1753,7 @@ void main(){
       else { const a = GM.scoped ? camS.scopeF / 62 : P.aim ? 0.5 : 1; camS.yaw -= x * a; camS.pitch = clamp(camS.pitch + y * a, -1.55, 1.55); }
     },
   });
+  const kb = GM.kb = new Keybind(GM, ui, () => (photo.on ? 'photo' : freeCam ? 'free' : P.pass ? 'pass' : P.car ? 'car' : P.mech ? (P.mech.isRaf ? 'raf' : 'mech') : 'foot')); // キーボードの割り当て
   ui.relabel = () => { photo.keysText(pad); ui._pt = ui._ht = undefined; helpV = undefined; };
   addEventListener('keydown', (e) => {
     if (!started || !visible) return;
@@ -1761,14 +1763,15 @@ void main(){
     if ((e.code === 'Tab' || e.code === 'KeyM') && !e.repeat) { if (ui.isOpen) ui.close(); else { unlock(); ui.openPhone('map'); } return; }
     if (e.code === 'KeyT' && !e.repeat && net.voice.on) { net.voice.setMute(!net.voice.muted); GM.toast(net.voice.muted ? 'マイクをミュートした' : 'マイクを入れた', 1.5); return; } // ボイスチャット
     if (GM.paused) return;
-    if (e.code === 'KeyB' && !e.repeat && (hasRadio(P.car) || passRadio())) { radio.toggle(); return; } // ラジオ オン・オフ（助手席では聞く・聞かない）
-    if (e.code === 'KeyQ' && !e.repeat && canWheel()) wheel.press(-1); // 武器ホイール: 長押しで開く、短く押すと前の武器
-    if (e.code === 'KeyG' && !e.repeat && canWheel()) { wheel.release(true); actW.press(1); } // 動作: 長押しで開く、短く押すと前に使った動作
-    if (!e.repeat) pressed.add(e.code);
-    keys.add(e.code);
+    const code = kb.down(e.code); if (code !== e.code) e.preventDefault(); if (!code) return; // ここから先は元のキー名
+    if (code === 'KeyB' && !e.repeat && (hasRadio(P.car) || passRadio())) { radio.toggle(); return; } // ラジオ オン・オフ（助手席では聞く・聞かない）
+    if (code === 'KeyQ' && !e.repeat && canWheel()) wheel.press(-1); // 武器ホイール: 長押しで開く、短く押すと前の武器
+    if (code === 'KeyG' && !e.repeat && canWheel()) { wheel.release(true); actW.press(1); } // 動作: 長押しで開く、短く押すと前に使った動作
+    if (!e.repeat) pressed.add(code);
+    keys.add(code);
   });
-  addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyQ') wheel.release(!canWheel()); if (e.code === 'KeyG') actW.release(!canWheel()); });
-  addEventListener('blur', () => { wheel.release(true); actW.release(true); keys.clear(); ms.l = ms.r = false; });
+  addEventListener('keyup', (e) => { const code = kb.up(e.code); if (!code) return; keys.delete(code); if (code === 'KeyQ') wheel.release(!canWheel()); if (code === 'KeyG') actW.release(!canWheel()); });
+  addEventListener('blur', () => { wheel.release(true); actW.release(true); keys.clear(); kb.held.clear(); ms.l = ms.r = false; });
   // マウスを固定する。Windows の Chrome は固定中にたまに飛んだ移動量（数百 px）を出して視点が急に別の向きへ飛ぶので、
   // OS の加速を通さない生の移動量（unadjustedMovement）で固定する。使えないブラウザはふつうに固定
   const plainLock = () => { try { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 使えない */ } };
