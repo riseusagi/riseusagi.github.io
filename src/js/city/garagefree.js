@@ -43,11 +43,11 @@ export function freeHtml(tab, M, st, car) {
   const L = read(tab, M), pa = isPa(tab), T = pa ? PARTS : DECALS, max = pa ? MAX_PA : MAX_DK, g = car.spec.geo, o = L[st[tab] = Math.min(st[tab] ?? L.length - 1, L.length - 1)];
   const zl = Math.round(g.L * 50 + 250), xl = Math.round(g.W * 50 + 250), yl = Math.round(Math.max(g.roofH, g.boxH || 0) * 100 + 300);
   let h = `<p class="oc-note">${pa ? '好きな部品を、好きな場所・大きさ・向きで付けられます' : '図形や文字を塗装に貼れます。あとに貼ったものほど上に重なります'}　1 個 ¥${pa ? PA_YEN : DK_YEN}・${L.length} / ${max} 個</p>`;
-  if (pa) h += `<h4>自由パーツの当たり判定</h4><div class="oc-seg" data-fh><button type="button" data-v="0" class="${M.ph ? '' : 'on'}">なし（飾り）</button><button type="button" data-v="1" class="${M.ph ? 'on' : ''}">あり</button></div><p class="oc-note">${M.ph ? '壁・車・人・弾に当たります。上にも乗れます。地面に付く部品は引きずります' : 'ぶつかってもすり抜けます'}</p>`;
   if (L.length) h += `<h4>付けた物</h4><div class="oc-seg" data-fsel>${L.map((e, i) => `<button type="button" data-v="${i}" class="${e === o ? 'on' : ''}">${i + 1} ${esc(!pa && e.t === 0 ? e.tx || '文字' : T[e.t][0])}</button>`).join('')}</div>`;
   if (o) {
     const two = pa && o.k && st.two, w = two ? alt(o) : o; // two: 条件のときの状態を直している
     h += `<p class="oc-note">車をタップすると、選んでいる物がその場所へ移ります</p><div class="oc-row">${pa && gunOf(o) ? '' : '<button type="button" data-fdup>複製</button>'}${pa ? '' : '<button type="button" data-fup>上に重ねる</button><button type="button" data-fdn>下に重ねる</button>'}<button type="button" data-fdel>外す</button></div>`;
+    if (pa && !two) h += seg('ht', 'この部品の当たり判定（無料）', o.ht, ['なし（飾り）', 'あり']) + `<p class="oc-note">${o.ht ? '壁・車・人・弾に当たります。上にも乗れます。地面に付くと引きずります' : 'ぶつかってもすり抜けます'}</p>`;
     if (pa) h += `<h4>条件で変える</h4><p class="oc-note">選んだ条件のあいだだけ、向き・場所・大きさ・質感${gunOf(o) ? 'や、武器を撃つかどうか' : ''}が変わります</p><div class="oc-seg" data-fk="k">${COND.map((n, i) => `<button type="button" data-v="${i}" class="${o.k === i ? 'on' : ''}">${n}</button>`).join('')}</div>`
       + (o.k && gunOf(o) ? seg('fw', '武器を撃つか', o.fw, FIRE) + `<p class="oc-note">自分が運転しているとき、銃口の向きへ撃ちます。残りの弾 ${o.am}</p>` : '')
       + (o.k ? `${o.k === 1 ? sl('kv', '速度', o.kv, 5, 400, 5, 'km/h') : ''}${sl('kt', '変わる時間（×0.1 秒）', o.kt, 0, 50, 1, '')}<h4>どちらの状態を直すか</h4><div class="oc-seg" data-ftwo><button type="button" data-v="0" class="${two ? '' : 'on'}">ふだん</button><button type="button" data-v="1" class="${two ? 'on' : ''}">条件のとき</button></div>${two ? `<p class="oc-note">下の大きさ・場所・向き${o.m === 4 ? '・質感' : ''}は、条件のときの値です。車もその状態で見えます${o.m === 4 ? '' : '。質感も変えるには、「ふだん」の質感を「自分で決める（MER）」にしてください'}</p><div class="oc-row"><button type="button" data-fsame>ふだんと同じに戻す</button></div>` : ''}` : '')
@@ -72,7 +72,6 @@ export function freeBind(e, tab, M, st, car, live, redo, alive) {
   const q = (s) => e.querySelector(s), all = (s) => e.querySelectorAll(s), L = read(tab, M), pa = isPa(tab), i = st[tab], o = L[i], g = car.spec.geo;
   const put = (full) => { write(tab, M, L); (full ? redo : live)(); };
   all('[data-fsel] button').forEach((b) => { b.onclick = () => { st[tab] = Number(b.dataset.v); redo(); }; });
-  all('[data-fh] button').forEach((b) => { b.onclick = () => { M.ph = Number(b.dataset.v); redo(); }; });
   all('[data-fadd] button, [data-fgun] button').forEach((b) => { b.onclick = () => {
     const n = def(pa ? PA_F : DK_F); n.t = Number(b.dataset.v);
     if (pa) { n.y = Math.round((g.truck ? g.boxH : g.roofH) * 100); n.z = Math.round((g.truck ? g.boxZ - 1.5 : (g.zB + g.zC) / 2) * 100); } else { n.y = Math.round((g.clear + g.yBelt) * 55); if (n.t === 0) n.tx = 'GTA'; }

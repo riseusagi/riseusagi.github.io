@@ -4,7 +4,7 @@ import { HOLE, cabin } from './opencab.js';
 import * as THREE from 'three';
 import { patchPaint, setPattern, setDecals, buildParts, wheelDesign, plateTexture, neonTexture } from './tuneparts.js';
 import { tunable, reshape } from './carshape.js';
-import { PA_YEN, DK_YEN, PO_YEN, cleanPa, cleanDk, cleanPo, changed, buildFree, paintDecals, decalTexture, decalBox, hasMer, buildPartDecals, linkCond, linkHits, GLOW_MARK, readDk, writeDk } from './carfree.js';
+import { PA_YEN, DK_YEN, PO_YEN, cleanPa, cleanDk, cleanPo, changed, buildFree, paintDecals, decalTexture, decalBox, hasMer, buildPartDecals, linkCond, linkHits, GLOW_MARK, readPa, writePa, readDk, writeDk } from './carfree.js';
 
 // 初めの値。mm・me・mr: 自分で決める PBR の MER（メタリック・発光・粗さ 0〜100）で、-1 なら仕上げ（f）のまま。色は -1 が「なし・元のまま」
 export const MOD_DEF = {
@@ -46,6 +46,7 @@ export function cleanMods(o) {
   for (const [k, [a, b]] of Object.entries(RANGE)) { if (o[k] === undefined || o[k] === null) continue; const v = Number(o[k]); if (Number.isFinite(v)) m[k] = Math.max(a, Math.min(b, Math.round(v))); }
   if (m.mm < 0 || m.me < 0 || m.mr < 0) m.mm = m.me = m.mr = -1; // MER は 3 つそろって使う
   m.pl = cleanPlate(o.pl); m.pa = cleanPa(o.pa); m.dk = cleanDk(o.dk); m.hp = cleanPo(o.hp);
+  if (m.ph) { m.ph = 0; m.pa = writePa(readPa(m.pa).map((p) => ({ ...p, ht: 1 }))); } // 前の版（2027-01-02）は車ごとの切り替えだった: 全部の部品を「あり」にする
   return isDefault(m) ? null : m;
 }
 export function isDefault(m) { return !m || KEYS.every((k) => m[k] === MOD_DEF[k]); }
@@ -162,8 +163,7 @@ export function modCost(from, to) {
     else if (B[k] !== MOD_DEF[k]) y += R.c || R.p || R.text || 0;
   }
   if (A.mm !== B.mm || A.me !== B.me || A.mr !== B.mr) { n++; if (B.mm >= 0) y += 1500; }
-  for (const [k, p] of [['pa', PA_YEN], ['dk', DK_YEN], ['hp', PO_YEN]]) if ((A[k] || '') !== (B[k] || '')) { n++; const f = k === 'dk' ? (s) => writeDk(readDk(s).map((o) => ({ ...o, p: o.p ? 1 : 0 }))) : (s) => s; y += p * changed(f(A[k]), f(B[k])); } // 部品を外して番号がずれただけの分は数えない
-  if (A.ph !== B.ph) n++; // 自由パーツの当たり判定の切り替え（無料）
+  for (const [k, p] of [['pa', PA_YEN], ['dk', DK_YEN], ['hp', PO_YEN]]) if ((A[k] || '') !== (B[k] || '')) { n++; const f = k === 'dk' ? (s) => writeDk(readDk(s).map((o) => ({ ...o, p: o.p ? 1 : 0 }))) : k === 'pa' ? (s) => writePa(readPa(s).map((o) => ({ ...o, ht: 0 }))) : (s) => s; y += p * changed(f(A[k]), f(B[k])); } // 部品を外して番号がずれただけの分は数えない
   return { n, yen: y };
 }
 // 見た目をおまかせで決める（性能・セッティングはそのまま）
@@ -332,7 +332,7 @@ export function applyMods(car, mods) {
   if (m) for (const o of buildParts(M, g, S, model.paint)) add(o);
   if (M.w === 8 && gh) for (const o of cabin(M, g, S, gh)) add(o); // 窓なし: 車内
   if (M.pa) { const L = buildFree(M.pa, model.paint); if (M.dk) L.push(...buildPartDecals(M.pa, M.dk)); for (const o of L) add(o); linkCond(car, M.pa, L, model.paint); }
-  linkHits(car, M.pa, !!M.ph);
+  linkHits(car, M.pa);
   // ネオン（車の下の光。光源は使わない＝軽い）
   if (M.n >= 0) {
     const w0 = car.wheels && car.wheels[0], gy = w0 ? w0.y - w0.rest * 0.55 + car.cgH - w0.R : 0;

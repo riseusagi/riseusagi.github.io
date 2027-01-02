@@ -13,7 +13,7 @@ export const PA_F = [['t', 0, 32, 0], ['x', -600, 600, 0], ['y', -50, 900, 130],
 // 条件で変わる部品: k 条件（COND）、kv 速度のしきい値 km/h、kt 変わる時間（0.1 秒）、d〜 条件のときの変化（ふだんの値に足す分）
 export const DYN = ['x', 'y', 'z', 'rx', 'ry', 'rz', 's', 'sx', 'sy', 'sz', 'pm', 'pe', 'pr'];
 export const COND = ['なし', '速度が出たとき', 'ブレーキ', 'アクセル', 'バック', 'ライト点灯', 'ニトロ', '左に曲がる', '右に曲がる', '空中', '左ウィンカー', '右ウィンカー', 'クラクション', 'サイドブレーキ', '自分が乗っているとき'];
-PA_F.push(['k', 0, COND.length - 1, 0], ['kv', 5, 400, 80], ['kt', 0, 50, 5], ...DYN.map((k) => { const [, lo, hi] = PA_F.find((f) => f[0] === k); return ['d' + k, lo - hi, hi - lo, 0]; }), ['am', 0, 99999, 0], ['fw', 0, 2, 0]); // am: 付けた武器の残りの弾、fw: 武器を撃つか（FIRE）。前の版の文字列も読めるよう、必ず後ろに足す
+PA_F.push(['k', 0, COND.length - 1, 0], ['kv', 5, 400, 80], ['kt', 0, 50, 5], ...DYN.map((k) => { const [, lo, hi] = PA_F.find((f) => f[0] === k); return ['d' + k, lo - hi, hi - lo, 0]; }), ['am', 0, 99999, 0], ['fw', 0, 2, 0], ['ht', 0, 1, 0]); // ht: 当たり判定、am: 付けた武器の残りの弾、fw: 武器を撃つか（FIRE）。前の版の文字列も読めるよう、必ず後ろに足す
 export const FIRE = ['撃たない', '条件のあいだ撃つ', '条件でないとき撃つ'];
 // 条件のときの値（ふだんの値＋変化）
 export const alt = (o) => { const r = { ...o }; for (const k of DYN) { const [, lo, hi] = PA_F.find((f) => f[0] === k); r[k] = Math.max(lo, Math.min(hi, o[k] + o['d' + k])); } return r; };
@@ -167,7 +167,7 @@ export function tickCond(car) {
   }
   if (mvd) putHits(car);
 }
-// ---------------------------------------------------------------- 当たり判定（mods.ph が 1 の車だけ）
+// ---------------------------------------------------------------- 当たり判定（ht が 1 の部品だけ）
 // 物理の箱は車体と同じ向きの物しか持てないので、ななめの部品は長い方向に切り分けた小さな箱で近づける。全部で 64 個まで
 const PB = new Map();
 function pieces(t) { // 部品の形 1 つずつを囲む箱（ほかの箱の中にすっぽり入る物は省く）
@@ -190,11 +190,11 @@ function putHits(car) {
   if (car._ph) for (const H of car._ph.values()) for (const [x, y, z, h] of H.L) L.push({ c: new V(x, y - car.cgH, z - car.comZ), h: [...h], wc: new V(), ground: true, part: true });
   b.shapes = L; b.updateDerived();
 }
-export function linkHits(car, pa, on) {
-  const had = !!car._ph, P = on ? readPa(pa) : []; car._ph = null; if (!car.body || (!P.length && !had)) return;
+export function linkHits(car, pa) {
+  const had = !!car._ph, P = readPa(pa).map((o, i) => [o, i]).filter(([o]) => o.ht); car._ph = null; if (!car.body || (!P.length && !had)) return;
   if (P.length) {
-    const N = P.reduce((n, o) => n + (o.mi ? 2 : 1), 0), bud = Math.max(1, Math.floor(64 / N)); car._ph = new Map();
-    P.forEach((o, i) => { const B = pieces(o.t), ps = B.ps.length <= bud ? B.ps : B.all, H = { ps, sl: Math.max(1, Math.min(5, Math.floor(bud / ps.length))), mi: o.mi, L: [] }, a = pose(o); car._ph.set(i, H); hitPose(H, a.p, a.q, a.s); });
+    const N = P.reduce((n, [o]) => n + (o.mi ? 2 : 1), 0), bud = Math.max(1, Math.floor(64 / N)); car._ph = new Map();
+    P.forEach(([o, i]) => { const B = pieces(o.t), ps = B.ps.length <= bud ? B.ps : B.all, H = { ps, sl: Math.max(1, Math.min(5, Math.floor(bud / ps.length))), mi: o.mi, L: [] }, a = pose(o); car._ph.set(i, H); hitPose(H, a.p, a.q, a.s); });
     if (car._pc) for (const e of car._pc) e.d = -1; // 条件で動いている部品は、いまの位置に合わせ直す
   }
   putHits(car);
