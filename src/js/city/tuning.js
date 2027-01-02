@@ -19,7 +19,7 @@ export const MOD_DEF = {
   // 外装
   fb: 0, ss: 0, rb: 0, of: 0, ho: 0, ro: 0, s: 0, sh: 100, sw: 100, ex: 0, ac: 0, kc: 0, kk: 0xd8b13c, rh: 100, pl: '', em: 0, vz: 0, mf: 0, sn: 0, bt: 0,
   // ホイール
-  wd: 0, wc: -1, yc: -1, ws: 100, ww: 100, tw: 0, cb: 0, cc: -1, sm: -1,
+  lc: -1, lh: 40, uc: -1, fc: -1, gc: -1, wd: 0, wc: -1, yc: -1, ws: 100, ww: 100, tw: 0, cb: 0, cc: -1, sm: -1,
   // 光・窓・音
   n: -1, nm: 0, n2: 0x2af0ff, hc: -1, tl: -1, nc: -1, w: 0, wk: 0x7a3cff, hn: 0, ep: 100,
 };
@@ -32,7 +32,7 @@ const RANGE = {
   hf: [-40, 300], hr: [-40, 300], sk: [60, 250], dm: [50, 220], rl: [0, 300], gx: [60, 160], bb: [-30, 30], gf: [50, 110], gb: [50, 110], df: [0, 100], sa: [60, 170], tc: [0, 1], ab: [0, 1], ca: [0, 1],
   f: [0, 6], mm: [-1, 100], me: [-1, 100], mr: [-1, 100], pt: [0, 18], pc: [0, COL], ps: [40, 250], rc: [-1, COL], pe: [-1, COL],
   fb: [0, 8], ss: [0, 5], rb: [0, 5], of: [0, 4], ho: [0, 7], ro: [0, 10], s: [0, 9], sh: [50, 1000], sw: [60, 300], ex: [0, 9], ac: [0, 12], kc: [0, 6], em: [0, 4], vz: [0, 2], mf: [0, 2], sn: [0, 1], bt: [0, 2], kk: [0, COL], rh: [50, 250],
-  wd: [0, 13], wc: [-1, COL], yc: [-1, COL], ws: [70, 300], ww: [50, 400], tw: [0, 120], cb: [-20, 45], cc: [-1, COL], sm: [-1, COL],
+  lc: [-1, COL], lh: [5, 100], uc: [-1, COL], fc: [-1, COL], gc: [-1, COL], wd: [0, 13], wc: [-1, COL], yc: [-1, COL], ws: [70, 300], ww: [50, 400], tw: [0, 120], cb: [-20, 45], cc: [-1, COL], sm: [-1, COL],
   n: [-1, COL], nm: [0, 5], n2: [0, COL], hc: [-1, COL], tl: [-1, COL], nc: [-1, COL], w: [0, 9], wk: [0, COL], hn: [0, 10], ep: [60, 150],
 };
 const KEYS = Object.keys(MOD_DEF);
@@ -144,6 +144,11 @@ export const PAINT_ROWS = [
   { k: 'pc', t: '模様の色', c: 300, if: (m) => m.pt > 0 },
   { k: 'ps', t: '模様の大きさ', r: [40, 250, 5], p: 200, u: '%', if: (m) => m.pt > 0 },
   { k: 'rc', t: '屋根の色', c: 700, off: '車体と同じ' },
+  { k: 'lc', t: '車体の下側の色', c: 700, off: '車体と同じ' },
+  { k: 'lh', t: '下側の色の高さ', r: [5, 100, 1], p: 200, u: '%', if: (m) => m.lc >= 0 },
+  { k: 'uc', t: '車体の底の色', c: 500, off: '黒' },
+  { k: 'fc', t: '窓枠と柱（フレーム）の色', c: 600, off: '元の色' },
+  { k: 'gc', t: 'グリルなど黒い部品の色', c: 500, off: '黒' },
   { k: 'pe', t: 'パール（見る角度で変わる色）', c: 1800, off: 'なし' },
 ];
 export const FINISH_ROW = { k: 'f', t: '仕上げ', o: [[0, 'ツヤ', 600], [1, 'マット', 600], [2, 'メタリック', 900], [3, 'クローム', 2500], [4, 'サテン', 800], [5, 'つや消しクローム', 2200], [6, 'ざらざら', 700]] };
@@ -260,7 +265,7 @@ export function applyMods(car, mods) {
       else gh.material[0] = model.paint;
       const k = g.truck || g.rack || g.taxi ? 1 : M.rh / 100; gh.scale.y = k; gh.position.y = g.yBelt * (1 - k);
     }
-    if (M.pt || M.pe >= 0 || M.dk || car._pu) { if (!car._pu) car._pu = model.paint.userData.pu || (model.paint.userData.pu = patchPaint(model.paint, g, S)); setPattern(car._pu, M); decals(car, M, g, S); }
+    if (M.pt || M.pe >= 0 || M.lc >= 0 || M.dk || car._pu) { if (!car._pu) car._pu = model.paint.userData.pu || (model.paint.userData.pu = patchPaint(model.paint, g, S)); setPattern(car._pu, M, g.clear + (g.yBelt - g.clear) * M.lh / 100); decals(car, M, g, S); }
     if (M.hc >= 0) model.headMat.emissive.setHex(M.hc); else model.headMat.emissive.setHex(0xfff4e0);
     model.tailMat.emissive.setHex(M.tl >= 0 ? M.tl : 0xff1208); if (M.tl >= 0) model.tailMat.color.setHex(M.tl).multiplyScalar(0.35); else model.tailMat.color.setHex(0x5a0606);
   }
@@ -284,7 +289,14 @@ export function applyMods(car, mods) {
     const on = M.dk && car._dkT, pt = (mt) => { if (on && !mt.userData.pu) mt.userData.pu = patchPaint(mt, g, S); if (mt.userData.pu) setDecals(mt.userData.pu, on ? car._dkT : null, car._dkB, true); };
     if (car._winMat) pt(car._winMat);
     if (!gh.userData.trim) gh.userData.trim = gh.material[2];
-    if (M.w === 9) gh.material[2] = model.paint; else if (on) { if (!car._pilMat) car._pilMat = gh.userData.trim.clone(); pt(car._pilMat); gh.material[2] = car._pilMat; } else gh.material[2] = gh.userData.trim;
+    if (M.w === 9) gh.material[2] = model.paint; else if (on || M.fc >= 0) { if (!car._pilMat) car._pilMat = gh.userData.trim.clone(); car._pilMat.color.copy(gh.userData.trim.color); if (M.fc >= 0) car._pilMat.color.setHex(M.fc); pt(car._pilMat); gh.material[2] = car._pilMat; } else gh.material[2] = gh.userData.trim;
+  }
+  if (gh && Array.isArray(gh.material)) gh.material[3] = M.fc >= 0 ? car._pilMat || (car._pilMat = new THREE.MeshStandardMaterial({ color: M.fc, roughness: 0.45, metalness: 0.2 })) : gh.material[0]; // 窓枠
+  // 底と、グリルなど黒い部品
+  {
+    const tint = (k, c, m0) => { if (!car[k]) car[k] = m0.clone(); car[k].color.setHex(c); return car[k]; }, bd = model.deform[0], tr = gh && gh.userData.trim;
+    if (Array.isArray(bd.material)) { if (!bd.userData.u0) bd.userData.u0 = bd.material[1]; bd.material[1] = M.uc >= 0 ? tint('_undMat', M.uc, bd.userData.u0) : bd.userData.u0; }
+    if (tr) for (const o of grp.children) if (o.material === tr || o.userData.tr) { o.userData.tr = true; o.material = M.gc >= 0 ? tint('_trMat', M.gc, tr) : tr; }
   }
   // ナンバー
   for (const o of model.detail) if (o.userData.pm || o.material.name === 'plate') { o.userData.pm = o.userData.pm || o.material; if (!M.pl) o.material = o.userData.pm; else { if (!car._plateMat || car._plateMat.userData.t !== M.pl) { if (car._plateMat) { car._plateMat.map.dispose(); car._plateMat.dispose(); } car._plateMat = o.userData.pm.clone(); car._plateMat.map = plateTexture(M.pl); car._plateMat.userData.t = M.pl; } o.material = car._plateMat; } }
@@ -342,7 +354,7 @@ function dropParts(car) {
 // 車を消すとき（vehicle.js の dispose）
 export function disposeMods(car) {
   dropParts(car);
-  for (const k of ['_winMat', '_roofMat', '_rimMat', '_calMat', '_tyreMat', '_pilMat']) if (car[k]) { car[k].dispose(); car[k] = null; }
+  for (const k of ['_winMat', '_roofMat', '_rimMat', '_calMat', '_tyreMat', '_pilMat', '_undMat', '_trMat']) if (car[k]) { car[k].dispose(); car[k] = null; }
   if (car._dkT) { car._dkT.dispose(); car._dkT = null; } car._dkK = '';
   if (car._plateMat) { car._plateMat.map.dispose(); car._plateMat.dispose(); car._plateMat = null; }
 }

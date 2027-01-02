@@ -35,7 +35,7 @@ function partGeo(g, M) {
   const A = lim(c + (g.zA - g.zD) / 2 * s, end + 0.7, top), D = lim(c - (g.zA - g.zD) / 2 * s, end, A - 0.6), f = (z) => D + (z - g.zD) / (g.zA - g.zD) * (A - D);
   const B = f(g.zB), C = f(g.zC), m = (B + C) / 2, h = (B - C) / 2 * p('xl'); o.zA = A; o.zD = D; o.zB = lim(m + h, D + 0.2, A - 0.04); o.zC = lim(m - h, D + 0.03, o.zB - 0.1);
   if (g.truck) { o.boxZ = Math.min(g.boxZ, D - 0.1); o.boxH = Math.max(g.yBelt + 0.2, g.yBelt + (g.boxH - g.yBelt) * p('xo')); }
-  o.kHead = p('xd'); o.kTail = p('xg'); o.kMir = p('xm'); o.gone = M.hb; return o;
+  o.kHead = p('xd'); o.kTail = p('xg'); o.kMir = p('xm'); o.gone = M.hb; o.split = M.fc >= 0; return o;
 }
 // 形にかかわる項目: [キー, 元の値]
 const KEYS = ['bl', 'bw', 'bh', 'xf', 'xr', 'xn', 'xe', 'xh', 'xt', 'xc', 'xp', 'xl', 'xb', 'xd', 'xg', 'xm', 'xo', 'hb'], DEF = KEYS.map((k) => (k === 'xp' || k === 'hb' ? 0 : 100)).join();
@@ -54,7 +54,7 @@ export function hull(spec, S, cgH, comZ) {
 // drop: 前の見た目に付けた部品・材質を片づける（tuning.js の disposeMods）
 export function reshape(car, M, drop) {
   if (!car.wheels || car.wheels.length !== 4 || !tunable(car.spec)) return;
-  const free = canShape(car), key = free ? KEYS.map((k) => M[k]).join() : DEF, en = ENGINES[M.en] ? M.en : 0;
+  const free = canShape(car), key = free ? KEYS.map((k) => M[k]).join() + (M.fc >= 0 ? 'f' : '') : DEF, en = ENGINES[M.en] ? M.en : 0;
   if (key === (car._shK || DEF) && en === (car._en || 0)) return;
   const base = car._sp0 || (car._sp0 = car.spec), same = key === (car._shK || DEF);
   const geo = same ? car.spec.geo : key === DEF ? base.geo : partGeo(scaleGeo(base.geo, M.bl / 100, M.bw / 100, M.bh / 100), M);

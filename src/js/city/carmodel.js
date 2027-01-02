@@ -175,7 +175,7 @@ function templates(g, S) {
 
 function greenhouse(g, S) {
   const NG = 40;
-  const pos = [], groupsIdx = [[], [], []]; // 0 塗装 1 ガラス 2 黒
+  const pos = [], groupsIdx = [[], [], [], []]; // 0 塗装 1 ガラス 2 黒 3 窓枠（色を変えた車だけ分ける: g.split）
   const crownR = 0.03 * g.W;
   const zs = [];
   for (let k = 0; k < NG; k++) zs.push(g.zD + (g.zA - g.zD) * k / (NG - 1));
@@ -203,6 +203,7 @@ function greenhouse(g, S) {
         else if (seg === 2) m = 0;
         else m = (zm > g.zD + (g.zC - g.zD) * 0.5 && !g.van) ? 1 : 0;
       }
+      if (g.split && seg === 2) m = 3;
       const a = s * RN + k, b = s * RN + k + 1, c = (s + 1) * RN + k + 1, d = (s + 1) * RN + k;
       groupsIdx[m].push(a, b, c, a, c, d); mats[s * RN + k] = m;
     }
@@ -257,7 +258,7 @@ export function buildCarModel(spec, color, opts = {}) {
   const body = deformMesh(TP.body, [paint, m.under]);
   body.castShadow = true; body.receiveShadow = true;
   group.add(body);
-  const gh = deformMesh(TP.gh, [paint, m.glass, m.trim]);
+  const gh = deformMesh(TP.gh, [paint, m.glass, m.trim, paint]);
   gh.castShadow = true; gh.receiveShadow = true;
   group.add(gh);
   const deform = [body, gh];

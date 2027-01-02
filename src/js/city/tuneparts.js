@@ -52,6 +52,7 @@ float paintMask(){
   if (k < 17.5) return pStep(-p.x + (s - 1.0) * 0.4);
   { vec2 c = q / vec2(0.3 * s, 0.16 * s); float y = floor(c.y), o = 1.0 - fract(c.y); return pStep(abs(length(vec2((fract(c.x + 0.5 * mod(y, 2.0)) - 0.5) * 2.0, o)) - 1.0) - 0.1); }
 }
+uniform vec4 uLc; // 車体の下側の色と、その高さ（w）
 uniform sampler2D uDk; uniform vec4 uDb; uniform float uDn;
 // ステッカー: 面の向きで、絵の左・右・上・前・後ろの欄を選ぶ（carfree.js の paintDecals と同じ並び）
 vec4 decal(){
@@ -65,19 +66,20 @@ vec4 decal(){
   return texture2D(uDk, c.xy + q * c.zw);
 }`;
 export function patchPaint(mat, g, S) {
-  const U = { uDk: { value: null }, uDb: { value: new THREE.Vector4(0, 1, 1, 1) }, uDn: { value: 0 }, uPt: { value: 0 }, uPs: { value: 1 }, uPc: { value: new THREE.Color() }, uPearl: { value: new THREE.Vector4(1, 1, 1, 0) }, uPz: { value: new THREE.Vector4(S.zF, S.zR, g.clear + (g.yBelt - g.clear) * 0.55, g.yBelt) } };
+  const U = { uLc: { value: new THREE.Vector4(0, 0, 0, -99) }, uDk: { value: null }, uDb: { value: new THREE.Vector4(0, 1, 1, 1) }, uDn: { value: 0 }, uPt: { value: 0 }, uPs: { value: 1 }, uPc: { value: new THREE.Color() }, uPearl: { value: new THREE.Vector4(1, 1, 1, 0) }, uPz: { value: new THREE.Vector4(S.zF, S.zR, g.clear + (g.yBelt - g.clear) * 0.55, g.yBelt) } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp; varying vec3 vPn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPp = position; vPn = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAT)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat pMask = uPt > 0.5 ? paintMask() : 0.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, uPc, pMask);\nvec4 dkC = uDn > 0.5 ? decal() : vec4(0.0);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pMask > 0.0) { float el = max(emissive.r, max(emissive.g, emissive.b)), dl = max(diffuse.r, max(diffuse.g, diffuse.b)); totalEmissiveRadiance = mix(totalEmissiveRadiance, uPc * el / max(dl, 0.05), pMask); }')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lMask = uLc.w > -9.0 ? pStep(vPp.y - uLc.w) : 0.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, uLc.rgb, lMask);\nfloat pMask = uPt > 0.5 ? paintMask() : 0.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, uPc, pMask);\nvec4 dkC = uDn > 0.5 ? decal() : vec4(0.0);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pMask + lMask > 0.0) { float el = max(emissive.r, max(emissive.g, emissive.b)), dl = max(diffuse.r, max(diffuse.g, diffuse.b)); totalEmissiveRadiance = mix(mix(totalEmissiveRadiance, uLc.rgb * el / max(dl, 0.05), lMask), uPc * el / max(dl, 0.05), pMask); }')
       .replace('#include <lights_physical_fragment>', '{ float pf = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.rgb = mix(diffuseColor.rgb, uPearl.rgb, uPearl.a * smoothstep(0.15, 0.85, pf)); }\ndiffuseColor.rgb = diffuseColor.rgb * (1.0 - dkC.a) + dkC.rgb; totalEmissiveRadiance *= 1.0 - dkC.a * 0.85;\nif (uDn > 1.5) { metalnessFactor *= 1.0 - dkC.a; roughnessFactor = mix(roughnessFactor, 0.45, dkC.a); diffuseColor.a = max(diffuseColor.a, dkC.a); }\n#include <lights_physical_fragment>');
   };
-  mat.customProgramCacheKey = () => 'paint-pat5'; mat.needsUpdate = true;
+  mat.customProgramCacheKey = () => 'paint-pat6'; mat.needsUpdate = true;
   return U;
 }
-export function setPattern(U, M) {
+export function setPattern(U, M, low) {
+  if (M.lc >= 0) { const c = new THREE.Color(M.lc); U.uLc.value.set(c.r, c.g, c.b, low); } else U.uLc.value.w = -99;
   U.uPt.value = M.pt; U.uPs.value = M.ps / 100; U.uPc.value.setHex(M.pc);
   if (M.pe >= 0) { const c = new THREE.Color(M.pe); U.uPearl.value.set(c.r, c.g, c.b, 0.9); } else U.uPearl.value.w = 0;
 }

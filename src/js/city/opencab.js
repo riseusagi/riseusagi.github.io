@@ -22,7 +22,7 @@ export function cabin(M, g, S, gh) {
   }
   put(new THREE.TorusGeometry(0.16, 0.016, 6, 20), sx, g.yBelt + 0.12, sz + 0.42, -0.45);
   const o = new THREE.Mesh(mergeParts(L, false), DARK); o.castShadow = o.receiveShadow = true; o.userData.own = true; for (const e of L) e.geo.dispose();
-  const ln = new THREE.Mesh(gh.geometry, [LINER, HOLE, LINER]); ln.scale.copy(gh.scale); ln.position.copy(gh.position); ln.onBeforeRender = () => { ln.geometry = gh.geometry; }; // へこんだら同じ形にする
+  const ln = new THREE.Mesh(gh.geometry, [LINER, HOLE, LINER, LINER]); ln.scale.copy(gh.scale); ln.position.copy(gh.position); ln.onBeforeRender = () => { ln.geometry = gh.geometry; }; // へこんだら同じ形にする
   return [o, ln];
 }
 const _v = new V();
