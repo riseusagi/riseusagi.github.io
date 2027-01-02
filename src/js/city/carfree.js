@@ -8,7 +8,7 @@ export const MAX_PA = 40, MAX_DK = 30, PA_YEN = 800, DK_YEN = 300;
 // ---------------------------------------------------------------- 文字列 ⇔ 一覧
 // [キー, 最小, 最大, 初め]。長さは cm、角度は度、大きさは %
 export const PA_F = [['t', 0, 25, 0], ['x', -600, 600, 0], ['y', -50, 900, 130], ['z', -1200, 1200, 0], ['rx', -180, 180, 0], ['ry', -180, 180, 0], ['rz', -180, 180, 0], ['s', 10, 1000, 100], ['sx', 10, 800, 100], ['sy', 10, 800, 100], ['sz', 10, 800, 100], ['c', -1, 0xffffff, -1], ['m', 0, 3, 0], ['mi', 0, 1, 0]];
-export const DK_F = [['t', 0, 19, 0], ['f', 0, 5, 0], ['x', -1200, 1200, 0], ['y', -400, 900, 70], ['s', 3, 600, 40], ['a', 10, 800, 100], ['r', -180, 180, 0], ['c', 0, 0xffffff, 0xffffff], ['o', -1, 0xffffff, -1], ['fo', 0, 3, 0]];
+export const DK_F = [['t', 0, 19, 0], ['f', 0, 6, 0], ['x', -1200, 1200, 0], ['y', -400, 900, 70], ['s', 3, 600, 40], ['a', 10, 800, 100], ['r', -180, 180, 0], ['c', 0, 0xffffff, 0xffffff], ['o', -1, 0xffffff, -1], ['fo', 0, 3, 0]];
 export const cleanText = (s) => (typeof s === 'string' ? Array.from(s.replace(/[^\p{L}\p{N} ・ー\-!?！？♪★☆♥.&#+]/gu, '')).slice(0, 14).join('') : '');
 const read = (str, F, max, text) => {
   if (typeof str !== 'string' || !str) return [];
@@ -106,14 +106,14 @@ export const DECALS = [
   ['牙の口', (x) => { const n = 9, a = [], b = []; for (let i = 0; i <= n * 2; i++) { const u = i / (n * 2), X = -1 + u * 2, c = 0.42 * Math.sin(u * PI); a.push([X, -c + (i % 2 ? 0.26 * Math.sin(u * PI) : 0)]); b.push([X, c - (i % 2 ? 0.26 * Math.sin(u * PI) : 0)]); } P2(x, [...a, ...b.reverse()]); }],
   ['しぶき', (x) => { x.beginPath(); circ(x, 0, 0, 0.26); for (let k = 0; k < 17; k++) { const a = k * 2.4, d = 0.24 + (k * 37 % 17) / 17 * 0.24; circ(x, Math.cos(a) * d, Math.sin(a) * d, 0.035 + (k * 53 % 11) / 11 * 0.07); } }],
 ];
-export const DK_FACE = ['左右の横', '左だけ', '右だけ', '上', '前', '後ろ'], DK_FONT = ['太字', '斜め', '明朝', '丸文字'];
+export const DK_FACE = ['左右の横', '左だけ', '右だけ', '上', '前', '後ろ', '底'], DK_FONT = ['太字', '斜め', '明朝', '丸文字'];
 const FONT = ['900 1em sans-serif', 'italic 900 1em sans-serif', '900 1em "Yu Mincho", "Hiragino Mincho ProN", serif', '900 1em "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "HGMaruGothicMPRO", sans-serif'];
 // 車の大きさ: [前後のまん中, 前後の半分, 左右の半分, 高さ]
 export const decalBox = (g, S, top) => [(S.zF + S.zR) / 2, (S.zF - S.zR) / 2 + 0.05, g.W / 2 + 0.05, top + 0.05];
 const hexs = (c) => '#' + (c & 0xffffff).toString(16).padStart(6, '0');
 export function paintDecals(str, box, cv) {
-  const small = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, U = small ? 256 : 512;
-  if (!cv) { cv = document.createElement('canvas'); cv.width = U * 4; cv.height = U * 2; }
+  const small = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, U = small ? 256 : 512, list = readDk(str), rows = list.some((o) => o.f === 6) ? 3 : 2; // 底に貼ったときだけ、絵の下に欄を 1 段足す
+  if (!cv || cv.height !== U * rows) { cv = document.createElement('canvas'); cv.width = U * 4; cv.height = U * rows; }
   const x = cv.getContext('2d'), [cz, hl, hw, H] = box; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.lineJoin = 'round';
   // o: 1 枚、cell: 絵の中の [x, y, 幅]、(u, v): 面の中の位置 0〜1、(w, h): 面の大きさ m、mir: 進む向きが左
   const one = (o, cx, cy, cw, u, v, w, h, mir) => {
@@ -124,11 +124,12 @@ export function paintDecals(str, box, cv) {
     else { const t = o.tx || '文字'; x.scale(0.01, 0.01); x.font = FONT[o.fo].replace('1em', '100px'); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 14; if (o.o >= 0) x.strokeText(t, 0, 4); x.fillText(t, 0, 4); }
     x.restore();
   };
-  for (const o of readDk(str)) {
+  for (const o of list) {
     const X = o.x / 100, Y = o.y / 100, L = hl * 2, W = hw * 2, v = (H - Y) / H;
     if (o.f === 0 || o.f === 1) one(o, 0, 0, U * 2, (cz + hl - X) / L, v, L, H, true);
     if (o.f === 0 || o.f === 2) one(o, 0, U, U * 2, (X - cz + hl) / L, v, L, H, false);
     if (o.f === 3) one(o, U * 2, 0, U * 2, (X - cz + hl) / L, (hw - Y) / W, L, W, false);
+    if (o.f === 6) one(o, 0, U * 2, U * 2, (X - cz + hl) / L, (hw + Y) / W, L, W, false); // 下から見た向き
     if (o.f === 4) one(o, U * 2, U, U, (X + hw) / W, v, W, H, false);
     if (o.f === 5) one(o, U * 3, U, U, (hw - X) / W, v, W, H, false);
   }

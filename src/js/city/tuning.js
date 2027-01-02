@@ -284,9 +284,9 @@ export function applyMods(car, mods) {
     o.material[i] = car._winMat;
   }
   if (!full) return;
-  // 窓と、窓のあいだの柱にもステッカーを出す
+  // 窓と、窓のあいだの柱、底、グリルなど黒い部品にもステッカーを出す
+  const on = M.dk && car._dkT, pt = (mt) => { if (on && !mt.userData.pu) mt.userData.pu = patchPaint(mt, g, S); if (mt.userData.pu) setDecals(mt.userData.pu, on ? car._dkT : null, car._dkB, true); };
   if (gh && Array.isArray(gh.material)) {
-    const on = M.dk && car._dkT, pt = (mt) => { if (on && !mt.userData.pu) mt.userData.pu = patchPaint(mt, g, S); if (mt.userData.pu) setDecals(mt.userData.pu, on ? car._dkT : null, car._dkB, true); };
     if (car._winMat) pt(car._winMat);
     if (!gh.userData.trim) gh.userData.trim = gh.material[2];
     if (M.w === 9) gh.material[2] = model.paint; else if (on || M.fc >= 0) { if (!car._pilMat) car._pilMat = gh.userData.trim.clone(); car._pilMat.color.copy(gh.userData.trim.color); if (M.fc >= 0) car._pilMat.color.setHex(M.fc); pt(car._pilMat); gh.material[2] = car._pilMat; } else gh.material[2] = gh.userData.trim;
@@ -294,9 +294,9 @@ export function applyMods(car, mods) {
   if (gh && Array.isArray(gh.material)) gh.material[3] = M.fc >= 0 ? car._pilMat || (car._pilMat = new THREE.MeshStandardMaterial({ color: M.fc, roughness: 0.45, metalness: 0.2 })) : gh.material[0]; // 窓枠
   // 底と、グリルなど黒い部品
   {
-    const tint = (k, c, m0) => { if (!car[k]) car[k] = m0.clone(); car[k].color.setHex(c); return car[k]; }, bd = model.deform[0], tr = gh && gh.userData.trim;
-    if (Array.isArray(bd.material)) { if (!bd.userData.u0) bd.userData.u0 = bd.material[1]; bd.material[1] = M.uc >= 0 ? tint('_undMat', M.uc, bd.userData.u0) : bd.userData.u0; }
-    if (tr) for (const o of grp.children) if (o.material === tr || o.userData.tr) { o.userData.tr = true; o.material = M.gc >= 0 ? tint('_trMat', M.gc, tr) : tr; }
+    const tint = (k, c, m0) => { if (!car[k]) car[k] = m0.clone(); if (c >= 0) car[k].color.setHex(c); else car[k].color.copy(m0.color); pt(car[k]); return car[k]; }, bd = model.deform[0], tr = gh && gh.userData.trim;
+    if (Array.isArray(bd.material)) { if (!bd.userData.u0) bd.userData.u0 = bd.material[1]; bd.material[1] = on || M.uc >= 0 ? tint('_undMat', M.uc, bd.userData.u0) : bd.userData.u0; }
+    if (tr) for (const o of grp.children) if (o.material === tr || o.userData.tr) { o.userData.tr = true; if (on) bake(o); o.material = on || M.gc >= 0 ? tint('_trMat', M.gc, tr) : tr; }
   }
   // ナンバー
   for (const o of model.detail) if (o.userData.pm || o.material.name === 'plate') { o.userData.pm = o.userData.pm || o.material; if (!M.pl) o.material = o.userData.pm; else { if (!car._plateMat || car._plateMat.userData.t !== M.pl) { if (car._plateMat) { car._plateMat.map.dispose(); car._plateMat.dispose(); } car._plateMat = o.userData.pm.clone(); car._plateMat.map = plateTexture(M.pl); car._plateMat.userData.t = M.pl; } o.material = car._plateMat; } }
@@ -341,9 +341,11 @@ export function applyMods(car, mods) {
   }
 }
 // ステッカー: 1 枚の絵に焼いて、塗装（屋根だけ別の色にしたときは屋根にも）の中で貼る
+// 1 個だけの部品は自分の座標で作ってあるので、車の座標に直す（ステッカーの位置が合うように）
+function bake(o) { if (o.userData.merged) return; o.updateMatrix(); o.geometry.applyMatrix4(o.matrix); o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.userData.merged = true; }
 function decals(car, M, g, S) {
   const top = (g.truck ? g.boxH : g.yBelt + (g.roofH - g.yBelt) * (g.rack || g.taxi ? 1 : Math.max(1, M.rh / 100))), box = car._dkB = decalBox(g, S, top), key = M.dk ? M.dk + box.join() : '';
-  if (key !== (car._dkK || '')) { car._dkK = key; if (key) { if (car._dkT) { paintDecals(M.dk, box, car._dkT.image); car._dkT.needsUpdate = true; } else car._dkT = decalTexture(paintDecals(M.dk, box)); } }
+  if (key !== (car._dkK || '')) { car._dkK = key; if (key) { const cv = car._dkT && paintDecals(M.dk, box, car._dkT.image); if (cv && cv === car._dkT.image) car._dkT.needsUpdate = true; else if (cv) { car._dkT.dispose(); car._dkT = decalTexture(cv); } else car._dkT = decalTexture(paintDecals(M.dk, box)); } }
   setDecals(car._pu, M.dk ? car._dkT : null, box);
   if (M.rc >= 0 && car._roofMat) { const r = car._roofMat; if (M.dk && !r.userData.pu) r.userData.pu = patchPaint(r, g, S); if (r.userData.pu) setDecals(r.userData.pu, M.dk ? car._dkT : null, box); }
 }
