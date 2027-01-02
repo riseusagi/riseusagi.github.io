@@ -922,6 +922,7 @@ button.oc-item:hover { background: rgba(255,255,255,.12); }
 .oc-tb [data-m="car"] { display: none; }
 .oc-tb.driving [data-m="car"] { display: block; }
 .oc-tb.driving [data-m="foot"] { display: none; }
+.oc-tb.driving.nohorn [data-b="horn"] { display: none; }
 .oc-tb [data-m="tank"] { display: none; }
 .oc-tb.driving.tank [data-m="tank"] { display: block; }
 .oc-tb [data-m="air"] { display: none; }
