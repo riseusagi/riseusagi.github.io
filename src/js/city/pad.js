@@ -251,7 +251,7 @@ export class Pad {
     if (tn && T.length) { const i = T.findIndex((b) => b.classList.contains('on')); this.focus(null); this.at = null; T[(i + tn + T.length) % T.length].click(); return; }
     if (map) { // 地図: 左スティックで動かし、トリガーで拡大縮小、決定でまん中に目印
       const M = ui.bigMap, z = (dn(RT) ? 1 : 0) - (dn(LT) ? 1 : 0);
-      if (ls[2] || z) { const v = 700 * dt * (map.width / Math.max(1, map.clientWidth)) / M.scale; M.cx -= ls[0] * v; M.cz += ls[1] * v; if (z) M.scale = Math.max(0.014, Math.min(2.4, M.scale * Math.exp(z * dt * 1.8))); ui.drawBig(); if (ls[2]) this.focus(null), this.at = null; }
+      if (ls[2] || z) { const v = 700 * dt * (map.width / Math.max(1, map.clientWidth)) / M.scale; M.cx -= ls[0] * v; M.cz -= ls[1] * v; /* 地図は上が +z・右が -x */ if (z) M.scale = Math.max(0.014, Math.min(2.4, M.scale * Math.exp(z * dt * 1.8))); ui.drawBig(); if (ls[2]) this.focus(null), this.at = null; }
       this.cross(map);
       if (!this.f && hit(this.ok)) { const p = this.GM.places, w = p.waypoint, near = w && Math.hypot(w.x - M.cx, w.z - M.cz) * M.scale < 14; p.waypoint = near ? null : { x: M.cx, z: M.cz, col: 0xff5ad8, r: 4, label: '目印' }; ui._pinT = performance.now(); p.aim(); ui.drawBig(); return; }
       if (hit(X)) { const f = this.GM.focusPos(); M.cx = f.x; M.cz = f.z; ui.drawBig(); }
