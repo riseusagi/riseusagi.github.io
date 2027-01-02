@@ -488,9 +488,8 @@ void main(){
   function wasted(o = {}) {
     if (P.dead) return;
     P.dead = true; P.hp = 0;
-    // 乗り物の中で死んだ: 体は車の勢いを少しだけもらって飛ぶ（速すぎると遠くへ飛んでいくので上限つき）
-    const carV = P.car ? P.car.body.v.clone().multiplyScalar(0.35) : null;
-    if (carV && carV.length() > 14) carV.setLength(14);
+    // 乗り物の中で死んだ: 体は乗り物の勢いをほぼそのままもらって飛ぶ（速すぎると街の読みこみを追いこすので 40m/s まで）
+    const carV = P.car ? P.car.body.v.clone().multiplyScalar(0.9).clampLength(0, 40) : P.mech && P.mech.vel ? P.mech.vel.clone().clampLength(0, 40) : null, fell = !P.onGround || !!carV;
     if (P.car) { exitCar(true); }
     if (P.mech) exitMech(true);
     if (carV) P.vel.copy(carV);
@@ -503,7 +502,7 @@ void main(){
     if (push.lengthSq() < 1e-4) push.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); // 当たった向きがわからなければ後ろへ
     push.normalize().multiplyScalar(1.6 + Math.random() * 0.8);
     P.person.rag = {
-      ready: false, vel: new V(P.vel.x, Math.max(0, P.vel.y), P.vel.z), push,
+      ready: false, vel: new V(P.vel.x, fell ? P.vel.y : Math.max(0, P.vel.y), P.vel.z), push, // 空中なら落ちている速さも残す
       ground: (x, z, y) => floorAt(x, z, y),
       query: (a, b, c, d, e, f, cb) => chunks.queryStatics(a, b, c, d, e, f, cb),
       bodies: (a, b, c, d, e, f, cb) => { for (const x of world.bodies) if (x.max.x > a && x.min.x < d && x.max.y > b && x.min.y < e && x.max.z > c && x.min.z < f) cb(x); },
@@ -1451,7 +1450,7 @@ void main(){
     mechExitSpot(m, P.pos); P.vel.set(0, 0, 0);
     P.yaw = m.yaw; camS.yaw = m.yaw; camS.pitch = 0.18; camS.init = false;
     if (destroyed && m.isRaf && !P.dead && !GM.cheats.god) { // ラフレシアは逃げられない: 爆発でパイロットも死ぬ（体は操縦席の高さから落ちる）
-      P.pos.set(m.pos.x + Math.cos(m.yaw) * 19, m.pos.y + 32, m.pos.z - Math.sin(m.yaw) * 19); if (m.vel) P.vel.copy(m.vel).multiplyScalar(0.3).clampLength(0, 14); wasted();
+      P.pos.set(m.pos.x + Math.cos(m.yaw) * 19, m.pos.y + 32, m.pos.z - Math.sin(m.yaw) * 19); if (m.vel) P.vel.copy(m.vel).multiplyScalar(0.9).clampLength(0, 40); P.onGround = false; wasted();
     } else if (destroyed && !P.dead) { knockPlayer(new V(Math.cos(m.yaw), 0, -Math.sin(m.yaw)), 4, 1.6); GM.damagePlayer(25); }
     void force;
     doorSound();
@@ -3018,7 +3017,7 @@ void main(){
       if (!GM.scoped) crowd.add(P.person);
       // 死んでいる: カメラは崩れた体（骨盤）を追う
       const rg = P.person.rag;
-      if (rg && rg.ready) { P.pos.x = rg.p[0].x; P.pos.z = rg.p[0].z; P.vel.x = P.vel.z = 0; }
+      if (rg && rg.ready) { P.pos.x = rg.p[0].x; P.pos.z = rg.p[0].z; P.pos.y = rg.p[0].y - 0.12 - 0.83 * Math.max(0, 1 - rg.t / 0.6); P.vel.set(0, 0, 0); } // 高さも追う（立った姿勢の腰 → 倒れた腰へなめらかに）
     }
     else if (P.mech && P.mech.isRaf && !P.mech.view) { // ラフレシア: てっぺんの緑のガラスの中に座っている
       const ps = P.person; P.mech.seat(_p, false);

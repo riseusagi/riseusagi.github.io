@@ -53,15 +53,20 @@ function dist(R, a, b, L, k, mode) {
   A.addScaledVector(_v, f); B.addScaledVector(_v, -f);
 }
 
+// 空気抵抗（1m 進むごとに減る割合。人の終端速度 約 55m/s に合わせる）・地面とのこすれやすさ
+const DRAG = 0.0032, MU = 0.55, _bv = new THREE.Vector3();
 // 1 ステップ（固定 1/60 秒）
 function step(R, dt) {
   const P = R.p, Q = R.q, g = 9.81 * dt * dt;
+  // 体全体の動き。空気抵抗はこれに速さの 2 乗でかけ（遅いときはほとんど減らない）、手足のばたつきは別に少しずつ静める
+  _bv.set(0, 0, 0); for (let i = 0; i < P.length; i++) { _bv.x += P[i].x - Q[i].x; _bv.y += P[i].y - Q[i].y; _bv.z += P[i].z - Q[i].z; }
+  _bv.multiplyScalar(1 / P.length); const air = Math.max(0.9, 1 - DRAG * _bv.length());
   for (let i = 0; i < P.length; i++) {
-    const p = P[i], q = Q[i];
-    const vx = (p.x - q.x) * 0.995, vy = (p.y - q.y) * 0.995, vz = (p.z - q.z) * 0.995;
+    const p = P[i], q = Q[i], x = p.x - q.x - _bv.x, y = p.y - q.y - _bv.y, z = p.z - q.z - _bv.z;
     q.copy(p);
-    p.x += vx; p.y += vy - g; p.z += vz;
+    p.x += _bv.x * air + x * 0.995; p.y += _bv.y * air + y * 0.995 - g; p.z += _bv.z * air + z * 0.995;
   }
+  _bv.multiplyScalar(air); _bv.y -= g; // 関節の摩擦は、これに対してだけかける
   // 当たる箱（建物・柱など）を集める
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
@@ -105,7 +110,9 @@ const MAXMOVE = 0.01, TAU = Math.PI * 2;
 function nudge(P, Q, i, v, k) {
   const l = v.length() * k; if (l < 1e-6) return;
   const s = Math.min(k, MAXMOVE / (v.length() || 1));
-  _m.copy(v).multiplyScalar(s); P[i].add(_m); Q[i].lerp(P[i], 0.15); // 関節の摩擦（直している点の速さを少し落とす）
+  _m.copy(v).multiplyScalar(s); P[i].add(_m);
+  // 関節の摩擦: 体全体の動きに対するずれだけを減らす（世界に対して減らすと、飛んでいる体が空中で失速する）
+  _m.subVectors(P[i], Q[i]).lerp(_bv, 0.15); Q[i].subVectors(P[i], _m);
 }
 // 子の点を、関節からの向きを直した位置へ寄せる（長さは今のまま）
 function aim(P, Q, j, c, x, y, z) {
@@ -226,10 +233,10 @@ function collide(R, S) {
       p.x += (ex * a0.x + ez * a2.x) * push; p.z += (ex * a0.z + ez * a2.z) * push;
     }
     if (p.y < floor + r) {
-      p.y = floor + r;
-      // 地面のまさつ
-      const q = Q[i];
-      q.x = p.x - (p.x - q.x) * 0.55; q.z = p.z - (p.z - q.z) * 0.55;
+      const up = floor + r - p.y; p.y = floor + r;
+      // 地面のまさつ: 押しつける強さ（めりこみを直した量）に比例して止まる。速ければ滑って転がり、ほとんど止まったら動かない
+      const q = Q[i], tx = p.x - q.x, tz = p.z - q.z, t = Math.hypot(tx, tz), k = t < 0.004 ? 0.55 : Math.max(0, 1 - MU * up / t);
+      q.x = p.x - tx * k; q.z = p.z - tz * k;
       if (q.y < p.y) q.y = p.y - (p.y - q.y) * 0.3;
     }
   }
