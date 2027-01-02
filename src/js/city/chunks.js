@@ -835,8 +835,41 @@ export class ChunkManager {
         else if (info.type === 2) this.midrise(ch, info, B, ir);
         else this.suburb(ch, info, B, ir);
     }
+    this.railCut(B);
     if (shop) shopSigns(B, shop, b, makeStatic);
     setShop(null);
+  }
+  // 高架線が道から離れて街区を横切る所（bores.js の曲がり）: 線路にかかる建物と木を丸ごと取り除く
+  // 建てたあとに取るので、乱数の順番が変わらず、ほかの建物はそのまま
+  railCut(B) {
+    const M = 7.5, all = B.statics.filter((s) => s.building && !s.deco), hit = new Set(); // M: 線路の中心から建物まであける幅
+    const local = (s, x, z) => { const dx = x - s.c.x, dz = z - s.c.z; return [Math.abs(dx * s.ax[0].x + dz * s.ax[0].z) - s.h[0], Math.abs(dx * s.ax[2].x + dz * s.ax[2].z) - s.h[2]]; };
+    const inside = (s, x, z, e) => { const q = local(s, x, z); return q[0] < e && q[1] < e; };
+    for (const s of all) {
+      const nx = Math.max(1, Math.ceil(s.h[0] / 3)), nz = Math.max(1, Math.ceil(s.h[2] / 3));
+      for (let i = -nx; i <= nx && !hit.has(s); i++) for (let k = -nz; k <= nz; k++) {
+        const u = s.h[0] * i / nx, v = s.h[2] * k / nz;
+        if (railClear(s.c.x + s.ax[0].x * u + s.ax[2].x * v, s.c.z + s.ax[0].z * u + s.ax[2].z * v, M)) { hit.add(s); break; }
+      }
+    }
+    for (const k of Object.keys(B.trees)) if (B.trees[k].some((t) => railClear(t.x, t.z, 7))) B.trees[k] = B.trees[k].filter((t) => !railClear(t.x, t.z, 7));
+    if (B.statics.some((s) => s.tree && railClear(s.c.x, s.c.z, 7))) B.statics = B.statics.filter((s) => !(s.tree && railClear(s.c.x, s.c.z, 7)));
+    if (!hit.size) return;
+    for (let n = -1; n !== hit.size;) { n = hit.size; for (const s of all) if (!hit.has(s)) for (const h of hit) if (inside(h, s.c.x, s.c.z, 0) || inside(s, h.c.x, h.c.z, 0)) { hit.add(s); break; } } // 低層部と塔は一緒に
+    const keep = all.filter((s) => !hit.has(s)), gone = (x, z, ix = x, iz = z) => { for (const s of hit) if (inside(s, ix, iz, 0)) return true; for (const s of keep) if (inside(s, x, z, 0.06)) return false; for (const s of hit) if (inside(s, x, z, 2.2)) return true; return false; };
+    for (const m of [B.bld, B.neon, B.walk]) { // walk: 階の間の帯・屋上の縁も入っている（地面の面は残す）
+      const I = m.idx, P = m.p, o = [];
+      for (let q = 0; q < I.length; q += 3) {
+        const a = I[q] * 3, c = I[q + 1] * 3, d = I[q + 2] * 3;
+        // 面の 0.5m 内側の点で、どの建物の物かを決める（隣とくっついた壁・はみ出した屋上の縁）
+        const x = (P[a] + P[c] + P[d]) / 3 + m.ox, z = (P[a + 2] + P[c + 2] + P[d + 2]) / 3 + m.oz;
+        if (m === B.walk && Math.min(P[a + 1], P[c + 1], P[d + 1]) < smoothHeightAt(x, z) + CURB + 0.5) { o.push(I[q], I[q + 1], I[q + 2]); continue; }
+        if (!gone(x, z, x - m.n[a] * 0.5, z - m.n[a + 2] * 0.5)) o.push(I[q], I[q + 1], I[q + 2]);
+      }
+      m.idx = o;
+    }
+    B.statics = B.statics.filter((s) => !hit.has(s) && !((s.building || s.deco) && gone(s.c.x, s.c.z)));
+    B.ladders = B.ladders.filter((l) => !gone(l.x, l.z));
   }
 
   // ------------------------------------------------------------ 歩道橋・展望台（形は walkways.js）。材質は道路の橋と同じ

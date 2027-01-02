@@ -53,8 +53,10 @@ function dist(R, a, b, L, k, mode) {
   A.addScaledVector(_v, f); B.addScaledVector(_v, -f);
 }
 
+// 転がり: 体の厚み（地面に当たる所から体の中心までの高さ）と、回る速さの上限（1 秒あたりのラジアン）
+const ROLL = 0.6, WMAX = 14, _om = new THREE.Vector3(), _tq = new THREE.Vector3(), _cm = new THREE.Vector3(); let _rl = 0;
 // 空気抵抗（1m 進むごとに減る割合。人の終端速度 約 55m/s に合わせる）・地面とのこすれやすさ
-const DRAG = 0.0032, MU = 0.55, _bv = new THREE.Vector3();
+const DRAG = 0.0032, MU = 1.1, _bv = new THREE.Vector3();
 // 1 ステップ（固定 1/60 秒）
 function step(R, dt) {
   const P = R.p, Q = R.q, g = 9.81 * dt * dt;
@@ -88,6 +90,7 @@ function step(R, dt) {
       if (inside) { (R.skip || (R.skip = new Set())).add(B[k]); B.splice(k, 1); }
     }
   }
+  spin(P, Q); _tq.set(0, 0, 0);
   for (let it = 0; it < 8; it++) {
     for (const c of R.C) dist(R, c[0], c[1], c[2], c[3], 0);
     for (const c of R.MIN) dist(R, c[0], c[1], c[2], 1, 1);
@@ -96,6 +99,22 @@ function step(R, dt) {
     collide(R, S);
     if (B.length) collideBodies(R, B, dt);
   }
+  // 地面の摩擦が体を回す（つんのめって転がる）。速さに見合うだけ回ると、それ以上は摩擦で止められない
+  const tl = _tq.length();
+  if (tl > 1e-6) {
+    _tq.divideScalar(tl); _cm.set(0, 0, 0); for (const p of P) _cm.add(p); _cm.divideScalar(P.length);
+    let I = 0; for (const p of P) I += _v.subVectors(p, _cm).cross(_tq).lengthSq() + 0.01;
+    const w0 = _om.dot(_tq), w = Math.max(0, Math.min(tl / I, WMAX * dt - w0));
+    for (let i = 0; i < P.length; i++) Q[i].sub(_v.subVectors(P[i], _cm).cross(_tq).multiplyScalar(-w));
+  }
+}
+// 体全体の回る速さ（1 ステップあたりのラジアン）を _om へ
+function spin(P, Q) {
+  _cm.set(0, 0, 0); for (const p of P) _cm.add(p); _cm.divideScalar(P.length);
+  _om.set(0, 0, 0); let I = 0;
+  for (let i = 0; i < P.length; i++) { _v.subVectors(P[i], _cm); _o.subVectors(P[i], Q[i]).sub(_bv); I += _v.lengthSq(); _om.add(_v.cross(_o)); }
+  _om.multiplyScalar(1.5 / (I || 1));
+  _rl = ROLL * Math.max(0, Math.min(1, (Math.hypot(_bv.x, _bv.z) - 0.01) / 0.03)); // ほとんど止まったら（秒速 0.6m 以下）転がさない
 }
 
 // ---- 関節の可動域（広め）。胴の向き（TX 左・TY 上・TZ 前）を基準にする
@@ -235,8 +254,12 @@ function collide(R, S) {
     if (p.y < floor + r) {
       const up = floor + r - p.y; p.y = floor + r;
       // 地面のまさつ: 押しつける強さ（めりこみを直した量）に比例して止まる。速ければ滑って転がり、ほとんど止まったら動かない
-      const q = Q[i], tx = p.x - q.x, tz = p.z - q.z, t = Math.hypot(tx, tz), k = t < 0.004 ? 0.55 : Math.max(0, 1 - MU * up / t);
-      q.x = p.x - tx * k; q.z = p.z - tz * k;
+      const q = Q[i], vx = p.x - q.x, vz = p.z - q.z;
+      if (Math.hypot(vx, vz) < 0.004) { q.x = p.x - vx * 0.55; q.z = p.z - vz * 0.55; } else {
+        // 地面とこすれる速さ = 進む速さ − 転がる分
+        const tx = vx + _om.z * _rl, tz = vz - _om.x * _rl, t = Math.hypot(tx, tz) || 1e-6, k = Math.min(1, MU * up / t);
+        q.x += tx * k; q.z += tz * k; _tq.x += tz * k * _rl; _tq.z -= tx * k * _rl;
+      }
       if (q.y < p.y) q.y = p.y - (p.y - q.y) * 0.3;
     }
   }

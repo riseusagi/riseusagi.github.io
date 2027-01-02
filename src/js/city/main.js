@@ -605,6 +605,7 @@ void main(){
     if (P.mech) exitMech(true);
     if (GM.rail) { GM.rail.ride = null; GM.rail.under = null; }
     if (GM.airways) GM.airways.ride = null;
+    P.ride = P.msr = null; // 車の屋根・モビルスーツに乗っていた（はねられて乗り上げた）なら離す。残すと次のフレームで元の車の上へ引き戻される
     P.pos.set(x, heightAt(x, z) + 0.05, z); P.vel.set(0, 0, 0);
     const t0 = performance.now();
     while (chunks.update(x, z, 30) > 0 && performance.now() - t0 < 800) { /* 生成 */ }
