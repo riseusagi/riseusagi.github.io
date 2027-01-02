@@ -79,6 +79,7 @@ import { HeavyJobs } from './heavyjobs.js';
 import { UI } from './ui.js';
 import { Pad } from './pad.js';
 import { Keybind } from './keybind.js';
+import { Rumble } from './rumble.js';
 import { applyMods, applyFinish, cleanMods, syncGlow, packMods } from './tuning.js';
 
 const V = THREE.Vector3;
@@ -1743,7 +1744,7 @@ void main(){
   const pressed = new Set(); // このフレームで押されたキー
   const active = () => started && visible && !GM.paused;
   const pad = GM.pad = new Pad(GM, box, ui, {
-    pressed, wheel, act: actW, canWheel: () => canWheel(), next: (d) => cycleWeapon(d), started: () => started, scoped: () => !!GM.scoped, shake: () => camS.shake,
+    pressed, wheel, act: actW, canWheel: () => canWheel(), next: (d) => cycleWeapon(d), started: () => started, scoped: () => !!GM.scoped,
     mode: () => (photo.on ? 'photo' : freeCam ? 'free' : P.pass ? 'pass' : P.car ? 'car' : P.mech ? (P.mech.isRaf ? 'raf' : 'mech') : 'foot'),
     radio: () => { if (hasRadio(P.car) || passRadio()) radio.toggle(); },
     zoom: (d) => { const f = Math.exp(d * 0.16); if (photo.on) photo.dist = clamp(photo.dist * f, 1.5, 14); else if (P.car) { camState.zoom *= f; if (camState.zoom > 2.2) camState.zoom = 0.6; } else if (GM.scoped) camS.scopeF = clamp(camS.scopeF * f, 4, 30); },
@@ -1753,6 +1754,7 @@ void main(){
       else { const a = GM.scoped ? camS.scopeF / 62 : P.aim ? 0.5 : 1; camS.yaw -= x * a; camS.pitch = clamp(camS.pitch + y * a, -1.55, 1.55); }
     },
   });
+  const rum = GM.rum = new Rumble(GM, { audio, arms, shake: () => camS.shake }); // コントローラーの振動
   const kb = GM.kb = new Keybind(GM, ui, () => (photo.on ? 'photo' : freeCam ? 'free' : P.pass ? 'pass' : P.car ? 'car' : P.mech ? (P.mech.isRaf ? 'raf' : 'mech') : 'foot')); // キーボードの割り当て
   ui.relabel = () => { photo.keysText(pad); ui._pt = ui._ht = undefined; helpV = undefined; };
   addEventListener('keydown', (e) => {
@@ -2730,7 +2732,7 @@ void main(){
     frameNo++;
     if (started) autoRes(dt);
     dt = Math.min(dt, 0.1);
-    if (visible) pad.poll(dt);
+    if (visible) { pad.poll(dt); rum.tick(dt, pad); }
     if (GM.cheats.slow && started) dt *= 0.4;
     if (started) { const dr = P.pass && net.on ? net.remotes.get(P.pass.id) : null; radio.update(dt, !P.dead && (hasRadio(P.car) || !!(dr && dr.st && dr.st.ra)), !visible || (GM.paused && !(ui.isOpen && ui.phoneTab)), CS.opt.volume); } // 助手席は運転している人のラジオがオンなら。スマホを開いていても流れたまま
     // 一時停止: ひとりのときは世界を止める。オンラインのときは止めない（メニュー・スマホを開いているあいだも世界は動き、

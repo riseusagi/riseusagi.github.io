@@ -60,7 +60,7 @@ export class Pad {
   constructor(GM, box, ui, api) {
     this.GM = GM; this.box = box; this.ui = ui; this.api = api;
     this.on = false; this.x = this.y = this.mag = 0; this.lt = this.rt = 0; this.keys = new Set(); this.l = this.r = false;
-    this.was = []; this.block = new Set(); this.md = ''; this.style = 'xbox'; this.one = ''; this.lat = {}; this.rep = {}; this.sh = 0; this.told = false;
+    this.was = []; this.block = new Set(); this.md = ''; this.style = 'xbox'; this.one = ''; this.lat = {}; this.rep = {}; this.told = false;
     this.recs = new Map(); this.cur = null; this.busy = 9; this.gone = 0;
     const off = (e) => { if (this.on && e.isTrusted !== false && !(e.type === 'keydown' && this.busy < 0.4)) this.set(false); }; // コントローラーを動かしている最中に混ざったキーの信号では切り替えない
     addEventListener('keydown', off); box.addEventListener('pointerdown', off, true);
@@ -166,12 +166,13 @@ export class Pad {
   }
   // 毎フレームの最初に呼ぶ（dt は本当の時間）
   poll(dt) {
+    this.live = false; this.devs = null;
     const L = navigator.getGamepads ? navigator.getGamepads() : [], g = this.pick(L, dt);
     if (g) this.gone = 0; else if (this.on && (this.gone += dt) < 0.3 && !this.cap) return; // 一瞬だけ見えなくなったときは、今の入力のまま待つ
     this.seen = !!g; if (this.cap && (!g || !this.cap.el.isConnected)) this.endCap();
     if (!g) { if (this.on) this.set(false); return; }
     const jl = [...L].find((p) => p && p.connected && hand(p) === 'L'), jr = [...L].find((p) => p && p.connected && hand(p) === 'R'), pair = hand(g) && jl && jr ? [jl, jr] : null;
-    this.detect(g, pair);
+    this.detect(g, pair); this.devs = pair || [g];
     const menu = !this.api.started() || this.GM.paused, { V, ax } = this.read(g, pair, menu && !this.cap, this.cap ? this.cap.m : this.api.mode(), this.twins), FULL = this.style === 'nin' ? 0.85 : 0.94; // Joy-Con は端まで倒しても 1 に届かないことがある
     const st = (i) => { const x = ax[i], y = ax[i + 1], m = Math.hypot(x, y), k = m < DEAD ? 0 : Math.min(1, (m - DEAD) / (FULL - DEAD)) / m; return [x * k, y * k, m < DEAD ? 0 : Math.min(1, (m - DEAD) / (FULL - DEAD))]; };
     const ls = st(0), rs = st(2), val = (i) => V[i];
@@ -191,10 +192,7 @@ export class Pad {
     this.idle();
     if (menu) { this.endWheels(true); this.menu(dt, ls, rs, dn, hit); this.was = now; return; }
     this.game(dt, md, ls, rs, dn, hit, up, val); this.was = now;
-    // 振動: 画面の揺れが強まった瞬間
-    const s = this.api.shake(), H = g.vibrationActuator;
-    if (s > this.sh + 0.12 && H && H.playEffect && this.GM.CS.opt.padVib !== '0') H.playEffect('dual-rumble', { duration: 90 + Math.min(1, s) * 260, strongMagnitude: Math.min(1, s * 0.8), weakMagnitude: Math.min(1, s * 0.5) }).catch(() => {});
-    this.sh = s;
+    this.live = true; // 振動は rumble.js
   }
   endWheels(cancel) { for (const w of [this.api.wheel, this.api.act]) if (w.padDown) { w.padDown = false; w.release(cancel || !this.api.canWheel()); } }
   game(dt, md, ls, rs, dn, hit, up, val) {

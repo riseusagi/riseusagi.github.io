@@ -707,7 +707,7 @@ export class UI {
       <h4>コントローラーの視点の感度</h4><input type="range" min="30" max="250" value="${Math.round((O.padSens ?? 1) * 100)}" data-psens>
       <h4>コントローラーの視点の上下</h4>${seg('padInv', [['0', 'ふつう'], ['1', '逆にする']])}
       <h4>コントローラーのボタンの表示</h4>${seg('padSty', [['auto', '自動'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['nin', '任天堂']])}
-      <h4>コントローラーの振動</h4>${seg('padVib', [['1', 'あり'], ['0', 'なし']])}
+      <h4>コントローラーの振動</h4>${seg('padVib', [['0', 'なし'], ['0.5', '弱い'], ['1', 'ふつう'], ['1.5', '強い']])}
       <h4>チートコード</h4>${CHEAT_FORM}
       <h4>操作と割り当て（キーボード・コントローラー）</h4>
       <table class="oc-keys"><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr><tr><td>1〜7 / マウスホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr>
@@ -726,7 +726,7 @@ export class UI {
       this.qdOpen = true; GM.applyOpt(); GM.save(); this.openPhone('opt');
     }; }));
     const qr = body.querySelector('[data-qreset]'); if (qr) qr.onclick = () => { delete O[GM.qcKey]; GM.applyOpt(); GM.save(); this.openPhone('opt'); };
-    body.querySelectorAll('.oc-seg[data-k]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
+    body.querySelectorAll('.oc-seg[data-k]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => { b.onclick = () => { const k = sg.dataset.k; O[k] = k === 'density' ? Number(b.dataset.v) : b.dataset.v; if (k === 'padVib') GM.rum.demo(); GM.applyOpt(); GM.save(); this.openPhone('opt'); }; }));
     body.querySelector('[data-vol]').oninput = (ev) => { O.volume = Number(ev.target.value) / 100; GM.applyOpt(); GM.save(); };
     body.querySelector('[data-rvol]').oninput = (ev) => GM.radio.setVol(Number(ev.target.value) / 100);
     GM.pad.mount(body.querySelector('[data-padt]'));
