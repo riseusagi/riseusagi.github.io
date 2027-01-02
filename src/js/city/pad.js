@@ -178,13 +178,14 @@ export class Pad {
     const now = []; for (let i = 0; i < 16; i++) now[i] = val(i) > (i === LT || i === RT ? 0.25 : 0.5);
     if (document.hidden) { this.idle(); this.was = now; return; }
     if (this.cap) { this.capture(dt, now); this.was = now; return; }
+    const first = !this.on; // この 1 コマでコントローラーに切り替わった
     if (!this.on && (ls[2] > 0.3 || rs[2] > 0.3 || now.some((v, i) => v && !this.was[i]))) {
       this.set(true); if (!this.told && this.api.started()) { this.told = true; this.ui.toast('コントローラーで操作中。ボタンの一覧はスマホの「設定」にあります', 4); }
     }
     if (!this.on) { this.was = now; return; }
     const md = menu ? 'menu' : this.api.mode();
     // 場面が変わったとき、押したままのボタンは離すまで効かせない（アクセルを踏んだまま降りて撃つ、など）
-    if (md !== this.md) { this.md = md; for (let i = 0; i < 16; i++) if (now[i]) this.block.add(i); this.ui.relabel(); }
+    if (md !== this.md) { this.md = md; for (let i = 0; i < 16; i++) if (now[i] && (menu || !first || this.was[i])) this.block.add(i); /* 切り替わる最初の 1 押しは捨てない */ this.ui.relabel(); }
     for (const i of this.block) if (!now[i]) this.block.delete(i);
     const dn = (i) => now[i] && !this.block.has(i), hit = (i) => dn(i) && !this.was[i], up = (i) => !now[i] && this.was[i];
     this.idle();

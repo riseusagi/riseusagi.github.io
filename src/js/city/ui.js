@@ -709,11 +709,11 @@ export class UI {
       <h4>コントローラーのボタンの表示</h4>${seg('padSty', [['auto', '自動'], ['xbox', 'Xbox'], ['ps', 'PlayStation'], ['nin', '任天堂']])}
       <h4>コントローラーの振動</h4>${seg('padVib', [['1', 'あり'], ['0', 'なし']])}
       <h4>チートコード</h4>${CHEAT_FORM}
-      <h4>操作</h4>
+      <h4>操作と割り当て（キーボード・コントローラー）</h4>
       <table class="oc-keys"><tr><td>マウス</td><td>視点。左クリック 攻撃・撃つ、右クリック 構える</td></tr><tr><td>1〜7 / マウスホイール</td><td>武器を変える（スナイパーのスコープ中は倍率）</td></tr>
       <tr><td>Tab / M</td><td>スマホ（地図・仕事）</td></tr><tr><td>Esc</td><td>一時停止</td></tr></table>
-      <details class="oc-qd oc-padk" data-kbd${GM.pad.on || GM.touch ? '' : ' open'}><summary>キーボードの操作と割り当て</summary><div data-kbt></div></details>
-      <details class="oc-qd oc-padk"${GM.pad.on ? ' open' : ''}><summary>コントローラーの操作と割り当て</summary><div data-padt></div></details>
+      <details class="oc-qd oc-padk" data-kbd><summary>キーボードの操作と割り当て（キーを変えられる）</summary><div data-kbt></div></details>
+      <details class="oc-qd oc-padk"><summary>コントローラーの操作と割り当て（ボタンを変えられる）</summary><div data-padt></div></details>
       <div class="oc-row"><button type="button" data-unstuck>近くの歩道に戻る</button><button type="button" data-start${GM.police.level > 0 ? ' class="off" title="手配中は使えない"' : ''}>初期位置に戻る${GM.police.level > 0 ? '（手配中は不可）' : ''}</button><button type="button" data-time>時間を進める（+3 時間）</button></div>`;
     body.querySelector('[data-preset]').querySelectorAll('button[data-v]').forEach((b) => { b.onclick = () => { O[GM.qKey] = b.dataset.v; delete O[GM.qcKey]; delete O.aq; GM.applyOpt(); GM.save(); this.openPhone('opt'); }; });
     const qd = body.querySelector('.oc-qd'); qd.ontoggle = () => { this.qdOpen = qd.open; };
