@@ -4,7 +4,7 @@ import { HOLE, cabin } from './opencab.js';
 import * as THREE from 'three';
 import { patchPaint, setPattern, setDecals, buildParts, wheelDesign, plateTexture, neonTexture } from './tuneparts.js';
 import { tunable, reshape } from './carshape.js';
-import { PA_YEN, DK_YEN, cleanPa, cleanDk, changed, buildFree, paintDecals, decalTexture, decalBox } from './carfree.js';
+import { PA_YEN, DK_YEN, PO_YEN, cleanPa, cleanDk, cleanPo, changed, buildFree, paintDecals, decalTexture, decalBox, hasMer, buildPartDecals, linkCond, readDk, writeDk } from './carfree.js';
 
 // 初めの値。mm・me・mr: 自分で決める PBR の MER（メタリック・発光・粗さ 0〜100）で、-1 なら仕上げ（f）のまま。色は -1 が「なし・元のまま」
 export const MOD_DEF = {
@@ -13,7 +13,7 @@ export const MOD_DEF = {
   // セッティング（スライダー）
   hf: 0, hr: 0, sk: 100, dm: 100, rl: 100, gx: 100, bb: 0, gf: 100, gb: 100, df: 0, sa: 100, tc: 1, ab: 1, ca: 1,
   // 車体の形（%）・自由に置いた部品・ステッカー（carfree.js の文字列）
-  bl: 100, bw: 100, bh: 100, xf: 100, xr: 100, xn: 100, xe: 100, xh: 100, xt: 100, xc: 100, hb: 0, xp: 0, xl: 100, xb: 100, xd: 100, xg: 100, xm: 100, xo: 100, xs: 100, as: 100, hs: 100, rs: 100, pa: '', dk: '',
+  bl: 100, bw: 100, bh: 100, xf: 100, xr: 100, xn: 100, xe: 100, xh: 100, xt: 100, xc: 100, hb: 0, xp: 0, xl: 100, xb: 100, xd: 100, xg: 100, xm: 100, xo: 100, xs: 100, as: 100, hs: 100, rs: 100, pa: '', dk: '', hp: '',
   // 塗装
   f: 0, mm: -1, me: -1, mr: -1, pt: 0, pc: 0xffffff, ps: 100, rc: -1, pe: -1,
   // 外装
@@ -45,7 +45,7 @@ export function cleanMods(o) {
   const m = { ...MOD_DEF };
   for (const [k, [a, b]] of Object.entries(RANGE)) { if (o[k] === undefined || o[k] === null) continue; const v = Number(o[k]); if (Number.isFinite(v)) m[k] = Math.max(a, Math.min(b, Math.round(v))); }
   if (m.mm < 0 || m.me < 0 || m.mr < 0) m.mm = m.me = m.mr = -1; // MER は 3 つそろって使う
-  m.pl = cleanPlate(o.pl); m.pa = cleanPa(o.pa); m.dk = cleanDk(o.dk);
+  m.pl = cleanPlate(o.pl); m.pa = cleanPa(o.pa); m.dk = cleanDk(o.dk); m.hp = cleanPo(o.hp);
   return isDefault(m) ? null : m;
 }
 export function isDefault(m) { return !m || KEYS.every((k) => m[k] === MOD_DEF[k]); }
@@ -58,7 +58,7 @@ export function packMods(m) { if (!m) return null; const o = {}; for (const k of
 const SW = (t, k) => ({ k, t, o: [[1, 'あり', 0], [0, 'なし', 0]] });
 const Z = (k, t, a, b, f) => ({ k, t, r: [a, b, 2], p: 1500, u: '%', ...(f ? { if: f } : null) });
 // 元から付いていて、外せる物: [番号（hb のビット）, 名前, 出す条件]。番号は carmodel.js・funcars.js・blinker.js と同じ
-const GONE = [[0, 'ナンバー（前）'], [1, 'ナンバー（後ろ）'], [2, 'グリル'], [3, '前の下の開口部'], [4, 'ヘッドライト'], [5, 'テールランプ'], [6, 'バックランプ'], [13, 'ウィンカー'], [7, 'ミラー'], [8, 'マフラー'],
+export const GONE = [[0, 'ナンバー（前）'], [1, 'ナンバー（後ろ）'], [2, 'グリル'], [3, '前の下の開口部'], [4, 'ヘッドライト'], [5, 'テールランプ'], [6, 'バックランプ'], [13, 'ウィンカー'], [7, 'ミラー'], [8, 'マフラー'],
   [9, '元のスポイラー', (g) => g.spoiler], [10, '元のボンネットの吸気口', (g) => g.scoop], [11, '屋根のレール', (g) => g.rack], [12, '屋根の表示灯', (g) => g.taxi], [14, 'ロケットの羽', (g, sp) => sp.rocket]];
 export const SHOP = {
   form: [
@@ -162,7 +162,7 @@ export function modCost(from, to) {
     else if (B[k] !== MOD_DEF[k]) y += R.c || R.p || R.text || 0;
   }
   if (A.mm !== B.mm || A.me !== B.me || A.mr !== B.mr) { n++; if (B.mm >= 0) y += 1500; }
-  for (const [k, p] of [['pa', PA_YEN], ['dk', DK_YEN]]) if ((A[k] || '') !== (B[k] || '')) { n++; y += p * changed(A[k], B[k]); }
+  for (const [k, p] of [['pa', PA_YEN], ['dk', DK_YEN], ['hp', PO_YEN]]) if ((A[k] || '') !== (B[k] || '')) { n++; const f = k === 'dk' ? (s) => writeDk(readDk(s).map((o) => ({ ...o, p: o.p ? 1 : 0 }))) : (s) => s; y += p * changed(f(A[k]), f(B[k])); } // 部品を外して番号がずれただけの分は数えない
   return { n, yen: y };
 }
 // 見た目をおまかせで決める（性能・セッティングはそのまま）
@@ -285,7 +285,7 @@ export function applyMods(car, mods) {
   }
   if (!full) return;
   // 窓と、窓のあいだの柱、底、グリルなど黒い部品にもステッカーを出す
-  const on = M.dk && car._dkT, pt = (mt) => { if (on && !mt.userData.pu) mt.userData.pu = patchPaint(mt, g, S); if (mt.userData.pu) setDecals(mt.userData.pu, on ? car._dkT : null, car._dkB, true); };
+  const on = M.dk && car._dkT, pt = (mt) => { if (on && !mt.userData.pu) mt.userData.pu = patchPaint(mt, g, S); if (mt.userData.pu) setDecals(mt.userData.pu, on ? car._dkT : null, car._dkB, true, car._dmT); };
   if (gh && Array.isArray(gh.material)) {
     if (car._winMat) pt(car._winMat);
     if (!gh.userData.trim) gh.userData.trim = gh.material[2];
@@ -324,7 +324,7 @@ export function applyMods(car, mods) {
   // 外装の部品
   if (m) for (const o of buildParts(M, g, S, model.paint)) add(o);
   if (M.w === 8 && gh) for (const o of cabin(M, g, S, gh)) add(o); // 窓なし: 車内
-  if (M.pa) for (const o of buildFree(M.pa, model.paint)) add(o);
+  if (M.pa) { const L = buildFree(M.pa, model.paint); if (M.dk) L.push(...buildPartDecals(M.pa, M.dk)); for (const o of L) add(o); linkCond(car, M.pa, L, model.paint); }
   // ネオン（車の下の光。光源は使わない＝軽い）
   if (M.n >= 0) {
     const w0 = car.wheels && car.wheels[0], gy = w0 ? w0.y - w0.rest * 0.55 + car.cgH - w0.R : 0;
@@ -345,18 +345,18 @@ export function applyMods(car, mods) {
 function bake(o) { if (o.userData.merged) return; o.updateMatrix(); o.geometry.applyMatrix4(o.matrix); o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.userData.merged = true; }
 function decals(car, M, g, S) {
   const top = (g.truck ? g.boxH : g.yBelt + (g.roofH - g.yBelt) * (g.rack || g.taxi ? 1 : Math.max(1, M.rh / 100))), box = car._dkB = decalBox(g, S, top), key = M.dk ? M.dk + box.join() : '';
-  if (key !== (car._dkK || '')) { car._dkK = key; if (key) { const cv = car._dkT && paintDecals(M.dk, box, car._dkT.image); if (cv && cv === car._dkT.image) car._dkT.needsUpdate = true; else if (cv) { car._dkT.dispose(); car._dkT = decalTexture(cv); } else car._dkT = decalTexture(paintDecals(M.dk, box)); } }
-  setDecals(car._pu, M.dk ? car._dkT : null, box);
-  if (M.rc >= 0 && car._roofMat) { const r = car._roofMat; if (M.dk && !r.userData.pu) r.userData.pu = patchPaint(r, g, S); if (r.userData.pu) setDecals(r.userData.pu, M.dk ? car._dkT : null, box); }
+  if (key !== (car._dkK || '')) { car._dkK = key; if (car._dmT) { car._dmT.dispose(); car._dmT = null; } if (key && hasMer(M.dk)) car._dmT = decalTexture(paintDecals(M.dk, box, null, true), true); if (key) { const cv = car._dkT && paintDecals(M.dk, box, car._dkT.image); if (cv && cv === car._dkT.image) car._dkT.needsUpdate = true; else if (cv) { car._dkT.dispose(); car._dkT = decalTexture(cv); } else car._dkT = decalTexture(paintDecals(M.dk, box)); } }
+  setDecals(car._pu, M.dk ? car._dkT : null, box, false, car._dmT);
+  if (M.rc >= 0 && car._roofMat) { const r = car._roofMat; if (M.dk && !r.userData.pu) r.userData.pu = patchPaint(r, g, S); if (r.userData.pu) setDecals(r.userData.pu, M.dk ? car._dkT : null, box, false, car._dmT); }
 }
 function dropParts(car) {
-  if (car._modParts) for (const o of car._modParts) { if (o.parent) o.parent.remove(o); if (o.geometry && o.userData.own) o.geometry.dispose(); if (o.material && o.userData.ownMat) o.material.dispose(); }
-  car._modParts = [];
+  if (car._modParts) for (const o of car._modParts) { if (o.parent) o.parent.remove(o); if (o.geometry && o.userData.own) o.geometry.dispose(); if (o.material && o.userData.ownMat) { if (o.userData.ownMap && o.material.map) o.material.map.dispose(); o.material.dispose(); } }
+  car._modParts = []; car._pc = null;
 }
 // 車を消すとき（vehicle.js の dispose）
 export function disposeMods(car) {
   dropParts(car);
   for (const k of ['_winMat', '_roofMat', '_rimMat', '_calMat', '_tyreMat', '_pilMat', '_undMat', '_trMat']) if (car[k]) { car[k].dispose(); car[k] = null; }
-  if (car._dkT) { car._dkT.dispose(); car._dkT = null; } car._dkK = '';
+  if (car._dmT) { car._dmT.dispose(); car._dmT = null; } if (car._dkT) { car._dkT.dispose(); car._dkT = null; } car._dkK = '';
   if (car._plateMat) { car._plateMat.map.dispose(); car._plateMat.dispose(); car._plateMat = null; }
 }

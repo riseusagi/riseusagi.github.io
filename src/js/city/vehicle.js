@@ -1,4 +1,5 @@
 // 車両の運動: レイキャスト式サスペンション、合成スリップのタイヤモデル、エンジン・クラッチ・変速機・差動、空力、損傷
+import { tickCond } from './carfree.js';
 import * as THREE from 'three';
 import { Body } from './physics.js';
 import { buildCarModel } from './carmodel.js';
@@ -535,6 +536,7 @@ export class Vehicle {
     grp.quaternion.slerpQuaternions(b.prevQ, b.q, alpha);
     const off = _P.set(0, -this.cgH, -this.comZ).applyQuaternion(grp.quaternion);
     grp.position.copy(p).add(off);
+    if (this._pc) tickCond(this); // 条件で動く自由パーツ（carfree.js）
     this._al = alpha; this._late = lite && !!this._imp; if (this._late) return;
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i], mw = this.model.wheels[i];

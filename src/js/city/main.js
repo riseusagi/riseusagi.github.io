@@ -1,5 +1,6 @@
 // じゅうゲーマースとてもあほ（略して GTA。タイトルだけのしゃれ）— 本体。無限に続くリアルな街を歩いて、どの車にも乗れて、仕事・店・警察・天気がある 3D オープンワールド
 // 描画・空と昼夜と天気・カメラ・操作・物理ループ・衝突と爆発・プレイヤー（歩き/運転）・保存
+import { RIDE, tickCond } from './carfree.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -71,7 +72,7 @@ import { eyeUpd } from './eyes.js';
 import { Ms, MS } from './ms7.js';
 import { MS_INFO, msCredit } from './msmodel.js';
 import { DomRide } from './domride.js';
-import { MECH_NAME, mechKey, mechH, cleanMsList, resetMs } from './msreg.js';
+import { MECH_NAME, mechKey, mechH, cleanMsList, resetMs, nameOf } from './msreg.js';
 import { msSellPrice } from './mslot.js';
 import { Mech } from './mech.js';
 import { Places, shopAt, homePlace } from './places.js';
@@ -678,7 +679,7 @@ void main(){
   GM.sellMech = (e) => {
     if (!e.price || (e.o ? !CS.ms.includes(e.o) : e.m.gone || e.m.dead || e.m.pilot)) return false;
     if (e.o) { CS.ms.splice(CS.ms.indexOf(e.o), 1); for (const m of police.mechs) if (m.reg === e.o && !m.netProxy) m.gone = true; } else e.m.gone = true;
-    GM.reward(e.price, `${MECH_NAME(e.k)} を売った`); return true;
+    GM.reward(e.price, `${nameOf(e.o, MECH_NAME(e.k))} を売った`); return true;
   };
   const newMech = (o, x, z, yaw) => {
     const m = o.k === 'raf' ? new Raf(GM, x, z) : o.k === 'f91' ? new F91(GM, x, z) : o.k === 'gm' ? new Mech(GM, x, z) : o.k === 'dom' ? new DomRide(GM, x, z) : new Ms(GM, o.k, x, z);
@@ -690,7 +691,7 @@ void main(){
     if (!GM.spend(1000)) return;
     for (const m of police.mechs) if (m.reg === o && !m.pilot) m.gone = true; // 前に呼んだ同じ機体は片づける
     const s = beside(o.k === 'raf' ? 26 : 18); newMech(o, s.x, s.z, s.yaw + Math.PI);
-    const I = MS_INFO[o.k]; ui.big(MECH_NAME(o.k), I ? msCredit(I, GM.cheats.hml) : o.k === 'f91' ? '3D モデル: JUSTGAME（CC BY 4.0・改変）' : '', '', 3.5);
+    const I = MS_INFO[o.k]; ui.big(nameOf(o, MECH_NAME(o.k)), I ? msCredit(I, GM.cheats.hml) : o.k === 'f91' ? '3D モデル: JUSTGAME（CC BY 4.0・改変）' : '', '', 3.5);
   };
   // 道の上の、見えにくい場所に車を出す
   function roadSpawnNear(minD, maxD) {
@@ -718,8 +719,8 @@ void main(){
     c.owned = true; c.reg = o;
     if (ride) applyMods(c, o.mods); // バイク・自転車は塗装（仕上げ・MER）だけ
     else { if (o.mods) applyMods(c, o.mods); traffic.adopt(c); }
-    places.waypoint = { x: sp.x, z: sp.z, col: 0x5aff8a, r: 3, label: ride ? `自分の${RIDES[o.type].name}` : '自分の車' }; places.routeT = 0;
-    ui.toast(`${(CARS[o.type] || RIDES[o.type]).name} を近くの道に届けた（地図の目印）`, 3);
+    places.waypoint = { x: sp.x, z: sp.z, col: 0x5aff8a, r: 3, label: nameOf(o, ride ? `自分の${RIDES[o.type].name}` : '自分の車') }; places.routeT = 0;
+    ui.toast(`${nameOf(o, (CARS[o.type] || RIDES[o.type]).name)} を近くの道に届けた（地図の目印）`, 3);
   };
   GM.buyCar = (type, shop) => {
     const cols = CARS[type].geo.sporty ? [0xc4161c, 0xf2b705, 0x1b4fd1, 0x101214] : [0xe9e9e6, 0x15171a, 0x1c2f55, 0x7b1414];
@@ -2969,7 +2970,7 @@ void main(){
     arms.update(dt);
 
     // 見た目（描かない遠くの車は動かさない: オンラインのホストが、ほかの人のまわりで動かしている車）
-    { const hr2 = (chunks.radius + 120) ** 2, cp = camera.position; for (const c of all) if (c === P.car || c.air || c.body.pos.distanceToSquared(cp) <= hr2) c.syncVisual(alpha, true); }
+    { const hr2 = (chunks.radius + 120) ** 2, cp = camera.position; RIDE.car = P.car; for (const c of all) if (c === P.car || c.air || c.body.pos.distanceToSquared(cp) <= hr2) c.syncVisual(alpha, true); }
     updateCamera(dt);
     camera.updateMatrixWorld(); _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     // 隠れて見えない物を描かない: 建物と地面で地平線を作り、チャンク・車・人を調べる（影を落とすかもしれない物は残す）
@@ -3071,7 +3072,11 @@ void main(){
     if (P.car) {
       const car = P.car, g = car.spec.geo, sh = car.model.shape, b = car.body;
       headLight.intensity = car.lights && !(g.gone >> 4 & 1) ? 520 : 0; headLight.color.setHex(car.mods && car.mods.hc >= 0 ? car.mods.hc : 0xfff2dc);
-      if (car.lights) { b.localToWorld(0, g.yNose + 0.05 - car.cgH, sh.zF - car.comZ + 0.2, headLight.position); b.localToWorld(0, -1.6 - car.cgH, sh.zF - car.comZ + 22, headLight.target.position); }
+      if (car.lights) {
+        const hp = g.pos && g.pos[4], y = g.yNose + 0.05 - car.cgH + (hp ? hp.y / 100 : 0), z = sh.zF - car.comZ + 0.2 + (hp ? hp.z / 100 : 0); // ライトを動かした車は、光もそこから出す
+        let dy = -1.65 - g.yNose, dz = 21.8; if (hp) { const a = hp.rx * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); [dy, dz] = [dy * c - dz * s, dy * s + dz * c]; if (Math.abs(hp.ry) > 90) dz = -dz; }
+        b.localToWorld(0, y, z, headLight.position); b.localToWorld(0, y + dy, z + dz, headLight.target.position);
+      }
     } else headLight.intensity = 0;
     effects.setScale(renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)));
     if (P.car && P.car.nosFire) { // ニトロの炎
@@ -3145,6 +3150,7 @@ void main(){
     GM.shopMech = null;
     const C = GM.shopCar;
     if (!C || !ui.isOpen || P.car !== C.car) { GM.shopCar = null; if (camera.view && camera.view.enabled) camera.clearViewOffset(); return; }
+    tickCond(C.car);
     const g = C.car.spec.geo, gp = C.car.model.group.position, yaw = C.yaw + Math.atan2(C.car.body.ax[2].x, C.car.body.ax[2].z), port = h > w * 0.9;
     const d = C.dist * (port ? 1.5 : 1.15) * Math.max(1, (port ? 0.75 : 1.5) * h / w);
     _l.set(gp.x, gp.y + (g.roofH || 1.2) * 0.45, gp.z);

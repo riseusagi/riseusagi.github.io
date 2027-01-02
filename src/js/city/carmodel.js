@@ -271,52 +271,60 @@ export function buildCarModel(spec, color, opts = {}) {
     return o;
   };
   const zF = S.zF, zR = S.zR, has = (b) => !(g.gone >> b & 1); // gone: 改造で外した物（番号は tuning.js の GONE）
+  // 動かした物（g.pos、番号は GONE と同じ）。s: 左右の対の向き（左 1・右 -1）、0 は 1 つだけの物。まわす・大きさの中心は最初の部品
+  const posBase = {}, _mq = new THREE.Quaternion(), _mv = new THREE.Vector3();
+  const mv = (b, s, ...L) => {
+    const c = L[0].position; if (!posBase[b]) posBase[b] = { x: c.x, y: c.y, z: c.z, pair: s !== 0 };
+    const p = g.pos && g.pos[b]; if (!p) return;
+    const k = s || 1, R = Math.PI / 180, S0 = p.s / 100; _mv.copy(c); _mq.setFromEuler(new THREE.Euler(p.rx * R, p.ry * R * k, p.rz * R * k, 'YXZ'));
+    for (const o of L) { o.position.sub(_mv).multiplyScalar(S0).applyQuaternion(_mq).add(_mv); o.position.x += p.x / 100 * k; o.position.y += p.y / 100; o.position.z += p.z / 100; o.quaternion.premultiply(_mq); o.scale.multiplyScalar(S0); }
+  };
   // ヘッドライト
   const hz = zF - Math.min(0.16, g.rf * 0.4);
   keep = true;
   if (has(4)) for (const s of [1, -1]) {
     const x = s * S.hw(hz) * 0.66, y = S.yt(hz) - 0.075;
     const hl = add(new THREE.SphereGeometry(1, 16, 10), headMat, x, y, hz + 0.02, 0, s * 0.35, 0);
-    hl.scale.set(g.W * 0.095, 0.055, 0.12); if (g.kHead) hl.scale.multiplyScalar(g.kHead); // kHead・kTail・kMir: 改造で変えた大きさ（carshape.js）
+    hl.scale.set(g.W * 0.095, 0.055, 0.12); if (g.kHead) hl.scale.multiplyScalar(g.kHead); mv(4, s, hl); // kHead・kTail・kMir: 改造で変えた大きさ（carshape.js）
   }
   keep = false;
   // テールランプ
   const tz = zR - 0.015;
   for (const s of [1, -1]) {
     const x = s * S.hw(tz + 0.05) * 0.68, y = S.yt(tz + 0.05) - (g.truck ? 0.5 : 0.11);
-    keep = true; if (has(5)) add(new THREE.BoxGeometry(g.W * 0.17, 0.085, 0.07), tailMat, x, y, tz, 0, -s * 0.12, 0).scale.setScalar(g.kTail || 1); keep = false;
-    if (has(6)) add(new THREE.BoxGeometry(0.09, 0.06, 0.05), revMat, s * S.hw(tz + 0.05) * 0.4, y, tz + 0.005);
+    keep = true; if (has(5)) { const tl = add(new THREE.BoxGeometry(g.W * 0.17, 0.085, 0.07), tailMat, x, y, tz, 0, -s * 0.12, 0); tl.scale.setScalar(g.kTail || 1); mv(5, s, tl); } keep = false;
+    if (has(6)) mv(6, s, add(new THREE.BoxGeometry(0.09, 0.06, 0.05), revMat, s * S.hw(tz + 0.05) * 0.4, y, tz + 0.005));
   }
   // グリル・開口部
-  if (has(2)) add(new THREE.BoxGeometry(g.W * 0.42, g.sporty ? 0.09 : 0.15, 0.08), m.trim, 0, S.yt(zF - 0.05) - 0.17, zF + 0.025);
-  if (has(3)) add(new THREE.BoxGeometry(g.W * 0.62, 0.09, 0.08), m.trim, 0, S.yb(zF) + 0.08, zF + 0.0);
+  if (has(2)) mv(2, 0, add(new THREE.BoxGeometry(g.W * 0.42, g.sporty ? 0.09 : 0.15, 0.08), m.trim, 0, S.yt(zF - 0.05) - 0.17, zF + 0.025));
+  if (has(3)) mv(3, 0, add(new THREE.BoxGeometry(g.W * 0.62, 0.09, 0.08), m.trim, 0, S.yb(zF) + 0.08, zF + 0.0));
   // ナンバープレート
   if (opts.plateTex) {
     const pm = new THREE.MeshStandardMaterial({ map: opts.plateTex, roughness: 0.4, metalness: 0.2 });
     pm.name = 'plate'; // tuning.js がナンバーの文字を変える
-    if (has(0)) add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zF) + S.yt(zF)) / 2 - 0.02, zF + 0.072);
-    if (has(1)) add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zR) + S.yt(zR)) / 2, zR - 0.072, 0, Math.PI, 0);
+    if (has(0)) mv(0, 0, add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zF) + S.yt(zF)) / 2 - 0.02, zF + 0.072));
+    if (has(1)) mv(1, 0, add(new THREE.PlaneGeometry(0.34, 0.17), pm, 0, (S.yb(zR) + S.yt(zR)) / 2, zR - 0.072, 0, Math.PI, 0));
   }
   // ミラー
   if (has(7)) for (const s of [1, -1]) {
     const z = g.zA - 0.18;
-    const k = g.kMir || 1; add(new THREE.BoxGeometry(0.09 * k, 0.1 * k, 0.18 * k), paint, s * (S.hw(z) * 0.94 + 0.035 + 0.045 * k), S.yt(z) + 0.06 + 0.05 * k, z, 0, s * 0.2, 0, true);
+    const k = g.kMir || 1; mv(7, s, add(new THREE.BoxGeometry(0.09 * k, 0.1 * k, 0.18 * k), paint, s * (S.hw(z) * 0.94 + 0.035 + 0.045 * k), S.yt(z) + 0.06 + 0.05 * k, z, 0, s * 0.2, 0, true));
   }
   // マフラー
   if (has(8)) for (const s of (g.sporty ? [1, -1, 0.75, -0.75] : [-1])) {
-    add(new THREE.CylinderGeometry(0.04, 0.04, 0.16, 10), m.chrome, s * 0.36, S.yb(zR + 0.2) + 0.08, zR + 0.03, Math.PI / 2, 0, 0);
+    mv(8, g.sporty ? Math.sign(s) : 0, add(new THREE.CylinderGeometry(0.04, 0.04, 0.16, 10), m.chrome, s * 0.36, S.yb(zR + 0.2) + 0.08, zR + 0.03, Math.PI / 2, 0, 0));
   }
   if (g.spoiler && has(9)) {
     const sz = zR + 0.22, sy = S.yt(sz) + 0.09;
-    add(new THREE.BoxGeometry(g.W * 0.82, 0.03, 0.22), g.scoop ? paint : m.trim, 0, sy, sz, -0.08, 0, 0, true);
-    for (const s of [1, -1]) add(new THREE.BoxGeometry(0.03, 0.09, 0.08), m.trim, s * g.W * 0.3, sy - 0.05, sz);
+    mv(9, 0, add(new THREE.BoxGeometry(g.W * 0.82, 0.03, 0.22), g.scoop ? paint : m.trim, 0, sy, sz, -0.08, 0, 0, true),
+      ...[1, -1].map((s) => add(new THREE.BoxGeometry(0.03, 0.09, 0.08), m.trim, s * g.W * 0.3, sy - 0.05, sz)));
   }
-  if (g.scoop && has(10)) add(new THREE.BoxGeometry(0.55, 0.07, 0.7), paint, 0, S.yt(g.zA + 0.7) + 0.02, g.zA + 0.7, -0.04, 0, 0, true);
-  if (g.rack && has(11)) for (const s of [1, -1]) add(new THREE.BoxGeometry(0.04, 0.04, (g.zB - g.zC) * 0.9), m.trim, s * S.hw(0) * g.tumble * 0.8, g.roofH + 0.06, (g.zB + g.zC) / 2);
+  if (g.scoop && has(10)) mv(10, 0, add(new THREE.BoxGeometry(0.55, 0.07, 0.7), paint, 0, S.yt(g.zA + 0.7) + 0.02, g.zA + 0.7, -0.04, 0, 0, true));
+  if (g.rack && has(11)) for (const s of [1, -1]) mv(11, s, add(new THREE.BoxGeometry(0.04, 0.04, (g.zB - g.zC) * 0.9), m.trim, s * S.hw(0) * g.tumble * 0.8, g.roofH + 0.06, (g.zB + g.zC) / 2));
   if (g.taxi && has(12)) {
     const signMat = new THREE.MeshStandardMaterial({ color: 0xffe14a, emissive: 0xffc400, emissiveIntensity: 0.4, roughness: 0.4 });
     keep = true;
-    add(new THREE.BoxGeometry(0.62, 0.18, 0.26), signMat, 0, g.roofH + 0.12, (g.zB + g.zC) / 2 + 0.1);
+    mv(12, 0, add(new THREE.BoxGeometry(0.62, 0.18, 0.26), signMat, 0, g.roofH + 0.12, (g.zB + g.zC) / 2 + 0.1));
   }
   keep = false;
   if (g.pickup) {
@@ -374,5 +382,5 @@ export function buildCarModel(spec, color, opts = {}) {
     }
   }
 
-  return { group, wheels, paint, headMat, tailMat, revMat, deform, detail, shape: S };
+  return { group, wheels, paint, headMat, tailMat, revMat, deform, detail, shape: S, posBase };
 }

@@ -35,9 +35,9 @@ import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
 import { RIDES } from './aircraft.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
 import { tunable, canShape } from './carshape.js';
-import { freeHtml, freeBind, pickCar } from './garagefree.js';
+import { freeHtml, freeBind, posHtml, posBind, pickCar } from './garagefree.js';
 import { applyMods, applyFinish, MOD_DEF, SHOP, PAINT_ROWS, FINISH_ROW, modCost, randomLook, packMods, cleanPlate, stance, settle } from './tuning.js';
-import { MECH_NAME, mechKey } from './msreg.js';
+import { MECH_NAME, mechKey, nameOf, cleanName } from './msreg.js';
 import { msShopOf } from './mslot.js';
 import { MapSearch, QUICK } from './mapsearch.js';
 import { MS_INFO, msCredit } from './msmodel.js';
@@ -663,8 +663,17 @@ export class UI {
   carsTab(body) {
     const GM = this.GM, CS = GM.CS, P = GM.P;
     body.innerHTML = `<p class="oc-note">登録した車は、どこにいても呼べます（¥200）。車屋で買うか、セーフハウス・修理工場で乗っている車を登録できます</p>
-      <div class="oc-list">${CS.cars.map((c, i) => `<div class="oc-item row"><i class="sw" style="background:#${c.color.toString(16).padStart(6, '0')}"></i><b>${CARS[c.type]?.name || RIDES[c.type]?.name || c.type}</b><button type="button" data-call="${i}">呼ぶ</button><button type="button" class="ghost" data-del="${i}">手放す</button></div>`).join('') || '<p class="oc-note">まだ車がありません</p>'}</div>
-      ${(CS.ms || []).length ? `<h4>モビルスーツ　<small>1 回 ${yen(1000)}</small></h4><div class="oc-list">${CS.ms.map((o, i) => `<div class="oc-item row"><i class="sw" style="background:#5a6fff"></i><b>${MECH_NAME(o.k)}</b><button type="button" data-mcall="${i}">呼ぶ</button><button type="button" class="ghost" data-mdel="${i}">手放す</button></div>`).join('')}</div>` : ''}`;
+      <div class="oc-list">${CS.cars.map((c, i) => `<div class="oc-item row"><i class="sw" style="background:#${c.color.toString(16).padStart(6, '0')}"></i><b data-rn="c${i}">${esc(nameOf(c, CARS[c.type]?.name || RIDES[c.type]?.name || c.type))}</b><button type="button" class="ghost" data-rnb="c${i}">名前</button><button type="button" data-call="${i}">呼ぶ</button><button type="button" class="ghost" data-del="${i}">手放す</button></div>`).join('') || '<p class="oc-note">まだ車がありません</p>'}</div>
+      ${(CS.ms || []).length ? `<h4>モビルスーツ　<small>1 回 ${yen(1000)}</small></h4><div class="oc-list">${CS.ms.map((o, i) => `<div class="oc-item row"><i class="sw" style="background:#5a6fff"></i><b data-rn="m${i}">${esc(nameOf(o, MECH_NAME(o.k)))}</b><button type="button" class="ghost" data-rnb="m${i}">名前</button><button type="button" data-mcall="${i}">呼ぶ</button><button type="button" class="ghost" data-mdel="${i}">手放す</button></div>`).join('')}</div>` : ''}`;
+    // 名前を変える: その場で文字の欄に替える。空にすると元の名前
+    body.querySelectorAll('[data-rnb]').forEach((b) => { b.onclick = () => {
+      const id = b.dataset.rnb, o = (id[0] === 'c' ? CS.cars : CS.ms)[Number(id.slice(1))], t = body.querySelector(`[data-rn="${id}"]`); if (!o || !t) return;
+      if (t.firstElementChild) { t.firstElementChild.blur(); return; }
+      const org = o.nm || '', ip = document.createElement('input'); ip.className = 'oc-gtext'; ip.type = 'text'; ip.maxLength = 16; ip.value = org; ip.placeholder = id[0] === 'c' ? (CARS[o.type] || RIDES[o.type] || {}).name || '' : MECH_NAME(o.k); ip.autocomplete = 'off';
+      t.replaceChildren(ip); ip.focus(); b.onpointerdown = (ev) => ev.preventDefault(); b.textContent = '決定';
+      const end = () => { ip.onblur = null; const n = cleanName(ip.value); if (n) o.nm = n; else delete o.nm; if (n !== org) GM.save(); if (body.contains(ip)) this.openPhone('cars'); };
+      ip.onblur = end; ip.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.isComposing) ip.blur(); };
+    }; });
     body.querySelectorAll('[data-mcall]').forEach((b) => { b.onclick = () => { this.close(); GM.callMech(Number(b.dataset.mcall)); }; });
     body.querySelectorAll('[data-mdel]').forEach((b) => { b.onclick = () => { const [o] = CS.ms.splice(Number(b.dataset.mdel), 1); for (const m of GM.police.mechs) if (m.reg === o) m.reg = null; GM.save(); this.openPhone('cars'); }; });
     body.querySelectorAll('[data-call]').forEach((b) => { b.onclick = () => { this.close(); GM.callCar(Number(b.dataset.call)); }; });
@@ -866,7 +875,7 @@ export class UI {
     if (!car) { this.close(); return; }
     const canMod = tunable(car.spec) && !car.boat && !car.heli && !car.tank && !car.bike && !car.air; // ふつうの車と、ロケットカー・ツイン
     const canFin = canMod || !!car.bike; // 仕上げ・MER はバイク・自転車も
-    const TABS = [['fix', '修理・登録'], ['paint', '塗装'], ...(canMod ? [...(canShape(car) ? [['form', '車体の形']] : []), ['body', '外装'], ['free', '自由パーツ'], ['stk', 'ステッカー'], ['wheel', 'ホイール'], ['light', '光・窓・音'], ['perf', '性能'], ['setup', 'セッティング']] : [])];
+    const TABS = [['fix', '修理・登録'], ['paint', '塗装'], ...(canMod ? [...(canShape(car) ? [['form', '車体の形']] : []), ['body', '外装'], ...(canShape(car) ? [['pos', 'ライトなどの位置']] : []), ['free', '自由パーツ'], ['stk', 'ステッカー'], ['wheel', 'ホイール'], ['light', '光・窓・音'], ['perf', '性能'], ['setup', 'セッティング']] : [])];
     tab = tab || this._gTab || 'fix'; if (!TABS.some((t) => t[0] === tab)) tab = 'fix';
     const old = this.el.panel.querySelector('.oc-gbody'), keepY = old && !this.el.panel.hidden && this._gTab === tab ? old.scrollTop : 0, tabX = (this.el.panel.querySelector('.oc-gtabs') || {}).scrollLeft || 0;
     this._gTab = tab;
@@ -895,14 +904,15 @@ export class UI {
       ${wanted ? `<button type="button" class="oc-item buy hot" data-spray><b>塗り直して手配を消す</b><span>見つかっていないときだけ（★${GM.police.level}）</span><em>${yen(600 + GM.police.level * 400)}</em></button>` : ''}
       <button type="button" class="oc-item buy" data-reg><b>${car.reg ? '登録済み' : 'この車を登録'}</b><span>${car.reg ? '改造・塗装も覚えています' : 'スマホからいつでも呼べる（最大 8 台）。改造も一緒に覚える'}</span><em>${yen(0)}</em></button>
       ${canMod ? `<button type="button" class="oc-item" data-rand><b>おまかせ改造</b><span>見た目を適当に組み合わせる。気に入るまで何度でも（決定するまで無料）</span></button>
-      <button type="button" class="oc-item" data-stock><b>全部ノーマルに戻す</b><span>改造をすべて外す（色はそのまま）</span></button>` : ''}</div>${canMod ? '' : `<p class="oc-note">${car.bike ? 'バイク・自転車は塗装（色・仕上げ・MER）だけ変えられます' : 'この乗り物は改造できません'}</p>`}`;
+      <button type="button" class="oc-item" data-stock><b>全部ノーマルに戻す</b><span>改造をすべて外す（色はそのまま）</span></button>` : ''}</div>${car.reg ? this.regNameHtml(car.reg, (CARS[car.type] || car.spec).name) : ''}${canMod ? '' : `<p class="oc-note">${car.bike ? 'バイク・自転車は塗装（色・仕上げ・MER）だけ変えられます' : 'この乗り物は改造できません'}</p>`}`;
     else if (tab === 'paint') {
       const mer = M.mm >= 0 ? [M.mm, M.me, M.mr] : [Math.round(pp.metalness * 100), 0, Math.round(pp.roughness * 100)];
       body = `<h4>車体の色<small>${yen(500)}</small></h4><div class="oc-pal" data-body>${cols.map((c) => `<button type="button" data-c="${c}" style="background:${hex(c)}" class="${D.color === c ? 'on' : ''}"></button>`).join('')}<input type="color" value="${hex(D.color)}" title="好きな色"></div>
       ${canFin ? row(FINISH_ROW) : ''}${canMod ? PAINT_ROWS.map(row).join('') : ''}
       ${canFin ? `<h4>質感を自分で決める（MER）<small>${yen(1500)}</small></h4>${[['mm', 'M メタリック'], ['me', 'E 発光'], ['mr', 'R 粗さ']].map(([k, t], i) => `<label class="oc-vrow oc-trow"><span>${t}</span><input type="range" min="0" max="100" value="${mer[i]}" data-mer="${k}"><output>${mer[i]}</output></label>`).join('')}
       ${M.mm >= 0 ? '<div class="oc-row"><button type="button" data-meroff>仕上げに戻す</button></div>' : ''}` : ''}`;
-    } else if (tab === 'free' || tab === 'stk') body = freeHtml(tab, M, D.st || (D.st = {}), car);
+    } else if (tab === 'pos') body = posHtml(M, D.st || (D.st = {}), car);
+    else if (tab === 'free' || tab === 'stk') body = freeHtml(tab, M, D.st || (D.st = {}), car);
     else body = `${SHOP[tab].map(row).join('')}${tab === 'setup' ? `<div class="oc-row"><button type="button" data-setdef>標準に戻す</button></div><p class="oc-note">セッティングは無料です</p>` : ''}${tab === 'form' ? '<p class="oc-note">引きのばすのではなく、新しい寸法で車体を作り直します。当たり判定も一緒に変わります。自由パーツとステッカーの場所はそのままです</p>' : ''}${tab === 'perf' ? `<p class="oc-note">ニトロは運転中に Shift（スマホは「ニトロ」）を押している間、加速します</p>` : ''}`;
     const e = this.open(`<h3>修理・塗装・改造</h3><p class="oc-note">${esc(CARS[car.type]?.name || car.spec.name || '')}　状態 ${Math.round(car.health / 10)}%</p><div class="oc-tabs oc-gtabs">${TABS.map(([k, t]) => `<button type="button" data-gt="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="oc-gbody">${body}</div><div class="oc-gfoot"><button type="button" class="ok" data-ok></button><button type="button" data-undo>取り消す</button><span class="oc-wallet">${yen(GM.CS.money)}</span></div>`, 'shop garage' + (this.box.clientHeight > this.box.clientWidth * 0.9 ? ' port' : '') + (this.box.clientHeight < 560 ? ' low' : ''));
@@ -942,6 +952,7 @@ export class UI {
     const sp = q('[data-spray]');
     if (sp) sp.onclick = () => { if (GM.police.mechMode || (GM.police.zeon && !GM.police.zeon.leaving)) { GM.toast('モビルスーツに追われているあいだは消せない', 2); return; } if (GM.police.unseenT < 1.5) { GM.toast('警察に見られている！', 2); return; } if (GM.spend(600 + GM.police.level * 400)) { GM.police.clear('塗り直した。手配が消えた'); GM.repairCar(car); this.close(); } };
     if (q('[data-reg]')) q('[data-reg]').onclick = () => { if (!car.reg) { cancel(); GM.registerCar(car); } this.garage(); };
+    this.regNameBind(e, car.reg);
     if (q('[data-rand]')) q('[data-rand]').onclick = () => { const r = randomLook(M); D.m = r.mods; D.color = r.color; show(D.m, D.color); this.garage(); };
     if (q('[data-stock]')) q('[data-stock]').onclick = () => { D.m = { ...MOD_DEF }; show(D.m, D.color); this.garage(); };
     if (q('[data-setdef]')) q('[data-setdef]').onclick = () => { for (const R of SHOP.setup) M[R.k] = MOD_DEF[R.k]; redo(); };
@@ -954,7 +965,8 @@ export class UI {
       const ip = p.querySelector('input'), set = () => { M[p.dataset.mc] = parseInt(ip.value.slice(1), 16); };
       ip.oninput = () => { set(); live(); }; ip.onchange = () => { set(); redo(); };
     });
-    if (tab === 'free' || tab === 'stk') { freeBind(e, tab, M, D.st, car, live, redo); if (D.st.top) { D.st.top = false; q('.oc-gbody').scrollTop = 0; } }
+    if (tab === 'free' || tab === 'stk') { freeBind(e, tab, M, D.st, car, live, redo, () => !!GM.shopCar && GM.shopCar.car === car && this._gTab === tab); if (D.st.top) { D.st.top = false; q('.oc-gbody').scrollTop = 0; } }
+    if (tab === 'pos') posBind(e, M, D.st, car, live, redo, () => !!GM.shopCar && this._gTab === 'pos');
     const bp = q('[data-body]');
     if (bp) {
       bp.querySelectorAll('button').forEach((b) => { b.onclick = () => { D.color = Number(b.dataset.c); redo(); }; });
@@ -974,11 +986,14 @@ export class UI {
     };
     const zoom = (k) => { const C = GM.shopCar, L = car.spec.geo.L; if (C) C.dist = Math.max(L * 0.75, Math.min(L * 3, C.dist * k)); };
     e.onpointerup = e.onpointercancel = (ev) => {
-      pts.delete(ev.pointerId); pd = 0; const t = tap, pk = (tab === 'free' || tab === 'stk') && D.st && D.st.pick; tap = null;
-      if (t && pk && ev.type === 'pointerup' && Math.hypot(ev.clientX - t[0], ev.clientY - t[1]) < 7) { const h = pickCar(car, GM.camera, this.box.querySelector('canvas'), ev.clientX, ev.clientY); if (h) pk(h[0], h[1]); } // 車をタップ: 選んでいる物をそこへ
+      pts.delete(ev.pointerId); pd = 0; const t = tap, pk = (tab === 'free' || tab === 'stk' || tab === 'pos') && D.st && D.st.pick; tap = null;
+      if (t && pk && ev.type === 'pointerup' && Math.hypot(ev.clientX - t[0], ev.clientY - t[1]) < 7) { const h = pickCar(car, GM.camera, this.box.querySelector('canvas'), ev.clientX, ev.clientY, tab === 'stk'); if (h) pk(h[0], h[1], h[2]); } // 車をタップ: 選んでいる物をそこへ
     };
     e.onwheel = (ev) => { if (ev.target === e) { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.1 : 1 / 1.1); } };
   }
+  // 登録名の欄（車・MS）
+  regNameHtml(o, def) { return `<h4>登録名</h4><input class="oc-gtext" type="text" maxlength="16" data-rname value="${esc(o.nm || '')}" placeholder="${esc(def)}" autocomplete="off">`; }
+  regNameBind(e, o) { const ip = e.querySelector('[data-rname]'); if (!ip || !o) return; ip.onchange = () => { const n = cleanName(ip.value); if (n) o.nm = n; else delete o.nm; ip.value = n; this.GM.save(); this.toast(n ? `登録名を「${n}」にした` : '登録名を元に戻した', 1.5); }; }
   // MS の修理・登録
   msGarage() {
     const GM = this.GM, m = GM.P.mech;
@@ -988,12 +1003,13 @@ export class UI {
     this._revert = null; // 開き直しても、見ている向きはそのまま
     const e = this.open(`<h3>MS の修理・登録</h3><p class="oc-note">${MECH_NAME(k)}　耐久 ${Math.ceil((1 - hurt) * 100)}%</p>
       <div class="oc-gbody"><div class="oc-list"><button type="button" class="oc-item buy" data-fix ${fix && !wanted ? '' : 'disabled'}><b>修理</b><span>${wanted ? 'モビルスーツに追われているあいだは直せない' : fix ? '耐久を全回復。シールドや装備も元に戻す' : '傷んでいるところはない'}</span><em>${yen(fix)}</em></button>
-      <button type="button" class="oc-item buy" data-reg ${m.reg ? 'disabled' : ''}><b>${m.reg ? '登録済み' : 'この機体を登録'}</b><span>${m.reg ? 'スマホの「車」から呼べます' : 'スマホの「車」からいつでも呼べる（最大 12 機）'}</span><em>${yen(0)}</em></button></div></div>
+      <button type="button" class="oc-item buy" data-reg ${m.reg ? 'disabled' : ''}><b>${m.reg ? '登録済み' : 'この機体を登録'}</b><span>${m.reg ? 'スマホの「車」から呼べます' : 'スマホの「車」からいつでも呼べる（最大 12 機）'}</span><em>${yen(0)}</em></button></div>${m.reg ? this.regNameHtml(m.reg, MECH_NAME(k)) : ''}</div>
       <div class="oc-gfoot"><span class="oc-wallet">${yen(GM.CS.money)}</span></div>`, 'shop garage' + (this.box.clientHeight > this.box.clientWidth * 0.9 ? ' port' : '') + (this.box.clientHeight < 560 ? ' low' : ''));
     if (!GM.shopMech) GM.shopMech = GM.mechShopView(m);
     this._revert = () => { GM.shopMech = null; };
     e.querySelector('[data-fix]').onclick = () => { if (GM.P.mech === m && !m.dead && GM.spend(fix)) { GM.repairMech(m); GM.save(); this.msGarage(); } };
     e.querySelector('[data-reg]').onclick = () => { if (!m.reg) GM.registerMech(m); this.msGarage(); };
+    this.regNameBind(e, m.reg);
     // 機体のまわりを見る: 外側をドラッグで回す、ホイール・2 本指で寄る
     const pts = new Map(); let pd = 0;
     const zoom = (f) => { const C = GM.shopMech; if (C) C.zoom = Math.max(0.45, Math.min(1.5, C.zoom * f)); };
@@ -1010,7 +1026,7 @@ export class UI {
   // 裏武器屋
   msShop(s) {
     const GM = this.GM, L = msShopOf(s.cx, s.cz); if (!L) return; const S = GM.sellList(), own = (k) => (GM.CS.ms || []).some((o) => o.k === k);
-    const e = this.open(`<h3>裏武器屋</h3><p class="oc-note">買った機体は店の地下から出てきます。登録もされ、スマホの「車」からいつでも呼べます。品ぞろえは店ごとに違います</p><div class="oc-list">${L.ms.map(([k, p]) => `<button type="button" class="oc-item buy" data-t="${k}" ${own(k) ? 'disabled' : ''}><b>${MECH_NAME(k)}</b><span>${own(k) ? '購入済み　' : ''}${MS_INFO[k] ? msCredit(MS_INFO[k], GM.cheats.hml) : k === 'f91' ? '3D モデル: JUSTGAME（CC BY 4.0・改変）' : ''}</span><em>${yen(p)}</em></button>`).join('')}</div><h4>機体を売る　<small>売り値の半額で買い取り</small></h4><p class="oc-note">登録した機体はどこにあっても売れます。登録していない機体は、店の近くに止めれば売れます</p><div class="oc-list">${S.map((o, i) => `<div class="oc-item row"><i class="sw" style="background:#5a6fff"></i><b>${MECH_NAME(o.k)}　<small>${o.o ? '登録済み' : '店の近くにある機体'}</small></b><button type="button" data-sell="${i}" ${o.price ? '' : 'disabled'}>${o.price ? `${yen(o.price)} で売る` : '買い取り不可'}</button></div>`).join('') || '<p class="oc-note">売れる機体がありません</p>'}</div><p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
+    const e = this.open(`<h3>裏武器屋</h3><p class="oc-note">買った機体は店の地下から出てきます。登録もされ、スマホの「車」からいつでも呼べます。品ぞろえは店ごとに違います</p><div class="oc-list">${L.ms.map(([k, p]) => `<button type="button" class="oc-item buy" data-t="${k}" ${own(k) ? 'disabled' : ''}><b>${MECH_NAME(k)}</b><span>${own(k) ? '購入済み　' : ''}${MS_INFO[k] ? msCredit(MS_INFO[k], GM.cheats.hml) : k === 'f91' ? '3D モデル: JUSTGAME（CC BY 4.0・改変）' : ''}</span><em>${yen(p)}</em></button>`).join('')}</div><h4>機体を売る　<small>売り値の半額で買い取り</small></h4><p class="oc-note">登録した機体はどこにあっても売れます。登録していない機体は、店の近くに止めれば売れます</p><div class="oc-list">${S.map((o, i) => `<div class="oc-item row"><i class="sw" style="background:#5a6fff"></i><b>${esc(nameOf(o.o, MECH_NAME(o.k)))}　<small>${o.o ? '登録済み' : '店の近くにある機体'}</small></b><button type="button" data-sell="${i}" ${o.price ? '' : 'disabled'}>${o.price ? `${yen(o.price)} で売る` : '買い取り不可'}</button></div>`).join('') || '<p class="oc-note">売れる機体がありません</p>'}</div><p class="oc-wallet">所持金 ${yen(GM.CS.money)}</p>`, 'shop');
     e.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { const [k, p] = L.ms.find((o) => o[0] === b.dataset.t); if (!own(k) && GM.buyMech(k, p)) this.close(); }; });
     // 押しまちがえないよう、もう一度押したら売る
     e.querySelectorAll('[data-sell]').forEach((b) => { b.onclick = () => { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = '本当に売る？'; return; } GM.sellMech(S[b.dataset.sell]); this.msShop(s); }; });

@@ -2,6 +2,7 @@
 // ホストがみんなの位置・出来事を中継する（星形。最大 8 人）。最初につなぐときの SDP だけ market の /api/net が受け渡す。
 // 同じにするのは「人（位置・姿勢・見た目）・乗っている乗り物・撃ち合い・チャット」。街の車・人・警察は networld.js、
 // 時刻・天気・電車・壊れた物・爆発・砲弾・ジム・ドム・車どうしの当たり・落とし物と、参加したときの世界の合わせは netsync.js。
+import { condBits } from './carfree.js';
 import { EMOTES, EMOTE_N } from './emotes.js';
 import * as THREE from 'three';
 import { isOpen, sitIn } from './opencab.js';
@@ -389,6 +390,7 @@ export class Net {
       if (c.board) m.sk = c.pack(); // スケボーの技の見た目
       if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
       const sv = svcKind(c); if (sv) m.sv = sv; // パトカー・救急車（ほかの人の画面でもランプと塗り分けを付ける）
+      if (c._pc) { const b = condBits(c); if (b) m.cb = b; } // 条件で動く自由パーツ
       if (c.mods) this.modState(c, m); // 改造（tuning.js）
       if (c.health < 450) m.hp = Math.round(c.health); // 煙・火（ほかの人の画面にも）
       if (c.burnT > 0) m.bu = 1;
@@ -453,7 +455,7 @@ export class Net {
     }
     const c = r.car;
     if (!c) return;
-    const b = c.body;
+    const b = c.body; c._cb = Number.isFinite(s.cb) ? s.cb | 0 : 0;
     b.pos.copy(r.pos);
     if (Array.isArray(s.q) && s.q.every(Number.isFinite)) { const q = new THREE.Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).normalize(); b.q.slerp(q, 1 - Math.exp(-14 * dt)); }
     b.prevPos.copy(b.pos); b.prevQ.copy(b.q); b.updateDerived();

@@ -2,6 +2,7 @@
 // 引きのばすのではなく、新しい寸法で作り直すので、車輪や丸い所はゆがまない
 import * as THREE from 'three';
 import { buildCarModel } from './carmodel.js';
+import { readPo } from './carfree.js';
 
 const V = THREE.Vector3;
 // 改造できる車: ふつうの車と、ロケットカー・ツインロケットカー（中身はスポーツカーと同じ作り）
@@ -35,10 +36,10 @@ function partGeo(g, M) {
   const A = lim(c + (g.zA - g.zD) / 2 * s, end + 0.7, top), D = lim(c - (g.zA - g.zD) / 2 * s, end, A - 0.6), f = (z) => D + (z - g.zD) / (g.zA - g.zD) * (A - D);
   const B = f(g.zB), C = f(g.zC), m = (B + C) / 2, h = (B - C) / 2 * p('xl'); o.zA = A; o.zD = D; o.zB = lim(m + h, D + 0.2, A - 0.04); o.zC = lim(m - h, D + 0.03, o.zB - 0.1);
   if (g.truck) { o.boxZ = Math.min(g.boxZ, D - 0.1); o.boxH = Math.max(g.yBelt + 0.2, g.yBelt + (g.boxH - g.yBelt) * p('xo')); }
-  o.kHead = p('xd'); o.kTail = p('xg'); o.kMir = p('xm'); o.gone = M.hb; o.split = M.fc >= 0; return o;
+  o.kHead = p('xd'); o.kTail = p('xg'); o.kMir = p('xm'); o.gone = M.hb; o.pos = null; for (const e of readPo(M.hp)) (o.pos ||= {})[e.b] = e; o.split = M.fc >= 0; return o;
 }
 // 形にかかわる項目: [キー, 元の値]
-const KEYS = ['bl', 'bw', 'bh', 'xf', 'xr', 'xn', 'xe', 'xh', 'xt', 'xc', 'xp', 'xl', 'xb', 'xd', 'xg', 'xm', 'xo', 'hb'], DEF = KEYS.map((k) => (k === 'xp' || k === 'hb' ? 0 : 100)).join();
+const KEYS = ['bl', 'bw', 'bh', 'xf', 'xr', 'xn', 'xe', 'xh', 'xt', 'xc', 'xp', 'xl', 'xb', 'xd', 'xg', 'xm', 'xo', 'hb', 'hp'], DEF = KEYS.map((k) => (k === 'hp' ? '' : k === 'xp' || k === 'hb' ? 0 : 100)).join();
 // 当たりの箱と重さの広がり（vehicle.js の作りと同じ式）
 export function hull(spec, S, cgH, comZ) {
   const g = spec.geo, bot = Math.max(g.clear, 0.17), L = [];

@@ -7,4 +7,7 @@ export const mechKey = (m) => (m.isMs ? m.msk : m.isF91 ? 'f91' : m.isRaf ? 'raf
 export const mechH = (m) => (m.isRaf ? 37 : m.height || 18);
 // 登録した MS のリセット（2027-01-02、全員 1 回だけ。全機体）。外した数は S.msGone に控える。リセットのあとに手に入れた機体は消えない
 export const resetMs = (S) => { if (S.msR) return 0; const n = (S.ms || []).length; S.ms = []; delete S.rafOld; delete S.rafGone; S.rafR = S.msR = 1; if (n) S.msGone = n; return n; };
-export const cleanMsList = (L) => (Array.isArray(L) ? L.filter((o) => o && typeof o.k === 'string' && (Object.hasOwn(MS_INFO, o.k) || Object.hasOwn(ETC, o.k)) && !(MS_INFO[o.k] || {}).cheat).slice(0, 12).map((o) => (o.n ? { k: o.k, n: 1 } : { k: o.k })) : []);
+// 登録した車・MS に付けた名前（nm、16 文字まで）。なければ元の名前
+export const cleanName = (s) => (typeof s === 'string' ? Array.from(s.replace(/[\u0000-\u001f<>&"']/g, '')).slice(0, 16).join('').trim() : '');
+export const nameOf = (o, def) => (o && cleanName(o.nm)) || def;
+export const cleanMsList = (L) => (Array.isArray(L) ? L.filter((o) => o && typeof o.k === 'string' && (Object.hasOwn(MS_INFO, o.k) || Object.hasOwn(ETC, o.k)) && !(MS_INFO[o.k] || {}).cheat).slice(0, 12).map((o) => { const r = { k: o.k }, nm = cleanName(o.nm); if (o.n) r.n = 1; if (nm) r.nm = nm; return r; }) : []);

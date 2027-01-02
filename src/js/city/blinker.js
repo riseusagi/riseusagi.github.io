@@ -10,7 +10,18 @@ function spots(c) {
   let L = SPOT.get(c.spec.geo); if (L) return L;
   const g = c.spec.geo, S = c.model.shape, hz = S.zF - Math.min(0.16, (g.rf || 0.3) * 0.4), tz = S.zR + 0.035;
   L = S.hw && S.yt ? [[S.hw(hz) * 0.93, S.yt(hz) - 0.085, hz], [S.hw(tz) * 0.9, S.yt(tz) - (g.truck ? 0.5 : 0.11), S.zR - 0.02]] : [[g.W * 0.42, 0.65, S.zF], [g.W * 0.42, 0.65, S.zR]];
+  // 動かした分（元の位置は posBase に残す。改造の画面で使う）
+  const B = c.model.posBase, pos = g.pos || {};
+  L = L.map(([x, y, z], i) => { if (B) B[i ? 15 : 13] = { x, y, z, pair: true }; const p = pos[i ? 15 : 13]; return p ? [x + p.x / 100, y + p.y / 100, z + p.z / 100, p.s / 100] : [x, y, z, 1]; });
   SPOT.set(c.spec.geo, L); return L;
+}
+// 改造の画面: ウィンカーはふだん消えていて見えないので、場所を選んでいるあいだだけ見本を出す（i: 0 前・1 後ろ、-1 消す）
+export function markBlink(c, i, alive) {
+  const G = c.model.group, old = G.getObjectByName('bkpv'); if (old) { G.remove(old); old.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
+  if (i < 0) return;
+  SPOT.delete(c.spec.geo); const [x, y, z, k] = spots(c)[i], H = new THREE.Group(), m = new THREE.MeshBasicMaterial(); m.color.setRGB(5, 1.7, 0.08); H.name = 'bkpv';
+  for (const s of [1, -1]) { const o = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.085, 0.12), m); o.position.set(x * s, y, z); o.scale.setScalar(k); o.userData.free = true; o.onBeforeRender = () => { if (!alive()) H.visible = false; }; H.add(o); }
+  G.add(H);
 }
 
 export class Blinkers {
@@ -23,7 +34,7 @@ export class Blinkers {
     const b = blinkOf(c); if (!b || c.spec.geo && c.spec.geo.gone >> 13 & 1 || d2 > 170 * 170 || (this.t + (c.blinkP ??= Math.random())) % 0.74 > 0.39) return; // 1 分に約 80 回。車ごとに少しずれる
     const grp = c.model.group, O = this.im.position, k = Math.min(2, 1 + Math.sqrt(d2) / 110); grp.updateMatrix(); _o.copy(grp.matrix);
     _o.elements[12] -= O.x; _o.elements[13] -= O.y; _o.elements[14] -= O.z;
-    for (const s of b === 2 ? [1, -1] : [-b]) for (const q of spots(c)) if (this.n < CAP) this.im.setMatrixAt(this.n++, _m.compose(_p.set(q[0] * s, q[1], q[2]), _q.identity(), _s.set(k, k, k)).premultiply(_o));
+    for (const s of b === 2 ? [1, -1] : [-b]) for (const q of spots(c)) if (this.n < CAP) this.im.setMatrixAt(this.n++, _m.compose(_p.set(q[0] * s, q[1], q[2]), _q.identity(), _s.setScalar(k * q[3])).premultiply(_o));
   }
   end() { const im = this.im; im.count = this.n; im.visible = this.n > 0; if (this.n) { upload(im.instanceMatrix, this.n); } }
 }
