@@ -497,22 +497,28 @@ export class Wreck {
     const e = Math.min(1, 0.45 + 0.3 * Math.min(i, Q.n[0] - 1 - i, k, Q.n[2] - 1 - k));
     return Math.min(W.sunk ? 2.6 : 7, 0.35 + Math.max(n * Q.cs[1], W.gone) * 0.04) * e * (0.75 + 0.5 * h3(i, k, Q.i, 2));
   }
+  // ポリゴン数を抑える: 台の塊 1 つに、表に出る塊だけを少し大きめにのせる。下の面は作らない
   pile(b, Q, i, k, h) {
-    const R = rng(hashi(i + Q.i * 31, k, 881)), m = 5 + Math.round(h * 2);
+    const R = rng(hashi(i + Q.i * 31, k, 881)), m = Math.min(6, 2 + Math.round(h * 0.8)), big = h > 0.8, a0 = R() * 6.28;
     const y0 = Q.s.minY, base = this.world(Q, i + 0.5, 0, k + 0.5), g = Math.max(y0, heightAt(base[0], base[2]) + 0.12);
     const _e = new THREE.Euler(), _m = new THREE.Matrix4(), ax = [new V(), new V(), new V()];
-    const put = (x, y, z, hx, hy, hz, c, tilt) => { _m.makeRotationFromEuler(_e.set((R() - 0.5) * tilt, R() * 6.28, (R() - 0.5) * tilt)); _m.extractBasis(ax[0], ax[1], ax[2]); this.box(b, [x, y, z], [hx, hy, hz], ax, c); };
+    const put = (x, y, z, hx, hy, hz, c, tilt) => { _m.makeRotationFromEuler(_e.set((R() - 0.5) * tilt, R() * 6.28, (R() - 0.5) * tilt)); _m.extractBasis(ax[0], ax[1], ax[2]); this.box(b, [x, y, z], [hx, hy, hz], ax, c, true); };
     const col = () => { const v = 0.42 + R() * 0.4, t = R(); return t < 0.15 ? [v * 0.8, v * 0.5, v * 0.4] : t < 0.25 ? [0.2, 0.21, 0.23] : [v, v * 0.97, v * 0.92]; };
-    if (h > 0.8) put(base[0], g + h * 0.36, base[2], Q.cs[0] * 0.62, h * 0.36, Q.cs[2] * 0.62, [0.45, 0.43, 0.4], 0.35);
+    { // 砕けたコンクリートの敷きつめ: でこぼこの面を 1 枚だけ（塊のすき間から地面が見えないように）
+      const C = TILE.CONCRETE, c = (x, z) => { const e = x > 0 && z > 0 && x < Q.n[0] && z < Q.n[2], o = (a, n) => a + (a <= 0 ? -0.3 : a >= n ? 0.3 : 0), w = this.world(Q, o(x, Q.n[0]), 0, o(z, Q.n[2])); return [w[0], Math.max(y0, heightAt(w[0], w[2])) + (e ? 0.12 + 0.3 * h3(x, z, Q.i, 7) : 0.04), w[2]]; }, v = 0.27 + 0.1 * h3(i, k, Q.i, 11), u = 0.42, t = 0.48; // 模様はのばして、ほぼ 1 色にする
+      b.ex = [C.i, 3, 0, C.fl]; b.col = [v, v * 0.96, v * 0.9]; b.face(c(i, k), c(i, k + 1), c(i + 1, k + 1), c(i + 1, k), 0, 1, 0, [u, u, u, t, t, t, t, u]);
+    }
+    if (big) put(base[0], g + h * 0.36, base[2], Q.cs[0] * 0.62, h * 0.36, Q.cs[2] * 0.62, [0.45, 0.43, 0.4], 0.35);
     for (let q = 0; q < m; q++) {
-      const w = this.world(Q, i + R() * 1.3 - 0.15, 0, k + R() * 1.3 - 0.15), z = 0.35 + R() * R() * 1.7;
-      put(w[0], g + h * 0.72 * R() + 0.1, w[2], z, Math.min(z, 0.12 + R() * 0.45), z * (0.4 + R() * 0.6), col(), 1.1);
+      const a = a0 + (q + R() * 0.7) / m * 6.28, r = 0.2 + R() * 0.45, w = this.world(Q, i + 0.5 + Math.cos(a) * r, 0, k + 0.5 + Math.sin(a) * r), z = (big ? 0.5 : 0.65) + R() * R() * 1.7;
+      put(w[0], g + h * (big ? 0.72 * (0.45 + 0.55 * R()) : 0.5 * R()) + 0.1, w[2], z, Math.min(z, 0.12 + R() * 0.45), z * (0.4 + R() * 0.6), col(), 1.1);
     }
   }
-  box(b, p, h, ax, col) {
+  box(b, p, h, ax, col, top = false) {
     const C = TILE.CONCRETE; b.ex = [C.i, 3, 0, C.fl]; b.col = col;
     const P = (a, c, d) => [0, 1, 2].map((k) => { const n = k === 0 ? 'x' : k === 1 ? 'y' : 'z'; return p[k] + ax[0][n] * h[0] * a + ax[1][n] * h[1] * c + ax[2][n] * h[2] * d; });
     for (let k = 0; k < 3; k++) for (const s of [1, -1]) {
+      if (top && k === 1 && s < 0) continue; // 下の面は見えない
       const q = (u, w) => { const v = [0, 0, 0]; v[k] = s; v[(k + 1) % 3] = u; v[(k + 2) % 3] = w; return P(...v); }, a = h[(k + 1) % 3] / 4, c = h[(k + 2) % 3] / 4;
       b.face(q(-1, -1), q(1, -1), q(1, 1), q(-1, 1), ax[k].x * s, ax[k].y * s, ax[k].z * s, [0, 0, a, 0, a, c, 0, c]);
     }
