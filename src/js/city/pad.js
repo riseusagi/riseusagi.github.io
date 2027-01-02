@@ -311,7 +311,7 @@ export class Pad {
       <h5>モビルスーツの操作方法</h5><div class="oc-seg"><button type="button" data-pms="new" class="${old ? '' : 'on'}">タイプ 1（${this.name(RT, 'mech')} 射撃・${this.name(LT, 'mech')} 格闘）</button><button type="button" data-pms="old" class="${old ? 'on' : ''}">タイプ 2（${this.name(A, 'mech')} 上昇・${this.name(LT, 'mech')} 構える）</button></div>
       ${sec('mech', 'モビルスーツ', row(LS, '移動（倒しきるとブースト）') + row(RS, '視点'))}
       ${sec('foot', '歩き', row(LS, '移動（倒しきると走る）') + row(RS, '視点・一覧から選ぶ'))}
-      ${sec('car', '車・乗り物', row(LS, 'ハンドル') + row(RS, '視点'))}
+      ${sec('car', '車・乗り物', row(LS, 'ハンドル（飛行機・グライダー: 前に倒すと機首下げ、後ろで機首上げ）') + row(RS, '視点'))}
       <h5>共通（固定）</h5><table class="oc-keys">${row(this.name(START, 'foot'), '一時停止') + row(this.name(BACK, 'foot'), 'スマホ') + row(`${n(this.ok)} / ${n(this.no)}`, 'メニューの決定 / 戻る') + row(`${n(LB)} / ${n(RB)}`, 'タブの切り替え')}</table>`;
   }
 }

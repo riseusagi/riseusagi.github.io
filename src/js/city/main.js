@@ -1157,6 +1157,7 @@ void main(){
     if (c.boat) return `${c.spec.name}: ${touch ? 'ペダル' : 'W/S'} で進む・バック、${touch ? 'ハンドル' : 'A/D'} で曲がる`;
     if (c.spec.tank) return touch ? '戦車: アクセル/ブレーキで前後・◀▶ で向き・なぞって砲塔・「砲撃」で撃つ' : '戦車: W/S 前後・A/D 向き・マウスで砲塔・左クリック 砲撃';
     if (!c.special) return '';
+    if (c.glider && pad.on) return 'ハンググライダー: スティック左右で曲がる・前に倒すと機首を下げて速く・後ろに倒すと機首を上げて遅く（高さをかせぐ）。斜面の上や上昇気流に入ると昇る。着地の前に後ろへ・F 空中で手を放す（Space でパラシュート）';
     if (c.glider) return touch ? 'ハンググライダー: ◀▶ で曲がる・アクセルで機首を下げて速く・ブレーキで機首を上げて遅く（高さをかせぐ）。斜面の上や上昇気流に入ると昇る。着地の前にブレーキ' : 'ハンググライダー: A/D 曲がる・W 機首を下げて速く・S 機首を上げて遅く（高さをかせぐ）。斜面の上や上昇気流に入ると昇る。着地の前に S・F 空中で手を放す（Space でパラシュート）';
     if (c.snowy) return `${c.spec.name}: ` + (touch ? '下り坂で自然に加速・アクセル 姿勢を低くして速く（平らな所では進む）・ブレーキ・◀▶ 曲がる（空中では回る）・「跳ぶ」を押して離すと跳ぶ・空中で「回す」宙返り・「つかむ」' : '下り坂で自然に加速・W 姿勢を低くして速く（平らな所では進む）・S ブレーキ・A/D 曲がる（空中では回る）・Space をためて離すと跳ぶ・空中で左クリック 宙返り（S と一緒で前宙）・右クリック つかむ');
     if (c.kick) return touch ? '電動キックボード: アクセル・ブレーキ・◀▶ ハンドル' : '電動キックボード: W アクセル・S ブレーキ・A/D ハンドル・Shift 少し速く';
@@ -1170,7 +1171,7 @@ void main(){
         : c.heli ? (touch ? `${c.ufo ? c.spec.name : 'ヘリ'}: 上昇/下降ボタン・アクセル/ブレーキで前後・◀▶ で向き（${c.ufo ? 'エンジン' : 'ローター'}が回りきると浮く）` : `${c.ufo ? c.spec.name : 'ヘリ'}: Space 上昇・Shift 下降・W/S 前後・A/D 向き（${c.ufo ? 'エンジン' : 'ローター'}が回りきると浮く）`)
         : c.bicycle ? (touch ? '自転車: アクセルでこぐ・ブレーキ・◀▶ ハンドル' : '自転車: W こぐ・S ブレーキ・A/D ハンドル・Shift 立ちこぎ')
         : (touch ? 'バイク: アクセル・ブレーキ・◀▶ ハンドル。ぶつかると投げ出される' : 'バイク: W アクセル・S ブレーキ・A/D ハンドル・Shift ウィリー。ぶつかると投げ出される');
-    return tip + (c.air ? (touch ? '。空中で「降りる」を長押しすると飛び降りる' : '。空中で F を押すと飛び降りる（Space でパラシュート）') : '');
+    return (c.jet && pad.on ? tip.replace('Space/Shift 機首の上げ下げ・A/D 傾けて曲がる', 'スティック前 機首下げ・後ろ 機首上げ・左右 傾けて曲がる').replace('Space で離陸', 'スティックを後ろに倒して離陸') : tip) + (c.air ? (touch ? '。空中で「降りる」を長押しすると飛び降りる' : '。空中で F を押すと飛び降りる（Space でパラシュート）') : '');
   }
   function nearestCar() {
     let best = null, bd = 1e9;
@@ -2597,11 +2598,12 @@ void main(){
   const input = { up: 0, down: 0, steer: 0, hand: 0, horn: false };
   function readCar(dt) {
     const car = P.car;
+    const py = pad.on ? Math.sign(pad.y) * clamp((Math.abs(pad.y) - 0.12) / 0.88, 0, 1) ** 1.4 : 0; // 飛行機の操縦桿: 前（+）で機首下げ、後ろで上げ。横に倒しただけの小さなずれは捨てる
     let up = 0, down = 0, tgt = 0, hand = 0;
     if (dbgDrive) { up = dbgDrive.up; down = dbgDrive.down; tgt = dbgDrive.steer; hand = dbgDrive.hand || 0; }
     else if (!P.freeze) {
       if (tch()) { up = tb.gas && tb.gas.on ? 1 : 0; down = tb.brake && tb.brake.on ? 1 : 0; tgt = (tb.dr && tb.dr.on ? 1 : 0) - (tb.dl && tb.dl.on ? 1 : 0); hand = tb.hand && tb.hand.on ? 1 : 0; input.horn = !!(tb.horn && tb.horn.on); }
-      else { up = k('KeyW', 'ArrowUp') ? 1 : 0; down = k('KeyS', 'ArrowDown') ? 1 : 0; tgt = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); hand = k('Space') ? 1 : 0; input.horn = k('KeyH'); if (pad.on) { up = Math.max(up, pad.rt); down = Math.max(down, pad.lt); if (pad.x) tgt = pad.x; } }
+      else { up = k('KeyW', 'ArrowUp') ? 1 : 0; down = k('KeyS', 'ArrowDown') ? 1 : 0; tgt = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0); hand = k('Space') ? 1 : 0; input.horn = k('KeyH'); if (pad.on) { up = Math.max(up, pad.rt); down = Math.max(down, pad.lt); if (pad.x) tgt = pad.x; if (car.glider) { up = Math.max(up, py); down = Math.max(down, -py); } } }
     } else if (GM.paused && !freeCam) {
       // オンラインでメニューを開いている間: 車は進む向きの反対へ軽くブレーキ、ほぼ止まったらサイドブレーキ（止まってもブレーキを踏み続けるとバックに入る）。ヘリはその場
       input.horn = false; input.up = input.down = 0;
@@ -2630,6 +2632,7 @@ void main(){
     if (car.special) {
       const fr = !P.freeze && !dbgDrive;
       I.lift = fr ? (tch() ? (tb.up && tb.up.on ? 1 : 0) - (tb.down && tb.down.on ? 1 : 0) : (k('Space') ? 1 : 0) - (k('ShiftLeft', 'ShiftRight') ? 1 : 0)) : (dbgDrive && dbgDrive.lift) || 0; // dbgDrive.lift: テスト用
+      if (fr && car.jet && py && !tch()) I.lift = clamp(I.lift - py, -1, 1);
       I.wheelie = fr && !tch() && k('ShiftLeft', 'ShiftRight') ? 1 : 0;
       if (car.air) I.hand = 0;
       if (car.board) { // 板を回す・つかむ（スマホはボタン）
