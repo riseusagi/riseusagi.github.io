@@ -5,12 +5,12 @@ const _m = new THREE.Matrix4(), _o = new THREE.Matrix4(), _q = new THREE.Quatern
 export const blinkOf = (c) => (c.exploded || c.special || c.boat || c.air || c.spec.tank ? 0 : c.ai && c.ai.state !== 'drive' ? (c.ai.state === 'stunned' ? 2 : 0) : c.blink || 0);
 
 // 灯の位置（車種ごとに 1 回だけ計算）: [x, y, z] 前・後ろ。左が +x
-const SPOT = new Map();
+const SPOT = new WeakMap(); // 形を変えた車は geo が別
 function spots(c) {
-  let L = SPOT.get(c.type); if (L) return L;
+  let L = SPOT.get(c.spec.geo); if (L) return L;
   const g = c.spec.geo, S = c.model.shape, hz = S.zF - Math.min(0.16, (g.rf || 0.3) * 0.4), tz = S.zR + 0.035;
   L = S.hw && S.yt ? [[S.hw(hz) * 0.93, S.yt(hz) - 0.085, hz], [S.hw(tz) * 0.9, S.yt(tz) - (g.truck ? 0.5 : 0.11), S.zR - 0.02]] : [[g.W * 0.42, 0.65, S.zF], [g.W * 0.42, 0.65, S.zR]];
-  SPOT.set(c.type, L); return L;
+  SPOT.set(c.spec.geo, L); return L;
 }
 
 export class Blinkers {

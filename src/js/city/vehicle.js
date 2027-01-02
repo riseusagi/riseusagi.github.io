@@ -98,7 +98,7 @@ export function nitroSweep(c, GM) {
 
 export class Vehicle {
   constructor(type, spec, { color, scene, plateTex = null, darkRims = false, model = null }) {
-    this.type = type; this.spec = spec;
+    this.type = type; this.spec = spec; this._mo = { plateTex, darkRims };
     const g = spec.geo;
     // model: 交通が消した車の見た目の使い回し（traffic.js の pool）。色だけ塗りなおす
     if (model) model.paint.color.setHex(color);
@@ -374,7 +374,7 @@ export class Vehicle {
     }
     // タイヤ
     let slipMax = 0, tcsK = 0;
-    const rollF = sp.roll, nIt = this.ai ? 9 : 14; // 街の車は少し粗く解く（誤差は最大の力の 0.4%）
+    const rollF = sp.roll * (this.tn && this.tn.rk || 1), nIt = this.ai ? 9 : 14; // 街の車は少し粗く解く（誤差は最大の力の 0.4%）
     for (const w of this.wheels) {
       const comp = w.newComp;
       const cv = (comp - w.comp) / dt;

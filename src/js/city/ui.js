@@ -34,6 +34,8 @@ import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
 import { RIDES } from './aircraft.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
+import { tunable, canShape } from './carshape.js';
+import { freeHtml, freeBind, pickCar } from './garagefree.js';
 import { applyMods, applyFinish, MOD_DEF, SHOP, PAINT_ROWS, FINISH_ROW, modCost, randomLook, packMods, cleanPlate, stance, settle } from './tuning.js';
 import { MECH_NAME, mechKey } from './msreg.js';
 import { msShopOf } from './mslot.js';
@@ -862,9 +864,9 @@ export class UI {
   garage(tab) {
     const GM = this.GM, P = GM.P, car = P.car;
     if (!car) { this.close(); return; }
-    const canMod = !car.spec.buildModel && !car.boat && !car.heli && !car.tank && !car.bike && !car.air; // ふつうの車だけ
+    const canMod = tunable(car.spec) && !car.boat && !car.heli && !car.tank && !car.bike && !car.air; // ふつうの車と、ロケットカー・ツイン
     const canFin = canMod || !!car.bike; // 仕上げ・MER はバイク・自転車も
-    const TABS = [['fix', '修理・登録'], ['paint', '塗装'], ...(canMod ? [['body', '外装'], ['wheel', 'ホイール'], ['light', '光・窓・音'], ['perf', '性能'], ['setup', 'セッティング']] : [])];
+    const TABS = [['fix', '修理・登録'], ['paint', '塗装'], ...(canMod ? [...(canShape(car) ? [['form', '車体の形']] : []), ['body', '外装'], ['free', '自由パーツ'], ['stk', 'ステッカー'], ['wheel', 'ホイール'], ['light', '光・窓・音'], ['perf', '性能'], ['setup', 'セッティング']] : [])];
     tab = tab || this._gTab || 'fix'; if (!TABS.some((t) => t[0] === tab)) tab = 'fix';
     const old = this.el.panel.querySelector('.oc-gbody'), keepY = old && !this.el.panel.hidden && this._gTab === tab ? old.scrollTop : 0, tabX = (this.el.panel.querySelector('.oc-gtabs') || {}).scrollLeft || 0;
     this._gTab = tab;
@@ -879,6 +881,7 @@ export class UI {
     const tag = (R, v) => (D.base[R.k] !== v && v !== MOD_DEF[R.k] ? yen(R.c || R.p || 0) : '');
     const row = (R) => {
       if (R.if && !R.if(M, car.spec.geo)) return '';
+      if (R.hd) return `<h4>${R.hd}</h4>`;
       const v = M[R.k];
       if (R.o) return `<h4>${R.t}</h4><div class="oc-seg" data-mk="${R.k}">${R.o.map(([x, t, pr]) => `<button type="button" data-v="${x}" class="${v === x ? 'on' : ''}">${t}${pr && D.base[R.k] !== x ? `<em>${yen(pr)}</em>` : ''}</button>`).join('')}</div>`;
       if (R.r) return `<label class="oc-vrow oc-trow"><span>${R.t}</span><input type="range" min="${R.r[0]}" max="${R.r[1]}" step="${R.r[2]}" value="${v}" data-mr="${R.k}" data-u="${R.u}"><output>${v}${R.u}</output></label>`;
@@ -891,14 +894,15 @@ export class UI {
       ${wanted ? `<button type="button" class="oc-item buy hot" data-spray><b>塗り直して手配を消す</b><span>見つかっていないときだけ（★${GM.police.level}）</span><em>${yen(600 + GM.police.level * 400)}</em></button>` : ''}
       <button type="button" class="oc-item buy" data-reg><b>${car.reg ? '登録済み' : 'この車を登録'}</b><span>${car.reg ? '改造・塗装も覚えています' : 'スマホからいつでも呼べる（最大 8 台）。改造も一緒に覚える'}</span><em>${yen(0)}</em></button>
       ${canMod ? `<button type="button" class="oc-item" data-rand><b>おまかせ改造</b><span>見た目を適当に組み合わせる。気に入るまで何度でも（決定するまで無料）</span></button>
-      <button type="button" class="oc-item" data-stock><b>全部ノーマルに戻す</b><span>改造をすべて外す（色はそのまま）</span></button>` : ''}</div>${canMod ? '' : `<p class="oc-note">${car.bike ? 'バイク・自転車は塗装（色・仕上げ・MER）だけ変えられます' : 'この乗り物は改造できません（ふつうの車だけ）'}</p>`}`;
+      <button type="button" class="oc-item" data-stock><b>全部ノーマルに戻す</b><span>改造をすべて外す（色はそのまま）</span></button>` : ''}</div>${canMod ? '' : `<p class="oc-note">${car.bike ? 'バイク・自転車は塗装（色・仕上げ・MER）だけ変えられます' : 'この乗り物は改造できません'}</p>`}`;
     else if (tab === 'paint') {
       const mer = M.mm >= 0 ? [M.mm, M.me, M.mr] : [Math.round(pp.metalness * 100), 0, Math.round(pp.roughness * 100)];
       body = `<h4>車体の色<small>${yen(500)}</small></h4><div class="oc-pal" data-body>${cols.map((c) => `<button type="button" data-c="${c}" style="background:${hex(c)}" class="${D.color === c ? 'on' : ''}"></button>`).join('')}<input type="color" value="${hex(D.color)}" title="好きな色"></div>
       ${canFin ? row(FINISH_ROW) : ''}${canMod ? PAINT_ROWS.map(row).join('') : ''}
       ${canFin ? `<h4>質感を自分で決める（MER）<small>${yen(1500)}</small></h4>${[['mm', 'M メタリック'], ['me', 'E 発光'], ['mr', 'R 粗さ']].map(([k, t], i) => `<label class="oc-vrow oc-trow"><span>${t}</span><input type="range" min="0" max="100" value="${mer[i]}" data-mer="${k}"><output>${mer[i]}</output></label>`).join('')}
       ${M.mm >= 0 ? '<div class="oc-row"><button type="button" data-meroff>仕上げに戻す</button></div>' : ''}` : ''}`;
-    } else body = `${SHOP[tab].map(row).join('')}${tab === 'setup' ? `<div class="oc-row"><button type="button" data-setdef>標準に戻す</button></div><p class="oc-note">セッティングは無料です</p>` : ''}${tab === 'perf' ? `<p class="oc-note">ニトロは運転中に Shift（スマホは「ニトロ」）を押している間、加速します</p>` : ''}`;
+    } else if (tab === 'free' || tab === 'stk') body = freeHtml(tab, M, D.st || (D.st = {}), car);
+    else body = `${SHOP[tab].map(row).join('')}${tab === 'setup' ? `<div class="oc-row"><button type="button" data-setdef>標準に戻す</button></div><p class="oc-note">セッティングは無料です</p>` : ''}${tab === 'form' ? '<p class="oc-note">引きのばすのではなく、新しい寸法で車体を作り直します。当たり判定も一緒に変わります。自由パーツとステッカーの場所はそのままです</p>' : ''}${tab === 'perf' ? `<p class="oc-note">ニトロは運転中に Shift（スマホは「ニトロ」）を押している間、加速します</p>` : ''}`;
     const e = this.open(`<h3>修理・塗装・改造</h3><p class="oc-note">${esc(CARS[car.type]?.name || car.spec.name || '')}　状態 ${Math.round(car.health / 10)}%</p><div class="oc-tabs oc-gtabs">${TABS.map(([k, t]) => `<button type="button" data-gt="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="oc-gbody">${body}</div><div class="oc-gfoot"><button type="button" class="ok" data-ok></button><button type="button" data-undo>取り消す</button><span class="oc-wallet">${yen(GM.CS.money)}</span></div>`, 'shop garage' + (this.box.clientHeight > this.box.clientWidth * 0.9 ? ' port' : '') + (this.box.clientHeight < 560 ? ' low' : ''));
     const q = (s) => e.querySelector(s), all = (s) => e.querySelectorAll(s);
@@ -948,6 +952,7 @@ export class UI {
       const ip = p.querySelector('input'), set = () => { M[p.dataset.mc] = parseInt(ip.value.slice(1), 16); };
       ip.oninput = () => { set(); live(); }; ip.onchange = () => { set(); redo(); };
     });
+    if (tab === 'free' || tab === 'stk') { freeBind(e, tab, M, D.st, car, live, redo); if (D.st.top) { D.st.top = false; q('.oc-gbody').scrollTop = 0; } }
     const bp = q('[data-body]');
     if (bp) {
       bp.querySelectorAll('button').forEach((b) => { b.onclick = () => { D.color = Number(b.dataset.c); redo(); }; });
@@ -957,8 +962,8 @@ export class UI {
     all('[data-mer]').forEach((i) => { i.oninput = () => { i.nextElementSibling.textContent = i.value; all('[data-mer]').forEach((o) => { M[o.dataset.mer] = Number(o.value); }); live(); }; });
     if (q('[data-meroff]')) q('[data-meroff]').onclick = () => { M.mm = M.me = M.mr = -1; redo(); };
     // ---- 車のまわりを見る: 外側をドラッグで回す、ホイール・2 本指で寄る
-    const pts = new Map(); let pd = 0;
-    e.onpointerdown = (ev) => { if (ev.target !== e) return; pts.set(ev.pointerId, [ev.clientX, ev.clientY]); pd = 0; try { e.setPointerCapture(ev.pointerId); } catch { /* もう離れた */ } };
+    const pts = new Map(); let pd = 0, tap = null;
+    e.onpointerdown = (ev) => { if (ev.target !== e) return; pts.set(ev.pointerId, [ev.clientX, ev.clientY]); tap = pts.size === 1 ? [ev.clientX, ev.clientY] : null; pd = 0; try { e.setPointerCapture(ev.pointerId); } catch { /* もう離れた */ } };
     e.onpointermove = (ev) => {
       const o = pts.get(ev.pointerId), C = GM.shopCar; if (!o || !C) return;
       if (pts.size === 1) { C.yaw -= (ev.clientX - o[0]) * 0.008; C.pitch = Math.max(-0.05, Math.min(1.3, C.pitch + (ev.clientY - o[1]) * 0.006)); }
@@ -966,7 +971,10 @@ export class UI {
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pd) zoom(pd / d); pd = d; }
     };
     const zoom = (k) => { const C = GM.shopCar, L = car.spec.geo.L; if (C) C.dist = Math.max(L * 0.75, Math.min(L * 3, C.dist * k)); };
-    e.onpointerup = e.onpointercancel = (ev) => { pts.delete(ev.pointerId); pd = 0; };
+    e.onpointerup = e.onpointercancel = (ev) => {
+      pts.delete(ev.pointerId); pd = 0; const t = tap, pk = (tab === 'free' || tab === 'stk') && D.st && D.st.pick; tap = null;
+      if (t && pk && ev.type === 'pointerup' && Math.hypot(ev.clientX - t[0], ev.clientY - t[1]) < 7) { const h = pickCar(car, GM.camera, this.box.querySelector('canvas'), ev.clientX, ev.clientY); if (h) pk(h[0], h[1]); } // 車をタップ: 選んでいる物をそこへ
+    };
     e.onwheel = (ev) => { if (ev.target === e) { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.1 : 1 / 1.1); } };
   }
   // MS の修理・登録

@@ -1,14 +1,18 @@
 // 車の改造（修理・塗装の店）: 性能・足まわりのセッティング・塗装と模様・外装・ホイール・光。
 // car.mods は MOD_DEF と同じ形（ふつうの車は null）。登録した車は CS.cars に一緒に保存し、オンラインでは変えた所だけ送る（packMods）
 import * as THREE from 'three';
-import { patchPaint, setPattern, buildParts, wheelDesign, plateTexture, neonTexture } from './tuneparts.js';
+import { patchPaint, setPattern, setDecals, buildParts, wheelDesign, plateTexture, neonTexture } from './tuneparts.js';
+import { tunable, reshape } from './carshape.js';
+import { PA_YEN, DK_YEN, cleanPa, cleanDk, changed, buildFree, paintDecals, decalTexture, decalBox } from './carfree.js';
 
 // 初めの値。mm・me・mr: 自分で決める PBR の MER（メタリック・発光・粗さ 0〜100）で、-1 なら仕上げ（f）のまま。色は -1 が「なし・元のまま」
 export const MOD_DEF = {
   // 性能
-  e: 0, tb: 0, nt: 0, b: 0, t: 0, dv: 0, h: 0, wt: 0,
+  en: 0, e: 0, tb: 0, nt: 0, b: 0, t: 0, dv: 0, h: 0, wt: 0,
   // セッティング（スライダー）
   hf: 0, hr: 0, sk: 100, dm: 100, rl: 100, gx: 100, bb: 0, gf: 100, gb: 100, df: 0, sa: 100, tc: 1, ab: 1, ca: 1,
+  // 車体の形（%）・自由に置いた部品・ステッカー（carfree.js の文字列）
+  bl: 100, bw: 100, bh: 100, xf: 100, xr: 100, xn: 100, xe: 100, xh: 100, xt: 100, xc: 100, xp: 0, xl: 100, xb: 100, xd: 100, xg: 100, xm: 100, xo: 100, xs: 100, as: 100, hs: 100, rs: 100, pa: '', dk: '',
   // 塗装
   f: 0, mm: -1, me: -1, mr: -1, pt: 0, pc: 0xffffff, ps: 100, rc: -1, pe: -1,
   // 外装
@@ -21,11 +25,13 @@ export const MOD_DEF = {
 const COL = 0xffffff;
 // 値の範囲（オンラインで届いた値もここで直す）
 const RANGE = {
+  en: [0, 7], bl: [60, 250], bw: [60, 250], bh: [70, 300],
+  xf: [50, 400], xr: [50, 400], xn: [40, 160], xe: [40, 160], xh: [50, 250], xt: [50, 250], xc: [40, 250], xp: [-300, 300], xl: [20, 300], xb: [40, 250], xd: [30, 500], xg: [30, 500], xm: [30, 800], xo: [40, 300], xs: [40, 600], as: [30, 800], hs: [40, 400], rs: [40, 500],
   e: [0, 5], tb: [0, 3], nt: [0, 3], b: [0, 3], t: [0, 5], dv: [0, 3], h: [-1, 2], wt: [0, 3],
-  hf: [-40, 120], hr: [-40, 120], sk: [60, 250], dm: [50, 220], rl: [0, 300], gx: [60, 160], bb: [-30, 30], gf: [50, 110], gb: [50, 110], df: [0, 100], sa: [60, 170], tc: [0, 1], ab: [0, 1], ca: [0, 1],
+  hf: [-40, 300], hr: [-40, 300], sk: [60, 250], dm: [50, 220], rl: [0, 300], gx: [60, 160], bb: [-30, 30], gf: [50, 110], gb: [50, 110], df: [0, 100], sa: [60, 170], tc: [0, 1], ab: [0, 1], ca: [0, 1],
   f: [0, 6], mm: [-1, 100], me: [-1, 100], mr: [-1, 100], pt: [0, 18], pc: [0, COL], ps: [40, 250], rc: [-1, COL], pe: [-1, COL],
-  fb: [0, 8], ss: [0, 5], rb: [0, 5], of: [0, 4], ho: [0, 7], ro: [0, 10], s: [0, 9], sh: [50, 300], sw: [60, 130], ex: [0, 9], ac: [0, 12], kc: [0, 6], em: [0, 4], vz: [0, 2], mf: [0, 2], sn: [0, 1], bt: [0, 2], kk: [0, COL], rh: [60, 140],
-  wd: [0, 13], wc: [-1, COL], ws: [80, 150], ww: [70, 200], tw: [0, 30], cb: [-5, 25], cc: [-1, COL], sm: [-1, COL],
+  fb: [0, 8], ss: [0, 5], rb: [0, 5], of: [0, 4], ho: [0, 7], ro: [0, 10], s: [0, 9], sh: [50, 1000], sw: [60, 300], ex: [0, 9], ac: [0, 12], kc: [0, 6], em: [0, 4], vz: [0, 2], mf: [0, 2], sn: [0, 1], bt: [0, 2], kk: [0, COL], rh: [50, 250],
+  wd: [0, 13], wc: [-1, COL], ws: [70, 300], ww: [50, 400], tw: [0, 120], cb: [-20, 45], cc: [-1, COL], sm: [-1, COL],
   n: [-1, COL], nm: [0, 5], n2: [0, COL], hc: [-1, COL], tl: [-1, COL], nc: [-1, COL], w: [0, 7], wk: [0, COL], hn: [0, 10], ep: [60, 150],
 };
 const KEYS = Object.keys(MOD_DEF);
@@ -38,7 +44,7 @@ export function cleanMods(o) {
   const m = { ...MOD_DEF };
   for (const [k, [a, b]] of Object.entries(RANGE)) { if (o[k] === undefined || o[k] === null) continue; const v = Number(o[k]); if (Number.isFinite(v)) m[k] = Math.max(a, Math.min(b, Math.round(v))); }
   if (m.mm < 0 || m.me < 0 || m.mr < 0) m.mm = m.me = m.mr = -1; // MER は 3 つそろって使う
-  m.pl = cleanPlate(o.pl);
+  m.pl = cleanPlate(o.pl); m.pa = cleanPa(o.pa); m.dk = cleanDk(o.dk);
   return isDefault(m) ? null : m;
 }
 export function isDefault(m) { return !m || KEYS.every((k) => m[k] === MOD_DEF[k]); }
@@ -49,20 +55,33 @@ export function packMods(m) { if (!m) return null; const o = {}; for (const k of
 // ---------------------------------------------------------------- 店の品ぞろえ（ui.js の garage がこの表から画面を作る）
 // 段階: { k, t, o: [[値, 名前, 値段]] }　色: { k, t, c: 値段, off: 「なし」の名前 }　スライダー: { k, t, r: [最小, 最大, きざみ], p: 値段, u: 単位 }　if: 出す条件
 const SW = (t, k) => ({ k, t, o: [[1, 'あり', 0], [0, 'なし', 0]] });
+const Z = (k, t, a, b, f) => ({ k, t, r: [a, b, 2], p: 1500, u: '%', ...(f ? { if: f } : null) });
 export const SHOP = {
+  form: [
+    { k: 'bl', t: '車体の長さ', r: [60, 250, 2], p: 6000, u: '%' }, { k: 'bw', t: '車体の幅', r: [60, 250, 2], p: 6000, u: '%' }, { k: 'bh', t: '車体の高さ', r: [70, 300, 2], p: 6000, u: '%' },
+    { hd: '屋根・キャビン' },
+    { k: 'rh', t: '屋根の高さ', r: [50, 250, 2], p: 2500, u: '%', if: (m, g) => !g.truck && !g.rack && !g.taxi },
+    Z('xl', '屋根の長さ', 20, 300), Z('xb', '屋根の幅', 40, 250), Z('xc', 'キャビンの長さ', 40, 250), { k: 'xp', t: 'キャビンの位置（＋で前）', r: [-300, 300, 2], p: 1500, u: 'cm' },
+    { hd: '前' }, Z('xf', 'ボンネットの長さ', 50, 400), Z('xh', 'ボンネットの高さ', 50, 250), Z('xn', '鼻先の幅', 40, 160), Z('xd', 'ヘッドライトの大きさ', 30, 500),
+    { hd: '後ろ' }, Z('xr', 'トランクの長さ', 50, 400), Z('xt', 'トランクの高さ', 50, 250), Z('xe', '後ろの幅', 40, 160), Z('xg', 'テールランプの大きさ', 30, 500), { ...Z('xo', '荷台の箱の高さ', 40, 300), if: (m, g) => g.truck },
+    { hd: '横' }, Z('xm', 'ミラーの大きさ', 30, 800),
+  ],
   body: [
     { k: 'fb', t: 'フロント', o: [[0, 'ノーマル', 0], [1, 'リップ', 900], [2, 'スプリッター', 1800], [3, 'カナード付き', 2600], [4, 'バンパーガード', 1500], [5, 'エアダム', 2000], [6, 'フォグランプ', 1600], [7, '牽引フック', 1100], [8, 'ウインチ', 2200]] },
     { k: 'ss', t: 'サイド', o: [[0, 'ノーマル', 0], [1, 'スカート', 900], [2, '張り出し', 1600], [3, 'ステップ', 1000], [4, '縦フィン', 1800], [5, '深いスカート', 1700]] },
     { k: 'rb', t: 'リア', o: [[0, 'ノーマル', 0], [1, 'アンダー', 900], [2, 'ディフューザー', 2200], [3, 'バンパーガード', 1300], [4, '大型ディフューザー', 3400], [5, '牽引フック', 1100]] },
     { k: 'of', t: 'オーバーフェンダー', o: [[0, 'なし', 0], [1, '細め', 1500], [2, '太め', 2600], [3, 'ビス留め', 3200], [4, '超ワイド', 4200]] },
     { k: 'ho', t: 'ボンネット', o: [[0, 'ノーマル', 0], [1, 'スクープ', 1200], [2, 'ダクト', 1400], [3, 'エンジンむき出し', 4800], [4, 'バルジ', 1000], [5, 'ツインスクープ', 1600], [6, 'ルーバー', 1500], [7, 'ボンネットピン', 700]] },
+    Z('hs', 'ボンネットの部品の大きさ', 40, 400, (m) => m.ho > 0),
     { k: 'ro', t: '屋根', o: [[0, 'なし', 0], [1, 'キャリア', 900], [2, 'エアスクープ', 1300], [3, 'ライトバー', 1800], [4, 'フィン', 1200], [5, '荷物を積む', 1500], [6, 'サーフボード', 1600], [7, 'ルーフボックス', 1700], [8, 'テント', 2600], [9, 'スキー板', 1500], [10, '巨大スピーカー', 3000]] },
-    { k: 'rh', t: '屋根の高さ', r: [60, 140, 2], p: 2500, u: '%', if: (m, g) => !g.truck && !g.rack && !g.taxi },
+    Z('rs', '屋根の部品の大きさ', 40, 500, (m) => m.ro > 0),
     { k: 's', t: 'スポイラー', o: [[0, 'なし', 0], [1, '小', 1000], [2, '大', 2000], [4, 'ダックテール', 1400], [3, 'GT ウイング', 3500], [5, '二段', 4200], [6, '屋根の後ろ', 1200], [7, '吊り下げ GT', 4200], [8, '三段', 5200], [9, 'ホエールテール', 2400]] },
-    { k: 'sh', t: 'スポイラーの高さ', r: [50, 300, 5], p: 500, u: '%', if: (m) => m.s && m.s !== 4 && m.s !== 6 && m.s !== 9 },
-    { k: 'sw', t: 'スポイラーの幅', r: [60, 130, 2], p: 500, u: '%', if: (m) => m.s },
+    { k: 'sh', t: 'スポイラーの高さ', r: [50, 1000, 10], p: 500, u: '%', if: (m) => m.s && m.s !== 4 && m.s !== 6 && m.s !== 9 },
+    { k: 'sw', t: 'スポイラーの幅', r: [60, 300, 2], p: 500, u: '%', if: (m) => m.s },
     { k: 'ex', t: 'マフラー', o: [[0, 'ノーマル', 0], [1, '2 本', 900], [2, '4 本', 1600], [3, '極太', 1400], [4, 'サイド出し', 2000], [5, '煙突', 2400], [6, '竹やり', 3000], [7, '中央 2 本', 1700], [8, '6 本', 2600], [9, '四角 2 本', 1900]] },
+    Z('xs', 'マフラーの大きさ', 40, 600, (m) => m.ex > 0),
     { k: 'ac', t: '飾り', o: [[0, 'なし', 0], [1, '旗', 500], [2, 'ネコ耳', 900], [3, '王冠', 2500], [4, 'ゼンマイ', 1200], [5, '背びれ', 1200], [6, '角', 1400], [7, '翼', 3200], [8, 'ウサギ耳', 1000], [9, 'シルクハット', 1600], [10, 'リボン', 900], [11, 'アヒル', 1500], [12, 'プロペラ', 1400]] },
+    Z('as', '飾りの大きさ', 30, 800, (m) => m.ac > 0),
     { k: 'em', t: 'ボンネットの先の飾り', o: [[0, 'なし', 0], [1, '玉', 500], [2, '星', 700], [3, '翼', 1100], [4, '炎', 900]] },
     { k: 'vz', t: 'フロントガラスのひさし', o: [[0, 'なし', 0], [1, '小', 600], [2, '大', 900]] },
     { k: 'mf', t: '泥よけ', o: [[0, 'なし', 0], [1, '黒', 500], [2, '赤', 600]] },
@@ -76,10 +95,10 @@ export const SHOP = {
     { k: 'wd', t: 'デザイン', o: [[0, 'ノーマル', 0], [1, '5 本スポーク', 1600], [2, 'メッシュ', 2200], [3, 'ディッシュ', 1800], [4, '深リム', 3000], [5, '星形', 2600], [6, 'ワイヤー', 2400], [7, 'タービン', 2800], [8, '10 本スポーク', 2000], [9, 'Y 字スポーク', 2600], [10, '三つ又', 2200], [11, '花形', 2600], [12, '穴あきスチール', 1400], [13, '渦巻き', 3000]] },
     { k: 'wc', t: 'ホイールの色', c: 700, off: '元の色' },
     { k: 'cc', t: 'ブレーキキャリパーの色', c: 500, off: '元の色' },
-    { k: 'ws', t: 'タイヤの大きさ', r: [80, 150, 1], p: 2000, u: '%' },
-    { k: 'ww', t: 'タイヤの太さ', r: [70, 200, 5], p: 1500, u: '%' },
-    { k: 'tw', t: '張り出し', r: [0, 30, 1], p: 1200, u: 'cm' },
-    { k: 'cb', t: 'キャンバー角（ハの字）', r: [-5, 25, 1], p: 900, u: '°' },
+    { k: 'ws', t: 'タイヤの大きさ', r: [70, 300, 1], p: 2000, u: '%' },
+    { k: 'ww', t: 'タイヤの太さ', r: [50, 400, 5], p: 1500, u: '%' },
+    { k: 'tw', t: '張り出し', r: [0, 120, 1], p: 1200, u: 'cm' },
+    { k: 'cb', t: 'キャンバー角（ハの字）', r: [-20, 45, 1], p: 900, u: '°' },
     { k: 'sm', t: 'タイヤの煙の色', c: 1200, off: '白' },
   ],
   light: [
@@ -95,6 +114,7 @@ export const SHOP = {
     { k: 'ep', t: 'エンジン音の高さ', r: [60, 150, 2], p: 800, u: '%' },
   ],
   perf: [
+    { k: 'en', t: 'エンジンの載せ替え', o: [[0, '元のまま', 0], [1, '軽の 3 気筒', 3000], [2, '高回転 直 4', 9000], [3, 'V8', 18000], [4, 'V12', 60000], [5, 'トラックのディーゼル', 15000], [6, '電気モーター', 45000], [7, '戦車のエンジン', 90000]] },
     { k: 'e', t: 'エンジン（加速・最高速）', o: [[0, 'ノーマル', 0], [1, 'Lv1', 2500], [2, 'Lv2', 6000], [3, 'Lv3', 12000], [4, 'Lv4', 24000], [5, 'Lv5', 48000]] },
     { k: 'tb', t: 'ターボ（高い回転で伸びる）', o: [[0, 'なし', 0], [1, 'シングル', 5000], [2, 'ツイン', 11000], [3, 'スーパーチャージャー', 16000]] },
     { k: 'nt', t: 'ニトロ', o: [[0, 'なし', 0], [1, '小', 4000], [2, '大', 9000], [3, '特大', 18000]] },
@@ -105,7 +125,7 @@ export const SHOP = {
     { k: 'h', t: '車高', o: [[-1, 'シャコタン', 800], [0, 'ノーマル', 0], [1, '高め', 800], [2, 'リフトアップ', 1500]] },
   ],
   setup: [
-    { k: 'hf', t: '車高（前）', r: [-40, 120, 2], u: '%' }, { k: 'hr', t: '車高（後ろ）', r: [-40, 120, 2], u: '%' },
+    { k: 'hf', t: '車高（前）', r: [-40, 300, 2], u: '%' }, { k: 'hr', t: '車高（後ろ）', r: [-40, 300, 2], u: '%' },
     { k: 'sk', t: 'ばねの硬さ', r: [60, 250, 5], u: '%' }, { k: 'dm', t: 'ダンパーの強さ', r: [50, 220, 5], u: '%' }, { k: 'rl', t: '傾きの抑え（スタビライザー）', r: [0, 300, 10], u: '%' },
     { k: 'gx', t: 'ギア比（低い＝最高速、高い＝加速）', r: [60, 160, 2], u: '%' }, { k: 'bb', t: 'ブレーキの配分（＋で前寄り）', r: [-30, 30, 2], u: '%' },
     { k: 'gf', t: '前タイヤのグリップ', r: [50, 110, 1], u: '%' }, { k: 'gb', t: '後ろタイヤのグリップ（低いと滑る）', r: [50, 110, 1], u: '%' },
@@ -131,6 +151,7 @@ export function modCost(from, to) {
     else if (B[k] !== MOD_DEF[k]) y += R.c || R.p || R.text || 0;
   }
   if (A.mm !== B.mm || A.me !== B.me || A.mr !== B.mr) { n++; if (B.mm >= 0) y += 1500; }
+  for (const [k, p] of [['pa', PA_YEN], ['dk', DK_YEN]]) if ((A[k] || '') !== (B[k] || '')) { n++; y += p * changed(A[k], B[k]); }
   return { n, yen: y };
 }
 // 見た目をおまかせで決める（性能・セッティングはそのまま）
@@ -178,8 +199,8 @@ function applyDrive(car, M, on) {
   if (!on && !car.tn && !car._drv) return;
   car._drv = on;
   const drive = M.dv ? [0, 1, 0, 2][M.dv] : sp.drive;
-  car.tn = on ? {
-    gx: M.gx / 100, gf: M.gf / 100, gr: M.gb / 100 * (M.t === 3 ? 0.76 : 1), bf: 1 + M.bb / 50, br: 1 - M.bb / 50, arb: M.rl / 100,
+  car.tn = on ? { // gx: 150% より大きいタイヤは、そのぶんギアを低くして動き出せるようにする
+    gx: M.gx / 100 * Math.max(1, M.ws / 150), gf: M.gf / 100, gr: M.gb / 100 * (M.t === 3 ? 0.76 : 1), bf: 1 + M.bb / 50, br: 1 - M.bb / 50, arb: M.rl / 100,
     cl: M.df / 100 * 1.8 + (M.s === 3 || M.s === 5 || M.s === 7 || M.s === 8 ? 0.35 : M.s ? 0.12 : 0) + (M.fb === 2 || M.fb === 3 || M.fb === 5 ? 0.12 : 0) + (M.rb === 4 ? 0.1 : 0), cda: M.df / 100 * 0.25, sa: M.sa / 100, drive, turbo: M.tb, off: M.t === 4, tcs: M.tc, abs: M.ab, ca: M.ca,
   } : null;
   car.nitroMax = M.nt; if (!M.nt) car.nosOn = false; else if (car.nitro === undefined) car.nitro = 1;
@@ -196,6 +217,8 @@ function applyDrive(car, M, on) {
     w.driven = M.dv ? (drive === 2 || (drive === 1) === w.front) : o.driven;
     w.nc = null; w.ghH = undefined;
   }
+  // 車高やタイヤで背が高くなりすぎた車は、力のかかる所を上げて、すぐ転ばないようにする（普通の改造の範囲では変わらない）
+  if (car.tn) { let a = 0, d = 0; for (const w of car.wheels) { a += w.rest + w.R; d += w.o.rest + w.o.R; } car.tn.rk = Math.min(1, d * 1.5 / a); }
   car.nDriven = car.wheels.filter((w) => w.driven).length;
 }
 // 止まっている世界（店の見本）で、車高とタイヤの大きさに合わせて車体の高さを置き直す
@@ -218,11 +241,12 @@ export function applyMods(car, mods) {
   }
   car.mods = m;
   const M = m || MOD_DEF;
-  if (!car.spec.buildModel) applyDrive(car, M, !!m);
+  reshape(car, M, disposeMods);
+  if (tunable(car.spec)) applyDrive(car, M, !!m);
   const model = car.model, grp = model && model.group;
   if (!grp) return;
   const S = model.shape, g = car.spec.geo, gh = model.deform && model.deform[1];
-  const full = S && S.zR !== undefined && !car.spec.buildModel; // 手続き生成のふつうの車だけ部品が付く
+  const full = S && S.zR !== undefined && tunable(car.spec); // 手続き生成のふつうの車（とロケットカー）だけ部品が付く
   if (full) {
     // 屋根の色（キャビンの塗装だけ別の材質に）と高さ
     if (gh && Array.isArray(gh.material)) {
@@ -230,7 +254,7 @@ export function applyMods(car, mods) {
       else gh.material[0] = model.paint;
       const k = g.truck || g.rack || g.taxi ? 1 : M.rh / 100; gh.scale.y = k; gh.position.y = g.yBelt * (1 - k);
     }
-    if (M.pt || M.pe >= 0 || car._pu) { if (!car._pu) car._pu = model.paint.userData.pu || (model.paint.userData.pu = patchPaint(model.paint, g, S)); setPattern(car._pu, M); }
+    if (M.pt || M.pe >= 0 || M.dk || car._pu) { if (!car._pu) car._pu = model.paint.userData.pu || (model.paint.userData.pu = patchPaint(model.paint, g, S)); setPattern(car._pu, M); decals(car, M, g, S); }
     if (M.hc >= 0) model.headMat.emissive.setHex(M.hc); else model.headMat.emissive.setHex(0xfff4e0);
     model.tailMat.emissive.setHex(M.tl >= 0 ? M.tl : 0xff1208); if (M.tl >= 0) model.tailMat.color.setHex(M.tl).multiplyScalar(0.35); else model.tailMat.color.setHex(0x5a0606);
   }
@@ -270,6 +294,7 @@ export function applyMods(car, mods) {
   }
   // 外装の部品
   if (m) for (const o of buildParts(M, g, S, model.paint)) add(o);
+  if (M.pa) for (const o of buildFree(M.pa, model.paint)) add(o);
   // ネオン（車の下の光。光源は使わない＝軽い）
   if (M.n >= 0) {
     const w0 = car.wheels && car.wheels[0], gy = w0 ? w0.y - w0.rest * 0.55 + car.cgH - w0.R : 0;
@@ -285,6 +310,13 @@ export function applyMods(car, mods) {
     if (M.nm) pl.onBeforeRender = paint;
   }
 }
+// ステッカー: 1 枚の絵に焼いて、塗装（屋根だけ別の色にしたときは屋根にも）の中で貼る
+function decals(car, M, g, S) {
+  const top = (g.truck ? g.boxH : g.yBelt + (g.roofH - g.yBelt) * (g.rack || g.taxi ? 1 : M.rh / 100)), box = decalBox(g, S, top), key = M.dk ? M.dk + box.join() : '';
+  if (key !== (car._dkK || '')) { car._dkK = key; if (key) { if (car._dkT) { paintDecals(M.dk, box, car._dkT.image); car._dkT.needsUpdate = true; } else car._dkT = decalTexture(paintDecals(M.dk, box)); } }
+  setDecals(car._pu, M.dk ? car._dkT : null, box);
+  if (M.rc >= 0 && car._roofMat) { const r = car._roofMat; if (M.dk && !r.userData.pu) r.userData.pu = patchPaint(r, g, S); if (r.userData.pu) setDecals(r.userData.pu, M.dk ? car._dkT : null, box); }
+}
 function dropParts(car) {
   if (car._modParts) for (const o of car._modParts) { if (o.parent) o.parent.remove(o); if (o.geometry && o.userData.own) o.geometry.dispose(); if (o.material && o.userData.ownMat) o.material.dispose(); }
   car._modParts = [];
@@ -293,5 +325,6 @@ function dropParts(car) {
 export function disposeMods(car) {
   dropParts(car);
   for (const k of ['_winMat', '_roofMat', '_rimMat', '_calMat']) if (car[k]) { car[k].dispose(); car[k] = null; }
+  if (car._dkT) { car._dkT.dispose(); car._dkT = null; } car._dkK = '';
   if (car._plateMat) { car._plateMat.map.dispose(); car._plateMat.dispose(); car._plateMat = null; }
 }

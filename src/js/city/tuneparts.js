@@ -51,24 +51,38 @@ float paintMask(){
   if (k < 16.5) { vec2 c = abs(fract(q / (0.3 * s)) - 0.5); return pStep(0.44 - max(c.x, c.y)); }
   if (k < 17.5) return pStep(-p.x + (s - 1.0) * 0.4);
   { vec2 c = q / vec2(0.3 * s, 0.16 * s); float y = floor(c.y), o = 1.0 - fract(c.y); return pStep(abs(length(vec2((fract(c.x + 0.5 * mod(y, 2.0)) - 0.5) * 2.0, o)) - 1.0) - 0.1); }
+}
+uniform sampler2D uDk; uniform vec4 uDb; uniform float uDn;
+// ステッカー: 面の向きで、絵の左・右・上・前・後ろの欄を選ぶ（carfree.js の paintDecals と同じ並び）
+vec4 decal(){
+  vec3 n = normalize(vPn), a = abs(n); vec2 q; vec4 c; float z = (vPp.z - uDb.x) / (uDb.y * 2.0) + 0.5, x = vPp.x / (uDb.z * 2.0) + 0.5, y = vPp.y / uDb.w;
+  if (n.y > 0.6) { q = vec2(z, x); c = vec4(0.5, 0.5, 0.5, 0.5); }
+  else if (n.y < -0.6) return vec4(0.0);
+  else if (a.x > a.z) { if (n.x > 0.0) { q = vec2(1.0 - z, y); c = vec4(0.0, 0.5, 0.5, 0.5); } else { q = vec2(z, y); c = vec4(0.0, 0.0, 0.5, 0.5); } }
+  else if (n.z > 0.0) { q = vec2(x, y); c = vec4(0.5, 0.0, 0.25, 0.5); }
+  else { q = vec2(1.0 - x, y); c = vec4(0.75, 0.0, 0.25, 0.5); }
+  if (q.x < 0.004 || q.x > 0.996 || q.y < 0.008 || q.y > 0.992) return vec4(0.0);
+  return texture2D(uDk, c.xy + q * c.zw);
 }`;
 export function patchPaint(mat, g, S) {
-  const U = { uPt: { value: 0 }, uPs: { value: 1 }, uPc: { value: new THREE.Color() }, uPearl: { value: new THREE.Vector4(1, 1, 1, 0) }, uPz: { value: new THREE.Vector4(S.zF, S.zR, g.clear + (g.yBelt - g.clear) * 0.55, g.yBelt) } };
+  const U = { uDk: { value: null }, uDb: { value: new THREE.Vector4(0, 1, 1, 1) }, uDn: { value: 0 }, uPt: { value: 0 }, uPs: { value: 1 }, uPc: { value: new THREE.Color() }, uPearl: { value: new THREE.Vector4(1, 1, 1, 0) }, uPz: { value: new THREE.Vector4(S.zF, S.zR, g.clear + (g.yBelt - g.clear) * 0.55, g.yBelt) } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp; varying vec3 vPn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPp = position; vPn = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAT)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat pMask = uPt > 0.5 ? paintMask() : 0.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, uPc, pMask);')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat pMask = uPt > 0.5 ? paintMask() : 0.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, uPc, pMask);\nvec4 dkC = uDn > 0.5 ? decal() : vec4(0.0);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pMask > 0.0) { float el = max(emissive.r, max(emissive.g, emissive.b)), dl = max(diffuse.r, max(diffuse.g, diffuse.b)); totalEmissiveRadiance = mix(totalEmissiveRadiance, uPc * el / max(dl, 0.05), pMask); }')
-      .replace('#include <lights_physical_fragment>', '{ float pf = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.rgb = mix(diffuseColor.rgb, uPearl.rgb, uPearl.a * smoothstep(0.15, 0.85, pf)); }\n#include <lights_physical_fragment>');
+      .replace('#include <lights_physical_fragment>', '{ float pf = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.rgb = mix(diffuseColor.rgb, uPearl.rgb, uPearl.a * smoothstep(0.15, 0.85, pf)); }\ndiffuseColor.rgb = diffuseColor.rgb * (1.0 - dkC.a) + dkC.rgb; totalEmissiveRadiance *= 1.0 - dkC.a * 0.85;\n#include <lights_physical_fragment>');
   };
-  mat.customProgramCacheKey = () => 'paint-pat2'; mat.needsUpdate = true;
+  mat.customProgramCacheKey = () => 'paint-pat3'; mat.needsUpdate = true;
   return U;
 }
 export function setPattern(U, M) {
   U.uPt.value = M.pt; U.uPs.value = M.ps / 100; U.uPc.value.setHex(M.pc);
   if (M.pe >= 0) { const c = new THREE.Color(M.pe); U.uPearl.value.set(c.r, c.g, c.b, 0.9); } else U.uPearl.value.w = 0;
 }
+
+export function setDecals(U, tex, box) { U.uDk.value = tex; U.uDn.value = tex ? 1 : 0; U.uDb.value.set(...box); }
 
 // ---------------------------------------------------------------- 部品の材質
 let mats = null, carbonTex = null;
@@ -108,6 +122,13 @@ export function buildParts(M, g, S, paint) {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), len = d.length();
     const mx = new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), _one);
     let l = L.get(mat); if (!l) L.set(mat, l = []); l.push({ geo: new THREE.CylinderGeometry(r, r, len, 8), matrix: mx });
+  };
+  // 部位の大きさ: ここから作った物を、付け根（pipe: 左右それぞれの後ろの端、ほか: 下のまん中）を中心に k 倍する
+  const sized = (k, pipe, make) => {
+    const n0 = new Map([...L].map(([m, l]) => [m, l.length])); make(); if (k === 100) return;
+    const A = [], bb = new THREE.Box3(), t = new THREE.Box3(), at = new THREE.Vector3(), s = k / 100;
+    for (const [m, l] of L) for (const e of l.slice(n0.get(m) || 0)) { e.geo.computeBoundingBox(); A.push(e); bb.union(t.copy(e.geo.boundingBox).applyMatrix4(e.matrix)); }
+    for (const e of A) { const x = t.copy(e.geo.boundingBox).applyMatrix4(e.matrix).getCenter(at).x; if (pipe) at.set(Math.abs(x) < 0.15 ? 0 : Math.sign(x) * W * 0.26, (bb.min.y + bb.max.y) / 2, bb.max.z); else at.set(0, bb.min.y, (bb.min.z + bb.max.z) / 2); e.matrix.premultiply(new THREE.Matrix4().makeTranslation(at.x, at.y, at.z).scale(new THREE.Vector3(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z))); }
   };
   const { zF, zR, hw, yt, yb } = S, W = g.W, R = g.wheelR, ra = R + 0.075;
   const rk = g.truck || g.rack || g.taxi ? 1 : M.rh / 100, roofY = g.yBelt + (g.roofH - g.yBelt) * rk + 0.01, zm = (g.zB + g.zC) / 2, rl = Math.max(0.7, g.zB - g.zC), rw = hw(zm) * g.tumble;
@@ -168,6 +189,7 @@ export function buildParts(M, g, S, paint) {
     }
   }
   // ---- ボンネット
+  sized(M.hs, false, () => {
   const hz = (g.zA + zF) / 2, hl = zF - g.zA, hy = yt(hz) + 0.022 * W;
   const tilt = Math.atan2(yt(hz - 0.2) - yt(hz + 0.2), 0.4);
   if (M.ho === 1) { box(kit, 0.5, 0.12, hl * 0.42, 0, hy + 0.03, hz, tilt); box(T.black, 0.42, 0.07, 0.02, 0, hy + 0.045 - Math.sin(tilt) * hl * 0.21, hz + hl * 0.21, tilt); }
@@ -183,7 +205,9 @@ export function buildParts(M, g, S, paint) {
   if (M.ho === 5) for (const s of [1, -1]) { box(kit, 0.24, 0.1, hl * 0.36, s * W * 0.17, hy + 0.02, hz, tilt); box(T.black, 0.19, 0.055, 0.02, s * W * 0.17, hy + 0.035 - Math.sin(tilt) * hl * 0.18, hz + hl * 0.18, tilt); }
   if (M.ho === 6) for (let k = 0; k < 7; k++) { const z = hz + (k - 3) * hl * 0.1; box(T.black, W * 0.42, 0.012, 0.05, 0, yt(z) + 0.022 * W, z, tilt + 0.1); box(kit, W * 0.44, 0.02, 0.035, 0, yt(z) + 0.022 * W + 0.012, z + 0.04, tilt + 0.3); }
   if (M.ho === 7) for (const s of [1, -1]) { const z = zF - hl * 0.18, y = yt(z) + 0.012 * W; cyl(T.chrome, 0.045, 0.045, 0.012, s * W * 0.27, y + 0.01, z, tilt, 0, 0, 16); cyl(T.steel, 0.012, 0.012, 0.07, s * W * 0.27, y + 0.04, z, tilt, 0, 0, 8); rod(T.red, 0.007, [s * W * 0.27, y + 0.05, z], [s * W * 0.33, y + 0.02, z - 0.07]); }
+  });
   // ---- 屋根
+  sized(M.rs, false, () => {
   if (M.ro === 1 || M.ro === 5) {
     const w = rw * 0.86, l = rl * 0.42, y = roofY + 0.1;
     for (const s of [1, -1]) { rod(T.black, 0.02, [s * w, y, zm - l], [s * w, y, zm + l]); for (const k of [-0.8, 0.8]) rod(T.black, 0.018, [s * w, y, zm + l * k], [s * w * 0.98, roofY - 0.03, zm + l * k]); }
@@ -204,6 +228,7 @@ export function buildParts(M, g, S, paint) {
   if (M.ro === 8) { const l = Math.min(1.9, rl * 1.05), w = rw * 0.9, h = 0.85, a = Math.atan2(w, h), sl = Math.hypot(w, h); box(T.black, w * 2, 0.08, l, 0, roofY + 0.07, zm); for (const s of [1, -1]) box(T.cloth, 0.03, sl, l, s * w / 2, roofY + 0.1 + h / 2, zm, 0, 0, s * a); const t = new THREE.Shape(); t.moveTo(-w, 0); t.lineTo(w, 0); t.lineTo(0, h); t.closePath(); for (const s of [1, -1]) P(T.orange, new THREE.ExtrudeGeometry(t, { depth: 0.02, bevelEnabled: false }), 0, roofY + 0.1, zm + s * (l / 2 - 0.05) - 0.01); }
   if (M.ro === 9) for (const [x, m] of [[-0.3, T.red], [-0.17, T.red], [0.17, T.yellow], [0.3, T.yellow]]) { const l = Math.min(1.75, g.L * 0.38); box(m, 0.085, 0.018, l, x, roofY + 0.1, zm); box(m, 0.085, 0.018, 0.2, x, roofY + 0.14, zm + l / 2 + 0.08, -0.45); box(T.black, 0.06, 0.05, 0.28, x, roofY + 0.13, zm); }
   if (M.ro === 10) { const w = rw * 0.8, z = zm, y = roofY + 0.33; box(T.black, w * 2, 0.62, 0.42, 0, y, z); for (const s of [1, -1]) { for (const d of [1, -1]) { cyl(T.steel, 0.23, 0.23, 0.03, s * w * 0.52, y - 0.03, z + d * 0.215, Math.PI / 2, 0, 0, 24); cyl(T.black, 0.19, 0.1, 0.035, s * w * 0.52, y - 0.03, z + d * 0.222, d * Math.PI / 2, 0, 0, 24); P(T.chrome, new THREE.SphereGeometry(0.06, 12, 8), s * w * 0.52, y - 0.03, z + d * 0.22); cyl(T.chrome, 0.05, 0.05, 0.03, s * w * 0.52, y + 0.24, z + d * 0.215, Math.PI / 2, 0, 0, 14); } } }
+  });
   // ---- スポイラー（後ろが屋根まである車は屋根の上に付ける）
   if (M.s) {
     const wag = g.truck || g.zC - zR < 1;
@@ -225,6 +250,7 @@ export function buildParts(M, g, S, paint) {
   // ---- マフラー（内側は黒）
   const pipe = (r, l, x, y, z, rx = Math.PI / 2, ry = 0, rz = 0) => { cyl(T.chrome, r, r, l, x, y, z, rx, ry, rz, 16, true); cyl(T.chrome, r * 0.99, r * 0.86, l, x, y, z, rx, ry, rz, 16, true); cyl(T.black, r * 0.85, r * 0.85, l * 0.8, x, y, z, rx, ry, rz, 12); };
   const ye = yR + 0.05;
+  sized(M.xs, true, () => {
   if (M.ex === 1) for (const s of [1, -1]) pipe(0.055, 0.28, s * W * 0.26, ye, zR - 0.04);
   if (M.ex === 2) for (const s of [1, -1]) for (const k of [0, 0.13]) pipe(0.055, 0.28, s * (W * 0.22 + k), ye, zR - 0.04);
   if (M.ex === 3) pipe(0.12, 0.42, -W * 0.24, ye + 0.03, zR - 0.08);
@@ -234,7 +260,9 @@ export function buildParts(M, g, S, paint) {
   if (M.ex === 7) for (const s of [1, -1]) pipe(0.07, 0.3, s * 0.085, ye + 0.02, zR - 0.05);
   if (M.ex === 8) for (const s of [1, -1]) for (const [dx, dy] of [[0, 0], [0.12, 0], [0.06, 0.1]]) pipe(0.05, 0.28, s * (W * 0.22 + dx), ye + dy, zR - 0.04);
   if (M.ex === 9) for (const s of [1, -1]) { box(T.chrome, 0.24, 0.11, 0.26, s * W * 0.27, ye + 0.01, zR - 0.03); box(T.black, 0.205, 0.078, 0.02, s * W * 0.27, ye + 0.01, zR - 0.153); }
+  });
   // ---- 飾り
+  sized(M.as, false, () => {
   if (M.ac === 1) { const x = W * 0.36, z = zR + 0.25, y = yt(z); rod(T.black, 0.009, [x, y, z], [x, y + 1.25, z - 0.1]); box(M.kc === 4 ? kit : T.red, 0.012, 0.24, 0.42, x, y + 1.12, z - 0.31); }
   if (M.ac === 2) for (const s of [1, -1]) { const e = new THREE.ConeGeometry(0.17, 0.3, 4); e.scale(1, 1, 0.45); P(kit, e, s * rw * 0.55, roofY + 0.12, g.zB - 0.22, 0, 0, -s * 0.2); const e2 = new THREE.ConeGeometry(0.1, 0.2, 4); e2.scale(1, 1, 0.45); P(T.pink, e2, s * rw * 0.55, roofY + 0.1, g.zB - 0.18, 0, 0, -s * 0.2); }
   if (M.ac === 3) { const n = 8, r = 0.24; cyl(T.gold, r, r * 0.94, 0.14, 0, roofY + 0.07, zm, 0, 0, 0, 24, true); cyl(T.gold, r * 0.95, r * 0.9, 0.05, 0, roofY + 0.03, zm, 0, 0, 0, 24); for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; P(T.gold, new THREE.ConeGeometry(0.075, 0.16, 6), Math.cos(a) * r, roofY + 0.2, zm + Math.sin(a) * r); P(k % 2 ? T.red : T.blue, new THREE.SphereGeometry(0.03, 8, 6), Math.cos(a) * r, roofY + 0.3, zm + Math.sin(a) * r); } }
@@ -248,6 +276,7 @@ export function buildParts(M, g, S, paint) {
   if (M.ac === 10) { const m = M.kc === 4 ? kit : T.pink; for (const s of [1, -1]) { const e = new THREE.ConeGeometry(0.2, 0.42, 16); e.scale(1, 1, 0.5); P(m, e, s * 0.22, roofY + 0.2, g.zB - 0.25, 0, 0, s * Math.PI / 2); box(m, 0.1, 0.34, 0.03, s * 0.12, roofY + 0.07, g.zB - 0.22, -0.3, 0, s * 0.5); } P(m, new THREE.SphereGeometry(0.085, 14, 10), 0, roofY + 0.2, g.zB - 0.23); }
   if (M.ac === 11) { const b = new THREE.SphereGeometry(1, 18, 12); b.scale(0.24, 0.17, 0.32); P(T.yellow, b, 0, roofY + 0.16, zm); P(T.yellow, new THREE.SphereGeometry(0.15, 16, 12), 0, roofY + 0.4, zm + 0.17); P(T.yellow, new THREE.ConeGeometry(0.09, 0.2, 10), 0, roofY + 0.24, zm - 0.33, -0.9); const k = new THREE.SphereGeometry(1, 12, 8); k.scale(0.07, 0.025, 0.09); P(T.orange, k, 0, roofY + 0.38, zm + 0.34); for (const s of [1, -1]) P(T.black, new THREE.SphereGeometry(0.02, 8, 6), s * 0.07, roofY + 0.45, zm + 0.295); }
   if (M.ac === 12) { rod(T.steel, 0.02, [0, roofY - 0.02, zm], [0, roofY + 0.3, zm]); P(T.red, new THREE.SphereGeometry(0.06, 12, 8), 0, roofY + 0.31, zm); for (const [s, m] of [[1, T.yellow], [-1, T.blue]]) box(m, 0.5, 0.02, 0.13, s * 0.28, roofY + 0.3, zm, s * 0.3); }
+  });
   // ---- ボンネットの先の飾り
   if (M.em) { const z = zF - 0.16, y = yt(z) + 0.01; cyl(T.chrome, 0.018, 0.03, 0.05, 0, y + 0.02, z);
     if (M.em === 1) P(T.chrome, new THREE.SphereGeometry(0.05, 14, 10), 0, y + 0.085, z);

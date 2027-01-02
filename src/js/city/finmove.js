@@ -21,8 +21,8 @@ function jet(GM, f, x, y, z, n, big) { // 動く向きと反対へ炎を引く
 // 出て、折れるまで。終わったら true
 function deploy(me, f, i, age, dt) {
   const t = age - f.rk * GAP, c = Math.cos(me.yaw), s = Math.sin(me.yaw), GM = me.GM;
-  if (t < 0) { f.p.copy(me.m.bones['fn' + i].getWorldPosition(_w)); f.v.copy(me.vel); f.k = -1; f.d.set(s, 0, c); return false; } // まだ背中
-  if (t >= END) { f.k = 1; return true; }
+  if (t < 0) { f.p.copy(me.m.bones['fn' + i].getWorldPosition(_w)); f.v.copy(me.vel); f.k = -1; f.d.set(-s, 0.37, -c).normalize(); return false; } // まだ背中（開く側は真後ろ）
+  if (t >= END) { f.k = 1; f.kT ??= age; return true; }
   if (!f.L) { // 機体から見た位置 [左, 上, 前] の並び
     const x = f.p.x - me.pos.x, z = f.p.z - me.pos.z, l = x * c - z * s, u = f.p.y - me.pos.y, w = x * s + z * c, q = f.rk % 2 ? -1 : 1, A = [l + 15 - f.rk * 2.1, u + 2 + f.rk * 0.5, w - 1];
     f.L = [[l, u, w], A, [A[0] + 3.5, A[1] + 4 * q, A[2] + 1], [A[0] + 1, A[1] + 6 + q, A[2] + 4.5], [A[0] + 4.5, A[1] + 3 - 3 * q, A[2] + 7]];
@@ -31,7 +31,7 @@ function deploy(me, f, i, age, dt) {
   let a = f.L[0], b = f.L[1], e = lin(t / OUT), k = 0; const old = _o.copy(f.p);
   SNAP.forEach((q, n) => { if (t >= q[0]) { const x = lin((t - q[0]) / (q[1] - q[0])), k0 = n ? SNAP[n - 1][2] : 0; a = f.L[n + 1]; b = f.L[n + 2]; e = x; k = k0 + (q[2] - k0) * x; } });
   const l = a[0] + (b[0] - a[0]) * e, u = a[1] + (b[1] - a[1]) * e, w = a[2] + (b[2] - a[2]) * e;
-  f.p.set(me.pos.x + l * c + w * s, me.pos.y + u, me.pos.z - l * s + w * c); f.k = k; f.d.set(s, 0, c); f.v.subVectors(f.p, old).divideScalar(Math.max(dt, 1e-3));
+  f.p.set(me.pos.x + l * c + w * s, me.pos.y + u, me.pos.z - l * s + w * c); f.k = k; { const e = lin((t - OUT * 0.5) / (END - OUT * 0.5)), h = e * e * (3 - 2 * e), a = me.yaw + Math.PI * (1 - h); f.d.set(Math.sin(a), 0.37 * (1 - h), Math.cos(a)).normalize(); } /* 折れながら、後ろ向きから正面へなめらかに回る */ f.v.subVectors(f.p, old).divideScalar(Math.max(dt, 1e-3));
   { const x = (b[0] - a[0]) * c + (b[2] - a[2]) * s, y = b[1] - a[1], z = -(b[0] - a[0]) * s + (b[2] - a[2]) * c, r = Math.hypot(x, y, z) || 1; jet(GM, f, x / r, y / r, z / r, t < OUT ? 5 : 3, t < OUT ? 1.25 : 0.9); }
   return false;
 }

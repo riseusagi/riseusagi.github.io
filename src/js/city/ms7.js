@@ -562,7 +562,7 @@ export class Ms extends Mech {
           // 向かってくる Ξ のミサイルは、攻撃や守りの途中でも先に撃ち落とす
           if ((f.mt = (f.mt || 0) - dt) <= 0 && f.t < 0.5) { f.mt = 0.1; f.ms = finMis(GM, this, f); } if (f.ms && (f.ms.cut || !GM.police.shells.includes(f.ms))) f.ms = null;
           const ms = f.ms; if (ms) _c.copy(ms.pos).addScaledVector(ms.vel, f.p.distanceTo(ms.pos) / 600).sub(f.p).normalize();
-          f.d.lerp(_c, 1 - Math.exp(-26 * dt)).normalize();
+          f.d.lerp(_c, 1 - Math.exp(-(6 + 20 * clamp((this.fnAge - f.kT) / 0.6, 0, 1)) * dt)).normalize(); /* 折れた直後は、ゆっくり狙いへ向く */
           if (ms && f.t < 0.3 && f.d.dot(_c) > 0.97) { f.t = 0.55 + Math.random() * 0.15; f.ms = null; const mz = f.p.clone().addScaledVector(_c, 7); this.shell(mz, 600, { beam: true, r: 3, dmg: 200, snd: 'beam', life: 0.4, cutR: 5 }, _c.clone()); GM.audio.beam(mz); }
           else if (rdy && !ms && f.t <= 0) { f.t = 1.1 + Math.random() * 0.4; const mz = f.p.clone().addScaledVector(f.d, 7); this.shell(mz, 260, { beam: true, r: 5, dmg: 480, snd: 'beam' }, _c.set(t.pos.x, t.pos.y + t.up, t.pos.z).addScaledVector(t.vel || ZERO, f.p.distanceTo(t.pos) / 260).sub(mz).normalize().clone()); GM.audio.beam(mz); }
           if (Math.random() < 0.3) GM.effects.glow.emit(f.p.x - f.d.x * 1.8, f.p.y - f.d.y * 1.8, f.p.z - f.d.z * 1.8, 0, 0, 0, 0.12, 0.8, 0.2, 2.4, 3.6, 6, 1, 1, 0);

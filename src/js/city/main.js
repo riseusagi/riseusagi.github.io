@@ -70,7 +70,7 @@ import { eyeUpd } from './eyes.js';
 import { Ms, MS } from './ms7.js';
 import { MS_INFO, msCredit } from './msmodel.js';
 import { DomRide } from './domride.js';
-import { MECH_NAME, mechKey, mechH, cleanMsList, resetRaf } from './msreg.js';
+import { MECH_NAME, mechKey, mechH, cleanMsList, resetMs } from './msreg.js';
 import { msSellPrice } from './mslot.js';
 import { Mech } from './mech.js';
 import { Places, shopAt, homePlace } from './places.js';
@@ -97,7 +97,7 @@ async function boot() {
   const DEF_LOOK = { s: 1, w: 1.03, fem: false, skin: SKINS[1], hairC: 0x2a1d14, shirt: 0x2a3d66, pants: 0x1e2430, shoes: 0x1a1a1a, hair: 0, sleeve: 0, capC: 0x1e1e22, jacket: false };
   const CS = (S.city = Object.assign({ money: 0, jobs: 0 }, S.city || {}));
   if (CS.v !== 2) { CS.v = 2; CS.money = Math.max(500, CS.money || 0); CS.guns = {}; CS.armor = 0; CS.cars = []; CS.hour = 9; CS.at = null; delete CS.found; delete CS.stunts; delete CS.dayT; }
-  delete CS.pk; delete CS.builds; CS.guns ||= {}; CS.cars ||= []; if (CS.ms) CS.ms = cleanMsList(CS.ms); let rafGone = resetRaf(CS); // ラフレシアの登録のリセット（1 回だけ）
+  delete CS.pk; delete CS.builds; CS.guns ||= {}; CS.cars ||= []; if (CS.ms) CS.ms = cleanMsList(CS.ms); let msGone = resetMs(CS); // 登録した MS のリセット（全員 1 回だけ）
   CS.look ||= { ...DEF_LOOK }; CS.maxHp ||= 100;
   // 画質はスマホと PC で別々に覚える（スマホは軽い設定から）
   const QK = touch ? 'qT' : 'quality';
@@ -1071,10 +1071,6 @@ void main(){
     'ASA': () => { GM.hour = 6; envTimer = 0; return '朝になった'; },
     'YUUGATA': () => { GM.hour = 18; envTimer = 0; return '夕方になった'; },
     'TOKEITOMERU': () => toggle('clock', '時間が止まった ON', '時間が動きだした'),
-    'KOKKAYOSAN': () => { // 上限 9,000 兆: これより大きいと 1 円単位の計算が狂う
-      if (CS.money >= 9e15) return 'お金が多すぎて、もう持てない';
-      CS.money = Math.min(9e15, CS.money + 1103354300000000); save(); toys.cast('money'); return 'お金 +¥1,103,354,300,000,000（1,103兆3,543億円）';
-    },
     'HOSHIGO': () => { police.setLevel(5); return '手配 ★5'; },
     'JUUTAI': () => { const r = toggle('juutai', '車がいっぱい ON', '車がいっぱい OFF'); if (GM.cheats.juutai) GM.cheats.garagara = false; traffic.densK = GM.cheats.juutai ? 2.5 : 1; return r; },
     'GARAGARA': () => {
@@ -3231,7 +3227,7 @@ void main(){
   title(); void sec;
   $('#oc-go', box).addEventListener('click', () => {
     G3.clear(box);
-    started = true; playT = performance.now(); if (rafGone > 0) { rafGone = 0; save(); setTimeout(() => ui.toast('ラフレシアの登録がリセットされました', 6), 2500); }
+    started = true; playT = performance.now(); if (msGone > 0) { msGone = 0; save(); setTimeout(() => ui.toast('登録した MS がすべてリセットされました', 6), 2500); }
     if (touch) $('#touch', box).hidden = false;
     audio.init(); audio.setVolume(CS.opt.volume);
     // 音を全部作り直したとき: サイレン・雨の音も作り直す

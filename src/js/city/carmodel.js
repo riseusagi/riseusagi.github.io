@@ -276,14 +276,14 @@ export function buildCarModel(spec, color, opts = {}) {
   for (const s of [1, -1]) {
     const x = s * S.hw(hz) * 0.66, y = S.yt(hz) - 0.075;
     const hl = add(new THREE.SphereGeometry(1, 16, 10), headMat, x, y, hz + 0.02, 0, s * 0.35, 0);
-    hl.scale.set(g.W * 0.095, 0.055, 0.12);
+    hl.scale.set(g.W * 0.095, 0.055, 0.12); if (g.kHead) hl.scale.multiplyScalar(g.kHead); // kHead・kTail・kMir: 改造で変えた大きさ（carshape.js）
   }
   keep = false;
   // テールランプ
   const tz = zR - 0.015;
   for (const s of [1, -1]) {
     const x = s * S.hw(tz + 0.05) * 0.68, y = S.yt(tz + 0.05) - (g.truck ? 0.5 : 0.11);
-    keep = true; add(new THREE.BoxGeometry(g.W * 0.17, 0.085, 0.07), tailMat, x, y, tz, 0, -s * 0.12, 0); keep = false;
+    keep = true; add(new THREE.BoxGeometry(g.W * 0.17, 0.085, 0.07), tailMat, x, y, tz, 0, -s * 0.12, 0).scale.setScalar(g.kTail || 1); keep = false;
     add(new THREE.BoxGeometry(0.09, 0.06, 0.05), revMat, s * S.hw(tz + 0.05) * 0.4, y, tz + 0.005);
   }
   // グリル・開口部
@@ -299,7 +299,7 @@ export function buildCarModel(spec, color, opts = {}) {
   // ミラー
   for (const s of [1, -1]) {
     const z = g.zA - 0.18;
-    add(new THREE.BoxGeometry(0.09, 0.1, 0.18), paint, s * (S.hw(z) * 0.94 + 0.08), S.yt(z) + 0.11, z, 0, s * 0.2, 0, true);
+    const k = g.kMir || 1; add(new THREE.BoxGeometry(0.09 * k, 0.1 * k, 0.18 * k), paint, s * (S.hw(z) * 0.94 + 0.035 + 0.045 * k), S.yt(z) + 0.06 + 0.05 * k, z, 0, s * 0.2, 0, true);
   }
   // マフラー
   for (const s of (g.sporty ? [1, -1, 0.75, -0.75] : [-1])) {

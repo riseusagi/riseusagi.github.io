@@ -135,7 +135,7 @@ export class GameAudio {
     return v;
   }
   setVoiceCar(v, car) {
-    if (v.car === car && v.src) return;
+    if (v.car === car && v.src && (!car || v.spec === car.spec)) return;
     v.car = car;
     if (v.src) { try { v.src.stop(); } catch (e) { /* 停止済み */ } v.src.disconnect(); v.src = null; }
     if (!car) { v.out.gain.value = 0; return; }

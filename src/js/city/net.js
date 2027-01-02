@@ -244,6 +244,7 @@ export class Net {
       return;
     }
     if (m.t === 's') { const r = this.remotes.get(m.id); if (r) this.applyState(r, m); this.relay(peer, m, false); return; }
+    if (m.t === 'md') { const r = this.remotes.get(m.id); if (r && Number.isFinite(m.h)) { if (!r.mdL || r.mdL.h !== m.h) r.mdL = { h: m.h, md: cleanMods(m.md) }; } this.relay(peer, m, true); return; }
     if (m.t === 'bye') { const r = this.remotes.get(m.id); if (r) { this.say(`${r.name} が抜けた`); GM.toast(`オンライン: ${r.name} が抜けた`, 2.5); this.removeRemote(m.id); } this.relay(peer, m); return; }
     if (m.t === 'c') { const r = this.remotes.get(m.id); const text = String(m.text || '').slice(0, 80); if (r && text) { this.say(`${r.name}: ${text}`); GM.toast(`${r.name}: ${text}`, 4); } this.relay(peer, m); return; }
     if (m.t === 'f') { // 撃った（弾の線・発砲炎・音だけ）
@@ -387,7 +388,7 @@ export class Net {
       if (c.board) m.sk = c.pack(); // スケボーの技の見た目
       if (c.bike) { m.lean = c.lean || 0; m.wh = c.wheelie || 0; }
       const sv = svcKind(c); if (sv) m.sv = sv; // パトカー・救急車（ほかの人の画面でもランプと塗り分けを付ける）
-      if (c.mods) m.md = packMods(c.mods); // 改造（tuning.js）
+      if (c.mods) this.modState(c, m); // 改造（tuning.js）
       if (c.health < 450) m.hp = Math.round(c.health); // 煙・火（ほかの人の画面にも）
       if (c.burnT > 0) m.bu = 1;
       if (c.rocketOn > 0.05) m.rk = Math.round(c.rocketOn * 100) / 100; // ロケットの炎
@@ -420,9 +421,19 @@ export class Net {
     if (this.voice.talking) m.vo = 1; // マイクを入れている（ホストが声を中継する）
     return m;
   }
+  // 改造の中身: 小さければ位置と一緒に、自由パーツやステッカーで大きいときは番号だけを位置に付け、中身は確実に届く方で変わったときと 4 秒ごとに送る
+  modState(c, m) {
+    const A = this._ms || (this._ms = {});
+    if (A.mods !== c.mods) { A.mods = c.mods; A.pk = packMods(c.mods); const s = JSON.stringify(A.pk); A.h = 0; if (s.length > 260) { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; A.h = h || 1; A.t = -9; } }
+    if (!A.h) { m.md = A.pk; return; }
+    m.mh = A.h; const t = performance.now() / 1000, n = this.peers.size; if (t - A.t > 4 || n !== A.n) { A.t = t; A.n = n; this.broadcast({ t: 'md', id: this.id, h: A.h, md: A.pk }, true); }
+  }
   // 相手の乗り物（物理なしの見た目だけ）
   syncCar(r, dt) {
-    const s = r.st, md = s.car ? cleanMods(s.md) : null, sv = s.sv === 1 || s.sv === 2 ? s.sv : 0, key = s.car ? `${s.car}:${s.col}:${sv}:${modsKey(md)}` : '';
+    const s = r.st; // 大きい改造（番号だけ来る）は、中身が届くまで前のまま
+    if (s.mh) { if (r.mdL && r.mdL.h === s.mh) r.mdC = r.mdL.md; else if (r.mdCar !== s.car) r.mdC = null; r.mdS = 0; } else if (s.md !== r.mdS) { r.mdS = s.md; r.mdC = cleanMods(s.md); }
+    r.mdCar = s.car; if (r.mdKo !== r.mdC) { r.mdKo = r.mdC; r.mdK = modsKey(r.mdC); }
+    const md = s.car ? r.mdC : null, sv = s.sv === 1 || s.sv === 2 ? s.sv : 0, key = s.car ? `${s.car}:${s.col}:${sv}:${md ? r.mdK : ''}` : '';
     if (key !== r.carKey) {
       this.dropCar(r);
       r.carKey = key;
