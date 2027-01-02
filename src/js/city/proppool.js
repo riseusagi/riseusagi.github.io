@@ -1,6 +1,7 @@
 // 街の小物（街灯・信号・消火栓・街路樹・光だまり…）を、チャンクごとではなく種類ごとに 1 回で描く。
 // チャンクは「小物のならび」（PropList）だけを持ち、見えているチャンクの分をここで 1 つの InstancedMesh に詰める。
 // 詰め直すのは、見えているチャンクが変わったときと、壊れた・信号の色が変わったときだけ
+import { upload } from './instup.js';
 import * as THREE from 'three';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _b = new THREE.Box3();
@@ -92,8 +93,8 @@ export class PropPool {
       }
       im.count = n; im.visible = true;
       if (im.position.x !== ox || im.position.z !== oz || !im.userData.at) { im.userData.at = 1; im.position.set(ox, 0, oz); im.updateMatrix(); }
-      const a = im.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, n * 16); a.needsUpdate = true;
-      if (C) { const c = im.instanceColor; c.clearUpdateRanges(); c.addUpdateRange(0, n * 3); c.needsUpdate = true; }
+      upload(im.instanceMatrix, n);
+      if (C) upload(im.instanceColor, n);
     }
   }
 }

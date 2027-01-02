@@ -123,12 +123,15 @@ export class UI {
   jobEnd() { this.el.job.hidden = true; }
 
   // ------------------------------------------------------------ 毎フレーム
+  // 変わったときだけ画面へ書く（同じ値でも書くと、ブラウザが並べ直しの計算をする）
+  txt(el, v) { v = String(v); if (el._t !== v) { el._t = v; el.textContent = v; } }
+  sty(el, k, v) { const c = el._s || (el._s = {}); if (c[k] !== v) { c[k] = v; el.style[k] = v; } }
   update(dt) {
     const GM = this.GM, P = GM.P, CS = GM.CS, e = this.el;
     const money = yen(CS.money);
     if (e.money.textContent !== money) e.money.textContent = money;
-    e.hp.style.width = Math.max(0, P.hp) + '%';
-    e.ar.style.width = P.armor + '%'; e.arWrap.hidden = P.armor <= 0;
+    this.sty(e.hp, 'width', Math.round(Math.max(0, P.hp) * 10) / 10 + '%');
+    this.sty(e.ar, 'width', P.armor + '%'); e.arWrap.hidden = P.armor <= 0;
     const h = Math.floor(GM.hour), m = Math.floor((GM.hour - h) * 60);
     const ck = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     if (e.clock.textContent !== ck) e.clock.textContent = ck;
@@ -137,15 +140,15 @@ export class UI {
     // 武器・速度
     if (P.car) {
       e.wpn.hidden = true; e.spd.hidden = false;
-      e.spdN.textContent = Math.round(P.car.speed * 3.6);
-      e.nos.hidden = !P.car.nitroMax; if (P.car.nitroMax) e.nosBar.style.width = P.car.nitro * 100 + '%';
-      e.dmg.style.width = Math.max(0, P.car.health / 10) + '%';
-      e.dmg.style.background = P.car.health > 450 ? '#7fd46b' : P.car.health > 200 ? '#f2b33d' : '#ff4a4a';
+      this.txt(e.spdN, Math.round(P.car.speed * 3.6));
+      e.nos.hidden = !P.car.nitroMax; if (P.car.nitroMax) this.sty(e.nosBar, 'width', Math.round(P.car.nitro * 1000) / 10 + '%');
+      this.sty(e.dmg, 'width', Math.max(0, P.car.health / 10) + '%');
+      this.sty(e.dmg, 'background', P.car.health > 450 ? '#7fd46b' : P.car.health > 200 ? '#f2b33d' : '#ff4a4a');
     } else {
       e.wpn.hidden = false; e.spd.hidden = true;
       const W = WEAPONS[P.weapon];
-      e.wpnName.textContent = W.name;
-      e.wpnAmmo.textContent = W.melee ? '' : P.reloadT > 0 ? 'リロード中…' : `${P.clip[P.weapon] || 0} / ${Math.max(0, (CS.guns[P.weapon] || 0) - (P.clip[P.weapon] || 0))}`;
+      this.txt(e.wpnName, W.name);
+      this.txt(e.wpnAmmo, W.melee ? '' : P.reloadT > 0 ? 'リロード中…' : `${P.clip[P.weapon] || 0} / ${Math.max(0, (CS.guns[P.weapon] || 0) - (P.clip[P.weapon] || 0))}`);
     }
     if (e.scope.hidden === !!GM.scoped) { e.scope.hidden = !GM.scoped; e.hud.classList.toggle('scoped', !!GM.scoped); } // スナイパーのスコープ
     const va = GM.vehAim;
@@ -165,7 +168,7 @@ export class UI {
       if (J.timer > 0 && (J.kind !== 'taxi' || J.stage === 1) && J.kind !== 'race') { const s = Math.ceil(J.timer); t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
       else if (J.kind === 'race' && J.stage >= 0) { const s = J.t; t = `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; }
       else if (J.target) { const fp = GM.focusPos(); t = Math.round(Math.hypot(J.target.x - fp.x, J.target.z - fp.z)) + ' m'; }
-      e.jobT.textContent = t; e.jobT.classList.toggle('low', J.timer > 0 && J.timer < 15 && J.kind !== 'race');
+      this.txt(e.jobT, t); e.jobT.classList.toggle('low', J.timer > 0 && J.timer < 15 && J.kind !== 'race');
     }
     // 消える表示
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) e.toast.classList.remove('on');
@@ -175,7 +178,7 @@ export class UI {
     this.hurtA = Math.max(0, this.hurtA - dt * 1.5);
     if (this.flashA > 0 || this._fl) { this.flashA = Math.max(0, this.flashA - dt * 0.75); this._fl = this.flashA > 0; e.flash.style.opacity = Math.min(1, this.flashA).toFixed(2); }
     const low = P.hp < 30 && !P.dead ? 0.35 + Math.sin(performance.now() * 0.006) * 0.15 : 0;
-    e.hurt.style.opacity = Math.max(this.hurtA, low).toFixed(2);
+    this.sty(e.hurt, 'opacity', Math.max(this.hurtA, low).toFixed(2));
     this.mapT -= dt;
     if (this.mapT <= 0) { this.mapT = 1 / 12; this.drawMini(); }
   }

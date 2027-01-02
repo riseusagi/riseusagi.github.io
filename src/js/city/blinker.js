@@ -1,4 +1,5 @@
 // ウィンカー: 全部の車の灯を 1 回の描画でまとめて出す。car.blink = -1 左・1 右・2 両方（事故のハザード）
+import { upload } from './instup.js';
 import * as THREE from 'three';
 const _m = new THREE.Matrix4(), _o = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), CAP = 160;
 export const blinkOf = (c) => (c.exploded || c.special || c.boat || c.air || c.spec.tank ? 0 : c.ai && c.ai.state !== 'drive' ? (c.ai.state === 'stunned' ? 2 : 0) : c.blink || 0);
@@ -24,7 +25,7 @@ export class Blinkers {
     _o.elements[12] -= O.x; _o.elements[13] -= O.y; _o.elements[14] -= O.z;
     for (const s of b === 2 ? [1, -1] : [-b]) for (const q of spots(c)) if (this.n < CAP) this.im.setMatrixAt(this.n++, _m.compose(_p.set(q[0] * s, q[1], q[2]), _q.identity(), _s.set(k, k, k)).premultiply(_o));
   }
-  end() { const im = this.im; im.count = this.n; im.visible = this.n > 0; if (this.n) { const a = im.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 16); a.needsUpdate = true; } }
+  end() { const im = this.im; im.count = this.n; im.visible = this.n > 0; if (this.n) { upload(im.instanceMatrix, this.n); } }
 }
 
 // 自分の車: , と . で出す。ゆっくり曲がるときは自動で出て、ハンドルを戻すと消える

@@ -161,7 +161,7 @@ export class Net {
   }
   wire(peer) {
     const hook = (ch) => {
-      ch.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } this.recv(peer, m); };
+      ch.binaryType = 'arraybuffer'; ch.onmessage = (ev) => { if (typeof ev.data !== 'string') { if (this.role === 'guest' && peer.key === 'host' && this.hostId) this.world.onBin(this.hostId, ev.data); return; } let m; try { m = JSON.parse(ev.data); } catch { return; } this.recv(peer, m); };
       if (ch.label === 'r') ch.onopen = () => this.sendTo(peer, this.hello(), true);
     };
     if (peer.dc) hook(peer.dc);
@@ -182,13 +182,16 @@ export class Net {
     if (p.id) { this.relay(p, { t: 'bye', id: p.id }); this.removeRemote(p.id); }
   }
   hello() { return { t: 'h', id: this.id, name: this.name(), look: this.GM.CS.look, host: this.role === 'host' ? 1 : 0, v: VER }; }
-  sendTo(peer, m, reliable) {
+  // s: 文字にした m（何人にも送るとき、1 回だけ作る）
+  sendTo(peer, m, reliable, s) {
     const ch = reliable ? peer.dr : peer.dc || peer.dr;
-    if (ch && ch.readyState === 'open') { try { ch.send(JSON.stringify(m)); } catch { /* いっぱい */ } }
+    if (!ch || ch.readyState !== 'open') return;
+    if (!reliable && ch.bufferedAmount > 48000) return; // 回線が詰まっている: 位置は次の新しい物だけ送る（古い物をためると、ずっと遅れて見える）
+    try { ch.send(m instanceof ArrayBuffer ? m : s || JSON.stringify(m)); } catch { /* いっぱい */ }
   }
-  broadcast(m, reliable) { for (const p of this.peers.values()) this.sendTo(p, m, reliable); }
+  broadcast(m, reliable, skip = null) { if (!this.peers.size) return; const s = JSON.stringify(m); for (const p of this.peers.values()) if (p !== skip) this.sendTo(p, m, reliable, s); }
   // ホスト: ある人から来たものを、ほかの人へ
-  relay(from, m, reliable = true) { if (this.role === 'host') for (const p of this.peers.values()) if (p !== from) this.sendTo(p, m, reliable); }
+  relay(from, m, reliable = true) { if (this.role === 'host' && this.peers.size > 1) this.broadcast(m, reliable, from); }
 
   // ---------------------------------------------------------------- ホストの見回り（新しく来た人に答える）
   async pollHost() {
@@ -312,7 +315,7 @@ export class Net {
     if (!r) return;
     this.dropCar(r);
     if (r.canopy) { r.canopy.dispose(); r.canopy = null; }
-    this.world.dropOwner(id); this.sync.dropOwner(id);
+    this.world.late.drop(id); this.world.dropOwner(id); this.sync.dropOwner(id);
     if (r.tag) r.tag.remove();
     this.remotes.delete(id);
     if (this.onChange) this.onChange();
@@ -320,6 +323,8 @@ export class Net {
   applyState(r, m) {
     const ok = [m.x, m.y, m.z, m.yaw].every(Number.isFinite);
     if (!ok) return;
+    // 追いこされて遅れて届いた古い位置は使わない（入り直した人は番号が大きく戻るので受ける）
+    if (Number.isFinite(m.q)) { if (r.sq !== undefined && m.q <= r.sq && r.sq - m.q < 200) return; r.sq = m.q; }
     const first = r.seen === 0;
     // 自分の車に乗ってきた・降りた
     const was = r.st && r.st.pass === this.id, now = m.pass === this.id;
@@ -330,7 +335,7 @@ export class Net {
     if (m.rp !== undefined && !(Array.isArray(m.rp) && m.rp.length === 51 && m.rp.every((v) => Number.isFinite(v) && Math.abs(v) < 60))) delete m.rp; // ラグドールの形
     if (m.ra !== undefined && m.ra !== 1) delete m.ra; // 車内ラジオがオン（助手席の人も同じ曲を鳴らす）
     if (this.role === 'guest' && Number.isFinite(m.rt) && this.GM.radio) this.GM.radio.syncTo(m.rt); // ラジオの時計はホストに合わせる
-    r.st = m; r.seen = this.GM.time; r.age = 0;
+    r.st = m; r.seen = this.GM.time; r.age = this.world.late.of(r.id, m.T);
   }
 
   // ---------------------------------------------------------------- 毎フレーム
@@ -341,7 +346,7 @@ export class Net {
     this.sendT -= dt;
     if (this.sendT <= 0) {
       this.sendT = 1 / SEND_HZ;
-      const s = this.myState();
+      const s = this.myState(); s.q = this.sq = (this.sq || 0) + 1; s.T = Math.round(performance.now());
       if (this.role === 'host') this.broadcast(s, false); else { const h = this.peers.get('host'); if (h) this.sendTo(h, s, false); }
     }
     if (this.role === 'host') {

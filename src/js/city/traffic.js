@@ -251,7 +251,11 @@ export class Traffic {
       car.gyaw += d * Math.min(1, 9 * dt);
     }
     const fx = Math.sin(car.gyaw), fz = Math.cos(car.gyaw), hl = car.spec.geo.wb / 2;
-    const hf = heightAt(x + fx * hl, z + fz * hl), hb = heightAt(x - fx * hl, z - fz * hl);
+    // 道の高さは 1.2m 進むか向きが変わるまで計算し直さず、坂の傾きで延ばす。止まっている車は前のまま
+    const gh = car._gh || (car._gh = { x: NaN, z: 0, yaw: 0, f: 0, b: 0, lx: NaN, lz: 0 });
+    let gd = (x - gh.x) * fx + (z - gh.z) * fz;
+    if (!(Math.abs(x - gh.x) + Math.abs(z - gh.z) < 1.2) || Math.abs(car.gyaw - gh.yaw) > 0.03 || gh.lx !== x0 || gh.lz !== z0) { gh.x = x; gh.z = z; gh.yaw = car.gyaw; gh.f = heightAt(x + fx * hl, z + fz * hl); gh.b = heightAt(x - fx * hl, z - fz * hl); gd = 0; }
+    gh.lx = x; gh.lz = z; const gr = (gh.f - gh.b) / (hl * 2) * gd, hf = gh.f + gr, hb = gh.b + gr;
     const pitch = Math.atan2(hf - hb, hl * 2);
     _e.set(-pitch, car.gyaw, 0, 'YXZ');
     b.q.setFromEuler(_e);

@@ -1,5 +1,6 @@
 // 遠くの車をまとめて描く（車種ごとに InstancedMesh 1 つ＋夜のライト 1 つ）。
 // 近くの車はふつうのモデル。遠くでは車のモデルをシーンから外し、ここに 1 台分の行列と色を入れる
+import { upload } from './instup.js';
 import * as THREE from 'three';
 import { buildCarModel } from './carmodel.js';
 
@@ -156,13 +157,12 @@ export class CarLOD {
   end() {
     for (const t of this.T.values()) {
       t.sh.visible = t.sn > 0;
-      if (t.sn) { const a = t.sh.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, t.sn * 16); a.needsUpdate = true; }
+      if (t.sn) { upload(t.sh.instanceMatrix, t.sn); }
       // 使った分だけ GPU に送る。0 台の車種は描かない
       for (const im of [t.im, t.lamp]) {
         im.visible = im.count > 0;
         if (!im.count) continue;
-        im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, im.count * 16); im.instanceMatrix.needsUpdate = true;
-        if (im.instanceColor) { im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, im.count * 3); im.instanceColor.needsUpdate = true; }
+        upload(im.instanceMatrix, im.count); if (im.instanceColor) upload(im.instanceColor, im.count);
       }
     }
   }

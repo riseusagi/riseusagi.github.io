@@ -8,6 +8,7 @@
 // ・ジム・ドム（警察のもの・自分が乗っているもの）: 持ち主が骨の角度を送り、ほかの人は同じ形を描く（撃つ・斬ると持ち主に知らせる）
 // ・車どうしの当たり: 影の車は本物の重さで当たりを解く。影が受けた力は持ち主に送り、持ち主の画面で見えていなかった当たりだけ本物に効かせる
 // ・落とし物（お金・弾）: 出た・拾われたをみんなへ
+import { older } from './netpack.js';
 import * as THREE from 'three';
 import { hasField } from './ifield.js';
 import { eyeUpd } from './eyes.js';
@@ -33,7 +34,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const MAX_BROKEN = 6000, _w = new V();
 
 export class NetSync {
-  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sv', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp', 'wd', 'wc', 'wl', 'fb']);
+  static TYPES = new Set(['wj', 'ws', 'bkl', 'bk', 'sl', 'sv', 'sx', 'bo', 'm', 'mh', 'ci', 'dp', 'dx', 'cx', 'mk', 'mg', 'mn', 'bw', 'bwl', 'bf', 'bb', 'bh', 'bs', 'cp', 'wd', 'wc', 'wl', 'fb', 'mx']);
   constructor(net) {
     this.net = net; this.GM = net.GM;
     this.serial = 0;
@@ -88,7 +89,7 @@ export class NetSync {
     // ジムの乗りこみ: 持ち主から返事がないまま待たせない
     if (this.mPend && now - this.mPend.t > 2.5) { this.mPend = null; this.GM.toast('ジムに乗れなかった（返事がない）。もう一度 F で', 2.5); }
     for (const [k, x] of this.mp) {
-      if (now - x.seen > 1.2) { this.dropMech(x); this.mp.delete(k); continue; }
+      if (now - x.seen > 6) { this.dropMech(x); this.mp.delete(k); continue; } // 消えたときは mx で確実に知らせが来る。回線が少し途切れただけでは消さない
       this.moveMech(x, dt);
     }
   }
@@ -374,7 +375,10 @@ export class NetSync {
   sendMechs(far) {
     const GM = this.GM, net = this.net, L = net.world.remotes();
     if (!L.length) return;
-    const out = [];
+    const out = [], live = new Set(), sent = this.sentM || (this.sentM = new Set());
+    for (const m of GM.police.mechs) if (m.nid !== undefined && !m.gone) live.add(m.nid);
+    { const gone = []; for (const n of sent) if (!live.has(n)) { gone.push(n); sent.delete(n); } if (gone.length) net.out({ t: 'mx', id: this.me, L: gone }, true); }
+    const q = this.mq = ((this.mq || 0) + 1) & 65535, T = Math.round(performance.now());
     for (const m of GM.police.mechs) {
       if (!m.ready || !m.m || m.gone) continue;
       const nr = net.world.nearR(m.pos.x, m.pos.z, 3500, L);
@@ -398,10 +402,10 @@ export class NetSync {
         const ec = M.eyeMat.color, bc = M.bladeMat.color;
         e.x = [r2(ec.r), r2(ec.g), r2(ec.b), r2(bc.r), r2(bc.g), r2(bc.b), r2(M.haloMat.opacity), r3(M.bones.eye.position.x), M.hold.visible ? 1 : 0]; if (M.hold.visible) for (const k of ['x', 'y', 'z', 'w']) e.x.push(r3(M.hold.quaternion[k])); // 刃の向き
       } else e.x = m.isMs ? m.net() : m.isF91 ? [m.maxOn ? 1 : 0, r2(m.vsK)] : [r2(M.mat.emissiveIntensity)];
-      out.push(e);
+      sent.add(e.n); out.push(e);
     }
     // 1 通は小さく（大きいと回線で分けられ、1 つ欠けると全部の機体が止まって見える）
-    let L1 = [], len = 0; const send = () => { if (L1.length) net.out({ t: 'm', id: this.me, L: L1 }, false); L1 = []; len = 0; };
+    let L1 = [], len = 0; const send = () => { if (L1.length) net.out({ t: 'm', id: this.me, q, T, L: L1 }, false); L1 = []; len = 0; };
     for (const e of out) { const n = JSON.stringify(e).length; if (len + n > 1050) send(); L1.push(e); len += n; }
     send();
   }
@@ -409,6 +413,7 @@ export class NetSync {
     const own = m.id;
     if (!this.net.remotes.has(own) || !Array.isArray(m.L)) return;
     const now = performance.now() / 1000;
+    const sq = num(m.q) ? m.q & 65535 : undefined, lt = this.net.world.late.of(own, m.T);
     for (const e of m.L) {
       if (!e || typeof e !== 'object' || !num(e.n) || !vec3(e.p) || !Array.isArray(e.q) || e.q.length !== 4 || !e.q.every(num) || !Array.isArray(e.b)) continue;
       const key = own + ':' + e.n, kind = e.k === 1 || e.k === 2 || e.k === 3 || MS_KEYS[e.k - 10] ? e.k : 0;
@@ -416,8 +421,9 @@ export class NetSync {
       let x = this.mp.get(key);
       if (x && x.kind !== kind) { this.dropMech(x); this.mp.delete(key); x = null; }
       if (!x) { x = this.makeMech(key, own, e.n, kind, e); this.mp.set(key, x); }
-      // 速さ（届いた位置の差から。先読みに使う）
-      const dtA = now - x.seen;
+      if (sq !== undefined) { if (older(sq, x.sq)) continue; x.sq = sq; } // 追いこされて遅れて届いた古い姿勢
+      // 速さ（位置の差と、送った時刻の差から。先読みに使う）
+      const dtA = num(m.T) && num(x.T) ? (m.T - x.T) / 1000 : now - x.seen; x.T = m.T;
       if (dtA > 0.02 && dtA < 1) { const k = 0.5; x.vel.x += ((e.p[0] - x.tgt.x) / dtA - x.vel.x) * k; x.vel.y += ((e.p[1] - x.tgt.y) / dtA - x.vel.y) * k; x.vel.z += ((e.p[2] - x.tgt.z) / dtA - x.vel.z) * k; }
       x.tgt.set(e.p[0], e.p[1], e.p[2]); x.dy = num(e.dy) ? e.dy : 0;
       x.tq.set(e.q[0], e.q[1], e.q[2], e.q[3]).normalize();
@@ -425,7 +431,7 @@ export class NetSync {
       x.hv = Array.isArray(e.hv) ? new Set(e.hv.filter(num)) : new Set();
       x.ex = Array.isArray(e.x) && e.x.every(num) ? e.x : null;
       x.obj.dead = e.d === 1; x.obj.pilot = e.pl === 1; x.eyeOn = e.pl === 1 ? e.cp ? -1 : 1 : e.cp ? -1 : 0;
-      x.seen = now; x.age = 0;
+      x.seen = now; x.age = lt;
       if (x.pos.distanceToSquared(x.tgt) > 60 * 60) x.pos.copy(x.tgt);
     }
   }
@@ -444,14 +450,16 @@ export class NetSync {
     };
     x.obj = obj;
     if (kind === 2) { x.m = buildRaf(); x.m.list = Object.values(x.m.bones); GM.scene.add(x.m.root); x.R = new Tentacles(GM.scene, x.m); obj.ready = true; return x; }
-    (msk ? loadMsAsset(msk) : kind === 3 ? loadF91Asset() : kind ? loadDomAsset() : loadMechAsset()).then((a) => {
+    // 形のデータが読めなかったら、少し待ってやり直す（名前だけ見えて機体が出ないのを防ぐ）
+    const load = (left) => (msk ? loadMsAsset(msk) : kind === 3 ? loadF91Asset() : kind ? loadDomAsset() : loadMechAsset()).then((a) => {
       if (x.gone) return;
       x.m = msk ? buildMs(a) : kind === 3 ? buildF91(a) : kind ? buildDom(a) : buildMech(a);
       if (kind === 3) obj.echo = new Echo(GM.scene, x.m);
       x.m.list = Object.values(x.m.bones);
       GM.scene.add(x.m.root);
       obj.ready = true;
-    }).catch(() => {});
+    }).catch(() => { if (left > 0 && !x.gone) setTimeout(() => load(left - 1), 2500); });
+    load(4);
     return x;
   }
   moveMech(x, dt) {
@@ -602,6 +610,7 @@ export class NetSync {
       case 'dp': this.dropIn(m); break;
       case 'dx': this.dropGoneIn(m); break;
       case 'mk': this.mechGive(m); break;
+      case 'mx': if (Array.isArray(m.L)) for (const n of m.L.slice(0, 50)) if (num(n)) { const key = m.id + ':' + n, x = this.mp.get(key); (this.mtomb || (this.mtomb = new Map())).set(key, performance.now() / 1000); if (x) { this.dropMech(x); this.mp.delete(key); } } break;
       case 'mg': this.mechTake(m); break;
       case 'mn': // 持ち主に断られた
         if (this.mPend && typeof m.from === 'string' && this.mPend.key === m.from + ':' + m.n) { this.mPend = null; this.GM.toast(typeof m.r === 'string' ? m.r.slice(0, 30) : 'ジムに乗れなかった', 2.5); }

@@ -6,6 +6,7 @@
 // 参加者が乗りこんだ車はその人に渡し（tk）、乗り捨てて離れたらホストへ返す（handoff）。
 // 影を撃つ・殴る・奪うと持ち主に知らせ、持ち主が本物に反映する。警察（パトカー・警官・ヘリ）は追われている人の画面のものを影として見せる。
 // 同じ場所に両方の車が重なったら、ID の大きい側が自分の車を消す。ほかの人の目の前には新しい車・人を出さない（net.js の nearRemote）。
+import { pack, unpack, older, Late } from './netpack.js';
 import { HAIR_NAMES, GLASS_NAMES } from './wear.js';
 import { COSTUMES, EFFECTS } from './costumes.js';
 import * as THREE from 'three';
@@ -23,7 +24,7 @@ import { applyMods, cleanMods, modsKey, packMods } from './tuning.js';
 const V = THREE.Vector3;
 // R_CAR・R_PED: 送る範囲（いちど送った物は +40m / +25m まで送り続ける＝境目で出たり消えたりしない）。
 // 遠い物（150m より先）は 2 回に 1 回だけ送る。KEEP: 届かなくなってから影を消すまで（知らせが少し欠けても消えない）
-const TICK = 1 / 8, R_CAR = 380, R_PED = 175, KEEP = 1.6;
+const TICK = 1 / 8, R_CAR = 380, R_PED = 175, KEEP = 2.6;
 const ROLE = { civ: 0, cop: 1, gang: 2 }, ROLES = ['civ', 'cop', 'gang', 'other'];
 const GIVE_ST = new Set(['walk', 'idle', 'wait', 'cross', 'flee', 'cower']);
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -55,6 +56,7 @@ export class NetWorld {
     this.pp = new Map();   // 人の影
     this.ph = new Map();   // 警察のヘリの影（持ち主 → ...）
     this.tomb = new Map(); // 引き渡したキー（遅れて届いた古い位置で影を作らない）
+    this.late = new Late(); this.seq = 0;
     this.pending = null;   // 乗りこもうとしている影の車
     this.sentC = new Map(); this.sentP = new Map(); // 送った車・人の番号 → 時刻（消えたら「消えた」と送る）
   }
@@ -98,29 +100,31 @@ export class NetWorld {
   // ---------------------------------------------------------------- 送る
   send(L) {
     const GM = this.GM, P = GM.P, me = this.net.id;
-    const cars = [], peds = [], now = GM.time, odd = (this.tickN = (this.tickN || 0) + 1) & 1;
+    const cars = [], peds = [], now = GM.time, odd = (this.tickN = (this.tickN || 0) + 1) & 1, host = this.net.role === 'host';
+    const q = this.seq = (this.seq + 1) & 65535, T = Math.round(performance.now());
     for (const c of GM.allCars()) {
       if (c === P.car || c.netProxy || !(CARS[c.type] || RIDES[c.type] || BOATS[c.type])) continue;
       const b = c.body;
       const nr = this.nearR(b.pos.x, b.pos.z, c._nsT !== undefined && now - c._nsT < 1 ? (c.npc ? 1300 : R_CAR + 40) : c.npc ? 1200 : R_CAR, L); // NPC の飛行船は遠くからも見える
       if (!nr) continue;
       if (nr.d > 150 && odd && c._nsT !== undefined && now - c._nsT < 0.5) continue; // 遠い車は 1 秒に 4 回
-      c._nsT = now; this.sentC.set(this.nid(c), now);
+      if (!host) c._nsT = now; this.sentC.set(this.nid(c), now);
       const f = (c.lights ? 1 : 0) | (c.brake > 0.05 ? 2 : 0) | (c.cop && c.cop.on ? 4 : 0) | (svcKind(c) === 1 ? 8 : 0) | (c.exploded ? 16 : 0) | ((c.heli && c.rotorK > 0.2) || (c.jet && c.thr > 0.05) ? 32 : 0)
         | (c.health < 450 ? 64 : 0) | (c.health < 100 || c.burnT > 0 ? 128 : 0) | (c.rocketOn > 0.05 ? 256 : 0) // 煙・火・ロケットの炎
         | (c.amb ? 512 : 0) | (c.amb && c.amb.on ? 1024 : 0) | ((blinkOf(c) & 3) << 11); /* ウィンカー */ // 救急車・回転灯
       const e = [this.nid(c), c.type, num(c.color) ? c.color : 0x888888, f, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r4(b.q.x), r4(b.q.y), r4(b.q.z), r4(b.q.w), r1(b.v.x), r1(b.v.y), r1(b.v.z)];
       const M = c.model; if (M && M.turret) e.push([Math.round(M.turret.rotation.y * 1000) / 1000, Math.round(M.gun.rotation.x * 1000) / 1000, r2(M.barrel.position.z)]); // 戦車の砲塔
       if (c.mods) { if (e.length < 15) e.push(0); e.push(packMods(c.mods)); } // 改造（tuning.js）
-      cars.push(e);
+      e.npc = !!c.npc; cars.push(e);
     }
     for (const p of GM.peds.list) {
       const nr = this.nearR(p.pos.x, p.pos.z, p._nsT !== undefined && now - p._nsT < 1 ? R_PED + 25 : R_PED, L);
       if (!nr) continue;
       if (nr.d > 90 && odd && p._nsT !== undefined && now - p._nsT < 0.5) continue; // 遠い人は 1 秒に 4 回
-      p._nsT = now; this.sentP.set(this.nid(p), now);
+      if (!host) p._nsT = now; this.sentP.set(this.nid(p), now);
       const ps = p.person;
       const e = [this.nid(p), r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r2(p.yaw), r1(ps.speed || 0), r2(ps.lie || 0), ps.lieDir < 0 ? -1 : 1, r2(ps.aim || 0), ps.gun || 0, r2(ps.hands || 0), r2(ps.crouch || 0), r2(ps.phone || 0), r2(ps.umb || 0), ROLE[p.role] ?? 3, p.state === 'dead' ? 1 : 0];
+      if (host) { e.ps = ps; peds.push(e); continue; }
       p._lk = (p._lk ?? 0) - 1;
       if (p._lk < 0) { p._lk = 16; e.push({ ...ps.look, umbC: ps.umbC, bag: ps.bag || 0 }); } // 見た目は 2 秒に 1 回
       peds.push(e);
@@ -136,12 +140,48 @@ export class NetWorld {
     for (const [n, t] of this.sentC) { if (!aC.has(n)) { gc.push(n); this.sentC.delete(n); } else if (now - t > 3) this.sentC.delete(n); }
     for (const [n, t] of this.sentP) { if (!aP.has(n)) { gp.push(n); this.sentP.delete(n); } else if (now - t > 3) this.sentP.delete(n); }
     if (gc.length || gp.length) this.net.out({ t: 'n', id: me, gc: gc.slice(0, 200), gp: gp.slice(0, 200) }, true);
-    // 1 つの知らせは小さく（大きいと分けて送られ、どれか 1 つ欠けると全部捨てられる）
-    for (let i = 0; i < cars.length; i += 14) parts.push({ t: 'n', id: me, c: cars.slice(i, i + 14) });
-    for (let i = 0; i < peds.length; i += 16) parts.push({ t: 'n', id: me, p: peds.slice(i, i + 16) });
-    if (!parts.length) parts.push({ t: 'n', id: me });
-    parts[0].h = h;
-    for (const m of parts) this.net.out(m, false);
+    const hs = h || this.hadH; this.hadH = !!h; // ヘリがいるあいだと、消えた直後だけ送る
+    if (host) { for (const p of this.net.peers.values()) { const r = p.id && this.net.remotes.get(p.id); if (r && L.includes(r)) this.sendNear(p, r, cars, peds, hs ? h : undefined, q, T, odd, now); } return; }
+    this.split(parts, 'c', cars); this.split(parts, 'p', peds);
+    if (hs) { if (!parts.length) parts.push({ t: 'n', id: me }); parts[0].h = h; }
+    for (const m of parts) { m.q = q; m.T = T; this.net.out(m, false); }
+  }
+  // 1 つの知らせは小さく（大きいと分けて送られ、どれか 1 つ欠けると全部捨てられる）
+  split(parts, k, list) {
+    let a = null, n = 0;
+    for (const e of list) { const l = JSON.stringify(e).length + 1; if (!a || n + l > 1000) { parts.push({ t: 'n', id: this.net.id, [k]: a = [] }); n = 0; } a.push(e); n += l; }
+  }
+  // ホスト → 参加者 1 人: その人の近くの車・人だけを送る。
+  // 車種・色・改造・服の入った全部入りは、はじめの 3 回と 4 秒に 1 回だけ。あとは位置だけの小さなバイナリ（netpack.js）。
+  // 変わらない物は 3 回送ったら止め、0.8 秒ごとに「まだいる」とだけ知らせる
+  sendNear(peer, r, cars, peds, h, q, T, odd, now) {
+    const X = peer._nc || (peer._nc = { c: new Map(), p: new Map() }), C = [], D = [], c = [], p = [];
+    const pick = (M, n, x, z, R, far, st, mv) => { // 0: 送らない 1: 位置だけ 2: 全部入り
+      let s = M.get(n); if (s && now - s.seen > 1.5) { M.delete(n); s = null; }
+      const d = (r.pos.x - x) ** 2 + (r.pos.z - z) ** 2, lim = s ? R + 30 : R; if (d > lim * lim) return 0;
+      if (!s) M.set(n, s = { t: -9, seen: now, full: -9, k: 0, st: '', mv: '', same: 0 });
+      s.seen = now; if (d > far * far && odd && s.k > 0) return 0; // 遠い物は 1 秒に 4 回
+      if (s.mv === mv) s.same++; else { s.mv = mv; s.same = 0; }
+      if (s.st !== st) { s.st = st; s.k = 0; }
+      const full = s.k < 3 || now - s.full > 4;
+      if (!full && s.same >= 3 && now - s.t < 0.8) return 0;
+      s.t = now; if (full) { s.k++; s.full = now; } return full ? 2 : 1;
+    };
+    for (const e of cars) {
+      if (!e.mv) { e.mv = e.slice(3, 14).join(); e.st = e[1] + e[2] + (e[15] ? JSON.stringify(e[15]) : '') + (e[14] ? JSON.stringify(e[14]) : ''); } // 戦車は砲塔が動くたびに全部入り
+      const k = pick(X.c, e[0], e[4], e[6], e.npc ? 1200 : R_CAR, 150, e.st, e.mv);
+      if (k === 2) C.push(e); else if (k) c.push([e[0], ...e.slice(3, 14)]);
+    }
+    for (const e of peds) {
+      if (!e.mv) e.mv = e.slice(1, 16).join();
+      const k = pick(X.p, e[0], e[1], e[3], R_PED, 90, '', e.mv);
+      if (k === 2) D.push(e.fl || (e.fl = [...e, { ...e.ps.look, umbC: e.ps.umbC, bag: e.ps.bag || 0 }])); else if (k) p.push(e);
+    }
+    if ((this.tickN & 31) === 0) for (const M of [X.c, X.p]) for (const [n, s] of M) if (now - s.seen > 3) M.delete(n);
+    const parts = []; this.split(parts, 'c', C); this.split(parts, 'p', D);
+    if (h !== undefined) { if (!parts.length) parts.push({ t: 'n', id: this.net.id }); parts[0].h = h; }
+    for (const m of parts) { m.q = q; m.T = T; this.net.sendTo(peer, m, false); }
+    for (const b of pack(c, p, q, T)) this.net.sendTo(peer, b, false);
   }
 
   // ---------------------------------------------------------------- 受け取る
@@ -151,34 +191,51 @@ export class NetWorld {
     const now = this.now();
     if (Array.isArray(m.gc)) for (const n of m.gc) { const key = own + ':' + n, x = this.pc.get(key); this.tomb.set(key, now - 3.3); if (x) { this.dropCar(x); this.pc.delete(key); } }
     if (Array.isArray(m.gp)) for (const n of m.gp) { const key = own + ':' + n; this.tomb.set(key, now - 3.3); this.pp.delete(key); }
-    if (Array.isArray(m.c)) for (const e of m.c) this.carIn(own, e, now);
-    if (Array.isArray(m.p)) for (const e of m.p) this.pedIn(own, e, now);
+    const q = num(m.q) ? m.q & 65535 : undefined, lt = this.late.of(own, m.T);
+    if (Array.isArray(m.c)) for (const e of m.c) this.carIn(own, e, now, q, lt);
+    if (Array.isArray(m.p)) for (const e of m.p) this.pedIn(own, e, now, q);
     if ('h' in m) this.heliIn(own, m.h, now);
   }
-  carIn(own, e, now) {
+  // 位置だけの知らせ（ホストから）。まだ全部入りが届いていない物は待つ
+  onBin(own, buf) {
+    const m = this.net.remotes.has(own) && unpack(buf); if (!m) return;
+    const now = this.now(), lt = this.late.of(own, m.T);
+    for (const e of m.c) { const x = this.pc.get(own + ':' + e[0]); if (x && !older(m.q, x.sq)) { x.sq = m.q; this.carSet(x, e, 1, now, lt); } }
+    for (const e of m.p) { const x = this.pp.get(own + ':' + e[0]); if (x && !older(m.q, x.sq)) { x.sq = m.q; this.pedSet(x, e, now); } }
+  }
+  carSet(x, e, i, now, lt) { // i: 印の場所。そのあとに位置・向き・速さ
+    x.tgt.set(e[i + 1], e[i + 2], e[i + 3]); x.q.set(e[i + 4], e[i + 5], e[i + 6], e[i + 7]).normalize(); x.vel.set(e[i + 8], e[i + 9], e[i + 10]);
+    x.f = e[i] | 0; x.cop = !!(x.f & 8); x.seen = now; x.age = lt || 0;
+  }
+  pedSet(x, e, now) {
+    x.tgt.set(e[1], e[2], e[3]); x.e = e; x.role = ROLES[e[14]] || 'other'; x.dead = e[15] === 1; x.seen = now;
+    if (x.pos.distanceToSquared(x.tgt) > 400) x.pos.copy(x.tgt);
+  }
+  carIn(own, e, now, sq, lt) {
     if (!Array.isArray(e) || e.length < 14 || typeof e[1] !== 'string' || !(CARS[e[1]] || RIDES[e[1]] || BOATS[e[1]])) return;
     for (let i = 2; i < 14; i++) if (i !== 1 && !num(e[i])) return;
     const key = own + ':' + e[0];
     if (this.tomb.has(key)) return;
     let x = this.pc.get(key);
+    if (x && sq !== undefined) { if (older(sq, x.sq)) return; x.sq = sq; }
     if (x && (x.type !== e[1] || x.color !== e[2])) { this.dropCar(x); this.pc.delete(key); x = null; }
     if (!x) {
-      x = { key, owner: own, n: e[0], type: e[1], color: e[2], car: null, tgt: new V(), q: new THREE.Quaternion(), vel: new V(), pos: new V(), f: 0, age: 0, seen: now };
+      x = { key, owner: own, n: e[0], type: e[1], color: e[2], car: null, tgt: new V(), q: new THREE.Quaternion(), vel: new V(), pos: new V(), f: 0, age: 0, seen: now, sq };
       this.pc.set(key, x);
     }
-    x.tgt.set(e[4], e[5], e[6]); x.q.set(e[7], e[8], e[9], e[10]).normalize(); x.vel.set(e[11], e[12], e[13]);
-    x.f = e[3] | 0; x.cop = !!(x.f & 8); x.seen = now; x.age = 0; x.tk = e[14] || null;
+    this.carSet(x, e, 3, now, lt); x.tk = e[14] || null;
     const md = cleanMods(e[15]), mk = modsKey(md);
     if (mk !== (x.mk || '')) { x.mk = mk; x.md = md; if (x.car) applyMods(x.car, md); }
     if (!x.car) x.pos.copy(x.tgt);
   }
-  pedIn(own, e, now) {
+  pedIn(own, e, now, sq) {
     if (!Array.isArray(e) || e.length < 16) return;
     for (let i = 0; i < 16; i++) if (!num(e[i])) return;
     const key = own + ':' + e[0];
     if (this.tomb.has(key)) return;
     let x = this.pp.get(key);
-    if (!x) { x = { key, owner: own, n: e[0], person: null, pos: new V(e[1], e[2], e[3]), tgt: new V(), yaw: e[4], e, seen: now }; this.pp.set(key, x); }
+    if (x && sq !== undefined) { if (older(sq, x.sq)) return; x.sq = sq; }
+    if (!x) { x = { key, owner: own, sq, n: e[0], person: null, pos: new V(e[1], e[2], e[3]), tgt: new V(), yaw: e[4], e, seen: now }; this.pp.set(key, x); }
     if (e.length > 16 && e[16] && typeof e[16] === 'object') {
       const lk = safeLook(e[16]);
       if (!x.person || JSON.stringify(lk) !== JSON.stringify(x.person.look)) {
@@ -187,8 +244,7 @@ export class NetWorld {
         if (num(e[16].bag) && e[16].bag) x.person.bag = e[16].bag;
       }
     }
-    x.tgt.set(e[1], e[2], e[3]); x.e = e; x.role = ROLES[e[14]] || 'other'; x.dead = e[15] === 1; x.seen = now;
-    if (x.pos.distanceToSquared(x.tgt) > 400) x.pos.copy(x.tgt);
+    this.pedSet(x, e, now);
   }
   heliIn(own, h, now) {
     let x = this.ph.get(own);
@@ -245,6 +301,7 @@ export class NetWorld {
       GM.effects.explode(b.pos, x.vel); GM.audio.explosion(b.pos);
       if (c.model.paint) { c.model.paint.color.setHex(0x161616); c.model.paint.emissiveIntensity = 0; }
     }
+    const cam = GM.camera.position, vr = GM.chunks.radius + 120; if ((b.pos.x - cam.x) ** 2 + (b.pos.z - cam.z) ** 2 > vr * vr && !c.heli && !c.jet && !c.npc) return; // 描かない遠くの車は、当たりの位置だけ
     for (const w of c.wheels || []) { w.omega = c.speed / (w.R || 0.35); w.angle = (w.angle || 0) + w.omega * dt; w.contact = true; w.comp = w.rest * 0.5; w.steer = 0; }
     tankPose(c, x.tk, dt);
     if (c.heli) { const on = x.f & 32 ? 1 : 0; c.rotorK = on; c.rotA += on * 44 * dt; c.tailA += on * 130 * dt; }

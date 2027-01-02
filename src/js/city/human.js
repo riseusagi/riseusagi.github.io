@@ -1,5 +1,6 @@
 // 人の見た目と動き: 部品（頭・胴・手足…）ごとの InstancedMesh にまとめて、骨の行列を手続きで計算する
 // 人の向き: +Z が前、+X が左（three.js の慣習）。足もと = (x, y, z)
+import { upload } from './instup.js';
 import { emotePose } from './emotes.js';
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from './noise.js';
@@ -194,15 +195,13 @@ export class Crowd {
     this._wet = 0; this.drawGhosts();
     this.far.visible = this.far.count > 0; this.sh.visible = this.shN > 0;
     for (const [im, n] of [[this.far, this.far.count], [this.sh, this.shN]]) if (n) {
-      const a = im.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, n * 16); a.needsUpdate = true;
-      if (im.instanceColor) { const c = im.instanceColor; c.clearUpdateRanges(); c.addUpdateRange(0, n * 3); c.needsUpdate = true; }
+      upload(im.instanceMatrix, n); if (im.instanceColor) upload(im.instanceColor, n);
     }
     // 使った分だけ GPU に送る。0 個の部品は描かない
     for (const im of this.parts) {
       im.visible = im.count > 0;
       if (!im.count) continue;
-      const a = im.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, im.count * 16); a.needsUpdate = true;
-      if (im.instanceColor) { const c = im.instanceColor; c.clearUpdateRanges(); c.addUpdateRange(0, im.count * 3); c.needsUpdate = true; }
+      upload(im.instanceMatrix, im.count); if (im.instanceColor) upload(im.instanceColor, im.count);
     }
   }
   // ぬれた服と髪は暗く、少し青く（肌はそのまま）
@@ -308,7 +307,7 @@ export class Crowd {
         g.setColorAt(g.count, _c); g.geometry.attributes.ga.setX(g.count, a); g.count++;
       }
     }
-    for (const g of this.gim.values()) { g.visible = g.count > 0; if (g.visible) { g.instanceMatrix.needsUpdate = true; g.instanceColor.needsUpdate = true; g.geometry.attributes.ga.needsUpdate = true; } }
+    for (const g of this.gim.values()) { g.visible = g.count > 0; if (g.visible) { upload(g.instanceMatrix, g.count); upload(g.instanceColor, g.count); upload(g.geometry.attributes.ga, g.count); } }
   }
 
   // 1 人分の部品を書き込む。base を渡すと（車の座席など）その行列の中に置く
