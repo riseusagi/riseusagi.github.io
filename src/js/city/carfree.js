@@ -9,11 +9,12 @@ export const MAX_PA = 40, MAX_DK = 30, PA_YEN = 800, DK_YEN = 300, PO_YEN = 500;
 export const PO_F = [['b', 0, 15, 0], ['x', -600, 600, 0], ['y', -400, 900, 0], ['z', -1200, 1200, 0], ['s', 20, 1000, 100], ['rx', -180, 180, 0], ['ry', -180, 180, 0], ['rz', -180, 180, 0]];
 // ---------------------------------------------------------------- 文字列 ⇔ 一覧
 // [キー, 最小, 最大, 初め]。長さは cm、角度は度、大きさは %
-export const PA_F = [['t', 0, 25, 0], ['x', -600, 600, 0], ['y', -50, 900, 130], ['z', -1200, 1200, 0], ['rx', -180, 180, 0], ['ry', -180, 180, 0], ['rz', -180, 180, 0], ['s', 10, 1000, 100], ['sx', 10, 800, 100], ['sy', 10, 800, 100], ['sz', 10, 800, 100], ['c', -1, 0xffffff, -1], ['m', 0, 4, 0], ['mi', 0, 1, 0], ['pm', 0, 100, 10], ['pe', 0, 100, 0], ['pr', 0, 100, 30]]; // pm・pe・pr: m が 4 のときの MER
+export const PA_F = [['t', 0, 32, 0], ['x', -600, 600, 0], ['y', -50, 900, 130], ['z', -1200, 1200, 0], ['rx', -180, 180, 0], ['ry', -180, 180, 0], ['rz', -180, 180, 0], ['s', 10, 1000, 100], ['sx', 10, 800, 100], ['sy', 10, 800, 100], ['sz', 10, 800, 100], ['c', -1, 0xffffff, -1], ['m', 0, 4, 0], ['mi', 0, 1, 0], ['pm', 0, 100, 10], ['pe', 0, 100, 0], ['pr', 0, 100, 30]]; // pm・pe・pr: m が 4 のときの MER
 // 条件で変わる部品: k 条件（COND）、kv 速度のしきい値 km/h、kt 変わる時間（0.1 秒）、d〜 条件のときの変化（ふだんの値に足す分）
 export const DYN = ['x', 'y', 'z', 'rx', 'ry', 'rz', 's', 'sx', 'sy', 'sz', 'pm', 'pe', 'pr'];
 export const COND = ['なし', '速度が出たとき', 'ブレーキ', 'アクセル', 'バック', 'ライト点灯', 'ニトロ', '左に曲がる', '右に曲がる', '空中', '左ウィンカー', '右ウィンカー', 'クラクション', 'サイドブレーキ', '自分が乗っているとき'];
-PA_F.push(['k', 0, COND.length - 1, 0], ['kv', 5, 400, 80], ['kt', 0, 50, 5], ...DYN.map((k) => { const [, lo, hi] = PA_F.find((f) => f[0] === k); return ['d' + k, lo - hi, hi - lo, 0]; }));
+PA_F.push(['k', 0, COND.length - 1, 0], ['kv', 5, 400, 80], ['kt', 0, 50, 5], ...DYN.map((k) => { const [, lo, hi] = PA_F.find((f) => f[0] === k); return ['d' + k, lo - hi, hi - lo, 0]; }), ['am', 0, 99999, 0], ['fw', 0, 2, 0]); // am: 付けた武器の残りの弾、fw: 武器を撃つか（FIRE）。前の版の文字列も読めるよう、必ず後ろに足す
+export const FIRE = ['撃たない', '条件のあいだ撃つ', '条件でないとき撃つ'];
 // 条件のときの値（ふだんの値＋変化）
 export const alt = (o) => { const r = { ...o }; for (const k of DYN) { const [, lo, hi] = PA_F.find((f) => f[0] === k); r[k] = Math.max(lo, Math.min(hi, o[k] + o['d' + k])); } return r; };
 export const DK_F = [['t', 0, 19, 0], ['f', 0, 6, 0], ['x', -1200, 1200, 0], ['y', -400, 900, 70], ['s', 3, 600, 40], ['a', 10, 800, 100], ['r', -180, 180, 0], ['c', 0, 0xffffff, 0xffffff], ['o', -1, 0xffffff, -1], ['fo', 0, 3, 0],
@@ -42,6 +43,7 @@ const box = (w, h, d, ...a) => at(new THREE.BoxGeometry(w, h, d), ...a), cyl = (
 const flat = (pts, d, ...a) => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => s[i ? 'lineTo' : 'moveTo'](x, y)); s.closePath(); return at(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2), ...a); };
 const star = (n, r, q) => Array.from({ length: n * 2 }, (_, k) => { const a = PI / 2 + k / n * PI, l = k % 2 ? q : r; return [Math.cos(a) * l, Math.sin(a) * l]; });
 const heart = () => Array.from({ length: 36 }, (_, k) => { const t = k / 36 * PI * 2; return [0.0125 * 16 * Math.sin(t) ** 3, 0.0125 * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))]; });
+const GM0 = 0x2a2d31, WD = 0x6a4226, FOOT = (h = 0.1) => [box(0.05, h + 0.03, 0.05, 0, (h + 0.03) / 2, 0), 0x3a3d42, 1]; // 武器の色と、車に留める台座
 const BK = 0x121316, ST = 0x8a9097, GLOW = 2;
 // [名前, 初めの色, 作り方 → [形, 決まった色（なければ選んだ色）, 決まった質感]]
 export const PARTS = [
@@ -71,15 +73,26 @@ export const PARTS = [
   ['プロペラ', 0xffd23c, () => [[cyl(0.02, 0.02, 0.3, 0, 0.15), ST], [box(0.62, 0.015, 0.1, 0, 0.3, 0, 0.15)], [sph(0.045, 0, 0.31), 0xc4161c]]],
   ['トゲの列', 0xd8dade, () => Array.from({ length: 5 }, (_, k) => [cone(0.045, 0.24, 0, 0.12, (k - 2) * 0.13), null, 1])],
   ['翼', 0xf2efe6, () => Array.from({ length: 6 }, (_, k) => { const l = 0.95 - k * 0.11, a = 0.95 - k * 0.24; return [sph(1).scale(l / 2, 0.02, 0.085).rotateZ(a).translate(Math.cos(a) * l / 2, 0.06 + Math.sin(a) * l / 2, -k * 0.05)]; })],
+  // 持っている武器（4 つめは武器の番号: weapons.js）。銃口が前。店の一覧には出さず、手持ちから付ける（gunKeep）
+  ['ピストル', GM0, () => [[box(0.045, 0.05, 0.24, 0, 0.17, 0.03)], [box(0.05, 0.03, 0.2, 0, 0.135, 0.02), BK], [cyl(0.012, 0.012, 0.03, 0, 0.172, 0.16, PI / 2), BK, 1], [box(0.04, 0.13, 0.06, 0, 0.075, -0.06, 0.2), BK], [box(0.008, 0.015, 0.012, 0, 0.2, 0.13), ST], FOOT(0.03)], 'pistol'],
+  ['サブマシンガン', GM0, () => [[box(0.055, 0.08, 0.34, 0, 0.19)], [cyl(0.014, 0.014, 0.16, 0, 0.2, 0.24, PI / 2), BK, 1], [cyl(0.022, 0.022, 0.09, 0, 0.2, 0.2, PI / 2), BK], [box(0.032, 0.2, 0.05, 0, 0.07, 0.07, -0.08), BK], [box(0.04, 0.11, 0.05, 0, 0.1, -0.09, 0.25), BK], [box(0.02, 0.02, 0.2, 0, 0.215, -0.26), ST, 1], [box(0.03, 0.1, 0.02, 0, 0.18, -0.36), BK], [box(0.014, 0.03, 0.03, 0, 0.243, 0.12), BK], FOOT()], 'smg'],
+  ['ショットガン', GM0, () => [[box(0.055, 0.075, 0.24, 0, 0.18, -0.05)], [cyl(0.017, 0.017, 0.56, 0, 0.2, 0.34, PI / 2), BK, 1], [cyl(0.015, 0.015, 0.46, 0, 0.16, 0.29, PI / 2), BK, 1], [cyl(0.03, 0.03, 0.17, 0, 0.16, 0.25, PI / 2), WD], [box(0.045, 0.09, 0.28, 0, 0.14, -0.3, -0.14), WD], [box(0.05, 0.1, 0.02, 0, 0.118, -0.44, -0.14), BK], FOOT()], 'shotgun'],
+  ['ライフル', GM0, () => [[box(0.055, 0.085, 0.32, 0, 0.19, -0.02)], [box(0.05, 0.055, 0.25, 0, 0.195, 0.26), BK], [cyl(0.012, 0.012, 0.26, 0, 0.2, 0.5, PI / 2), BK, 1], [cyl(0.018, 0.018, 0.06, 0, 0.2, 0.63, PI / 2), BK], [box(0.032, 0.18, 0.07, 0, 0.075, 0.05, -0.2), BK], [box(0.04, 0.11, 0.05, 0, 0.1, -0.12, 0.3), BK], [box(0.045, 0.1, 0.24, 0, 0.175, -0.32), BK], [box(0.03, 0.02, 0.3, 0, 0.243, 0.02), ST], [box(0.012, 0.05, 0.02, 0, 0.25, 0.36), BK], FOOT()], 'rifle'],
+  ['スナイパーライフル', 0x2a2d24, () => [[box(0.055, 0.075, 0.42, 0, 0.18, -0.02)], [cyl(0.015, 0.015, 0.66, 0, 0.195, 0.5, PI / 2), BK, 1], [box(0.04, 0.04, 0.09, 0, 0.195, 0.85), BK], [cyl(0.026, 0.026, 0.3, 0, 0.275, 0, PI / 2), BK], [cyl(0.036, 0.026, 0.06, 0, 0.275, 0.17, PI / 2), BK], [cyl(0.03, 0.03, 0.004, 0, 0.275, 0.202, PI / 2), 0x3a6a9a, 1], [box(0.02, 0.05, 0.03, 0, 0.235, 0.07), ST], [box(0.02, 0.05, 0.03, 0, 0.235, -0.07), ST], [box(0.045, 0.1, 0.36, 0, 0.155, -0.38, -0.08)], [box(0.035, 0.09, 0.08, 0, 0.11, 0.04), BK], [cyl(0.008, 0.008, 0.2, 0.06, 0.1, 0.3, 0, 0, 0.55), ST, 1], [cyl(0.008, 0.008, 0.2, -0.06, 0.1, 0.3, 0, 0, -0.55), ST, 1], FOOT()], 'sniper'],
+  ['ロケットランチャー', 0x46502f, () => [[at(new THREE.CylinderGeometry(0.066, 0.066, 1.1, 20, 1, true), 0, 0.21, 0, PI / 2)], [cyl(0.058, 0.058, 0.9, 0, 0.21, 0, PI / 2), BK], [tor(0.066, 0.012, 0, 0.21, 0.55), 0x6a6e5a], [at(new THREE.CylinderGeometry(0.066, 0.1, 0.16, 20, 1, true), 0, 0.21, -0.6, PI / 2), 0x6a6e5a], [cone(0.05, 0.14, 0, 0.21, 0.55, PI / 2), 0x8a6a2a], [box(0.035, 0.12, 0.05, 0, 0.1, 0.14, 0.2), BK], [box(0.05, 0.07, 0.12, 0.085, 0.27, 0.1), BK], FOOT()], 'rocket'],
+  ['ホーミングランチャー', 0x46502f, () => [[at(new THREE.CylinderGeometry(0.066, 0.066, 1.1, 20, 1, true), 0, 0.21, 0, PI / 2)], [cyl(0.058, 0.058, 0.9, 0, 0.21, 0, PI / 2), BK], [tor(0.066, 0.012, 0, 0.21, 0.55), 0x6a6e5a], [box(0.17, 0.17, 0.1, 0, 0.21, -0.52), 0x6a6e5a], [sph(0.05, 0, 0.21, 0.5), 0xc4161c], [box(0.1, 0.13, 0.22, 0.11, 0.27, 0.08), BK], [cyl(0.035, 0.035, 0.01, 0.11, 0.28, 0.195, PI / 2), 0x3a6a9a, 1], [box(0.035, 0.12, 0.05, 0, 0.1, 0.14, 0.2), BK], FOOT()], 'homing'],
 ];
 export const PA_MAT = ['ツヤ', '金属', '光る', '車体と同じ', '自分で決める（MER）'];
 // 1 個ごとに違う質感でも 1 回で描けるように、M・E・R は頂点に持たせる
+// 光のにじみ（ブルーム）の印: ブルームは明るさで拾うので、青や赤の発光はそのままだとにじまない。MER で光る画素は不透明度に 1 + 32×発光 を書き、
+// 明るいところを取り出す処理（main.js の materialHighPassFilter）が見分ける。見た目の色は変わらない。半透明の材質には書けない
+export const GLOW_MARK = (e) => `gl_FragColor.a = 1.0 + 32.0 * clamp(${e}, 0.0, 1.0);`;
 function merMat() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), U = m.userData.mu = { uMk: { value: 0 }, uM2: { value: new THREE.Vector3() } }; // uMk・uM2: 条件で変わる部品の、変わったあとの質感と割合
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aMer; varying vec3 vMer; uniform float uMk; uniform vec3 uM2;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMer = mix(aMer, uM2, uMk);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMer;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = max(vMer.z, 0.02);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMer.x;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vMer.y * 2.2;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMer;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = max(vMer.z, 0.02);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vMer.x;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vMer.y * 2.2;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + GLOW_MARK('vMer.y'));
   };
   m.customProgramCacheKey = () => 'free-mer'; return m;
 }
@@ -141,6 +154,7 @@ export function tickCond(car) {
   const L = car._pc; if (!L) return;
   const now = performance.now(), dt = Math.min(0.1, Math.max(0, now - (car._pcN || now)) / 1000); car._pcN = now;
   const ed = car._pcEd && car._pcEd(), b = ed ? 0 : condBits(car), v = (car.remote ? car.speed : Math.abs(car.vf || 0)) * 3.6; // ed: 改造の画面で見ている状態
+  let mvd = false;
   for (const e of L) {
     const o = e.o, on = ed ? ed.i === e.i && ed.on : o.k === 1 ? v > o.kv - (e.on ? 3 : 0) : !!(b >> o.k & 1); e.on = on;
     const g = on ? 1 : 0; if (e.t !== g) { const s = o.kt ? dt / (o.kt / 10) : 1; e.t = g > e.t ? Math.min(1, e.t + s) : Math.max(0, e.t - s); car._pcT[e.i] = e.t; }
@@ -149,7 +163,84 @@ export function tickCond(car) {
     const k = e.t * e.t * (3 - 2 * e.t); _pm.compose(_pv.lerpVectors(e.a.p, e.b.p, k), _pq.slerpQuaternions(e.a.q, e.b.q, k), _ps.lerpVectors(e.a.s, e.b.s, k));
     for (const [me, mi] of e.L) { me.matrix.copy(_pm); if (mi < 0) me.matrix.premultiply(MIR); me.matrixWorldNeedsUpdate = true; }
     if (e.mu) e.mu.uMk.value = k;
+    const H = car._ph && car._ph.get(e.i); if (H) { hitPose(H, _pv, _pq, _ps); mvd = true; }
   }
+  if (mvd) putHits(car);
+}
+// ---------------------------------------------------------------- 当たり判定（mods.ph が 1 の車だけ）
+// 物理の箱は車体と同じ向きの物しか持てないので、ななめの部品は長い方向に切り分けた小さな箱で近づける。全部で 64 個まで
+const PB = new Map();
+function pieces(t) { // 部品の形 1 つずつを囲む箱（ほかの箱の中にすっぽり入る物は省く）
+  let r = PB.get(t); if (r) return r;
+  const L = [], all = new THREE.Box3(); for (const [g] of PARTS[t][2]()) { g.computeBoundingBox(); L.push(g.boundingBox.clone()); all.union(g.boundingBox); g.dispose(); }
+  const f = (b) => [b.getCenter(new V()), b.getSize(new V()).multiplyScalar(0.5)];
+  PB.set(t, r = { all: [f(all)], ps: L.filter((b, i) => !L.some((c, j) => j !== i && c.containsBox(b) && (!b.containsBox(c) || j < i))).map(f) }); return r;
+}
+const _hc = new V(), _ha = [new V(), new V(), new V()];
+function hitPose(H, p, q, s) {
+  H.L = [];
+  for (const [c, h] of H.ps) {
+    _hc.copy(c).multiply(s).applyQuaternion(q).add(p); const z = [h.x * s.x, h.y * s.y, h.z * s.z]; _ha.forEach((a, k) => a.set(k === 0 ? z[0] : 0, k === 1 ? z[1] : 0, k === 2 ? z[2] : 0).applyQuaternion(q));
+    const ext = (n, m) => ['x', 'y', 'z'].map((e) => Math.max(0.03, _ha.reduce((u, a, k) => u + Math.abs(a[e]) / (k === m ? n : 1), 0))), E = ext(1, -1), m = z.indexOf(Math.max(...z)), n = z[0] * z[1] * z[2] / (E[0] * E[1] * E[2]) > 0.6 || Math.max(...z) < 0.15 ? 1 : H.sl, X = n > 1 ? ext(n, m) : E;
+    for (let j = 0; j < n; j++) { const u = (2 * j + 1 - n) / n; for (const mi of H.mi ? [1, -1] : [1]) H.L.push([(_hc.x + _ha[m].x * u) * mi, _hc.y + _ha[m].y * u, _hc.z + _ha[m].z * u, X]); }
+  }
+}
+function putHits(car) {
+  const b = car.body, L = b.shapes.filter((s) => !s.part);
+  if (car._ph) for (const H of car._ph.values()) for (const [x, y, z, h] of H.L) L.push({ c: new V(x, y - car.cgH, z - car.comZ), h: [...h], wc: new V(), ground: true, part: true });
+  b.shapes = L; b.updateDerived();
+}
+export function linkHits(car, pa, on) {
+  const had = !!car._ph, P = on ? readPa(pa) : []; car._ph = null; if (!car.body || (!P.length && !had)) return;
+  if (P.length) {
+    const N = P.reduce((n, o) => n + (o.mi ? 2 : 1), 0), bud = Math.max(1, Math.floor(64 / N)); car._ph = new Map();
+    P.forEach((o, i) => { const B = pieces(o.t), ps = B.ps.length <= bud ? B.ps : B.all, H = { ps, sl: Math.max(1, Math.min(5, Math.floor(bud / ps.length))), mi: o.mi, L: [] }, a = pose(o); car._ph.set(i, H); hitPose(H, a.p, a.q, a.s); });
+    if (car._pc) for (const e of car._pc) e.d = -1; // 条件で動いている部品は、いまの位置に合わせ直す
+  }
+  putHits(car);
+}
+// ---------------------------------------------------------------- 付けた武器を撃つ（自分が乗っている車だけ）
+// 銃口（部品の中の位置）。部品の前（+Z）へ撃つ。形が条件で変わりきってから撃ち始める
+const MZ = { pistol: [0.172, 0.18], smg: [0.2, 0.33], shotgun: [0.2, 0.63], rifle: [0.2, 0.67], sniper: [0.195, 0.9], rocket: [0.21, 0.64], homing: [0.21, 0.58] };
+const _fm = new THREE.Matrix4(), _fp = new V(), _fd = new V();
+export function fireGuns(car, dt, W, cheats, shoot, click) {
+  if (!car._pc || car._pcEd) return;
+  let F = car._fw; const pa = car.mods && car.mods.pa;
+  if (!F || F.pa !== pa || F.pc !== car._pc) { flushGuns(car); const A = readPa(car.mods.pa); F = car._fw = { pa: car.mods.pa, pc: car._pc, L: car._pc.filter((e) => e.o.fw && gunOf(e.o)).map((e) => ({ e, w: gunOf(e.o), am: A[e.i].am, cool: 0, clip: Math.min(W[gunOf(e.o)].mag, A[e.i].am) })), T: 0, dirty: false }; }
+  for (const g of F.L) {
+    g.cool -= dt; const w = W[g.w], want = g.e.o.fw === 1 ? g.e.on && g.e.t >= 1 : !g.e.on && g.e.t <= 0;
+    if (!want) { g.dry = false; continue; }
+    if (g.cool > 0) continue;
+    if (cheats.noreload) g.clip = w.mag;
+    if (g.clip <= 0) { if (g.am > 0) { g.clip = Math.min(w.mag, g.am); g.cool = w.reload; } else if (!g.dry) { g.dry = true; click(w); } continue; }
+    if (!cheats.ammo && !cheats.noreload) { g.clip--; g.am = Math.max(0, g.am - 1); F.dirty = true; }
+    g.cool = cheats.rapid ? 0.08 : Math.max(0.05, w.rate);
+    const [y, z] = MZ[g.w]; _fm.multiplyMatrices(car.model.group.matrixWorld, g.e.L[0][0].matrix); _fp.set(0, y, z).applyMatrix4(_fm); _fd.set(0, 0, 1).transformDirection(_fm);
+    shoot(g.w, _fp, _fd);
+  }
+  F.T += dt; if (F.dirty && F.T > 1) { F.T = 0; flushGuns(car); }
+}
+export function flushGuns(car) { // 減った弾を改造のデータ（登録した分も）に書き戻す。見た目は変わらないので作り直さない
+  const F = car && car._fw; if (!F || !F.dirty || !car.mods || car.mods.pa !== F.pa) return; F.dirty = false;
+  const P = readPa(F.pa); for (const g of F.L) if (P[g.e.i]) P[g.e.i].am = g.am;
+  car.mods.pa = F.pa = writePa(P); if (car.reg && car.reg.mods) car.reg.mods.pa = F.pa;
+}
+// ---------------------------------------------------------------- 武器を付ける・外す
+// 手持ち guns（武器 → 弾）と、前の改造 a・新しい改造 b から、付けたあとの手持ちを決める。弾は増えも減りもしない
+export const gunOf = (o) => PARTS[o.t] && PARTS[o.t][3];
+export function gunLeft(guns, a, b) { // 武器ごとの、まだ手元にある数
+  const n = {}; for (const P of PARTS) if (P[3]) n[P[3]] = P[3] in guns ? 1 : 0;
+  for (const o of readPa(a)) if (gunOf(o)) n[gunOf(o)]++; for (const o of readPa(b)) if (gunOf(o)) n[gunOf(o)]--; return n;
+}
+export function moveGuns(guns, a, b) { // → { pa: 弾を書き直した新しい部品, guns: 新しい手持ち }。足りないときは null
+  const n = gunLeft(guns, a, b), A = readPa(a), B = readPa(b), out = { ...guns };
+  for (const k in n) {
+    const x = A.filter((o) => gunOf(o) === k), y = B.filter((o) => gunOf(o) === k); if (x.length === y.length) { y.forEach((o, i) => { o.am = x[i].am; }); continue; }
+    if (n[k] < 0) return null;
+    let pool = (guns[k] || 0) + x.reduce((s, o) => s + o.am, 0); y.forEach((o, i) => { const v = Math.min(pool, n[k] === 0 && i === y.length - 1 ? pool : o.am); o.am = v; pool -= v; });
+    if (n[k] > 0) out[k] = pool; else delete out[k];
+  }
+  return { pa: writePa(B), guns: out };
 }
 
 // ---------------------------------------------------------------- ステッカー
@@ -223,10 +314,11 @@ function clip(poly, k, lim, sg) { // poly の頂点: [x, y, z, nx, ny, nz, a, b,
   for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length], a = f(p), b = f(q); if (a >= 0) out.push(p); if ((a >= 0) !== (b >= 0)) { const t = a / (a - b); out.push(p.map((v, j) => v + (q[j] - v) * t)); } }
   return out;
 }
-function partDecalMat(map) {
+function partDecalMat(map, glow) {
   const m = merMat(), base = m.onBeforeCompile; m.map = map; m.vertexColors = false; m.transparent = true; m.depthWrite = false; m.side = THREE.FrontSide; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
-  m.onBeforeCompile = (s) => { base(s); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec4 dk = texture2D(map, vMapUv); diffuseColor = vec4(pow(clamp(dk.rgb / max(dk.a, 0.004), 0.0, 1.0), vec3(2.2)), dk.a); if (dk.a < 0.01) discard;'); };
-  m.customProgramCacheKey = () => 'free-dk'; return m;
+  m.onBeforeCompile = (s) => { base(s); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec4 dk = texture2D(map, vMapUv); diffuseColor = vec4(pow(clamp(dk.rgb / max(dk.a, 0.004), 0.0, 1.0), vec3(2.2)), dk.a); if (dk.a < ' + (glow ? '0.5' : '0.01') + ') discard;'); if (!glow) s.fragmentShader = s.fragmentShader.replace(GLOW_MARK('vMer.y'), ''); };
+  if (glow) m.blending = THREE.NoBlending; // 光るステッカーは印を書くため、半透明で重ねずに切り抜く
+  m.customProgramCacheKey = () => 'free-dk' + (glow ? 1 : 0); return m;
 }
 export function buildPartDecals(pa, dk) {
   const PL = readPa(pa), L = readDk(dk).filter((o) => o.p && PL[o.p - 1] && DECALS[o.t]); if (!L.length) return [];
@@ -256,7 +348,7 @@ export function buildPartDecals(pa, dk) {
     }
     for (const g of geos) g.dispose();
   });
-  const mt = partDecalMat(decalTexture(cv, true)), out = [];
+  const mt = partDecalMat(decalTexture(cv, true), L.some((d) => d.m === 1 && d.pe > 0)), out = [];
   for (const { pos, nor, uv, mer, pc, inv } of BK2.values()) {
   if (!pos.length) continue;
   const G = new THREE.BufferGeometry(); for (const [k, a, z] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['aMer', mer, 3]]) G.setAttribute(k, new THREE.Float32BufferAttribute(a, z));

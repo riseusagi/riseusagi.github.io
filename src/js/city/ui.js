@@ -35,6 +35,7 @@ import { CARS, PLAYER_CARS, CAR_COLORS, SPORT_COLORS } from './cars.js';
 import { RIDES } from './aircraft.js';
 import { SKINS, HAIRS, SHIRTS, PANTS, SHOES } from './human.js';
 import { tunable, canShape } from './carshape.js';
+import { moveGuns } from './carfree.js';
 import { freeHtml, freeBind, posHtml, posBind, pickCar } from './garagefree.js';
 import { applyMods, applyFinish, MOD_DEF, SHOP, PAINT_ROWS, FINISH_ROW, modCost, randomLook, packMods, cleanPlate, stance, settle } from './tuning.js';
 import { MECH_NAME, mechKey, nameOf, cleanName } from './msreg.js';
@@ -677,7 +678,7 @@ export class UI {
     body.querySelectorAll('[data-mcall]').forEach((b) => { b.onclick = () => { this.close(); GM.callMech(Number(b.dataset.mcall)); }; });
     body.querySelectorAll('[data-mdel]').forEach((b) => { b.onclick = () => { const [o] = CS.ms.splice(Number(b.dataset.mdel), 1); for (const m of GM.police.mechs) if (m.reg === o) m.reg = null; GM.save(); this.openPhone('cars'); }; });
     body.querySelectorAll('[data-call]').forEach((b) => { b.onclick = () => { this.close(); GM.callCar(Number(b.dataset.call)); }; });
-    body.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { CS.cars.splice(Number(b.dataset.del), 1); GM.save(); this.openPhone('cars'); }; });
+    body.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { GM.dropReg(CS.cars.splice(Number(b.dataset.del), 1)[0]); GM.save(); this.openPhone('cars'); }; });
   }
   optTab(body) {
     const GM = this.GM, O = GM.CS.opt;
@@ -873,6 +874,7 @@ export class UI {
   garage(tab) {
     const GM = this.GM, P = GM.P, car = P.car;
     if (!car) { this.close(); return; }
+    if (!this._gd) GM.flushGuns(); // 撃って減った弾を先に書き戻す
     const canMod = tunable(car.spec) && !car.boat && !car.heli && !car.tank && !car.bike && !car.air; // ふつうの車と、ロケットカー・ツイン
     const canFin = canMod || !!car.bike; // 仕上げ・MER はバイク・自転車も
     const TABS = [['fix', '修理・登録'], ['paint', '塗装'], ...(canMod ? [...(canShape(car) ? [['form', '車体の形']] : []), ['body', '外装'], ...(canShape(car) ? [['pos', 'ライトなどの位置']] : []), ['free', '自由パーツ'], ['stk', 'ステッカー'], ['wheel', 'ホイール'], ['light', '光・窓・音'], ['perf', '性能'], ['setup', 'セッティング']] : [])];
@@ -912,7 +914,7 @@ export class UI {
       ${canFin ? `<h4>質感を自分で決める（MER）<small>${yen(1500)}</small></h4>${[['mm', 'M メタリック'], ['me', 'E 発光'], ['mr', 'R 粗さ']].map(([k, t], i) => `<label class="oc-vrow oc-trow"><span>${t}</span><input type="range" min="0" max="100" value="${mer[i]}" data-mer="${k}"><output>${mer[i]}</output></label>`).join('')}
       ${M.mm >= 0 ? '<div class="oc-row"><button type="button" data-meroff>仕上げに戻す</button></div>' : ''}` : ''}`;
     } else if (tab === 'pos') body = posHtml(M, D.st || (D.st = {}), car);
-    else if (tab === 'free' || tab === 'stk') body = freeHtml(tab, M, D.st || (D.st = {}), car);
+    else if (tab === 'free' || tab === 'stk') { D.st ||= {}; D.st.guns = GM.CS.guns; D.st.pa0 = D.base.pa; body = freeHtml(tab, M, D.st, car); }
     else body = `${SHOP[tab].map(row).join('')}${tab === 'setup' ? `<div class="oc-row"><button type="button" data-setdef>標準に戻す</button></div><p class="oc-note">セッティングは無料です</p>` : ''}${tab === 'form' ? '<p class="oc-note">引きのばすのではなく、新しい寸法で車体を作り直します。当たり判定も一緒に変わります。自由パーツとステッカーの場所はそのままです</p>' : ''}${tab === 'perf' ? `<p class="oc-note">ニトロは運転中に Shift（スマホは「ニトロ」）を押している間、加速します</p>` : ''}`;
     const e = this.open(`<h3>修理・塗装・改造</h3><p class="oc-note">${esc(CARS[car.type]?.name || car.spec.name || '')}　状態 ${Math.round(car.health / 10)}%</p><div class="oc-tabs oc-gtabs">${TABS.map(([k, t]) => `<button type="button" data-gt="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="oc-gbody">${body}</div><div class="oc-gfoot"><button type="button" class="ok" data-ok></button><button type="button" data-undo>取り消す</button><span class="oc-wallet">${yen(GM.CS.money)}</span></div>`, 'shop garage' + (this.box.clientHeight > this.box.clientWidth * 0.9 ? ' port' : '') + (this.box.clientHeight < 560 ? ' low' : ''));
@@ -938,11 +940,14 @@ export class UI {
     foot();
     all('[data-gt]').forEach((b) => { b.onclick = () => this.garage(b.dataset.gt); });
     q('[data-ok]').onclick = () => {
-      const c = cost(); if (!c.n || !GM.spend(c.yen)) return;
+      const c = cost(), G2 = D.base.pa !== M.pa ? moveGuns(GM.CS.guns, D.base.pa, M.pa) : null; if (!c.n) return;
+      if (D.base.pa !== M.pa && !G2) { GM.toast('付けようとした武器を、もう持っていない', 2.5); return; }
+      if (!GM.spend(c.yen)) return;
+      if (G2) { M.pa = G2.pa; GM.setGuns(G2.guns); }
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
       show(M, D.color);
       if (D.color !== D.color0) car.paintOrig = { color: D.color };
-      if (car.reg) { car.reg.color = car.color; if (car.mods) car.reg.mods = packMods(car.mods); else delete car.reg.mods; }
+      if (car.reg) { car.reg.color = car.color; if (car.mods) car.reg.mods = packMods(car.mods); else delete car.reg.mods; for (const o of GM.allCars()) if (o !== car && o.reg === car.reg && !o.gone) applyMods(o, car.mods); } // 同じ登録の車がほかに出ていれば、そちらも同じにする（武器が増えないように）
       this._gd = null; GM.save(); GM.toast('改造した', 1.5); if (GM.audio && GM.audio.ui) GM.audio.ui();
       this.garage();
     };

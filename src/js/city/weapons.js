@@ -94,7 +94,7 @@ export class Arms {
     }
     // 車
     for (const c of GM.allCars()) {
-      if (c === ignore) continue;
+      if (c === ignore || c === this.skip) continue;
       const b = c.body;
       const qx = b.pos.x - o.x, qy = b.pos.y - o.y, qz = b.pos.z - o.z;
       const along = qx * d.x + qy * d.y + qz * d.z;
@@ -169,6 +169,19 @@ export class Arms {
     GM.peds.alarm(muzzle, 48, 1);
     GM.crime(0, muzzle, 'gun');
     return { hit: hitAny, killed };
+  }
+
+  // 車に付けた武器（carfree.js の fireGuns）。銃口の向きへまっすぐ飛ぶ。自分の車には当たらない
+  carFire(w, muzzle, dir, car) {
+    const GM = this.GM, W = WEAPONS[w], n = W.pellets || 1; this.skip = car;
+    for (let k = 0; k < n; k++) {
+      _d.copy(dir); const s = W.spread; _d.x += (Math.random() - 0.5) * 2 * s; _d.y += (Math.random() - 0.5) * 2 * s; _d.z += (Math.random() - 0.5) * 2 * s; _d.normalize();
+      const h = this.ray(muzzle, _d, W.range, GM.P, 0.02); _p.copy(muzzle).addScaledVector(_d, h.t);
+      this.tracer(muzzle, _p, k === 0 ? 1 : 0.5); this.impact(h, _p, _d, W.dmg, true);
+    }
+    this.skip = null; this.muzzleFx(muzzle, dir); this.sound(w, muzzle, 1);
+    if (GM.net && GM.net.on) GM.net.shot(w, muzzle, _p);
+    GM.peds.alarm(muzzle, 48, 1); GM.crime(0, muzzle, 'gun');
   }
 
   // 当たった先の処理。戻り値: 0 なし 1 命中 2 たおした

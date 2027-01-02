@@ -1,6 +1,6 @@
 // じゅうゲーマースとてもあほ（略して GTA。タイトルだけのしゃれ）— 本体。無限に続くリアルな街を歩いて、どの車にも乗れて、仕事・店・警察・天気がある 3D オープンワールド
 // 描画・空と昼夜と天気・カメラ・操作・物理ループ・衝突と爆発・プレイヤー（歩き/運転）・保存
-import { RIDE, tickCond } from './carfree.js';
+import { RIDE, tickCond, readPa, writePa, gunOf, moveGuns, fireGuns, flushGuns } from './carfree.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -243,7 +243,10 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
     const hm = bloom.materialHighPassFilter;
     const fs = hm.fragmentShader.replace(/texture2D\(\s*tDiffuse\s*,\s*vUv\s*\)/, 'safeTex(vUv)');
     if (fs !== hm.fragmentShader) {
-      hm.fragmentShader = fs.replace(/void\s+main\s*\(\s*\)/, 'vec4 safeTex(vec2 uv){ vec4 c = texture2D(tDiffuse, uv); if (any(isnan(c)) || any(isinf(c))) return vec4(0.0); return clamp(c, 0.0, 64.0); }\nvoid main()');
+      hm.fragmentShader = fs.replace(/void\s+main\s*\(\s*\)/, 'vec4 safeTex(vec2 uv){ vec4 c = texture2D(tDiffuse, uv); if (any(isnan(c)) || any(isinf(c))) return vec4(0.0); return clamp(c, 0.0, 64.0); }\nvoid main()')
+        .replace(/gl_FragColor\s*=([^;]+);/, `gl_FragColor =$1;
+float gm = clamp((texel.a - 3.0) / 30.0, 0.0, 1.0); // MER で光らせた物の印（carfree.js の GLOW_MARK）。どの色でも、発光の強さだけにじむ
+if (gm > 0.0) { vec3 c = texel.rgb / max(max(texel.r, max(texel.g, texel.b)), 0.001); gl_FragColor.rgb = max(gl_FragColor.rgb, c * 1.7 * gm); gl_FragColor.a = 1.0; }`);
       hm.needsUpdate = true;
     }
   }
@@ -645,6 +648,18 @@ void main(){
     c.repair(); c.exploded = false; c.burnT = 0;
     const p = c.model.paint; p.color.setHex(c.color); applyFinish(c);
     ui.toast('修理した', 1.5);
+  };
+  // 手持ちの武器を入れ替える（車に付けた・外したとき）
+  GM.setGuns = (g) => {
+    for (const k of Object.keys(CS.guns)) if (!(k in g)) { delete CS.guns[k]; delete P.clip[k]; if (P.weapon === k) { P.weapon = 'fist'; P.reloadT = 0; } }
+    for (const k in g) { CS.guns[k] = g[k]; if (P.clip[k] !== undefined) P.clip[k] = Math.min(P.clip[k], g[k]); }
+  };
+  // 登録した車を手放す: 付けていた武器は外して手元に戻す（街に出ている同じ車からも外す）
+  GM.dropReg = (o) => {
+    const pa = o && o.mods && o.mods.pa; if (!pa || !readPa(pa).some(gunOf)) return;
+    const r = moveGuns(CS.guns, pa, writePa(readPa(pa).filter((q) => !gunOf(q)))); if (!r) return;
+    GM.setGuns(r.guns); o.mods = { ...o.mods, pa: r.pa }; for (const c of GM.allCars()) if (c.reg === o) applyMods(c, o.mods);
+    ui.toast('付けていた武器を手元に戻した', 2.5);
   };
   GM.registerCar = (c) => {
     if (!c) return;
@@ -1270,8 +1285,10 @@ void main(){
   }
   // 走っている車から飛び降りたときのけが: 90km/h を超えると急に重くなる（180km/h でほぼ助からない）
   const jumpOutDmg = (sp) => sp * 0.9 + Math.max(0, sp - 25) ** 2 * 0.15;
+  GM.flushGuns = () => { if (P.car) flushGuns(P.car); };
   function exitCar(force) {
     const c = P.car; if (!c) return;
+    flushGuns(c);
     if (c.bike) c.input.up = 0;
     const b = c.body, g = c.spec.geo;
     const fast = c.speed > (c.board ? 9.8 : 7) && !force;
@@ -2570,6 +2587,14 @@ void main(){
     if (r.hit) ui.hitMark(r.killed);
   }
 
+  // 車に付けた武器（carfree.js の fireGuns）
+  function carShoot(w, m, d) {
+    const W = WEAPONS[w]; if (!W.rocket) { arms.carFire(w, m, d, P.car); return; }
+    const p0 = m.clone(), dir = d.clone(), home = W.homing ? toys.novaTarget({ body: { pos: p0 }, far: 1500 }, dir) : null;
+    police.addShell(p0, dir.clone().multiplyScalar(W.homing ? 170 : 62).add(W.homing ? _cd.set(0, 0, 0) : P.car.body.v), { from: P.car, byPlayer: true, rocket: true, g: W.homing ? 0 : 1.2, r: 7, dmg: 600, pow: 0.73, hand: 2 / 3, snd: 'cannon', life: W.homing ? 8 : 6, scale: 0.3, peds: true, home, turn: 7 });
+    audio.cannon(p0); arms.muzzleFx(p0, dir); camS.shake = Math.max(camS.shake, 0.15); peds.alarm(p0, 70, 2); GM.crime(0, p0, 'gun');
+  }
+
   // ロケットランチャー: 視線の先へ砲弾（police.addShell）を撃つ。人にも当たる
   // homing: 照準の近く（約 28° 以内・1500m）の車・飛行機・ヘリ・ジムを追いかける（戦闘機のミサイルと同じ選び方）
   function fireRocket(muzzle, spread, homing) {
@@ -2771,6 +2796,7 @@ void main(){
       readCar(dt); P.car.lights = !P.car.exploded && night;
       if (P.car.tank) police.playerTank(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
       else if (P.car.ufo || P.car.spec.fire) toys.vehicleFire(P.car, dt, !P.freeze && !GM.paused && (ms.l || !!(tb.cannon && tb.cannon.on)));
+      if (P.car._pc && !GM.paused && !P.car.exploded && !P.dead) fireGuns(P.car, dt, WEAPONS, GM.cheats, carShoot, (w) => { arms.click(); ui.toast(`${w.name}の弾が切れた`, 1.8); });
       if (pressed.has('KeyF') && !P.freeze) exitCar(false); // 速くても降りられる（そのぶん転がって大けが）
     } else if (P.mech) {
       readMech(dt);

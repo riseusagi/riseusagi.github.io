@@ -4,7 +4,7 @@ import { HOLE, cabin } from './opencab.js';
 import * as THREE from 'three';
 import { patchPaint, setPattern, setDecals, buildParts, wheelDesign, plateTexture, neonTexture } from './tuneparts.js';
 import { tunable, reshape } from './carshape.js';
-import { PA_YEN, DK_YEN, PO_YEN, cleanPa, cleanDk, cleanPo, changed, buildFree, paintDecals, decalTexture, decalBox, hasMer, buildPartDecals, linkCond, readDk, writeDk } from './carfree.js';
+import { PA_YEN, DK_YEN, PO_YEN, cleanPa, cleanDk, cleanPo, changed, buildFree, paintDecals, decalTexture, decalBox, hasMer, buildPartDecals, linkCond, linkHits, GLOW_MARK, readDk, writeDk } from './carfree.js';
 
 // 初めの値。mm・me・mr: 自分で決める PBR の MER（メタリック・発光・粗さ 0〜100）で、-1 なら仕上げ（f）のまま。色は -1 が「なし・元のまま」
 export const MOD_DEF = {
@@ -13,7 +13,7 @@ export const MOD_DEF = {
   // セッティング（スライダー）
   hf: 0, hr: 0, sk: 100, dm: 100, rl: 100, gx: 100, bb: 0, gf: 100, gb: 100, df: 0, sa: 100, tc: 1, ab: 1, ca: 1,
   // 車体の形（%）・自由に置いた部品・ステッカー（carfree.js の文字列）
-  bl: 100, bw: 100, bh: 100, xf: 100, xr: 100, xn: 100, xe: 100, xh: 100, xt: 100, xc: 100, hb: 0, xp: 0, xl: 100, xb: 100, xd: 100, xg: 100, xm: 100, xo: 100, xs: 100, as: 100, hs: 100, rs: 100, pa: '', dk: '', hp: '',
+  bl: 100, bw: 100, bh: 100, xf: 100, xr: 100, xn: 100, xe: 100, xh: 100, xt: 100, xc: 100, hb: 0, xp: 0, xl: 100, xb: 100, xd: 100, xg: 100, xm: 100, xo: 100, xs: 100, as: 100, hs: 100, rs: 100, pa: '', dk: '', hp: '', ph: 0,
   // 塗装
   f: 0, mm: -1, me: -1, mr: -1, pt: 0, pc: 0xffffff, ps: 100, rc: -1, pe: -1,
   // 外装
@@ -30,7 +30,7 @@ const RANGE = {
   hb: [0, 32767], xf: [50, 400], xr: [50, 400], xn: [40, 160], xe: [40, 160], xh: [50, 250], xt: [50, 250], xc: [40, 250], xp: [-300, 300], xl: [20, 300], xb: [40, 250], xd: [30, 500], xg: [30, 500], xm: [30, 800], xo: [40, 300], xs: [40, 600], as: [30, 800], hs: [40, 400], rs: [40, 500],
   e: [0, 5], tb: [0, 3], nt: [0, 3], b: [0, 3], t: [0, 5], dv: [0, 3], h: [-1, 2], wt: [0, 3],
   hf: [-40, 300], hr: [-40, 300], sk: [60, 250], dm: [50, 220], rl: [0, 300], gx: [60, 160], bb: [-30, 30], gf: [50, 110], gb: [50, 110], df: [0, 100], sa: [60, 170], tc: [0, 1], ab: [0, 1], ca: [0, 1],
-  f: [0, 6], mm: [-1, 100], me: [-1, 100], mr: [-1, 100], pt: [0, 18], pc: [0, COL], ps: [40, 250], rc: [-1, COL], pe: [-1, COL],
+  ph: [0, 1], f: [0, 6], mm: [-1, 100], me: [-1, 100], mr: [-1, 100], pt: [0, 18], pc: [0, COL], ps: [40, 250], rc: [-1, COL], pe: [-1, COL],
   fb: [0, 8], ss: [0, 5], rb: [0, 5], of: [0, 4], ho: [0, 7], ro: [0, 10], s: [0, 9], sh: [50, 1000], sw: [60, 300], ex: [0, 9], ac: [0, 12], kc: [0, 6], em: [0, 4], vz: [0, 2], mf: [0, 2], sn: [0, 1], bt: [0, 2], kk: [0, COL], rh: [50, 250],
   lc: [-1, COL], lh: [5, 100], uc: [-1, COL], fc: [-1, COL], gc: [-1, COL], wd: [0, 13], wc: [-1, COL], yc: [-1, COL], ws: [70, 300], ww: [50, 400], tw: [0, 120], cb: [-20, 45], cc: [-1, COL], sm: [-1, COL],
   n: [-1, COL], nm: [0, 5], n2: [0, COL], hc: [-1, COL], tl: [-1, COL], nc: [-1, COL], w: [0, 9], wk: [0, COL], hn: [0, 10], ep: [60, 150],
@@ -163,6 +163,7 @@ export function modCost(from, to) {
   }
   if (A.mm !== B.mm || A.me !== B.me || A.mr !== B.mr) { n++; if (B.mm >= 0) y += 1500; }
   for (const [k, p] of [['pa', PA_YEN], ['dk', DK_YEN], ['hp', PO_YEN]]) if ((A[k] || '') !== (B[k] || '')) { n++; const f = k === 'dk' ? (s) => writeDk(readDk(s).map((o) => ({ ...o, p: o.p ? 1 : 0 }))) : (s) => s; y += p * changed(f(A[k]), f(B[k])); } // 部品を外して番号がずれただけの分は数えない
+  if (A.ph !== B.ph) n++; // 自由パーツの当たり判定の切り替え（無料）
   return { n, yen: y };
 }
 // 見た目をおまかせで決める（性能・セッティングはそのまま）
@@ -185,8 +186,14 @@ const WIN = [null, { color: 0x030304, roughness: 0.35, metalness: 0.2 }, { color
 const FIN = [{ roughness: 0.3, metalness: 0.5, clearcoat: 1 }, { roughness: 0.78, metalness: 0.05, clearcoat: 0 }, { roughness: 0.22, metalness: 0.92, clearcoat: 1 }, { roughness: 0.04, metalness: 1, clearcoat: 1 }, { roughness: 0.48, metalness: 0.45, clearcoat: 0.25 }, { roughness: 0.32, metalness: 1, clearcoat: 0 }, { roughness: 1, metalness: 0, clearcoat: 0 }];
 
 // 塗装の仕上げ（修理のあとにも使う）
+function markGlow(p) { // バイクなど、ふつうの材質の塗装にもブルームの印を付ける
+  if (p.userData.gm || p.transparent) return; p.userData.gm = true; const base = p.onBeforeCompile, key = p.customProgramCacheKey.call(p);
+  p.onBeforeCompile = function (s, r) { base.call(this, s, r); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + GLOW_MARK('max(emissive.r, max(emissive.g, emissive.b)) / max(max(diffuse.r, max(diffuse.g, diffuse.b)), 0.02) / 2.2')); };
+  p.customProgramCacheKey = () => key + '-gm'; p.needsUpdate = true;
+}
 export function applyFinish(car) {
   const p0 = car.model && car.model.paint; if (!p0) return;
+  if (car.bike && car.mods && car.mods.mm >= 0 && car.mods.me > 0) markGlow(p0);
   const M = car.mods, F = FIN[(M && M.f) || 0], mer = M && M.mm >= 0 ? { m: M.mm / 100, e: M.me / 100, r: M.mr / 100 } : null;
   for (const p of car._roofMat ? [p0, car._roofMat] : [p0]) {
     if (mer) {
@@ -325,6 +332,7 @@ export function applyMods(car, mods) {
   if (m) for (const o of buildParts(M, g, S, model.paint)) add(o);
   if (M.w === 8 && gh) for (const o of cabin(M, g, S, gh)) add(o); // 窓なし: 車内
   if (M.pa) { const L = buildFree(M.pa, model.paint); if (M.dk) L.push(...buildPartDecals(M.pa, M.dk)); for (const o of L) add(o); linkCond(car, M.pa, L, model.paint); }
+  linkHits(car, M.pa, !!M.ph);
   // ネオン（車の下の光。光源は使わない＝軽い）
   if (M.n >= 0) {
     const w0 = car.wheels && car.wheels[0], gy = w0 ? w0.y - w0.rest * 0.55 + car.cgH - w0.R : 0;

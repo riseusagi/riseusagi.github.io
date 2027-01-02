@@ -1,6 +1,7 @@
 // 改造の見た目: 塗装の模様（シェーダー）・外装の部品・ホイールのデザイン・ナンバー
 import * as THREE from 'three';
 import { mergeParts } from './carmodel.js';
+import { GLOW_MARK } from './carfree.js';
 
 let neonTex = null;
 export function neonTexture() {
@@ -74,9 +75,17 @@ export function patchPaint(mat, g, S) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAT)
       .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lMask = uLc.w > -9.0 ? pStep(vPp.y - uLc.w) : 0.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, uLc.rgb, lMask);\nfloat pMask = uPt > 0.5 ? paintMask() : 0.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, uPc, pMask);\nvec4 dkC = uDn > 0.5 ? decal() : vec4(0.0);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pMask + lMask > 0.0) { float el = max(emissive.r, max(emissive.g, emissive.b)), dl = max(diffuse.r, max(diffuse.g, diffuse.b)); totalEmissiveRadiance = mix(mix(totalEmissiveRadiance, uLc.rgb * el / max(dl, 0.05), lMask), uPc * el / max(dl, 0.05), pMask); }')
-      .replace('#include <lights_physical_fragment>', '{ float pf = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.rgb = mix(diffuseColor.rgb, uPearl.rgb, uPearl.a * smoothstep(0.15, 0.85, pf)); }\ndiffuseColor.rgb = diffuseColor.rgb * (1.0 - dkC.a) + dkC.rgb; totalEmissiveRadiance *= 1.0 - dkC.a * 0.85;\nif (uDn > 1.5) { metalnessFactor *= 1.0 - dkC.a; roughnessFactor = mix(roughnessFactor, 0.45, dkC.a); diffuseColor.a = max(diffuseColor.a, dkC.a); }\nvec4 dkM = uDe > 0.5 && dkC.a > 0.0 ? texture2D(uDm, dkUv) : vec4(0.0); vec3 dkV = dkM.rgb / max(dkM.a, 0.01);\nif (dkM.a > 0.0) { metalnessFactor = mix(metalnessFactor, dkV.r, dkM.a); roughnessFactor = mix(roughnessFactor, max(dkV.b, 0.02), dkM.a); totalEmissiveRadiance += dkC.rgb * dkV.g * 2.2 * dkM.a; }\n#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - dkM.a * step(0.5, dkV.b);\n#endif');
+      .replace('#include <lights_physical_fragment>', '{ float pf = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.rgb = mix(diffuseColor.rgb, uPearl.rgb, uPearl.a * smoothstep(0.15, 0.85, pf)); }\ndiffuseColor.rgb = diffuseColor.rgb * (1.0 - dkC.a) + dkC.rgb; totalEmissiveRadiance *= 1.0 - dkC.a * 0.85;\nif (uDn > 1.5) { metalnessFactor *= 1.0 - dkC.a; roughnessFactor = mix(roughnessFactor, 0.45, dkC.a); diffuseColor.a = max(diffuseColor.a, dkC.a); }\nvec4 dkM = uDe > 0.5 && dkC.a > 0.0 ? texture2D(uDm, dkUv) : vec4(0.0); vec3 dkV = dkM.rgb / max(dkM.a, 0.01);\nif (dkM.a > 0.0) { metalnessFactor = mix(metalnessFactor, dkV.r, dkM.a); roughnessFactor = mix(roughnessFactor, max(dkV.b, 0.02), dkM.a); totalEmissiveRadiance += dkC.rgb * dkV.g * 2.2 * dkM.a; }\n#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - dkM.a * step(0.5, dkV.b);\n#endif')
+      .replace('#include <opaque_fragment>', `float gmK = max(emissive.r, max(emissive.g, emissive.b)) / max(max(diffuse.r, max(diffuse.g, diffuse.b)), 0.02) / 2.2 * (1.0 - dkC.a * 0.85) + dkV.g * dkM.a;
+#ifndef OPAQUE
+{ vec3 gl = dkC.rgb * dkV.g * dkM.a; float l = dot(gl, vec3(0.2126, 0.7152, 0.0722)); outgoingLight += gl * clamp(1.1 * dkV.g / max(l, 0.02) - 2.2, 0.0, 8.0); } // 窓のステッカー: 印を書けないので、にじむ明るさまで上げる
+#endif
+#include <opaque_fragment>
+#ifdef OPAQUE
+${GLOW_MARK('gmK')}
+#endif`);
   };
-  mat.customProgramCacheKey = () => 'paint-pat8'; mat.needsUpdate = true;
+  mat.customProgramCacheKey = () => 'paint-pat9'; mat.needsUpdate = true;
   return U;
 }
 export function setPattern(U, M, low) {
