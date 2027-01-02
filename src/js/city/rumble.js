@@ -9,7 +9,7 @@ const rnd = () => Math.random() * 2 - 1;
 export class Rumble {
   constructor(GM, o) {
     this.GM = GM; this.o = o; this.ev = []; this.last = {}; this.t = 0; this.sent = 0; this.out = [0, 0]; this.new = false; this.demoT = 0; this.sh = 0; this.n1 = this.n2 = 0;
-    this.steps = 0; this.vy = 0; this.hp = null; this.heart = 0; this.who = null; this.car = null; this.comp = []; this.idleT = 0; this.scr = 0; this.cv = 0; this.fx = {};
+    this.vy = 0; this.hp = null; this.heart = 0; this.who = null; this.car = null; this.comp = []; this.idleT = 0; this.scr = 0; this.cv = 0; this.fx = {};
     const A = o.audio, W = o.arms, on = (T, k, fn) => { const f = T[k]; if (typeof f === 'function') T[k] = (...a) => { fn(...a); return f.apply(T, a); }; };
     // 距離で弱まる。自分の機体・車が出したものはそのまま
     const near = (p, r) => { const P = GM.P, m = P.mech; if (!p) return 1; if (m && m.pos.distanceTo(p) < 32) return 1; const d = GM.focusPos().distanceTo(p); return d > r * 5 ? 0 : 1 / (1 + (d / r) ** 2); };
@@ -75,11 +75,10 @@ export class Rumble {
       }
       if (this.scr > 0.02) add(0.08 * this.scr * (1 + n1), this.scr * (0.25 + 0.15 * n2));
     } else {
-      const v = P.vel ? Math.hypot(P.vel.x, P.vel.z) : 0, g = P.onGround && !P.swim;
+      const g = P.onGround && !P.swim; // 歩く・走る足音では振動させない（ユーザーの希望）
       if (g && this.air && this.vy < -3.2) { const k = clamp((-this.vy - 3.2) / 11, 0.08, 1); this.hit('land', 0.75 * k, 0.45 * k, 0.05 + 0.05 * k); } // 着地: 落ちた速さで
       if (!g && P.vel) { this.vy = P.vel.y; if (!P.swim && !P.climb && (P.chute || P.vel.y < -12)) add(0.02, P.chute ? 0.05 * (1 + n2) : clamp((-P.vel.y - 12) / 40, 0, 1) * 0.16 * (1 + n2 * 0.4)); } // 風
       this.air = !g;
-      if (g && v > 2.6) { this.steps += v * dt / (v > 4 ? 1.25 : 0.8); if (this.steps >= 1) { this.steps %= 1; const k = clamp(v / 7, 0.3, 1); this.hit('foot', 0.05 * k, 0.06 * k, 0.03); } } // 走る足: ごく軽く（歩きでは振動しない）
       const mx = P.maxHp || 100; if (P.hp > 0 && P.hp < mx * 0.25) { this.heart += dt; if (this.heart > 0.55 + P.hp / mx * 1.6) { this.heart = 0; this.hit('hb1', 0.2, 0.03, 0.05); this.hit('hb2', 0.13, 0.02, 0.05, 0.16); } } // 体力が少ない: 心臓の音
     }
     return [s, w];
